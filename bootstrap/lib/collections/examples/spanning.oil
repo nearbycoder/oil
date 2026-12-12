@@ -1,0 +1,44 @@
+// Kruskal's minimum spanning tree on five vertices. Keep an edge only
+// when it joins two previously disconnected components.
+fn graph_value(r: result) -> u64 needs { native } {
+    match r {
+        ok(v) { v }
+        err(e) { let ignored = fault(coll_error(e), e); 0 }
+    }
+}
+
+fn edge(weights: u64, ids: u64, a: u64, b: u64, weight: u64) -> unit needs { native } {
+    let n = graph_value(stack_push(weights, weight));
+    let m = graph_value(stack_push(ids, wrap_add(wrap_mul(5, a), b)));
+}
+
+fn main() -> unit needs { native, stdout } {
+    let arena = graph_value(coll_arena(0, 31));
+    let weights = graph_value(stack_new(arena, 7));
+    let ids = graph_value(stack_new(arena, 7));
+    let groups = graph_value(dsu_new(arena, 5));
+    edge(weights, ids, 0, 1, 4);
+    edge(weights, ids, 0, 2, 2);
+    edge(weights, ids, 1, 2, 1);
+    edge(weights, ids, 1, 3, 5);
+    edge(weights, ids, 2, 3, 8);
+    edge(weights, ids, 2, 4, 10);
+    edge(weights, ids, 3, 4, 2);
+    let edges = graph_value(stack_sort_pairs(weights, ids));
+    let total = fold i in range(edges) with cost = 0 {
+        let id = graph_value(stack_at(ids, i));
+        let a = id / 5;
+        let b = id % 5;
+        if graph_value(dsu_union(groups, a, b)) == 1 {
+            let weight = graph_value(stack_at(weights, i));
+            write(a);
+            write(" ");
+            write(b);
+            write(" ");
+            print(weight);
+            sat_add(cost, weight)
+        } else { cost }
+    };
+    write("total ");
+    print(total)
+}

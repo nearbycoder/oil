@@ -1,0 +1,76 @@
+// Reference components are flat labels. A union rewrites every matching
+// label; no parent links, root selection or path halving in this model.
+fn trace_dsu(capacity: u64) -> unit needs { native } {
+    let cells = value(arena_cells(value(dsu_cells(capacity))));
+    let a = value(coll_arena(wrap_sub(4194304, cells), cells));
+    let h = value(dsu_new(a, capacity));
+    expect(coll_space(a), 0);
+    let last = fold i in range(1024) with seed = capacity {
+        if i % 128 == 0 {
+            expect(dsu_reset(h), capacity);
+            for v in range(capacity) {
+                let init = put_cell(v, v);
+                expect(dsu_find(h, v), v)
+            }
+        };
+        let r = trace_random(seed);
+        let x = if capacity != 0 { (r / 65536) % capacity } else { 0 };
+        let y = if capacity != 0 { (r / 4294967296) % capacity } else { 0 };
+        let from = cell(x);
+        let to = cell(y);
+        let same = from == to;
+        expect(dsu_connected(h, x, y), if same { 1 } else { 0 });
+        let before = value(coll_len(h));
+        expect(dsu_union(h, x, y), if same { 0 } else { 1 });
+        expect(coll_len(h), if same { before } else { wrap_sub(before, 1) });
+        for v in range(capacity) {
+            if cell(v) == from { let relabel = put_cell(v, to); }
+        };
+        let size = fold v in range(capacity) with count = 0 {
+            if cell(v) == to { wrap_add(count, 1) } else { count }
+        };
+        expect(dsu_size(h, x), size);
+        let root = value(dsu_find(h, y));
+        expect(dsu_find(h, root), root);
+        for v in range(capacity) {
+            let found = value(dsu_find(h, v));
+            if (cell(v) == to) != (found == root) { let bad = fault("wrong component", v); }
+        };
+        r
+    };
+}
+
+fn test_dsu() -> unit needs { native } {
+    failure(dsu_cells(0), 1);
+    failure(dsu_cells(4194299), 3);
+    let a = value(coll_arena(0, 70));
+    let h = value(dsu_new(a, 64));
+    failure(dsu_find(a, 1), 2);
+    failure(dsu_union(h, 0, 64), 4);
+    failure(dsu_connected(h, 18446744073709551615, 0), 4);
+    failure(dsu_size(h, 64), 4);
+    expect(coll_len(h), 64);
+    // Build a balanced tree, with the larger ID first on every tie.
+    let width = fold i in range(6) with step = 1 {
+        if step != 0 {
+            for j in range(32 / step) {
+                let root = wrap_mul(j, wrap_mul(step, 2));
+                let other = wrap_add(root, step);
+                expect(dsu_union(h, other, root), 1);
+                expect(dsu_find(h, other), root);
+                expect(dsu_size(h, root), wrap_mul(step, 2))
+            }
+        };
+        wrap_mul(step, 2)
+    };
+    expect(coll_len(h), 1);
+    for v in range(64) {
+        expect(dsu_find(h, v), 0);
+        expect(dsu_size(h, v), 64);
+        expect(dsu_union(h, v, 63), 0)
+    };
+    expect(coll_space(h), 63);
+    trace_dsu(1);
+    trace_dsu(23);
+    trace_dsu(73)
+}

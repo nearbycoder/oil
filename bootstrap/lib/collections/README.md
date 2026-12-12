@@ -5,19 +5,22 @@ files compile with the [self-hosted Linux seeds](../../README.md) and use
 the program's existing workspace. A program needs no allocator, external
 library or host adapter.
 
-## Run two examples
+## Run three examples
 
-From the repository root on Linux x64, use Bash to build both examples.
+From the repository root on Linux x64, use Bash to build all three examples.
 On ARM64 choose `oil-linux-arm64` instead.
 
 ```bash
 cd bootstrap/lib/collections
 d=$(mktemp -d)
 oil=../../seeds/oil-linux-x64
-lib=(arena.oil stack.oil deque.oil heap.oil table.oil bitset.oil order.oil fenwick.oil)
+lib=(arena.oil stack.oil deque.oil heap.oil table.oil bitset.oil
+     order.oil fenwick.oil dsu.oil)
 "$oil" build "${lib[@]}" examples/route.oil -o "$d/route"
 "$oil" build "${lib[@]}" examples/frequency.oil -o "$d/frequency"
+"$oil" build "${lib[@]}" examples/spanning.oil -o "$d/spanning"
 "$d/route"
+"$d/spanning"
 printf 'aaa\000\377\377bc' | "$d/frequency"
 ```
 
@@ -26,6 +29,9 @@ to find a shortest path. It unwinds the predecessor chain with a stack.
 The [binary histogram](examples/frequency.oil) counts bytes from stdin,
 including NUL, and uses a priority queue to print up to five
 `byte count` pairs. Equal counts appear in ascending byte order.
+The [minimum spanning tree](examples/spanning.oil) sorts paired weight
+and edge columns and uses disjoint sets to skip cycles. It prints the
+endpoints and weight of each selected edge, then the total weight.
 
 ## Allocate and check
 
@@ -34,9 +40,9 @@ including NUL, and uses a priority queue to print up to five
    `[0, 4194304)`. An arena needs at least four cells.
 2. Match the returned `result`. The `ok` branch contains a `u64` handle.
    Use it with `stack_new(arena, capacity)`, `deque_new`, `heap_new`,
-   `set_new`, `map_new`, `bitset_new`, `ordset_new` or `fenwick_new`. Each
-   constructor returns another checked handle. Capacities are positive
-   and fixed.
+   `set_new`, `map_new`, `bitset_new`, `ordset_new`, `fenwick_new` or
+   `dsu_new`. Each constructor returns another checked handle.
+   Capacities are positive and fixed.
 3. Use `coll_len(h)`, `coll_capacity(h)` and `coll_space(h)` for the live,
    total and remaining entries. For an arena these count payload cells.
    Copying a handle shares the same collection.
@@ -59,6 +65,7 @@ the arena header. For example, a queue of 7 and a map of 11 use
 | `heap_cells(n)` | 3 + 2n | Priority and value pairs |
 | `set_cells(n)`, `ordset_cells(n)` | 3 + n | Distinct keys |
 | `map_cells(n)` | 3 + 2n | Distinct keys with values |
+| `dsu_cells(n)` | 3 + n | Vertex IDs in [0, n) |
 | `fenwick_cells(n)` | 3 + n | Weight buckets |
 | `bitset_cells(n)` | 3 + ceil(n / 64) | Possible keys in [0, n) |
 
@@ -171,6 +178,25 @@ that would exceed that total returns error 5 before any change.
 Construction, build and clear take O(n) time. Other tree operations
 take O(log n) time. None require a scratch reservation.
 
+### Disjoint sets
+
+`dsu_new(arena, n)` puts each vertex in [0, n) in its own component.
+`coll_len` counts components. `coll_space` counts successful merges
+since construction or reset. All vertices remain available.
+
+* `dsu_union(h, a, b)` joins two components, returning one for a merge
+  and zero if the vertices were already connected. The larger component
+  keeps its representative. Ties favor the smaller representative.
+* `dsu_find(h, vertex)` returns the current representative, which can
+  change on a later union. `dsu_connected(h, a, b)` tests connectivity.
+  `dsu_size(h, vertex)` counts vertices in that vertex's component.
+* `dsu_reset(h)` discards all connections and returns n. Individual
+  merges cannot be undone.
+
+Construction and reset take O(n) time. Union by size bounds the path
+length by O(log n). Queries halve paths as they walk them, changing the
+internal links while preserving the partition. No scratch space is needed.
+
 ### Priority queue
 
 * `heap_push(h, priority, value)` inserts an entry. Smaller priorities come
@@ -234,5 +260,5 @@ binaries and runs the host version. Set `QEMU_AARCH64` on x64 or
 `QEMU_X86_64` on ARM64 to execute both and compare each target's bytes
 across compilers. The tests cover exact workspace fits, overflow, every
 gap position in a full wrapped collision cluster, 98,304 deterministic
-steps against independent reference models, both examples, invalid calls
+steps against independent reference models, all three examples, invalid calls
 and drift in the public signature list.

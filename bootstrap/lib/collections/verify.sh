@@ -9,11 +9,11 @@ case "$(uname -sm)" in
 esac
 d=$(mktemp -d)
 trap 'rm -rf "$d"' EXIT
-sources=(arena.oil stack.oil deque.oil heap.oil table.oil bitset.oil order.oil fenwick.oil)
+sources=(arena.oil stack.oil deque.oil heap.oil table.oil bitset.oil order.oil fenwick.oil dsu.oil)
 tests=(
     tests/assert.oil tests/arena.oil tests/stack.oil tests/deque.oil
     tests/heap.oil tests/table.oil tests/bitset.oil tests/differential.oil tests/order.oil
-    tests/fenwick.oil tests/main.oil
+    tests/fenwick.oil tests/dsu.oil tests/main.oil
 )
 verify_program() {
     local name=$1 expected=$2 input=$3
@@ -46,6 +46,7 @@ verify_program() {
 }
 verify_program collections /dev/null /dev/null "${tests[@]}"
 verify_program route examples/route.txt /dev/null examples/route.oil
+verify_program spanning examples/spanning.txt /dev/null examples/spanning.oil
 # Two full reads followed by a binary tail with ties across the top-five cutoff.
 printf '%16384s\000\377\377helloz' '' >"$d/binary"
 printf '32 16384\n108 2\n255 2\n0 1\n101 1\n' >"$d/counts"

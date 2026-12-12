@@ -1,0 +1,87 @@
+// Disjoint sets over dense vertex IDs. One cell holds either a parent ID
+// or 2^22 plus the component size at a root. All vertex IDs fit 22 bits.
+fn _dsu_link(h: u64, v: u64) -> u64 needs { native } {
+    _coll_read(h, wrap_add(v, 3))
+}
+
+fn _dsu_start(h: u64) -> result needs { native } {
+    let n = _coll_limit(h);
+    for i in range(n) { _coll_write(h, wrap_add(i, 3), 4194305) };
+    _coll_resize(h, n)
+}
+
+fn dsu_new(arena: u64, capacity: u64) -> result needs { native } {
+    match _coll_open(arena, capacity, 10) {
+        ok(h) { let count = _dsu_start(h); ok(h) }
+        err(code) { err(code) }
+    }
+}
+
+fn dsu_reset(h: u64) -> result needs { native } {
+    if !_coll_is(h, 10) { err(2) } else { _dsu_start(h) }
+}
+
+// Halve each visited path by skipping one parent whenever possible.
+fn _dsu_find(h: u64, vertex: u64) -> u64 needs { native } {
+    _coll_write(h, 2, vertex);
+    while _dsu_link(h, _coll_read(h, 2)) < 4194304 {
+        let v = _coll_read(h, 2);
+        let parent = _dsu_link(h, v);
+        let grand = _dsu_link(h, parent);
+        if grand < 4194304 {
+            _coll_write(h, wrap_add(v, 3), grand);
+            _coll_write(h, 2, grand)
+        } else {
+            _coll_write(h, 2, parent)
+        }
+    };
+    let root = _coll_read(h, 2);
+    _coll_write(h, 2, 0);
+    root
+}
+
+fn dsu_find(h: u64, vertex: u64) -> result needs { native } {
+    if !_coll_is(h, 10) {
+        err(2)
+    } else {
+        if vertex >= _coll_limit(h) { err(4) } else { ok(_dsu_find(h, vertex) & 4194303) }
+    }
+}
+
+fn dsu_size(h: u64, vertex: u64) -> result needs { native } {
+    match dsu_find(h, vertex) {
+        ok(root) { ok(_dsu_link(h, root) & 4194303) }
+        err(code) { err(code) }
+    }
+}
+
+fn _dsu_pair(h: u64, a: u64, b: u64, merge: bool) -> result needs { native } {
+    if !_coll_is(h, 10) {
+        err(2)
+    } else {
+        if a >= _coll_limit(h) || b >= _coll_limit(h) {
+            err(4)
+        } else {
+            let left = _dsu_find(h, a);
+            let right = _dsu_find(h, b);
+            if left == right {
+                if merge { ok(0) } else { ok(1) }
+            } else {
+                if merge {
+                    let x = _dsu_link(h, left) & 4194303;
+                    let y = _dsu_link(h, right) & 4194303;
+                    let keep_left = x > y || (x == y && left < right);
+                    let root = if keep_left { left } else { right };
+                    let child = if keep_left { right } else { left };
+                    _coll_write(h, wrap_add(child, 3), root);
+                    _coll_write(h, wrap_add(root, 3), 4194304 + x + y);
+                    _coll_write(h, 1, wrap_sub(_coll_count(h), 1));
+                    ok(1)
+                } else { ok(0) }
+            }
+        }
+    }
+}
+
+fn dsu_connected(h: u64, a: u64, b: u64) -> result needs { native } { _dsu_pair(h, a, b, false) }
+fn dsu_union(h: u64, a: u64, b: u64) -> result needs { native } { _dsu_pair(h, a, b, true) }

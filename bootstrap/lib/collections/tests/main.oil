@@ -17,6 +17,7 @@ fn main() -> unit needs { native } {
     test_bounds();
     test_ordset();
     test_fenwick();
+    test_dsu();
     test_plan();
     test_errors()
 }

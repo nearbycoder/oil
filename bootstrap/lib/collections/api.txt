@@ -12,6 +12,7 @@ fn map_cells(capacity: u64) -> result
 fn bitset_cells(capacity: u64) -> result
 fn ordset_cells(capacity: u64) -> result
 fn fenwick_cells(capacity: u64) -> result
+fn dsu_cells(capacity: u64) -> result
 fn coll_error(code: u64) -> bytes
 fn stack_new(arena: u64, capacity: u64) -> result needs { native }
 fn stack_push(h: u64, value: u64) -> result needs { native }
@@ -85,3 +86,9 @@ fn fenwick_set(h: u64, index: u64, weight: u64) -> result needs { native }
 fn fenwick_add(h: u64, index: u64, amount: u64) -> result needs { native }
 fn fenwick_select(h: u64, rank: u64) -> result needs { native }
 fn fenwick_build(h: u64, weights: u64) -> result needs { native }
+fn dsu_new(arena: u64, capacity: u64) -> result needs { native }
+fn dsu_reset(h: u64) -> result needs { native }
+fn dsu_find(h: u64, vertex: u64) -> result needs { native }
+fn dsu_size(h: u64, vertex: u64) -> result needs { native }
+fn dsu_connected(h: u64, a: u64, b: u64) -> result needs { native }
+fn dsu_union(h: u64, a: u64, b: u64) -> result needs { native }
