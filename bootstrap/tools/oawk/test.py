@@ -457,7 +457,10 @@ def filtered_projections():
     data = b"\n".join([b"%d,tag,%s,tail" % (i, v) for i, v in enumerate(values)]
                       + [b"short", b"", b"last,only"])
     for op in ("<", "<=", "==", "!=", ">=", ">"):
-        for left, right in [("$3", "2"), ("2.5", "$3"), ("$3", "-2"), ("-0", "$3")]:
+        # Arithmetic forces the decimal prefix (or zero) even for text.
+        # Printing the same field must still use its original spelling.
+        for left, right in [("$3", "2"), ("2.5", "$3"), ("$3", "-2"), ("-0", "$3"),
+                            ("$3+0", "2"), ("2.5", "0+$3"), ("$3-0", "-2"), ("-0", "+$3")]:
             args = ["-F,", "-vOFS=:", f"({left} {op} {right}) {{print ($4,$2,$3,$1,$3,$7)}}"]
             yield args, data, args
     for limit in ("+2", "0x10", "010", "1e-9", "1e30", "99999999.5", "9007199254740992"):
@@ -465,17 +468,28 @@ def filtered_projections():
         yield args, data, args
 
     # Empty, missing and previously present columns across mask boundaries.
+    rows = [b""] * 64 + [b":" * n + b"5" for n in range(67)]
+    for n in range(130):
+        rows.extend([b"1:" + b"x" * n + b":09kg", b"::", b"6:7:8", b"0", b""])
+    for key in (1, 2, 3, 4, 9, 32, 63, 64, 65, 1048577):
+        args = ["-F:", r"-vRS=\0", "-vORS=|", f"${key}+0 <= 5 {{print $64,$1,$3,$2,$1}}"]
+        yield args, b"\0".join(rows), args
     for fs in (b",", b" "):
         args = ["-F", fs.decode(), r"-vRS=\0", "-vORS=|", "$65 < 5 {print $66,$1,$65,$64}"]
         rows = [fs.join([b"x" * n] + [b"a"] * 63 + [str(n % 10).encode(), b"end"])
                 for n in range(134)]
         rows.extend([fs * 64 + b"9", b"a", b"", fs.join([b"a"] * 64), b"end"])
         yield args, b"\0".join(rows), args
+        args = [*args[:-1], "5 > $65+0 {print $66,$1,$65,$64}"]
+        yield args, b"\0".join(rows), args
     for n in (64, 65):
         args = ["-F,", "$3 > 0 {print " + ",".join(["$1", "$2"] * 32 + ["$3"] * (n - 64)) + "}"]
         yield args, data, args
     args = ["-F,", "$1 >= 1 {print $2,$2,$2,$2,$2,$1}"]
     yield args, b"1," + b"x" * 1048574 + b"\n2,ok", args
+    # The first short field ends less than one word from the buffer limit.
+    args = ["-F,", "$2+0 >= 1 {print $1,$1,$1,$1,$2,$2,$2}"]
+    yield args, b"x" * 1048574 + b",1\nnext,2", args
     args = ["-F,", "$1 > 0 {print $2,$1}"]
     yield args, b"1,start\n" + b"z" * 1048576 + b"\n2,last", args
     reject(args, b"exceeds 1 MiB at record 3", b"0,no\n1,ok\n" + b"0" * 1048577, b"ok 1\n")
@@ -488,7 +502,8 @@ def filtered_projections():
     # Near misses must keep the full program, including other phases,
     # computed print expressions, ranges and changes to the field mode.
     for script in [
-        '$3 >= "2" {print $2,$1}', '$3+0 >= 2 {print $2,$1}',
+        '$3 >= "2" {print $2,$1}', '$3+1 >= 2 {print $2,$1}',
+        '0-$3 >= 2 {print $2,$1}', '$3+0 >= 2 {print $2,$1+1}',
         '$3 >= 2 {print $2,$1+1}', '$3 >= 2 {print $2,$1; print NR}',
         '$3 >= 2 {print $2,$1} {print NR}', '$3 >= 2, $3 < 2 {print $2,$1}',
         'BEGIN {OFS="!"} $3 >= 2 {print $2,$1}', '$3 >= 2 {print $2,$1} END {print NR}',
@@ -500,6 +515,8 @@ def filtered_projections():
                     ["-vFPAT=[0-9]+"], ["--csv"]):
         args = [*options, "$3 >= 2 {print $2,$1}"]
         yield args, b'1,ok,3\n2,"a,b",1\n3;tag;4\n4,one,9', args
+    args = ["-F,", "-vRS=,", "$1+0 >= 2 {print $2,$1}"]
+    yield args, b"1,2kg,3,,100", args
     with tempfile.TemporaryDirectory() as folder:
         path = Path(folder) / "boundary"
         path.write_bytes(b"a" * 65534 + b",95\nb,94\nc,101")

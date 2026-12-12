@@ -1303,7 +1303,7 @@ fn filter_order(span: u64) -> u64 needs { native } {
         (packed_word(wrap_sub(stop, 8)) ^ 3472328296227680304) & cell(wrap_add(40, size))
     } else { 0 };
     if short && ((x | wrap_add(x, 8536140394893047414)) & 9259542123273814144) == 0 {
-        let number = unpack_digits(x);
+        let number = if size <= 2 { wrap_mul(x, 2561) / 72057594037927936 } else { unpack_digits(x) };
         let cut = cell(198);
         if number < cut { 0 } else { if number > cut { 2 } else { cell(199) } }
     } else {
@@ -1321,6 +1321,78 @@ fn projection_end(from: u64, stop: u64, fs: u64, newline: bool) -> u64 needs { n
     } else { packed_find(from, remaining, fs) }
 }
 
+fn project_span(span: u64, i: u64, count: u64) -> unit needs { native, stdout } {
+    let size = span & 4194303;
+    let out = if wrap_add(cell(28), size) >= 13631488 {
+        projection_flush(cell(28));
+        9437184
+    } else { cell(28) };
+    let start = span / 4194304;
+    // Input has at least eight addressable bytes from any field start.
+    // A short copy can write beyond the field into unused output space,
+    // never beyond the buffer. Only the field and separator are flushed.
+    let copied = if size == 0 { 0 } else {
+        if size <= 16 && out <= 13631480 {
+            let head = packed_put_word(out, packed_word(start));
+            if size > 8 {
+                let last = wrap_sub(size, 8);
+                let tail = packed_put_word(wrap_add(out, last), packed_word(wrap_add(start, last)));
+            };
+            size
+        } else { packed_copy(out, start, size) }
+    };
+    let tail = wrap_add(out, copied);
+    let sep = if wrap_add(i, 1) == count { cell(3) } else { cell(2) };
+    let sent = packed_set(tail, sep);
+    let cursor = put_cell(28, wrap_add(tail, 1));
+}
+
+// The final bit in ends marks the record separator. Later columns need
+// two bits, the preceding separator and the one that closes the field.
+fn literal_span(pos: u64, row: u64, ends: u64, key: u64) -> u64 {
+    if key == 1 {
+        wrap_mul(row, 4194304) | wrap_sub(wrap_add(pos, trailing_zeros(ends)), row)
+    } else {
+        let skip = wrap_sub(key, 2);
+        // Columns 2 and 3 skip zero and one bit respectively.
+        let selected = if skip <= 1 { ends & wrap_sub(ends, skip) } else {
+            if key > count_ones(ends) { 0 } else {
+                fold j in range(skip) with bits = ends { bits & wrap_sub(bits, 1) }
+            }
+        };
+        let after = selected & wrap_sub(selected, 1);
+        if after == 0 { 0 } else {
+            let start = wrap_add(trailing_zeros(selected), 1);
+            wrap_mul(wrap_add(pos, start), 4194304) | wrap_sub(trailing_zeros(after), start)
+        }
+    }
+}
+
+// Share one pair of masks across complete rows. FS and RS are distinct,
+// so removing gaps before each RS leaves only later rows' field separators.
+// Locate the output fields only after any predicate has passed.
+fn project_window(pos: u64, width: u64, fs: u64, rows: u64, count: u64, column: u64) -> unit needs { native, stdout } {
+    let nr = put_cell(6, wrap_add(cell(6), count_ones(rows)));
+    let fields = put_cell(26, packed_mask(pos, width, fs));
+    let records = put_cell(27, rows);
+    while cell(27) != 0 {
+        let remaining = cell(27);
+        let bit = remaining & wrap_sub(0, remaining);
+        let gaps = cell(26) & wrap_sub(bit, 1);
+        let ends = gaps | bit;
+        let row = cell(25);
+        if column == 0 || cell(wrap_add(194, filter_order(literal_span(pos, row, ends, column)))) != 0 {
+            for i in range(count) {
+                let key = cell(wrap_add(64, i));
+                project_span(literal_span(pos, row, ends, key), i, count)
+            }
+        };
+        let after = put_cell(26, cell(26) ^ gaps);
+        let rest = put_cell(27, remaining ^ bit);
+        let next = put_cell(25, wrap_add(wrap_add(pos, trailing_zeros(bit)), 1));
+    }
+}
+
 // Store only requested spans in selector order, using the idle totals
 // area at 129..193. A filtered print has one extra selector at the end.
 // Each input window yields up to 64 field starts. For a literal FS,
@@ -1334,9 +1406,21 @@ fn project_records(first: u64, end: u64, fs: u64, rs: u64, highest: u64) -> unit
     let newline = whitespace && rs != 10;
     let initial = put_cell(25, first);
     let output = put_cell(28, 9437184);
+    let column = if filtered { cell(wrap_add(64, count)) } else { 0 };
     while cell(25) < end {
         let row = cell(25);
-        let stop = packed_find(row, wrap_sub(end, row), rs);
+        let remaining = wrap_sub(end, row);
+        if !whitespace {
+            let width = if remaining < 64 { remaining } else { 64 };
+            let rows = packed_mask(row, width, rs);
+            if rows != 0 {
+                project_window(row, width, fs, rows, count, column);
+                continue
+            }
+        };
+        // A literal FS reaches here only if the first 64 bytes had no RS.
+        let from = if whitespace { row } else { wrap_add(row, 64) };
+        let stop = packed_find(from, wrap_sub(end, from), rs);
         let next_row = put_cell(25, wrap_add(stop, 1));
         let nr = put_cell(6, wrap_add(cell(6), 1));
         let pos = put_cell(26, row);
@@ -1380,21 +1464,12 @@ fn project_records(first: u64, end: u64, fs: u64, rs: u64, highest: u64) -> unit
         // Missing fields use an empty span instead of a previous row's
         // value. A final separator can also mark a zero-length span at stop.
         if filtered {
-            let span = if cell(wrap_add(64, count)) <= cell(37) { cell(wrap_add(129, count)) } else { 0 };
+            let span = if column <= cell(37) { cell(wrap_add(129, count)) } else { 0 };
             if cell(wrap_add(194, filter_order(span))) == 0 { continue }
         };
         for i in range(count) {
             let span = if cell(wrap_add(64, i)) <= cell(37) { cell(wrap_add(129, i)) } else { 0 };
-            let size = span & 4194303;
-            let out = if wrap_add(cell(28), size) >= 13631488 {
-                projection_flush(cell(28));
-                9437184
-            } else { cell(28) };
-            let copied = packed_copy(out, span / 4194304, size);
-            let tail = wrap_add(out, copied);
-            let sep = if wrap_add(i, 1) == count { cell(3) } else { cell(2) };
-            let sent = packed_set(tail, sep);
-            let cursor = put_cell(28, wrap_add(tail, 1));
+            project_span(span, i, count)
         }
     };
     projection_flush(cell(28))

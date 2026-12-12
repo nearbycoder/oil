@@ -2574,11 +2574,25 @@ fn ae_column(expr: u64) -> u64 needs { native } {
         wrap_sub(place,5000000)
     } else { 0 }
 }
+// Arithmetic with zero forces numeric conversion. Keep that distinction
+// even though adding zero cannot change the result of a numeric comparison.
+fn ae_filter_field(expr: u64) -> u64 needs { native } {
+    let op = cell(expr);
+    let left = ae_at(expr,1);
+    let right = ae_at(expr,2);
+    if op == 277 || ((op == 43 || op == 45) && cell(right) == 257 && ae_location(right) == 0) {
+        left
+    } else {
+        if op == 43 && cell(left) == 257 && ae_location(left) == 0 { right } else { expr }
+    }
+}
 fn ae_filter_plan(pattern: u64, first: u64) -> unit needs { native } {
     let left = ae_at(pattern,1);
     let right = ae_at(pattern,2);
-    let reverse = cell(right) == 36;
-    let column = ae_column(if reverse { right } else { left });
+    let reverse = ae_column(ae_filter_field(right)) != 0;
+    let operand = if reverse { right } else { left };
+    let field_expr = ae_filter_field(operand);
+    let column = ae_column(field_expr);
     let value = if reverse { left } else { right };
     let sign = cell(value);
     let literal = if sign == 277 || sign == 278 { ae_at(value,1) } else { value };
@@ -2610,7 +2624,8 @@ fn ae_filter_plan(pattern: u64, first: u64) -> unit needs { native } {
             // or sign information (e.g. 2 vs 2.5, or 0 vs -1).
             let cut = an_index(number);
             ae_set(198,cut);
-            ae_set(199,an_cmp(an_uint(cut),number))
+            ae_set(199,an_cmp(an_uint(cut),number));
+            ae_set(200,if field_expr == operand { 0 } else { 1 })
         }
     }
 }
@@ -2627,9 +2642,12 @@ fn awk_plan_filter() -> unit needs { native } {
     }
 }
 
-// A non-numeric field compares as text against the formatted literal.
-// Empty and missing fields both compare as an empty string here.
+// A bare non-numeric field compares as text against the formatted literal.
+// With numeric conversion, use the decimal prefix or zero for no prefix,
+// including empty and missing fields. Either sign of zero compares equal.
 fn awk_filter_order(start: u64, size: u64) -> u64 needs { native } {
-    ae_reset();
-    ae_order(ae_input(start,size),ae_num(cell(197)))
+    if cell(200) != 0 { an_cmp(an_parse(start,size),cell(197)) } else {
+        ae_reset();
+        ae_order(ae_input(start,size),ae_num(cell(197)))
+    }
 }
