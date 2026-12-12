@@ -202,6 +202,17 @@ fn regex_posix(code: u64, scalar: u64, insensitive: bool) -> bool needs { native
     inside != (code >= 512)
 }
 
+fn regex_property_matches(code: u64, c: u64, insensitive: bool) -> bool needs { native } {
+    let k = code & 65535;
+    let yes = (k == 1024 && utf8_is_greek(c)) || (k == 1025 && regex_case(c, insensitive) < 128) ||
+        (k == 1026 && utf8_is_alphabetic(c)) || (k == 1027 && utf8_is_uppercase(c)) ||
+        (k == 1028 && utf8_is_lowercase(c)) || (k == 1029 && utf8_is_whitespace(c)) ||
+        (k == 1030 && utf8_is_word(c)) || k == 1031 || (k == 1032 && utf8_is_letter(c)) ||
+        (k == 1033 && utf8_is_mark(c)) || (k == 1034 && utf8_is_decimal(c)) ||
+        (k == 1035 && (c == 8204 || c == 8205));
+    yes != ((code & 65536) != 0)
+}
+
 fn regex_symbol(code: u64, c: u64, insensitive: bool) -> bool needs { native } {
     let kind = code | 32;
     let unicode = c >= 128 && cell(88) == 0;
@@ -212,7 +223,9 @@ fn regex_symbol(code: u64, c: u64, insensitive: bool) -> bool needs { native } {
             if unicode { utf8_is_whitespace(c) } else { c == 32 || (c >= 9 && c <= 13) }
         } else { regex_word_scalar(c) }
     };
-    if code >= 256 { regex_posix(code, c, insensitive) } else { yes != (code < 97) }
+    if code >= 1024 { regex_property_matches(code, c, insensitive) } else {
+        if code >= 256 { regex_posix(code, c, insensitive) } else { yes != (code < 97) }
+    }
 }
 
 fn regex_range_matches(lo: u64, hi: u64, c: u64, insensitive: bool) -> bool needs { native } {
@@ -457,8 +470,72 @@ fn regex_hex(code: u64) -> u64 needs { native } {
     value
 }
 
+// Match Unicode property names under loose ASCII spelling rules. Exact
+// text is checked rather than trusting a hash or an abbreviated prefix.
+fn regex_label(start: u64, end: u64, name: bytes) -> bool needs { native } {
+    let matched = fold i in range(wrap_sub(end, start)) with index = 0 {
+        let c = regex_raw(wrap_add(start, i));
+        if c == 95 || c == 45 || c == 32 { index } else {
+            let lower = if c == 58 { 61 } else { if c >= 65 && c <= 90 { wrap_add(c, 32) } else { c } };
+            if index < len(name) && byte_or(name, index, 256) == lower { wrap_add(index, 1) }
+            else { 256 }
+        }
+    };
+    matched == len(name)
+}
+
+fn regex_property_kind(start: u64, end: u64) -> u64 needs { native } {
+    regex_set(109, 0);
+    if regex_label(start, end, "greek") ||
+       regex_label(start, end, "grek") ||
+       regex_label(start, end, "sc=greek") ||
+       regex_label(start, end, "script=greek") ||
+       regex_label(start, end, "sc=grek") ||
+       regex_label(start, end, "script=grek") { regex_set(109, 1024) };
+    if regex_label(start, end, "ascii") { regex_set(109, 1025) };
+    if regex_label(start, end, "alphabetic") ||
+       regex_label(start, end, "alpha") { regex_set(109, 1026) };
+    if regex_label(start, end, "uppercase") ||
+       regex_label(start, end, "upper") { regex_set(109, 1027) };
+    if regex_label(start, end, "lowercase") ||
+       regex_label(start, end, "lower") { regex_set(109, 1028) };
+    if regex_label(start, end, "whitespace") ||
+       regex_label(start, end, "space") { regex_set(109, 1029) };
+    if regex_label(start, end, "word") { regex_set(109, 1030) };
+    if regex_label(start, end, "any") { regex_set(109, 1031) };
+    if regex_label(start, end, "l") ||
+       regex_label(start, end, "letter") { regex_set(109, 1032) };
+    if regex_label(start, end, "m") ||
+       regex_label(start, end, "mark") { regex_set(109, 1033) };
+    if regex_label(start, end, "nd") ||
+       regex_label(start, end, "decimalnumber") ||
+       regex_label(start, end, "digit") { regex_set(109, 1034) };
+    if regex_label(start, end, "joincontrol") { regex_set(109, 1035) };
+    cell(109)
+}
+
+fn regex_property(negated: bool) -> u64 needs { native } {
+    let braces = regex_peek() == 123;
+    if braces { let brace = regex_take(); };
+    let invert = braces && regex_peek() == 94;
+    if invert { let caret = regex_take(); };
+    let start = cell(105);
+    if braces {
+        while regex_peek() != 125 && cell(101) == 0 {
+            let skipped = regex_take();
+        }
+    } else { let single = regex_take(); };
+    let end = cell(105);
+    if braces { let closing = regex_take(); };
+    let kind = if cell(101) != 0 || cell(88) != 0 { 0 } else { regex_property_kind(start, end) };
+    if kind == 0 { regex_set(101, 2) };
+    wrap_add(1114112, kind | (if invert != negated { 65536 } else { 0 }))
+}
+
 fn regex_escape(c: u64) -> u64 needs { native } {
-    if c == 120 || c == 117 || c == 85 { regex_hex(c) } else { regex_control(c) }
+    if c == 112 || c == 80 { regex_property(c == 80) } else {
+        if c == 120 || c == 117 || c == 85 { regex_hex(c) } else { regex_control(c) }
+    }
 }
 
 // Smart case looks at actual literal values. Syntax, capture names,
