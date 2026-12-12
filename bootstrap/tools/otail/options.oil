@@ -1,4 +1,4 @@
-// 0 count, 1 byte mode, 2 delimiter, 3 next argument.
+// 0 count, 1 byte mode, 2 delimiter, 3 next argument, 4 from start.
 // Cells 10 onwards are stream scratch space.
 fn set(index: u64, value: u64) -> unit needs { native } {
     let saved = put_cell(index, value);
@@ -17,7 +17,10 @@ fn invalid(message: bytes, value: bytes) -> unit needs { native, stderr } {
 }
 
 fn number(s: bytes, offset: u64) -> u64 needs { native, stderr } {
-    let first = if byte_or(s, offset, 0) == 45 { wrap_add(offset, 1) } else { offset };
+    let sign = byte_or(s, offset, 0);
+    // GNU tail keeps the from-start flag once a count begins with "+".
+    if sign == 43 { set(4, 1) };
+    let first = if sign == 45 || sign == 43 { wrap_add(offset, 1) } else { offset };
     let end = len(s);
     if end <= first { invalid("invalid count ", s) };
     fold i in range(wrap_sub(end, first)) with value = 0 {

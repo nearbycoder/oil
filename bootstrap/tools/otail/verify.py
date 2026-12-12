@@ -1,5 +1,7 @@
 """Compare raw output and exit status against the installed GNU tail."""
+import fcntl
 import os
+import select
 import subprocess
 import sys
 
@@ -64,6 +66,56 @@ def record_cases():
         check(args, b"ignored", 1)
 
 
+def start_cases():
+    data = b"\xff\n\nzero\0\0one\0two\nlast"
+    for option in ("-n", "-c", "-zn"):
+        for count in (0, 1, 2, 3, 4, 5, len(data), len(data) + 1, 10**25):
+            check([option, f"+{count}"], data)
+            check([f"{option}+{count}"], data + b"\n")
+        check([option, "+"], data, 1)
+        check([option, "+-2"], data, 1)
+    check(["-n+2", "-c3"], data)
+    check(["-c+2", "-n-2"], data)
+    check(["-n+1000"], b"ab\n" * 17000 + b"x" * 300000)
+    check(["-zn+20000"], b"abc\0" * 22000 + b"\xff")
+    check(["-c+65538"], bytes(range(256)) * 1024)
+    check(["-n+2"], b"x" * (17 * 1024 * 1024) + b"\nafter\n")
+
+
+def live_pipe_cases():
+    # Each write must yield a response while stdin is still open. This
+    # forces several short reads with a record split across two writes.
+    for args, prefix, body in ((["-n+2"], b"abc", b"\n"), (["-zn+2"], b"x\n", b"\0"),
+                               (["-c+4"], b"ab", b"c")):
+        with subprocess.Popen([*COMMAND, *args], stdin=subprocess.PIPE,
+                              stdout=subprocess.PIPE, stderr=subprocess.PIPE) as proc:
+            try:
+                sent = prefix + body
+                # A one-page pipe becomes writable again only after the
+                # reader consumes the first, incomplete record.
+                fcntl.fcntl(proc.stdin, fcntl.F_SETPIPE_SZ, 1)
+                proc.stdin.write(prefix)
+                proc.stdin.flush()
+                if not select.select([], [proc.stdin], [], 5)[1]:
+                    raise AssertionError(f"{args} did not read the prefix")
+                for chunk in (b"a\xff\0", b"b", b"\nc"):
+                    sent += chunk
+                    proc.stdin.write(body + chunk)
+                    proc.stdin.flush()
+                    body = b""
+                    if not select.select([proc.stdout], [], [], 5)[0]:
+                        raise AssertionError(f"{args} did not stream before EOF")
+                    if os.read(proc.stdout.fileno(), 64) != chunk:
+                        raise AssertionError(f"wrong streamed result for {args}")
+                out, err = proc.communicate(timeout=5)
+                if proc.returncode or out or err:
+                    raise AssertionError(f"unexpected end of stream for {args}")
+                check(args, sent)
+            finally:
+                if proc.poll() is None:
+                    proc.kill()
+
+
 def capacity_cases():
     limit = 16 * 1024 * 1024
     prefix = b"x" * (limit - 4)
@@ -80,4 +132,6 @@ if __name__ == "__main__":
     byte_cases()
     record_cases()
     capacity_cases()
+    start_cases()
+    live_pipe_cases()
     print(f"otail passed {cases} GNU tail comparisons on {COMMAND[-1]}")

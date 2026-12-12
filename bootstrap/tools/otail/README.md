@@ -26,3 +26,8 @@ the count, `-z` for NUL-delimited records, or `-c 65536` for raw bytes.
 An unterminated final record counts as one. A trailing delimiter belongs
 to the record it closes. Record mode reserves one extra byte to verify
 that the first selected record fits at the 16 MiB boundary.
+
+A leading plus starts at the given one-based position, for example
+`-n +2`, `-zn+3` or `-c+65537`. Positions +0 and +1 both select all input.
+This mode skips the prefix and streams the rest through a 64 KiB buffer
+without a result size limit. A plain zero suffix exits without reading.

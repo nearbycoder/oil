@@ -21,6 +21,20 @@ fn input_error(reason: bytes, name: bytes) -> unit needs { native, stderr } {
     set(9, 1)
 }
 
+fn read_block(name: bytes, at: u64, request: u64) -> u64 needs { native, stdin, stderr } {
+    match packed_read(at, request) {
+        ok(n) {
+            if n == 0 { set(12, 1) };
+            n
+        }
+        err(code) {
+            input_error("error reading ", name);
+            set(12, 2);
+            0
+        }
+    }
+}
+
 // Read directly into the ring, including when only part of a request
 // succeeds. Leave the cursor at the physical end until another read succeeds.
 fn fill(name: bytes, size: u64) -> bool needs { native, stdin, stderr } {
@@ -30,17 +44,10 @@ fn fill(name: bytes, size: u64) -> bool needs { native, stdin, stderr } {
     set(12, 0);
     while cell(12) == 0 {
         let at = if cell(10) == limit { base() } else { cell(10) };
-        match packed_read(at, smaller(wrap_sub(limit, at), 262144)) {
-            ok(n) {
-                if n == 0 { set(12, 1) } else {
-                    set(10, wrap_add(at, n));
-                    set(11, sat_add(cell(11), n))
-                }
-            }
-            err(code) {
-                input_error("error reading ", name);
-                set(12, 2)
-            }
+        let n = read_block(name, at, smaller(wrap_sub(limit, at), 262144));
+        if n != 0 {
+            set(10, wrap_add(at, n));
+            set(11, sat_add(cell(11), n))
         }
     };
     cell(12) == 1
@@ -51,6 +58,14 @@ fn output_suffix(size: u64, length: u64) -> unit needs { native, stdout, stderr 
     let older = wrap_sub(length, newest);
     emit(wrap_sub(wrap_add(base(), size), older), older);
     emit(wrap_sub(cell(10), newest), newest)
+}
+
+// Offset immediately after a selected delimiter in a nonempty mask.
+fn after_match(mask: u64, skip: u64) -> u64 {
+    let boundary = fold i in range(skip) with bits = mask {
+        bits & wrap_sub(bits, 1)
+    };
+    wrap_add(trailing_zeros(boundary), 1)
 }
 
 // The final byte belongs to the final record even if it is a delimiter.
@@ -69,10 +84,7 @@ fn record_length(size: u64, count: u64, sep: u64) -> u64 needs { native } {
         let mask = packed_mask(start, width, sep);
         let hits = count_ones(mask);
         if hits >= cell(13) {
-            let boundary = fold i in range(wrap_sub(hits, cell(13))) with bits = mask {
-                bits & wrap_sub(bits, 1)
-            };
-            let before = wrap_add(trailing_zeros(boundary), 1);
+            let before = after_match(mask, wrap_sub(hits, cell(13)));
             set(14, wrap_add(cell(14), wrap_sub(width, before)));
             set(13, 0)
         } else {
@@ -101,6 +113,50 @@ fn suffix(name: bytes, count: u64) -> unit needs { native, stdin, stdout, stderr
             input_error("suffix exceeds 16 MiB for ", name)
         } else {
             output_suffix(size, length)
+        }
+    }
+}
+
+// Discard whole blocks until one contains the last delimiter to skip.
+// Cell 13 persists across short reads, including a split record.
+fn skip_records(n: u64, sep: u64) -> u64 needs { native } {
+    let hits = packed_count(base(), n, sep);
+    if hits < cell(13) {
+        set(13, wrap_sub(cell(13), hits));
+        n
+    } else {
+        set(14, 0);
+        while cell(13) != 0 {
+            let width = smaller(64, wrap_sub(n, cell(14)));
+            let mask = packed_mask(wrap_add(base(), cell(14)), width, sep);
+            let found = count_ones(mask);
+            if found < cell(13) {
+                set(13, wrap_sub(cell(13), found));
+                set(14, wrap_add(cell(14), width))
+            } else {
+                let after = after_match(mask, wrap_sub(cell(13), 1));
+                set(14, wrap_add(cell(14), after));
+                set(13, 0)
+            }
+        };
+        cell(14)
+    }
+}
+
+fn from_start(name: bytes, count: u64) -> unit needs { native, stdin, stdout, stderr } {
+    set(12, 0);
+    set(13, sat_sub(count, 1));
+    while cell(12) == 0 {
+        let n = read_block(name, base(), 65536);
+        if n != 0 {
+            let skip = if cell(13) == 0 { 0 } else {
+                if cell(1) == 1 {
+                    let advance = smaller(n, cell(13));
+                    set(13, wrap_sub(cell(13), advance));
+                    advance
+                } else { skip_records(n, cell(2)) }
+            };
+            emit(wrap_add(base(), skip), wrap_sub(n, skip))
         }
     }
 }
