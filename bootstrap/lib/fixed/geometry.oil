@@ -328,3 +328,61 @@ export fn fixed_line_progress(ax: u64, ay: u64, bx: u64, by: u64, x: u64, y: u64
 export fn fixed_segment_progress(ax: u64, ay: u64, bx: u64, by: u64, x: u64, y: u64) -> result {
     fixed_project(ax, ay, bx, by, x, y, true)
 }
+
+// Side of a directed line, using exact products of differences.
+// 0 = on the line, 1 = positive cross product, 2 = negative.
+fn fixed_line_side(ax: u64, ay: u64, bx: u64, by: u64, x: u64, y: u64) -> u64 {
+    let u = wrap_sub(bx, ax);
+    let v = wrap_sub(by, ay);
+    let p = wrap_sub(x, ax);
+    let q = wrap_sub(y, ay);
+    let high = fixed_difference_product(u, q, v, p, true);
+    if high > 9223372036854775807 {
+        2
+    } else {
+        if high == 0 && fixed_difference_product(u, q, v, p, false) == 0 { 0 } else { 1 }
+    }
+}
+
+fn fixed_separated(a: u64, b: u64, c: u64, d: u64) -> bool {
+    (a < c && a < d && b < c && b < d) || (a > c && a > d && b > c && b > d)
+}
+
+fn fixed_spans_line(ax: u64, ay: u64, bx: u64, by: u64, cx: u64, cy: u64, dx: u64, dy: u64) -> bool {
+    let first = fixed_line_side(ax, ay, bx, by, cx, cy);
+    let last = fixed_line_side(ax, ay, bx, by, dx, dy);
+    first == 0 || last == 0 || first != last
+}
+
+export fn fixed_segments_touch(ax: u64, ay: u64, bx: u64, by: u64, cx: u64, cy: u64, dx: u64, dy: u64) -> result {
+    let ab = fixed_valid(ax) && fixed_valid(ay) && fixed_valid(bx) && fixed_valid(by);
+    let cd = fixed_valid(cx) && fixed_valid(cy) && fixed_valid(dx) && fixed_valid(dy);
+    if !ab || !cd {
+        err(1)
+    } else {
+        if fixed_separated(ax, bx, cx, dx) || fixed_separated(ay, by, cy, dy) {
+            ok(0)
+        } else {
+            let hit = fixed_spans_line(ax, ay, bx, by, cx, cy, dx, dy) && fixed_spans_line(cx, cy, dx, dy, ax, ay, bx, by);
+            if hit { ok(1) } else { ok(0) }
+        }
+    }
+}
+
+export fn fixed_triangle_hit(x: u64, y: u64, ax: u64, ay: u64, bx: u64, by: u64, cx: u64, cy: u64) -> result {
+    let ab = fixed_valid(ax) && fixed_valid(ay) && fixed_valid(bx) && fixed_valid(by);
+    if !ab || !fixed_valid(cx) || !fixed_valid(cy) || !fixed_valid(x) || !fixed_valid(y) {
+        err(1)
+    } else {
+        let winding = fixed_line_side(ax, ay, bx, by, cx, cy);
+        if winding == 0 {
+            err(4)
+        } else {
+            let opposite = wrap_sub(3, winding);
+            let outside = fixed_line_side(ax, ay, bx, by, x, y) == opposite ||
+                fixed_line_side(bx, by, cx, cy, x, y) == opposite ||
+                fixed_line_side(cx, cy, ax, ay, x, y) == opposite;
+            if outside { ok(0) } else { ok(1) }
+        }
+    }
+}

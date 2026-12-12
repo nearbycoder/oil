@@ -403,6 +403,49 @@ def projection():
         yield inputs, {"line": line, "segment": segment}
 
 
+def intersections():
+    def cross(u, v):
+        return u[0]*v[1] - u[1]*v[0]
+    def diff(p, q):
+        return p[0]-q[0], p[1]-q[1]
+    def contains(a, b, x):
+        return cross(diff(b, a), diff(x, a)) == 0 and all(
+            min(p, q) <= coordinate <= max(p, q)
+            for p, q, coordinate in zip(a, b, x))
+    def hit(a, b, c, d):
+        r, s, t = diff(b, a), diff(d, c), diff(c, a)
+        determinant = cross(r, s)
+        if determinant == 0:
+            return int(contains(a,b,c) or contains(a,b,d) or contains(c,d,a) or contains(c,d,b))
+        return int(0 <= Fraction(cross(t, s), determinant) <= 1
+                   and 0 <= Fraction(cross(t, r), determinant) <= 1)
+    def triangle(a, b, c, d):
+        r, s, t = diff(b, a), diff(c, a), diff(d, a)
+        determinant = cross(r, s)
+        if not determinant:
+            return "e4"
+        first, second = Fraction(cross(t, s), determinant), Fraction(cross(r, t), determinant)
+        return int(first >= 0 and second >= 0 and first+second <= 1)
+    rng = Random(34901)
+    grid = [(0, 0), (0, 2*Z), (Z, Z), (2*Z, 0), (2*Z, 2*Z), (Z, Z+1)]
+    samples = list(product(grid, repeat=4))
+    for _ in range(256):
+        samples.append([(rng.randint(0,2*Z), rng.randint(0,2*Z)) for _ in range(4)])
+    samples.extend([((0,0), (Z,Z-1), (Z-1,Z-2), (Z-1,Z-1)),
+                    ((Z,0), (0,0), (Z+1,0), (2*Z,0)),
+                    ((Z,0), (0,0), (Z,0), (2*Z,0))])
+    for i in range(4):
+        points = list(grid[:4])
+        points[i] = (MAX_U64, 0)
+        samples.append(points)
+    for points in samples:
+        args = tuple(component for p in points for component in p)
+        yield args, {
+            "crossing": hit(*points) if valid(*args) else "e1",
+            "triangle": triangle(*points) if valid(*args) else "e1",
+        }
+
+
 if __name__ == "__main__":
     groups = {"root": roots}
     groups["lengths"] = lengths
@@ -419,5 +462,6 @@ if __name__ == "__main__":
     groups["rotation"] = rotation
     groups["inverse"] = inverse
     groups["projection"] = projection
+    groups["intersections"] = intersections
     count = sum(verify(sys.argv[1:], name, list(cases())) for name, cases in groups.items())
     print(f"{count} geometry and motion comparisons passed for {Path(sys.argv[-1]).name}")

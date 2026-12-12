@@ -247,3 +247,10 @@ the signed fraction along the infinite line from A to B.
 `fixed_segment_progress` with the same arguments clips that fraction
 to [0, 1] before checking for overflow. It is suitable for a diagonal
 slider or a bounded rail. Coincident endpoints return error 3.
+
+`fixed_segments_touch(ax, ay, bx, by, cx, cy, dx, dy)` checks the closed
+segments AB and CD. Shared endpoints, collinear overlaps and point segments
+count as contact. `fixed_triangle_hit(x, y, ax, ay, bx, by, cx, cy)` checks
+the point against the closed triangle ABC in either winding order. A
+zero-area triangle returns error 4. Both calls return `ok(1)` or `ok(0)`
+using exact orientation signs even for subpixel areas.
