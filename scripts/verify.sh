@@ -46,6 +46,7 @@ python3 -IB bootstrap/tests/array-with/verify.py
 python3 -IB bootstrap/tests/array-get/verify.py
 python3 -IB bootstrap/tests/array-local/verify.py
 python3 -IB bootstrap/tests/array-set/verify.py
+python3 -IB bootstrap/tests/array-miss-cost/verify.py
 python3 -IB bootstrap/tests/array-set-cross/verify.py
 python3 -IB bootstrap/tests/array-cross/verify.py
 bootstrap/tests/obligations/verify.sh --exact
@@ -99,6 +100,7 @@ python3 -IB bootstrap/tests/portable/verify.py
 python3 -IB bootstrap/examples/frames/verify.py
 bootstrap/examples/frame-router/verify.sh
 bootstrap/examples/framed-sensor/verify.sh
+bootstrap/examples/framed-recovery/verify.sh
 bootstrap/examples/packet-log/verify.sh
 bootstrap/examples/array-kernel/verify.sh
 bootstrap/examples/event-counts/verify.sh bootstrap/seeds

@@ -83,6 +83,7 @@ if [[ -n $destination ]]; then mkdir "$tmp/suite"; fi
 check "$host"
 if [[ $host == arm64 || -n $emulator ]]; then
     python3 -IB tests/faults/run.py "$tmp/shared-$host"
+    python3 -IB ../../tests/darwin-spans/verify.py
 fi
 if [[ -n $emulator ]]; then
     check "$other" "$emulator"

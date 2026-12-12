@@ -152,7 +152,7 @@ def examples():
     loan = "    borrow payload = body;\n"
     bad.write_text(reuse.replace(loan, "").replace("    let saved =", loan + "    let saved ="))
     paths = ["lib/snapshot/snapshot.oil", str(bad)]
-    issues = report(1, 3, 2, files=paths)
+    issues = report(1, 4, 2, files=paths)
     conflict, = [d for d in issues if d["kind"] == "conflict"]
     parts = [Path(f).read_bytes() for f in paths]
     assert conflict["file"] == 1 and spelling(conflict, parts) == b"slice_put"

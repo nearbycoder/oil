@@ -40,6 +40,7 @@ CONDITIONAL = {
     "bootstrap/targets/wasm/verify-gallery.mjs": "[[ ${CRUDE_GALLERY:-0} == 1 ]]",
     "bootstrap/tools/ogrep/regex/verify.py": "[[ -n $emulator ]]",
     "bootstrap/targets/macos/tests/faults/run.py": "[[ $host == arm64 || -n $emulator ]]",
+    "bootstrap/tests/darwin-spans/verify.py": "[[ $host == arm64 || -n $emulator ]]",
     "bootstrap/targets/macos/tests/tools/verify.py": "[[ -n $destination ]]",  # --bundle staging
     "bootstrap/lib/image/tests/interop.py": "[[ -n ${PNG_MAGICK:-} ]]",
 }
@@ -52,6 +53,8 @@ FLAGS = {
     "bootstrap/tests/typed/run.sh": "bootstrap/seeds/oil-linux-$host",
     "bootstrap/tests/obligations/verify.sh": "--exact",
     "bootstrap/tests/obligations/verify.py": "--exact",
+    "bootstrap/tests/loan-intervals/verify.sh": "--exact",
+    "bootstrap/tests/loan-intervals/verify.py": "--exact",
     "bootstrap/targets/macos/tests/tools/verify.py": "--stage",
 }
 OPT_IN = {
