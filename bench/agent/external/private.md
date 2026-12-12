@@ -119,6 +119,10 @@ environment isolation.
 
 ## Compare independent observations
 
+The [observer export](observer.md) supplies audited reply bytes, case
+inputs and pins to an independent operator. It contains private data.
+Keep the export with the study evidence.
+
 An independent operator supplies the execution harness, isolated machine,
 observation log and a separately retained SHA-256 of that log. The harness
 must use the original reply bytes and pinned compiler for one check and,
@@ -198,6 +202,9 @@ stale reviews and replay quarantine. Run
 with recomputed checksums and inconsistent events or usage.
 
 ## Compare agents across runs
+
+Read [elapsed time and token counts](costs.md) alongside task outcomes.
+A missing measurement and a measured zero have different meanings.
 
 Use [study.py](study.py) on the custodian's machine to freeze all planned
 runs together **before the first collection**. Keep the packages, evidence

@@ -10,9 +10,12 @@ memory at runtime.
 The [native seeds](../bootstrap/SHA256SUMS) added fixed arrays and
 stricter slice checks at `873b4686`, constant-index updates at `be93fe4b`,
 checked runtime reads at `51c800f5` and checked updates at `9a2de405`.
-The full Linux x64 verification suite passed on a clean archive of
-`b22417d3`. Platform-specific results
-below identify the hosts and emulators used.
+The `4dc90aff` seeds added generic option fields and direct checks for
+overlapping workspace writes. In `5b773234` a checked update of a named
+array skips copying the array on a miss. The full Linux x64 suite passed
+on a clean archive of `b4098d6d`. The updated README and agent
+examples passed their own checks afterwards. The results below identify
+native hosts and emulators separately.
 
 ## Changes for existing programs
 
@@ -35,7 +38,10 @@ below identify the hosts and emulators used.
 * With `--strict-borrows`, a [direct call](../bootstrap/tests/borrow-conflicts/)
   can now fail when two ordinary slice arguments share an origin. If the
   helper borrows one, move writes through the other outside that loan
-  or pass a distinct buffer.
+  or pass a distinct buffer. If a direct workspace write overlaps a
+  [known byte range](../bootstrap/tests/strict-spans/), shorten the loan
+  or snapshot the bytes before the write. A second descriptor over the
+  same range no longer avoids the check when both spans are known.
 * As of `df7a2bd4`, Linux checks `--must-use` through calls that can end the
   process. Match a pending result **before** calling an assertion or helper
   that can exit. [The wire test](../bootstrap/lib/wire/tests/bounds.oil)
@@ -92,8 +98,13 @@ This compares test identities and cannot detect a weakened assertion.
   Changing an array length in a signature forces a full check. With `9a2de405`
   each Linux host matched 1,120 consecutive requests and 1,378 edits
   with and without statistics, including changes to all operands of
-  `array_get` and `array_set`, retries and same-name helpers. Typed
-  result signatures still cause a full check.
+  `array_get` and `array_set`, retries and same-name helpers.
+  With `e6709839`, unchanged `result<[u64; N], u64>` signatures for
+  lengths 1–7 also qualify for reuse. The current Linux x64 and QEMU
+  ARM64 checkers matched 1,120 consecutive comparisons and 4,043 edits
+  per host in both modes. [olsp](../bootstrap/tools/olsp/) also replays
+  31 generic option snapshots. Generic record declarations still cause
+  full checks.
   Use `offset` and `limit` on session queries to page through large graphs.
 * The [locked-project study](../bench/agent/incremental/) matched 1,147
   paired outcomes. Both focused runs missed a failure outside the selected
@@ -131,6 +142,10 @@ This compares test identities and cannot detect a weakened assertion.
   0.325 ms on the first valid request by paired median across 768 pairs.
   Four of eight individual intervals excluded zero. Clean builds still
   led by 3.80–4.96 ms per case on this shared Linux x64 host.
+  A [single copy of the compiler and candidate helpers](../bench/agent/project-edits-driver/)
+  at `856a35d9` saved another 0.420 ms on first valid requests by paired
+  median (95% interval 0.277–0.569 ms, 469 wins in 768 pairs). Clean
+  builds still led by 3.92–5.40 ms per case on that host.
   At `5282f1ba`, comparing a baseline reuses the freshly parsed test
   declarations. The counter project now makes two suite calls instead
   of three on a guarded success. A missing test stops the run before
@@ -197,7 +212,12 @@ This compares test identities and cannot detect a weakened assertion.
   custodian commit to prompts, hidden cases, tools and budgets before
   collection. A [data-only scorer](../bench/agent/external/private.md#compare-independent-observations)
   compares observed CLI outcomes and treats missing responses as failures.
-  Only synthetic data has been scored. Independent tasks, external model
+  The collector includes startup in the deadline and pins the imported
+  trial helper. An [observer export](../bench/agent/external/observer.md)
+  carries exact answer and case bytes for independent execution.
+  [Cost reports](../bench/agent/external/costs.md) distinguish missing
+  measurements from zero tokens or zero elapsed time. The 59 offline
+  tests cover this process. Only synthetic data has been scored. Independent tasks, external model
   submissions and trusted execution logs are still needed.
 
 **Next acceptance test.** Make the first cached build after a transitive
@@ -234,7 +254,14 @@ and bytes. With `90b6e9ec` the native compiler can also store each in
 a [record field](../bootstrap/tests/record-options/). The field counts as
 two words of eight. Constructors and updates can infer the type of `none`.
 All 79 mixed-width layouts passed on Linux x64 and emulated ARM64.
-The field needs a concrete payload type even inside a generic record.
+Linux and Apple silicon now accept `record Box<T>(item:option<T>);`
+when `T` resolves to `u64`, `bool` or `bytes`. Each Linux host matched
+[81 substitutions](../bootstrap/tests/generic-options/) to the concrete
+layouts byte for byte and rejected 41 invalid cases. The four-station
+[reading cache](../bootstrap/examples/reading-cache/) checked 2,096
+batches and ten usage errors on each target. A generic function still
+cannot take `option<T>` or an unconstrained `Box<T>` of this form.
+Nested options and generic record payloads in results remain open.
 The [reference checker](language-gaps.md#two-compilers-different-contracts),
 the Windows generator and both Wasm modes also accept concrete fields.
 The reference accepts a record of nine scalar fields. The Linux compiler
@@ -374,13 +401,12 @@ loan summaries before ordering the generated model driver. The
 [workspace checks](../bootstrap/tests/layout/) compare the bounds and
 lifetimes of callback and loan tables that share storage.
 
-The [view examples](../bootstrap/tests/loan-views/) cover 15 strict-only
+The [view examples](../bootstrap/tests/loan-views/) cover 19 strict-only
 rejections, two errors in both modes and two runnable programs. In
 [one ordinary build](../bootstrap/tests/loan-views/fail/aliased_params.oil),
 a borrowed view reads 55 then 60. Strict checking rejects the call.
-Disjoint subslices of one origin can still conflict. Independent
-descriptors can overlap, and raw workspace writes can bypass a loan.
-Neither mode proves safety across arena resets.
+Disjoint subslices of one origin can still conflict. Neither mode proves
+safety across arena resets.
 
 The [ownership probes](../bootstrap/tests/ownership-probes/) at
 `9a2de405` show where strict checks stop. Each Linux host rejected
@@ -404,6 +430,22 @@ also checks transfers into cells and captured output. On the separate
 46 mutation probes, it flagged 26 conflicts, reported four unknowns
 and missed 16 writes across function boundaries. None of the 37 stable
 controls raised a conflict. Four still required review.
+
+With the `5b773234` compilers, [strict checks](../bootstrap/tests/strict-spans/)
+rejected all **2,588** overlapping writes and accepted all **4,182**
+controls in the interval suite on Linux x64 and QEMU ARM64. The direct
+writer suite covered 25 operations, 112 controls, 64 strict rejections
+and 64 live loans. The check depends on knowing both byte ranges.
+
+In the broader ownership suite the compiler caught 24 of the 46
+previously accepted mutations. **22 still changed live bytes** across
+helpers, aggregate payloads, unknown offsets or captured writes. The
+four alias rejections and 37 stable controls held. After adding helper
+analysis in `ed94b6f0`, oloan classified the original 46 mutations as
+39 conflicts and seven unknowns. Of the stable controls it classified
+30 as clear and seven as unknown. Use `--deny-unknown` to require review
+of uncertain cases. A successful compiler check alone cannot guarantee
+that a borrowed view stays unchanged.
 
 [oproject](../bootstrap/tools/oproject/) carries both choices through
 its caches. In the [result-use matrix](../bootstrap/tests/obligations/),
@@ -479,10 +521,18 @@ retired 4,356 handles and callers ended 56 loans early. In 96 traces,
 the readers late and completed cleanup. The tests use simulated ticks.
 They cannot establish eventual cleanup if a reader never releases its loan.
 
+The [live deadline suite](../bootstrap/tests/live-deadlines/) repeats
+eight traces on each Linux target using the host monotonic clock and a
+fixed-tick control. Each run saw 16 outcomes across success, failure,
+timeout and cancellation, 12 joins and 28 visible handle retirements.
+Four owners stayed blocked until readers released them. All four
+allocations could then be reused. Public observations cannot count
+redundant internal cleanup calls that leave no trace.
+
 **Next acceptance test.** Reject dropped results, escaping references,
 write conflicts and use after reset in the compiler, including through
-calls. Check cancellation and exactly-once release with real deadlines,
-including a reader that never releases a loan.
+calls. Check the internal release count at real deadlines. Require a
+bounded response when a reader never releases a loan.
 
 ## 4. Compiler and runtime performance
 
@@ -505,6 +555,27 @@ and 3.23% less time than lowered Oil, and 5.81% and 6.06% less than
 the previous native implementation in separate pairs. All six traces
 improved against both controls in both runs. Timings cover these
 specific programs on Linux x64. Computed receivers still use the stack.
+
+The [first checked-update study](../bench/agent/array-updates/) found
+four of eight native traces slower than the `oarray` versions in both
+runs. At `7edde802`, `array_set` evaluates the index and replacement
+before copying a named array, and skips the copy on a miss. The
+[repeat study](../bench/agent/array-updates-next/) used the compiler
+bytes in `5b773234`. In 64 paired runs and 32 fresh pairs, all eight
+runtime medians fell against the previous implementation. Seven
+improvements held in both runs with simultaneous 95% intervals.
+The mixed roster took 13.75% and 13.64% less time. Spread, hot and
+mixed pulses still took 2.57–10.10% longer than lowered Oil. Build
+intervals against the old compiler included zero. Each form passed
+eight traces and 619 additional probes per target. Only Linux x64
+was timed, on shared hardware.
+
+[Exact loan checks](../bench/agent/checker-spans/) also cost compile
+time. Comparing `bdf6d0c0` with `9b8bc89a` on shared Linux x64, checking
+4,800 direct writes took roughly 5% longer without a live loan, 23%
+longer with one and 30% longer with 60. Steady builds of real programs took
+0.84–3.47% longer. This revision range includes generic option changes.
+The study measured earlier compiler revisions under variable load.
 
 The [paired build study](../bench/updates/) compared 07b14d6 with cfef96e
 on one shared Linux x64 host. Median application build times fell 28–34%.
@@ -738,6 +809,11 @@ Repeat the full general-command matrix on physical ARM64.
 
 ## 5. Tools, libraries and platforms
 
+The [agent profile](../bootstrap/agent/profile/) command `profile language`
+describes driver arguments, checked constants, fixed arrays and result
+limits. The builtin list and lookup commands retain their existing
+format. Use the selected compiler to check individual programs.
+
 The [frame library](../bootstrap/lib/frames/) reads big-endian length
 prefixes through a borrowed slice and returns the next offset. Separate
 writers handle disjoint buffers and in-place movement. Tests include
@@ -745,7 +821,10 @@ all 260 incomplete prefixes and 1,183 overlapping layouts.
 The incremental reader distinguishes a partial frame, a complete frame
 and a truncated stream at EOF. [Packet log](../bootstrap/examples/packet-log/)
 combines signed decoding and arrays of records to apply a whole batch
-of clock corrections or preserve the previous state.
+of clock corrections or preserve the previous state. The
+[controller filter](../bootstrap/examples/framed-recovery/) handles a
+failed sample without committing the rest of its message, then accepts
+a retry on the same stream.
 
 [Linux address maps](../bootstrap/tools/oaddr/) translate a program counter
 to its source. Use `--break PATH LINE[:COLUMN]` for the reverse lookup.
@@ -843,6 +922,17 @@ Windows x64 on hardware and under Wine ran 25 and rejected 119.
 Each Wasm mode ran 26 and rejected 119. The additional Wasm case passes
 two eight-word records and a boolean. Native backends reject a 17-word call.
 
+With the `5b773234` seeds, a physical Apple silicon Mac rebuilt the
+native compiler twice, reproduced both Linux seeds and compared five
+native tools with 35 Linux results. The [Darwin span probes](../bootstrap/tests/darwin-spans/)
+ran 12 programs and rejected 11 on the Mac, including a write whose
+decoded string writes a newline to the borrowed cell. The [address reader](../bootstrap/tools/oaddr/)
+checks stack and instruction positions for direct and computed updates
+on Linux and through the Darwin adapter. The Windows x64 hardware run
+again passed 255 cases, including 203 array rejections checked by stage
+three. It also ran 25 portable programs, rejected 119 and matched all
+57 portable JSON cases.
+
 At `9a2de405` the Intel Mac compiler rebuilt twice and passed 229 runs
 using a Linux syscall adapter. The [locked project suite](../bootstrap/targets/macos/tests/projects/)
 at `f62e9904` checked 19 tests across five applications and matched the
@@ -857,7 +947,7 @@ verification dependencies for parts of the matrix.
 
 ## 6. Crude compatibility
 
-With Oil at `a8c0cde1` and Crude at `77ce9aab`, the [Wasm replay
+With Oil at `99d1a67f` and Crude at `77ce9aab`, the [Wasm replay
 test](../bootstrap/targets/wasm/verify-gallery.mjs) compared the trees and
 104,393,728 pixels of 80 demos and 200 walkthroughs for both the original
 and edited builds. The [event test](../bootstrap/tests/gallery/) checked
@@ -878,5 +968,6 @@ Set the emulator and Wine variables documented by each target when
 available. For the optional gallery checks, set `CRUDE_ROOT` to a trusted
 local checkout containing the matching lock, and `CRUDE_GALLERY=1`.
 Native Mac verification uses [verify-ssh.sh](../bootstrap/targets/macos/verify-ssh.sh)
-with a host you control. No native Mac or Windows pass is implied by a
-default Linux run.
+with a host you control. For Windows x64, follow the
+[native verification instructions](../bootstrap/targets/windows/README.md#native-windows-verification-over-ssh).
+The default Linux run does not exercise either physical host.
