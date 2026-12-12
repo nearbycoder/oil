@@ -34,7 +34,7 @@ def verify(compiler, program, emulator, other, *project):
     core = [["oil.oil"], project, ["effects.oil"], ["divisors.oil"], ["smoke.oil"], ["bounds.oil"],
             ["result-fold.oil"], ["while.oil"], ["snapshots.oil"], ["models/fixed.oil", "models/counter.oil"],
             ["tests/try/bindings.oil"], ["tests/services/plan.oil"], ["tests/ranges/timing.oil"],
-            ["tools/olint/examples/readings.oil"], ["../examples/variants.oil"]]
+            ["tests/narrow/widths.oil"], ["tools/olint/examples/readings.oil"], ["../examples/variants.oil"]]
     for files in core:
         subprocess.run([compiler, "check", *files], check=True, timeout=15)
         report = compare(files, b"")

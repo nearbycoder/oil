@@ -62,7 +62,7 @@ fn zero(i: u64) -> bool needs { native } {
 fn inspect_fields(d: u64) -> unit needs { native } {
     for p in range(get(d, 4)) {
         let t = wrap_add(parameter_token(d, p), 2);
-        if !is_name(t, "bool") && !is_name(t, "u64") { note(t, 4194304) }
+        if !is_name(t, "bool") && !unsigned_type_at(t) { note(t, 4194304) }
     }
 }
 

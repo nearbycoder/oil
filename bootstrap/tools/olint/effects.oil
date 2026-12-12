@@ -22,20 +22,26 @@ fn use_effects(i: u64, caps: u64) -> unit needs { native } {
 }
 
 fn service_type(i: u64) -> u64 needs { native } {
-    if is_name(i, "u64") { 1 } else {
+    if unsigned_type_at(i) {
+        // Widths constrain the same scalar. Direct result payloads have
+        // no range slot, so a malformed result<u8, E> stays unknown.
+        if is_name(i, "u64") || !payload_annotation(i) { 1 } else { 0 }
+    } else {
         if is_name(i, "bool") { 2 } else { if is_name(i, "bytes") { 3 } else { 0 } }
     }
 }
 
-// A callback can receive any value of its declared type. An explicit
-// full-width u64 range is equivalent to a bare u64.
+// A callback must accept every value of the underlying type. Even a
+// bare u8, u16 or u32 restricts the input. Recovery can take a nominal
+// error or slice as its first parameter, never as a service.
 fn handler_parameter(d: u64, index: u64) -> u64 needs { native } {
     let t = wrap_add(parameter_token(d, index), 2);
-    if after_type(t) == after(t) ||
-        (integer(wrap_add(t, 2)) && cell(60) == 0 &&
-         integer(wrap_add(t, 6)) && cell(60) == 18446744073709551615) {
-        service_type(t)
-    } else { 0 }
+    let kind = if index == 0 { binding_type(t) } else { service_type(t) };
+    if kind != 1 { kind } else {
+        if is_name(t, "u64") && (after_type(t) == after(t) ||
+            (integer(wrap_add(t, 2)) && cell(60) == 0 &&
+             integer(wrap_add(t, 6)) && cell(60) == 18446744073709551615)) { 1 } else { 0 }
+    }
 }
 
 // Pack service types in bits 0..3, accepted call roles in bits 4..5 and
@@ -46,8 +52,7 @@ fn handler_signature(d: u64) -> u64 needs { native } {
         let pair = declared_result(t);
         let error = payload_type(pair, false);
         let key = parameter_token(d, 0);
-        let name = wrap_add(key, 2);
-        let input = if after_type(name) == after(name) { binding_type(name) } else { handler_parameter(d, 0) };
+        let input = handler_parameter(d, 0);
         let a = handler_parameter(d, 1);
         let b = if get(d, 4) == 3 { handler_parameter(d, 2) } else { 0 };
         if payload_type(pair, true) != 1 || error == 0 || borrowed_parameter(key) ||

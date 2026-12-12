@@ -123,7 +123,7 @@ default status. The default checks favor local evidence.
 | `mixed-record-arguments` | A positional field appears alongside a labeled field or an update base |
 | `record-update` | A base is empty, precedes another argument or appears in an ordinary call, or an override lacks a distinct, known field label or a value |
 | `record-update-base` | The inferred base type differs from the record being updated |
-| `record-field-type` | A field declaration uses a type other than `u64`, a `u64` range or `bool` |
+| `record-field-type` | A field declaration uses a type other than `bool`, `u8`, `u16`, `u32`, `u64` or a range of one of those unsigned types |
 | `unknown-variant` | A resolved enum has no variant with this name |
 | `unqualified-variant` | A bare call uses the name of an enum |
 | `variant-arity` | A variant constructor has zero or multiple payload arguments |
@@ -238,6 +238,14 @@ checking. The linter accepts partial bundles. Pass the entire project for
 cross-file result types, private references and effects. Unknown calls
 suppress capability overdeclaration checks.
 
+[Checked widths](../../tests/narrow/) such as `u8`, `u16`, `u32` and
+refinements such as `u8[1..=127]` constrain a `u64` value. The linter
+reports the underlying `u64` type in service and variant mismatches.
+For example, passing a `u8` field to a variant expecting `bool` reports
+`expected` as `bool` and `actual` as `u64`. Use `oil check` to verify
+the bounds. A record with narrow fields can serve as a result or enum
+payload. A direct unsigned payload requires plain `u64`.
+
 Include record declarations with their users to check constructor arity
 and resolve field types. For example, this command reports two arguments
 where three are required.
@@ -320,8 +328,9 @@ plan deficit and the enclosing function's unused-effect check.
 A handler takes a `u64` input and one or two services. Each service can
 be `u64`, `bool` or `bytes`. Recovery instead takes the exact error type
 as its first input. All handlers must accept each parameter's full range
-and return the same [`result<u64, E>`](../../tests/typed-effects/). The service
-check recognizes literals,
+and return the same [`result<u64, E>`](../../tests/typed-effects/). A
+handler parameter declared as `u8`, `u16` or `u32` triggers `invalid-handler`
+even without an explicit range. The service check recognizes literals,
 parameters, annotated locals, simple aliases, resolved field accesses
 and calls to declared functions. When the counts agree, it reports the
 first proven type mismatch in argument order. An unresolved expression

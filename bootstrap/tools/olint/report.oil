@@ -286,7 +286,7 @@ fn rules(i: u64, flags: u64) -> unit needs { native, stdout, args } {
         finding(i, update_base_type(), "record-update-base", "Record update base type mismatch. Use a value of the same record type.")
     };
     if (flags & 4194304) != 0 {
-        finding(i, 4194304, "record-field-type", "A record field must be bool, u64 or a bounded u64.")
+        finding(i, 4194304, "record-field-type", "Use bool, u8, u16, u32 or u64 for a record field. Unsigned fields may have a range.")
     };
     if (flags & 8388608) != 0 {
         finding(i, 8388608, "unknown-variant", "The enum has no variant with this name.")

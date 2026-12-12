@@ -622,6 +622,43 @@ def ranged_parameters():
     check(b"fn f()->unit{let n:u64[1..=2]=1;}", [("unused-binding", b"n")], ("--strict",))
 
 
+def narrow_unsigned():
+    # Values have the same scalar type through parameters, refined locals,
+    # projections, aliases, function returns and generic specialization.
+    source = (b"record Packet(kind:u8,count:u16[1..=127],length:u32);"
+              b"enum Tag{Number(u64),Flag(bool)}"
+              b"fn id<T>(x:T)->T{x}"
+              b"fn read(p:Packet)->u8{p.kind}"
+              b"fn h(n:u64,s:u64)->result{ok(n)}"
+              b"fn test(p:Packet,n:u32[1..=127])->result{"
+              b"let k:u8=read(p);let count:u16[1..=127]=p.count;let alias=n;"
+              b"let _a=Tag.Number(k);let _b=Tag.Number(count);let _c=Tag.Number(p.length);"
+              b"let _d=Tag.Number(alias);run(defer(h,0),id(read(p)))}")
+    main = b"fn main()->unit{}"
+    compiler_check(source + main)
+    check(source, [], ("--strict",))
+    compiler_check(source.replace(b"Tag.Number", b"Tag.Flag") + main, "variant payload type mismatch")
+    compiler_check(source.replace(b"s:u64", b"s:bool") + main, "wrong service type")
+    bad = source.replace(b"Tag.Number", b"Tag.Flag").replace(b"s:u64", b"s:bool")
+    rows = check(bad, [("variant-payload", b"Flag")] * 4 + [("service-mismatch", b"run")],
+                 ("--context", "--strict"))["diagnostics"]
+    assert all((row["expected"], row["actual"]) == ("bool", "u64") for row in rows)
+
+    # A width constrains a handler parameter even without brackets. The
+    # first input and either service must accept the entire scalar range.
+    for args in (b"n:u8,s:bool", b"n:u64,s:u16", b"n:u64,s:bool,t:u32", b"n:u64,s:u8[1..=127]"):
+        src = b"fn h(" + args + b")->result{ok(0)}fn main()->unit{let _p=defer(h,0);}"
+        compiler_check(src, "handler requires unrestricted parameters")
+        check(src, [("invalid-handler", b"h")])
+    for result in (b"result<u8,u64>", b"result<u64,u16>"):
+        src = b"fn h(n:u64,s:bool)->" + result + b"{ok(0)}fn main()->unit{let _p=defer(h,0);}"
+        compiler_check(src, "invalid result payload type")
+        check(src, [("invalid-handler", b"h")])
+    check(b"record Bad(valid:u8[1..=127],unsupported:u24);", [("record-field-type", b"u24")])
+    check(b"fn f(n:u8)->result{let x=try n;ok(x)}", [("invalid-try", b"try")])
+    check(b"fn f()->unit{let x:u32[0..=10]=1;}", [("unused-binding", b"x")], ("--strict",))
+
+
 def records():
     # The reference compiler can also check snippets with no native main.
     def reference(source, error=None):
@@ -1275,6 +1312,7 @@ if __name__ == "__main__":
     propagation()
     forward_calls()
     ranged_parameters()
+    narrow_unsigned()
     records()
     record_updates()
     enums()
