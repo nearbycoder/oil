@@ -127,6 +127,7 @@ bootstrap/examples/checked-config/verify.sh
 bootstrap/examples/telemetry/verify.sh
 bootstrap/examples/workers/verify.sh
 bootstrap/examples/cancel-group/verify.sh
+bootstrap/tests/task-retirement/verify.sh
 bootstrap/examples/compact-issue/verify.sh
 bootstrap/examples/pcm/verify.sh
 bootstrap/examples/loadout/verify.sh
