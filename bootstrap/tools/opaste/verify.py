@@ -28,6 +28,10 @@ for args in ([], ["-"], ["-", "-"], ["--", "-", "-", "-"]):
         compare(args, data)
 for length in (65535, 65536, 65537, 220000):
     compare(["-", "-"], b"x" * length + b"\n\nend")
+for data in (b"", b"\n", b"one", b"a\nb\n\n", b"\n\n\n", b"\0\r\n\xff\nlast",
+             b"long\n" * 40_000):
+    compare(["-s"], data)
+    compare(["--serial", "-", "-"], data)
 compare(["-X"])
 
 with TemporaryDirectory() as tmp:
@@ -40,8 +44,11 @@ with TemporaryDirectory() as tmp:
                  ["-", "left", "right", "-", "left"], ["--", "-dash", "left"],
                  ["left", "missing", "-"]):
         compare(args, b"a\nb\nc\n", root)
+        compare(["-s", *args], b"a\nb\nc\n", root)
+    compare(["left", "--serial", "missing", "right", "-", "-", "missing"], b"stdin", root)
     (root / "full").write_bytes(b"x" * 4_000_000)
     compare(["full", "empty"], cwd=root)
+    compare(["-s", "full", "left"], cwd=root)
     limit = subprocess.run([*command, "full", "left"], cwd=root, capture_output=True, timeout=10)
     assert limit.returncode == 1 and limit.stdout == b"" and b"4000000" in limit.stderr
 print(f"opaste passed {checks} GNU comparisons for {command[-1]}")
