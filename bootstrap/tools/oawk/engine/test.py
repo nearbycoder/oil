@@ -99,6 +99,19 @@ def flow():
     yield ['{if ($1=="stop") next; s+=$2} END{print s,NR}'], data
 
 
+def sorting(rng):
+    data = rows(f"key{i} {rng.choice(['x', '07', '99', '-12', '1.00', 'word'])}" for i in range(243))
+    for by in ["ind_num", "ind_str", "val_num", "val_str", "val_type"]:
+        for direction in ["asc", "desc"]:
+            order = f"@{by}_{direction}"
+            yield ['{a[$1]=$2} END{PROCINFO["sorted_in"]="' + order + '";'
+                   'for(k in a){print k,a[k];delete a[k]}print length(a)}'], data
+            yield ['{a[$1]=$2} END{n=asorti(a,b,"' + order + '");'
+                   'asort(a,a,"' + order + '");for(i=1;i<=n;i++)print b[i],a[i]}'], data
+    yield ['BEGIN{a["b"]=7;a["a"]=2;print asorti(a,b,""),b[1],b[2]}'], b""
+    yield ['BEGIN{a[10]=7;a[2]=3;a[1]=9;for(i in a) print i,a[i]}'], b""
+
+
 def patterns(rng):
     data = rows("".join(t) for n in range(5) for t in itertools.product("ab1", repeat=n))
     for pattern in ["a*", "^", "a+", "a?b*", "([ab]+)([0-9]?)", "[[:digit:]]+",
@@ -151,7 +164,7 @@ def check(command):
     rng = random.Random(6533)
     env = dict(os.environ, LC_ALL="C")
     count = 0
-    for args, data in itertools.chain(expressions(rng), edited_fields(), types(), numbers(rng), flow(), patterns(rng), formatting(rng)):
+    for args, data in itertools.chain(expressions(rng), edited_fields(), types(), numbers(rng), flow(), patterns(rng), formatting(rng), sorting(rng)):
         expected = subprocess.run(["gawk", *args], input=data, capture_output=True, timeout=15, env=env)
         actual = subprocess.run([*command, *args], input=data, capture_output=True, timeout=20,
                                 env=dict(env, PATH=""))

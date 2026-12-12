@@ -1083,16 +1083,18 @@ fn ae_arg(args: u64, i: u64) -> u64 needs { native } {
     if node == 0 { 0 } else { cell(node) }
 }
 fn ae_call_mode(t: u64, i: u64) -> u64 needs { native } {
-    if ae_is(t,"length") || ae_is(t,"typeof") || ae_is(t,"isarray") {
-        if ae_is(t,"length") { 3 } else { 5 }
-    } else {
-        if ae_is(t,"split") {
-            if i == 1 || i == 3 { 1 } else { if i == 2 { 2 } else { 0 } }
+    if (ae_is(t,"asort") || ae_is(t,"asorti")) && i < 2 { 1 } else {
+        if ae_is(t,"length") || ae_is(t,"typeof") || ae_is(t,"isarray") {
+            if ae_is(t,"length") { 3 } else { 5 }
         } else {
-            if ae_is(t,"match") { if i == 1 { 2 } else { if i == 2 { 1 } else { 0 } } } else {
-                if ae_is(t,"sub") || ae_is(t,"gsub") || ae_is(t,"gensub") {
-                    if i == 0 { 2 } else { if i == 2 && !ae_is(t,"gensub") { 1 } else { 0 } }
-                } else { 0 }
+            if ae_is(t,"split") {
+                if i == 1 || i == 3 { 1 } else { if i == 2 { 2 } else { 0 } }
+            } else {
+                if ae_is(t,"match") { if i == 1 { 2 } else { if i == 2 { 1 } else { 0 } } } else {
+                    if ae_is(t,"sub") || ae_is(t,"gsub") || ae_is(t,"gensub") {
+                        if i == 0 { 2 } else { if i == 2 && !ae_is(t,"gensub") { 1 } else { 0 } }
+                    } else { 0 }
+                }
             }
         }
     }
@@ -1619,6 +1621,156 @@ fn ae_sub_fn(t: u64, args: u64, count: u64) -> u64 needs { native, stdout } {
     }
 }
 
+// A sort materializes one tuple per scalar key, then merges runs of
+// tuple pointers. Comparisons neither allocate nor reparse numeric keys.
+fn ae_sort_mode(order: u64) -> u64 needs { native, stdout } {
+    let p = ae_ptr(order);
+    let n = ae_len(order);
+    if n == 0 || ae_same(p,n,"@unsorted") { 0 } else {
+        let desc = n >= 5 && ae_same(wrap_add(p,wrap_sub(n,5)),5,"_desc");
+        let suffix = if desc { 5 } else { 4 };
+        if n < suffix || (!desc && !ae_same(wrap_add(p,wrap_sub(n,4)),4,"_asc")) {
+            ae_bad("oawk unknown sorting order at record")
+        };
+        let width = wrap_sub(n,suffix);
+        ae_set(2300350,0);
+        if ae_same(p,width,"@ind_str") { ae_set(2300350,1) };
+        if ae_same(p,width,"@ind_num") { ae_set(2300350,2) };
+        if ae_same(p,width,"@val_str") { ae_set(2300350,3) };
+        if ae_same(p,width,"@val_num") { ae_set(2300350,4) };
+        if ae_same(p,width,"@val_type") { ae_set(2300350,5) };
+        if cell(2300350) == 0 { ae_bad("oawk unknown sorting order at record") };
+        if desc { cell(2300350) | 8 } else { cell(2300350) }
+    }
+}
+fn ae_sort_key(entry: u64) -> u64 needs { native } {
+    ae_string(ae_at(entry,7),ae_at(entry,8))
+}
+fn ae_index_key(entry: u64) -> u64 needs { native } {
+    let n = ae_at(entry,8);
+    let p = ae_at(entry,7);
+    if n == 0 || n > 10 || (n > 1 && cell(p) == 48) { 4294967295 } else {
+        fold i in range(n) with x = 0 {
+            let c = ae_at(p,i);
+            let next = wrap_add(wrap_mul(x,10),wrap_sub(c,48));
+            if !ae_digit(c) || next > 2147483647 { 4294967295 } else { next }
+        }
+    }
+}
+fn ae_tuple(entry: u64, mode: u64, indexed: bool) -> u64 needs { native } {
+    let row = ae_temp(6);
+    let kind = mode & 7;
+    let value = if kind <= 2 { ae_sort_key(entry) } else { entry };
+    let text = ae_text(value);
+    let string = kind == 5 && !ae_numeric(entry);
+    let number = if kind == 2 || kind == 4 || (kind == 5 && !string) { ae_number(value) } else { 0 };
+    let index = if indexed && (kind == 0 || kind >= 3) { ae_index_key(entry) } else { 0 };
+    ae_set(row,entry);
+    ae_put(row,1,if string { 1 } else { 0 });
+    ae_put(row,2,number);
+    let numeric = kind == 0 || (kind == 5 && !string);
+    ae_put(row,3,if numeric { 0 } else { ae_ptr(text) });
+    ae_put(row,4,if numeric { 0 } else { ae_len(text) });
+    ae_put(row,5,index);
+    row
+}
+fn ae_before(a: u64, b: u64, desc: bool) -> bool needs { native } {
+    let number = if ae_at(a,1) != ae_at(b,1) {
+        if ae_at(a,1) < ae_at(b,1) { 0 } else { 2 }
+    } else { an_cmp(ae_at(a,2),ae_at(b,2)) };
+    let value = if number == 1 {
+        ae_compare(ae_at(a,3),ae_at(a,4),ae_at(b,3),ae_at(b,4))
+    } else { number };
+    if value != 1 { (value == 0) != desc } else {
+        let left = ae_at(a,5);
+        let right = ae_at(b,5);
+        if left != right {
+            // Equal values on integer keys retain ascending index order.
+            if left == 4294967295 || right == 4294967295 { (left < right) != desc } else { left < right }
+        } else {
+            let x = cell(a);
+            let y = cell(b);
+            let index = ae_compare(ae_at(x,7),ae_at(x,8),ae_at(y,7),ae_at(y,8));
+            (index == 0) != desc
+        }
+    }
+}
+fn ae_sorted(map: u64, mode: u64) -> u64 needs { native } {
+    let n = ae_len(map);
+    let from = ae_temp(n);
+    let scratch = ae_temp(n);
+    ae_set(2300351,ae_ptr(map));
+    for i in range(n) {
+        let entry = cell(2300351);
+        ae_put(from,i,entry);
+        ae_set(2300351,ae_at(entry,10))
+    };
+    let indexed = n > 0 && ae_index_key(ae_at(from,wrap_sub(n,1))) != 4294967295;
+    ae_set(2300352,if mode == 0 && !indexed { 0 } else { 1 });
+    if cell(2300352) == 1 {
+        for i in range(n) {
+            let entry = ae_at(from,i);
+            let tuple = ae_tuple(entry,mode,indexed);
+            if mode == 0 && ae_at(tuple,5) == 4294967295 { ae_set(2300352,0) };
+            ae_put(scratch,i,tuple)
+        }
+    };
+    if cell(2300352) == 1 {
+        let out = ae_temp(n);
+        ae_set(2300353,1);
+        while cell(2300353) < n {
+            let step = cell(2300353);
+            ae_set(2300354,0);
+            while cell(2300354) < n {
+                let first = cell(2300354);
+                let mid = wrap_add(first,step);
+                let last = wrap_add(mid,step);
+                let left_end = if mid < n { mid } else { n };
+                let end = if last < n { last } else { n };
+                ae_set(2300355,first); ae_set(2300356,left_end);
+                for i in range(wrap_sub(end,first)) {
+                    let left = cell(2300355);
+                    let right = cell(2300356);
+                    let take_left = right == end || (left < left_end && ae_before(ae_at(scratch,left),ae_at(scratch,right),mode >= 8));
+                    let cursor = if take_left { 2300355 } else { 2300356 };
+                    ae_put(out,wrap_add(first,i),ae_at(scratch,cell(cursor)));
+                    ae_inc(cursor)
+                };
+                ae_set(2300354,end)
+            };
+            ae_copy(scratch,out,n);
+            ae_set(2300353,wrap_mul(step,2))
+        };
+        for i in range(n) { ae_put(from,i,cell(ae_at(scratch,i))) }
+    };
+    // The caller only needs the ordered entry pointers.
+    ae_set(2300012,wrap_add(from,n));
+    from
+}
+fn ae_sort_fn(t: u64, args: u64, count: u64) -> u64 needs { native, stdout } {
+    if count < 1 || count > 3 { ae_bad("oawk invalid sort arguments at record") };
+    let source = ae_map(ae_arg(args,0));
+    let dest = if count > 1 { ae_map(ae_arg(args,1)) } else { source };
+    let indices = ae_is(t,"asorti");
+    let explicit = if count == 3 { ae_text(ae_arg(args,2)) } else { ae_string(0,0) };
+    let mode = if ae_len(explicit) > 0 { ae_sort_mode(explicit) } else { if indices { 1 } else { 5 } };
+    let n = ae_len(source);
+    let list = ae_sorted(source,mode);
+    for i in range(n) {
+        let item = ae_at(list,i);
+        let v = if indices { ae_sort_key(item) } else { item };
+        ae_put(list,i,if source == dest { ae_clone(v) } else { v })
+    };
+    ae_clear(dest);
+    for i in range(n) {
+        let mark = cell(2300012);
+        let key = ae_count(wrap_add(i,1));
+        ae_store(ae_key(dest,key,true),ae_at(list,i));
+        ae_set(2300012,mark)
+    };
+    ae_count(n)
+}
+
 fn ae_call(t: u64, args: u64, count: u64) -> u64 needs { native, stdout } {
     let first = ae_arg(args,0);
     if ae_is(t,"length") && count <= 1 {
@@ -1628,7 +1780,9 @@ fn ae_call(t: u64, args: u64, count: u64) -> u64 needs { native, stdout } {
         if ae_is(t,"match") { ae_match_fn(args,count) } else {
             if ae_is(t,"split") { ae_split_fn(args,count) } else {
                 if ae_is(t,"sub") || ae_is(t,"gsub") || ae_is(t,"gensub") { ae_sub_fn(t,args,count) } else {
-                    if ae_is(t,"sprintf") { ae_format(args) } else { ae_scalar_fn(t,args,count) }
+                    if ae_is(t,"asort") || ae_is(t,"asorti") { ae_sort_fn(t,args,count) } else {
+                        if ae_is(t,"sprintf") { ae_format(args) } else { ae_scalar_fn(t,args,count) }
+                    }
                 }
             }
         }
@@ -1660,7 +1814,7 @@ fn ae_list_value(frame: u64, expr: u64, mode: u64, state: u64) -> unit needs { n
     if item != 0 {
         ae_put(frame,5,ae_at(item,4));
         let pass = if array { 0 } else { ae_call_mode(token,ae_at(frame,6)) };
-        if pass == 1 && (ae_is(token,"split") || ae_is(token,"match")) && cell(item) != 256 {
+        if pass == 1 && !ae_is(token,"sub") && !ae_is(token,"gsub") && cell(item) != 256 {
             ae_bad("oawk expected array name at record")
         };
         ae_push(item,pass)
@@ -1809,16 +1963,18 @@ fn ae_forin(frame: u64, node: u64) -> unit needs { native, stdout } {
     let owner = ae_map(ae_location(ae_at(expr,2)));
     if ae_at(frame,1) == 0 {
         ae_put(frame,1,1);
+        let prop = ae_word_value("sorted_in");
+        let order = ae_key(ae_builtin(13),prop,false);
+        let mode = if order != 0 && ae_len(owner) > 0 { ae_sort_mode(ae_text(order)) } else { 0 };
+        let entries = ae_sorted(owner,mode);
         ae_put(frame,2,cell(2300012));
         ae_put(frame,4,cell(2300067));
-        ae_set(2300066,ae_ptr(owner));
-        while cell(2300066) != 0 {
-            let entry = cell(2300066);
+        for i in range(ae_len(owner)) {
+            let entry = ae_at(entries,i);
             let n = ae_at(entry,8);
             let copy = ae_temp(wrap_add(n,1));
             ae_set(copy,n);
-            ae_copy(wrap_add(copy,1),ae_at(entry,7),n);
-            ae_set(2300066,ae_at(entry,10))
+            ae_copy(wrap_add(copy,1),ae_at(entry,7),n)
         };
         ae_put(frame,3,cell(2300012));
         ae_set(2300067,cell(2300012))
