@@ -726,7 +726,7 @@ fn scan(path: bytes) -> unit needs { native, stdin, stdout } {
             count_lines()
         }
     } else {
-        let length = if simple && cell(0) == 0 && cell(5) == 0 && cell(6) == 0 && cell(199) == 0 && cell(184) == 0 { cell(16) } else { 0 };
+        let length = if simple && cell(0) == 0 && cell(5) == 0 && cell(6) == 0 && cell(199) == 0 && cell(184) == 0 && cell(127) == 0 { cell(16) } else { 0 };
         let block = if length > 0 && length <= 32 && cell(31) == 0 && cell(26) == 0 {
             if cell(97) == 0 && cell(2) == 0 && cell(8) == 18446744073709551615 { 262144 } else { 65536 }
         } else { 4096 };

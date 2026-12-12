@@ -247,6 +247,7 @@ fn main() -> unit needs { native, fs, args, stdin, stdout, stderr } {
         };
         if cell(205) == 1 { path_type_list(); process_exit(0) };
         path_types_ready();
+        if cell(127) == 1 { prepare_ansi() };
         set(120, 1);
         if paths == 0 {
             if cell(126) == 1 || cell(213) == 1 {

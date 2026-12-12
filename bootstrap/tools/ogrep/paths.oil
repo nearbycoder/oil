@@ -222,8 +222,15 @@ fn path_flush() -> unit needs { native, stdout } {
 fn path_list(frame: u64, prefix: u64, name: u64, count: u64) -> unit needs { native, stdout } {
     if cell(9) == 0 {
         let n = wrap_add(prefix, count);
-        if wrap_add(cell(2600062), n) >= 6400 { path_flush() };
-        let start = wrap_add(20881600, cell(2600062));
+        let color = if cell(127) == 1 { cell(2500200) } else { 0 };
+        let size = if color == 0 { n } else { wrap_add(n, wrap_add(color, 4)) };
+        if wrap_add(cell(2600062), size) >= 6400 { path_flush() };
+        let row = wrap_add(20881600, cell(2600062));
+        let start = wrap_add(row, color);
+        if color != 0 {
+            let opening = packed_copy(row, 540000, color);
+            let reset = packed_copy(wrap_add(start, n), 540512, 4);
+        };
         if prefix != 0 {
             if cell(2600064) != frame {
                 let separator = if cell(187) == 0 { 47 } else { wrap_sub(cell(187), 1) };
@@ -236,8 +243,8 @@ fn path_list(frame: u64, prefix: u64, name: u64, count: u64) -> unit needs { nat
             let copied = packed_copy(start, 20801600, prefix);
         };
         let copied_name = packed_copy(wrap_add(start, prefix), name, count);
-        let end = packed_set(wrap_add(start, n), if cell(12) == 1 { 0 } else { 10 });
-        path_set(2600062, wrap_add(cell(2600062), wrap_add(n, 1)))
+        let end = packed_set(wrap_add(row, size), if cell(12) == 1 { 0 } else { 10 });
+        path_set(2600062, wrap_add(cell(2600062), wrap_add(size, 1)))
     };
     path_status(0)
 }

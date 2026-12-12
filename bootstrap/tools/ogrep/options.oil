@@ -13,7 +13,7 @@
 // 92..93 regex iteration, 95 preserve stdin, 96 prior context, 97 recursive,
 // 98 search binary, 99 skipped binary, 100..119 regex engine,
 // 120 aggregate status, 121 hidden, 122 follow, 123 no-ignore, 124 depth + 1,
-// 125 file size + 1, 126 list files, 176..183 path controls, 184 replacements,
+// 125 file size + 1, 126 list files, 127 ANSI color, 176..183 path controls, 184 replacements,
 // 185..187 path options, 188 engine, 189 multiline, 190 dotall, 191..195 separators,
 // 196..198 headings, 199 vimgrep, 200..201 long lines, 202..204 patterns, 205 catalog,
 // 206..209 formatting, 210..213 pattern files, 214..221 replacements, 222..229 decoder,
@@ -172,6 +172,12 @@ fn operand(key: u64, index: u64, skip: u64) -> unit needs { native, args } {
         set(wrap_add(base, 3), if key == 269 { 10 } else { 0 });
         set(250, wrap_add(cell(250), 1))
     };
+    if key == 271 {
+        let enabled = option_suffix(s, skip, "always") || option_suffix(s, skip, "ansi");
+        check(enabled || option_suffix(s, skip, "never") || option_suffix(s, skip, "auto"),
+            "ogrep: invalid color mode at argument", index);
+        set(127, if enabled { 1 } else { 0 })
+    };
     if key == 268 { set(248, number_option(s, skip, len(s))) };
     if key == 261 { separator_option(194, s, skip) };
     if key >= 262 && key <= 264 { separator_option(wrap_sub(key, 71), s, skip) };
@@ -230,6 +236,11 @@ fn switch(c: u64, word: bytes, index: u64) -> unit needs { native } {
     if equal(word, "--no-glob-case-insensitive") { flag(185, 0) };
     if equal(word, "--no-ignore-files") { flag(186, 1) };
     if equal(word, "--ignore-files") { flag(186, 0) };
+    if c == 112 || equal(word, "--pretty") {
+        flag(127, 1);
+        set(196, 1);
+        set(3, 1)
+    };
     if equal(word, "--heading") { flag(196, 1) };
     if equal(word, "--no-heading") { flag(196, 0) };
     if equal(word, "--type-list") { flag(205, 1) };
@@ -283,7 +294,7 @@ fn switch(c: u64, word: bytes, index: u64) -> unit needs { native } {
         if cell(91) >= 3 { set(14, 0); set(98, 1) }
     };
     if equal(word, "--files") { flag(126, 1) };
-    if equal(word, "--no-config") || equal(word, "--color=never") || equal(word, "--color=auto") {
+    if equal(word, "--no-config") {
         set(24, 1)
     };
     if c == 99 || equal(word, "--count") { flag(0, 1) };
@@ -389,6 +400,7 @@ fn options() -> unit needs { native, args } {
                             !named(word, i, "--type-add", 265) &&
                             !named(word, i, "--type-clear", 266) &&
                             !named(word, i, "--max-columns", 77) &&
+                            !named(word, i, "--color", 271) &&
                             !named(word, i, "--engine", 267) &&
                             !named(word, i, "--in", 269) &&
                             !named(word, i, "--in0", 270) &&
@@ -434,6 +446,7 @@ fn usage() -> unit needs { stdout } {
     print("  -U  multiline   --multiline-dotall   --no-unicode   --engine=default|auto|pcre2");
     print("  -P  enable limited extensions in the Oil matcher   -r TEXT  replace with captures");
     print("  -n  numbered   -b  byte offsets   --column   -o  only matches   --trim");
+    print("  -p  pretty output   --color=always|ansi|never|auto");
     print("  -M N  omit long lines   --max-columns-preview   --vimgrep   --heading");
     print("  -c  count lines   --count-matches   --include-zero   -q  quiet   --passthru");
     print("  -H  filename   -I  hide name   -0  NUL after name   -l  list matching file");

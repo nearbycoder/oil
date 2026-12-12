@@ -348,6 +348,23 @@ def command_cases(modern):
         yield ["--vimgrep", *mode.split(), "a|t"], sample
     for mode in ("-M3", "-nM3 --max-columns-preview", "-oM3", "-M3 -C1", "-M0"):
         yield [*mode.split(), "x+"], "xxx\nxxxx\nno match\nééééx\nxxx".encode()
+    # Compare the actual ANSI bytes, including resets between fields,
+    # coalescing adjacent hits, empty matches and replacement spans.
+    colors = b"  foo!foofoo a\nfoo x\r\nmiss\n\nfoo\n next\nfoo"
+    for flags in ("-Hnb --column", "-Hnbo --column", "-C1", "-vC1", "--trim", "--vimgrep",
+                  "-r [$0]", "-o -r [$0]", "-M5", "-M5 --max-columns-preview", "-Hc", "-l0",
+                  "--null-data", "--crlf", "-m1 --passthru", "--heading -nH0"):
+        for pattern in ("foo", "foo|$", r"\w+"):
+            yield ["--color=always", *flags.split(), pattern], colors
+    for flags in ("-p", "--pretty", "-pN", "-p --color never", "--color=never -p",
+                  "--color ansi", "-p --no-heading", "--color auto", "--color=invalid"):
+        yield [*flags.split(), "foo", "repo/a.txt", "repo/b.txt"], b""
+    yield ["--color=always", "--files", "-0", "--sort=path", "repo"], b""
+    yield ["--color=always", "--files", "--path-separator=|", "--sort=path", "repo"], b""
+    yield ["--color=always", "-n", "foo"], b"x" * 40000 + b"foo" * 20 + b"y" * 5000 + b"foo"
+    for flags in ("-Unb", "-Uonb", "-UnC1", "-Unr", "-Uor"):
+        template = ["<$0>"] if flags.endswith("r") else []
+        yield ["--color=always", flags, *template, r"foo\nbar"], b"pre\nfoo\nbar!foo\nbar\nend"
     for pattern in ("(?R)^cat$", "(?R).+", "(?R:cat$)|dog$", "(?R)^.+$",
                     "(?R:.{2}){2}", "(?R)cat(?-R:.)cat", "(?RR)."):
         for flags in ("-nbo", "-nboU", "-c", "-r [$0]"):

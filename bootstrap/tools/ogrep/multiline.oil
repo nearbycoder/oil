@@ -162,6 +162,9 @@ fn multiline_group(path: bytes) -> unit needs { native, stdout } {
     set(235, first);
     set(236, wrap_add(cell(231), 1));
     set(37, wrap_sub(cell(231), first));
+    if cell(127) == 1 {
+        color_row(if cell(184) == 1 { 1048576 } else { wrap_add(5242880, first) })
+    };
     let direct = (cell(6) == 1 || cell(184) == 1) && cell(2) == 0 && show_lines() && cell(34) < cell(8);
     if direct { multiline_begin(path, first) };
     while cell(231) < cell(236) && cell(231) < cell(238) {
@@ -169,6 +172,9 @@ fn multiline_group(path: bytes) -> unit needs { native, stdout } {
             let at = if cell(232) > cell(231) { wrap_sub(cell(232), 1) } else { cell(232) };
             let last = line_end(at);
             set(236, if last < cell(238) { wrap_add(last, 1) } else { last })
+        };
+        if cell(127) == 1 && cell(184) == 0 {
+            color_span(wrap_add(5242880, cell(231)), wrap_sub(cell(232), cell(231)))
         };
         if direct { multiline_piece(path) };
         set(237, wrap_add(cell(237), 1));
@@ -198,6 +204,7 @@ fn multiline_group(path: bytes) -> unit needs { native, stdout } {
 
 fn multiline_scan(path: bytes) -> unit needs { native, stdin, stdout } {
     let size = multiline_subject();
+    if cell(127) == 1 { color_row(5242880) };
     let sep = if cell(13) == 2 { 0 } else { 10 };
     set(233, 0);
     set(234, 0);

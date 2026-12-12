@@ -165,7 +165,117 @@ fn ending() -> unit needs { native, stdout } {
     }
 }
 
+// Cache ANSI sequences once. Kinds 0..3 are path, line, column/offset,
+// and match. Kind 4 resets the terminal. The listing buffer also copies
+// the packed path and reset sequences, keeping path snapshots optional.
+fn ansi_prefix(kind: u64) -> unit needs { native, stdout } {
+    let reset = emit_byte(27);
+    write("[0m");
+    if kind == 0 || kind == 1 || kind == 3 {
+        let esc = emit_byte(27);
+        if kind == 0 { write("[35m") };
+        if kind == 1 { write("[32m") };
+        if kind == 3 {
+            write("[1m");
+            let red = emit_byte(27);
+            write("[31m")
+        }
+    }
+}
+
+fn prepare_ansi() -> unit needs { native, stdout } {
+    for kind in range(5) {
+        match capture_begin(2501000, 128) {
+            ok(started) {}
+            err(code) { let failed = fault("ogrep: color setup failed", code); }
+        };
+        ansi_prefix(kind);
+        match capture_end() {
+            ok(n) {
+                set(wrap_add(2500200, kind), n);
+                let base = wrap_add(540000, wrap_mul(kind, 128));
+                for j in range(n) {
+                    let byte = packed_set(wrap_add(base, j), cell(wrap_add(2501000, j)));
+                }
+            }
+            err(code) { let failed = fault("ogrep: color sequence overflow", code); }
+        }
+    }
+}
+
+fn ansi(kind: u64) -> unit needs { native, stdout } {
+    send(wrap_add(540000, wrap_mul(kind, 128)), cell(wrap_add(2500200, kind)))
+}
+
+// Reuse the plain output batch as a byte map in color mode. Only
+// materialize through the last hit. 0 is a gap, 1 is a continuation,
+// 2 starts a match, 3 marks a zero-width hit in a gap. Adjacent hits
+// share one style until a gap.
+fn color_row(start: u64) -> unit needs { native } {
+    set(2500100, start);
+    set(2500101, start);
+    set(2500102, 0);
+    set(2500104, 0)
+}
+
+fn color_fill(start: u64, n: u64, value: u64) -> unit needs { native } {
+    let pos = wrap_add(10485760, wrap_sub(start, cell(2500100)));
+    for i in range(n / 8) {
+        let word = packed_put_word(wrap_add(pos, wrap_mul(i, 8)), wrap_mul(value, 72340172838076673));
+    };
+    for i in range(n & 7) {
+        let byte = packed_set(wrap_add(pos, wrap_sub(wrap_sub(n, 1), i)), value);
+    }
+}
+
+fn color_span(start: u64, n: u64) -> unit needs { native } {
+    let prior = cell(2500101);
+    check(start >= prior && wrap_sub(wrap_add(start, n), cell(2500100)) <= 4194304,
+        "ogrep: invalid color span at byte", start);
+    color_fill(prior, wrap_sub(start, prior), 0);
+    if cell(2500104) != 0 && start > prior {
+        let empty = packed_set(wrap_add(10485760, wrap_sub(prior, cell(2500100))), 3);
+    };
+    set(2500104, if n == 0 { 1 } else { 0 });
+    if n != 0 {
+        color_fill(start, n, 1);
+        let byte = packed_set(wrap_add(10485760, wrap_sub(start, cell(2500100))), 2);
+    };
+    set(2500101, wrap_add(start, n));
+    set(2500102, wrap_add(cell(2500102), 1))
+}
+
+fn color_one(start: u64, hit: u64, n: u64) -> unit needs { native } {
+    color_row(start);
+    color_span(hit, n)
+}
+
+fn color_bytes(start: u64, n: u64) -> unit needs { native, stdout } {
+    let base = cell(2500100);
+    let last = cell(2500101);
+    let end = wrap_add(start, n);
+    let bound = if end < last { end } else { last };
+    set(2500103, start);
+    if start >= base {
+        while cell(2500103) < bound {
+            let at = cell(2500103);
+            let map = wrap_add(10485760, wrap_sub(at, base));
+            let left = wrap_sub(bound, at);
+            let c = packed_get(map);
+            let hit = c == 1 || c == 2;
+            let stop = if hit { packed_find2(map, left, 768) } else { packed_find2(map, left, 513) };
+            let length = wrap_sub(stop, map);
+            if hit { ansi(3) };
+            send(at, length);
+            if hit { ansi(4) };
+            set(2500103, wrap_add(at, length))
+        }
+    };
+    send(cell(2500103), wrap_sub(end, cell(2500103)))
+}
+
 fn output_path(path: bytes) -> unit needs { native, stdout } {
+    if cell(127) == 1 { ansi(0) };
     if cell(187) == 0 {
         write(path)
     } else {
@@ -176,7 +286,8 @@ fn output_path(path: bytes) -> unit needs { native, stdout } {
             let saved = packed_set(wrap_add(520000, i), if c == 47 { wrap_sub(cell(187), 1) } else { c });
         };
         send(520000, size)
-    }
+    };
+    if cell(127) == 1 { ansi(4) }
 }
 
 fn field(slot: u64) -> unit needs { native, stdout } {
@@ -210,15 +321,21 @@ fn prefix(path: bytes, selected: bool, hit: bool, col: u64, offset: u64) -> unit
     let sep = if selected { 191 } else { 192 };
     label(path, sep);
     if cell(3) == 1 || (cell(3) == 0 && cell(5) == 1) {
+        if cell(127) == 1 { ansi(1) };
         write(cell(32));
+        if cell(127) == 1 { ansi(4) };
         field(sep)
     };
     if hit && cell(5) == 1 {
+        if cell(127) == 1 { ansi(2) };
         write(wrap_add(col, 1));
+        if cell(127) == 1 { ansi(4) };
         field(sep)
     };
     if cell(4) == 1 {
+        if cell(127) == 1 { ansi(2) };
         write(wrap_add(cell(33), offset));
+        if cell(127) == 1 { ansi(4) };
         field(sep)
     }
 }
@@ -255,19 +372,41 @@ fn output(start: u64, count: u64, terminated: bool, selected: bool) -> unit need
     let size = if terminated { wrap_add(n, 1) } else { n };
     if cell(200) != 0 && size > cell(200) {
         if cell(201) == 1 {
-            send(first, clip_end(first, n, cell(200)));
-            if cell(6) == 1 {
+            let shown = clip_end(first, n, cell(200));
+            if cell(127) == 1 { color_bytes(first, shown) } else { send(first, shown) };
+            if cell(127) == 1 && cell(6) == 0 && cell(2500102) > 0 {
+                let cutoff = wrap_add(first, shown);
+                let pos = wrap_add(10485760, sat_sub(cutoff, cell(2500100)));
+                let remaining = sat_sub(cell(2500101), cutoff);
+                let empty = if cell(2500101) >= cutoff { cell(2500104) } else { 0 };
+                let more = wrap_add(empty, wrap_add(packed_count(pos, remaining, 2), packed_count(pos, remaining, 3)));
+                write(" [... ");
+                write(more);
+                if more == 1 { write(" more match]") } else { write(" more matches]") }
+            } else { if cell(6) == 1 {
                 write(" [... 0 more matches]")
             } else {
                 write(" [... omitted end of long line]")
-            }
+            } }
         } else {
-            if selected { write("[Omitted long matching line]") } else { write("[Omitted long context line]") }
+            if cell(127) == 1 && cell(6) == 0 && cell(2500102) > 0 {
+                write("[Omitted long line with ");
+                write(cell(2500102));
+                write(" matches]")
+            } else {
+                if selected { write("[Omitted long matching line]") } else { write("[Omitted long context line]") }
+            }
         };
         ending()
     } else {
-        send(first, size);
-        if !terminated { ending() }
+        if cell(127) == 1 {
+            let cr = terminated && cell(13) == 1 && n > 0 && packed_get(wrap_sub(end, 1)) == 13;
+            color_bytes(first, if cr { wrap_sub(n, 1) } else { n });
+            ending()
+        } else {
+            send(first, size);
+            if !terminated { ending() }
+        }
     }
 }
 
@@ -376,13 +515,16 @@ fn replace_hit(path: bytes, start: u64, pos: u64, length: u64, render: u64) -> u
     let gap = wrap_sub(pos, cell(217));
     if render == 3 {
         replacement_copy(wrap_add(start, cell(217)), gap);
-        expand_replacement(start, pos, length)
+        let at = cell(216);
+        expand_replacement(start, pos, length);
+        if cell(127) == 1 { color_span(at, wrap_sub(cell(216), at)) }
     } else {
         let column = wrap_add(cell(218), gap);
         set(216, 1048576);
         expand_replacement(start, pos, length);
         let width = wrap_sub(cell(216), 1048576);
         prefix(path, render == 1, true, column, column);
+        if cell(127) == 1 { color_one(1048576, 1048576, width) };
         output(1048576, width, false, render == 1);
         set(218, wrap_add(column, width))
     };
@@ -390,22 +532,28 @@ fn replace_hit(path: bytes, start: u64, pos: u64, length: u64, render: u64) -> u
 }
 
 // Render 0 counts, 1 emits selected spans, 2 emits context spans, and
-// 3 assembles a complete replacement row in the packed output window.
+// 3 assembles a replacement row or records color spans for a whole row.
 fn hit(path: bytes, start: u64, pos: u64, length: u64, render: u64) -> unit needs { native, stdout } {
     if cell(36) == 0 { set(37, pos) };
     set(36, wrap_add(cell(36), 1));
-    if render != 0 {
+    if render == 3 && cell(184) == 0 {
+        color_span(wrap_add(start, pos), length)
+    } else { if render != 0 {
         if cell(184) == 1 {
             replace_hit(path, start, pos, length, render)
         } else {
             prefix(path, render == 1, true, pos, pos);
+            if cell(127) == 1 {
+                let at = wrap_add(start, pos);
+                color_one(if cell(199) == 1 && cell(6) == 0 { start } else { at }, at, length)
+            };
             if cell(199) == 1 && cell(6) == 0 {
                 output(start, cell(206), cell(207) == 1, render == 1)
             } else {
                 output(wrap_add(start, pos), length, false, render == 1)
             }
         }
-    }
+    } }
 }
 
 fn find_matches(path: bytes, start: u64, size: u64, terminated: bool, render: u64) -> unit needs { native, stdout } {
@@ -524,8 +672,12 @@ fn inspect(path: bytes, start: u64, size: u64, terminated: bool, render: u64) ->
     }
 }
 
-fn render_row(path: bytes, start: u64, size: u64, terminated: bool, selected: bool) -> unit needs { native, stdout } {
-    if cell(184) == 0 || cell(189) == 1 {
+fn render_row(path: bytes, start: u64, size: u64, terminated: bool, selected: bool, matching: bool) -> unit needs { native, stdout } {
+    if cell(127) == 1 && cell(189) == 0 {
+        color_row(if cell(184) == 1 { 1048576 } else { start });
+        if matching && cell(184) == 0 { inspect(path, start, size, terminated, 3) }
+    };
+    if !matching || cell(184) == 0 || cell(189) == 1 {
         output(start, size, terminated, selected)
     } else {
         inspect(path, start, size, terminated, 3);
@@ -569,7 +721,7 @@ fn context_row(path: bytes, start: u64, size: u64, terminated: bool, selected: b
         inspect(path, start, size, terminated, if selected { 1 } else { 2 })
     } else {
         prefix(path, selected, col != 0, sat_sub(col, 1), 0);
-        render_row(path, start, size, terminated, selected)
+        render_row(path, start, size, terminated, selected, col != 0)
     };
     set(96, 1);
     set(54, cell(32))
@@ -653,7 +805,7 @@ fn record(path: bytes, start: u64, size: u64, terminated: bool, tag: u64) -> uni
     } else {
         if (selected || passthru()) && show_lines() && ((cell(6) == 0 && cell(199) == 0) || !matching) {
             prefix(path, selected, matching, cell(37), 0);
-            render_row(path, start, size, terminated, selected)
+            render_row(path, start, size, terminated, selected, matching)
         }
     };
     if cell(34) >= cell(8) && cell(53) == 0 && !passthru() { set(39, 1) };

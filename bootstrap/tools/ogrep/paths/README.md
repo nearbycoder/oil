@@ -53,6 +53,7 @@ through status only. Output written before a traversal error is retained.
 | 124 | Maximum depth plus one, or zero for unlimited |
 | 125 | Inclusive maximum file size in bytes plus one, or zero for unlimited |
 | 126 | List files without searching their contents |
+| 127 | Optional packed ANSI prefixes prepared by the CLI, zero for plain listing |
 | 176 | Disable parent rules, retaining repository detection |
 | 177 | Disable version control rules |
 | 178 | Disable `.ignore` and `.rgignore` |

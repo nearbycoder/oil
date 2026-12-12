@@ -55,6 +55,7 @@ search stops immediately and overrides earlier input errors.
 | `-o`, `--trim`, `--passthru` | Non-overlapping hits, trim leading whitespace, or include nonmatching records |
 | `-U`, `--multiline-dotall` | Allow spans across lines and optionally let dot consume separators |
 | `-r TEXT`, `--replace=TEXT` | Substitute matches using `$0`, `$1`, `$name`, `${name}` and `$$` |
+| `-p`, `--pretty`, `--color WHEN` | Force ANSI color with headings and numbers, or select color mode |
 | `--heading`, `--vimgrep` | Print one heading per visible file or one located row per match |
 | `-M N`, `--max-columns-preview` | Omit long lines or show a UTF-8 preview |
 | `--field-match-separator`, `--field-context-separator`, `--context-separator` | Change result, context or group separators, including escaped bytes like `\x00` |
@@ -113,6 +114,16 @@ A transformed record or multiline group must fit in 4 MiB, including its
 terminator. Adjacent rewritten lines have their own rendered numbering.
 Length-changing replacements can change columns and offsets for `-o` on
 that row. The original input files are never modified.
+
+Use `--color=always` or `--color=ansi` to color matches, filenames and
+numeric fields when piping to a terminal or pager. The freestanding
+runtime has no terminal detection, so `auto` and `never` both give plain
+output. `-p` sets color, headings and line numbers together. Each can
+be overridden later. Color uses the ordinary matcher and reuses the
+plain output window to mark spans, so escapes do not affect offsets,
+trimming or preview width. Long-line omission counts can differ when
+a multiline match spans rows or replacements collapse multiple hits
+onto the same byte.
 
 The packed scanner checks case-sensitive, unanchored literals of 1–32
 bytes. It locates candidate bytes or adjacent pairs and compares up to
