@@ -18,10 +18,18 @@ from layout import CELL, ROOT, WORKSPACE, Compiler, Layout, LayoutError
 
 ALL_PAIRS = (0x7F3F1F0F07030100, 0x07FF03FF01FF00FF, 0x7FFF3FFF1FFF0FFF)
 EDGE = "fn edge(a:slice,b:slice,i:u64)->result needs{native}{borrow r=a;slice_put(b,i,1)}"
+EVENT = "enum Event{A(u64),B(u64),C(u64),D(u64),E(u64),F(u64),G(u64),H(slice)}"
+TAG = 1 << 58
+PARAM = 1 << 26
 
 
 def copy_row(dest, source, count):
     return (count << 8) | 5, dest, source
+
+
+def wrapper(view):
+    params = ",".join(f"p{i}:slice" for i in range(16))
+    return f"fn wrap({params})->Event{{Event.H({view})}}"
 
 
 def paired_row(pairs, readers, writers, index, param=0):
@@ -233,8 +241,10 @@ class LayoutTests(unittest.TestCase):
                    "store_operand: expected")
             mutate(oil, "let base = getn(args, sub(param, 1))", "let base = getn(args, param)",
                    "store_address: expected")
-            mutate(oil, "let view = getn(args, j)", "let view = getn(args, add(j, 1))", "store_overlap: expected")
-            mutate(oil, "count != 0 && span_fits(start, count", "span_fits(start, count", "store_overlap: expected")
+            mutate(oil, "let view = getn(args, j)", "let view = getn(args, add(j, 1))", "store_overlap: expected",
+                   fn="store_overlap")
+            for fn in ("store_overlap", "narrow_span"):
+                mutate(oil, "count != 0 && span_fits(start, count", "span_fits(start, count", f"{fn}: expected", fn=fn)
             mutate(oil, "&& helper_write(d)", "&& helper_write(f(14))", "invoke_known: expected")
             for old, new in [
                 ("set(1721029, 255)", "set(1721030, 255)"),
@@ -379,8 +389,30 @@ class LayoutTests(unittest.TestCase):
             for join, fn in [("false", "save_bounds"), ("true", "merge_bounds")]:
                 mutate(oil, f"copy_field_loans(argument_origins(), 0, {join})",
                        f"copy_field_loans(arm_path(), 0, {join})", f"{fn}: expected")
-            mutate(oil, "put(call_loans(), 1, cell(1718794))", "put(call_loans(), 3, cell(1718794))",
-                   "match_step: expected")
+            for fn, old, new in [
+                ("match_step", "put(call_loans(), 1,", "put(call_loans(), 3,"),
+                ("variant_match", "put(call_loans(), 1,", "put(call_loans(), 3,"),
+                ("variant_match", "put(call_loans(), 2,", "put(call_loans(), 1,"),
+                ("variant_arm", "add(call_loans(), 2)", "add(call_loans(), 3)"),
+                ("variant_arm", "slot, cell(subject)", "add(slot, 1), cell(subject)"),
+                ("variant_arm", "put(guard, 9,", "put(guard, 8,"),
+                ("conditional", "set(f(9), 0)", "set(f(8), 0)"),
+                ("infix", "save(9, cell(1718794))", "save(9, cell(1718795))"),
+                ("position_test", "sub(f(9), 1)", "sub(f(8), 1)"),
+                ("skipped_position", "range(depth)", "range(add(depth, 1))"),
+                ("skipped_position", "sub(loans, mul(add(i, 1), 3))", "sub(loans, mul(add(i, 1), 4))"),
+                ("slice_parameter", "(span / 67108864) & 31", "(span / 67108864) & 15"),
+                ("header", "put(1719744, i,", "put(1719744, add(i, 1),"),
+                ("statements", "slice_parameter(cell(1718794)) != 0", "slice_parameter(cell(1718794)) == 0"),
+                ("narrow_span", "parent & 67108863", "parent & 33554431"),
+                ("finish_body", "save(9, 128)", "save(9, 129)"),
+                ("finish_body", "save(10, fact)", "save(12, fact)"),
+                ("wrapped_loan", "cell(row) != 128", "cell(row) != 129"),
+                ("wrapped_loan", "let fact = getn(row, 1)", "let fact = getn(row, 3)"),
+                ("wrapped_loan", "getn(argument_origins(), sub(param, 1))", "getn(argument_origins(), param)"),
+                ("wrapped_loan", "(fact ^ span) | view", "fact | view"),
+            ]:
+                mutate(oil, old, new, f"{fn}: expected", fn=fn)
             mutate(oil, "1970000", "1967383", "callback bits.*overlaps callback masks")
             mutate(oil, "getn(1970000, t / 64)", "getn(1970001, t / 64)", "call_dependency")
             mutate(oil, "parent >= 1729192", "parent >= 1729208", "arm paths.*overlaps call loans")
@@ -610,6 +642,19 @@ class EmitterTests(unittest.TestCase):
         probe([(EDGE, paired_row(pair, 1, 2, 0, 3)), (flip, paired_row(pair, 2, 1, 0, 3)),
                ("fn main()->unit{}", empty)], True)
 
+        # A pure wrapper publishes a tag and a relative span, unless a
+        # parameter pair already needs the three words. A position in a
+        # different variant must not be mistaken for an absolute span.
+        relative = 16 * PARAM
+        for view, span in [("p15", relative), ("subslice(p15,1,1)", relative | (1 << 32) | 1),
+                           (f"subslice(p15,0,{WORKSPACE})", relative | WORKSPACE),
+                           ("subslice(subslice(p15,0,2),0,1)", 0)]:
+            row = (128, 8 * TAG | span, 0) if span else empty
+            probe([(EVENT + "fn main()->unit{}", empty), (wrapper(view), row)], True)
+        probe([(EVENT + "fn main()->unit{}", empty), (compare, empty),
+               ("fn both(a:slice,b:slice)->Event{compare(a,b);Event.H(b)}", pair),
+               ("fn scalar()->Event{Event.G(7)}", empty)], True)
+
         # The first pass leaves a candidate before a forward call.
         # Ordering compiles idle first. It must not start publication.
         prefix = "fn main()->unit needs{native}{"
@@ -827,24 +872,38 @@ class EmitterTests(unittest.TestCase):
 
         # The eighth variant nested inside err uses all six tag bits.
         # Unpack into slots 61 and 63 with the highest valid byte start.
-        event = "enum Event{A(u64),B(u64),C(u64),D(u64),E(u64),F(u64),G(u64),H(slice)}"
         tagged = (f"let r:result<u64,Event>=err(Event.H(packed_slice({WORKSPACE - 1},1)));"
                   "let absent:option<bytes>=none;let present=some(false);" +
                   "".join(f"let b{i}=true;" for i in range(54)) +
                   "match r{ok(n){} err(e){match e{Event.H(s){print(slice_len(s))} _{}}}}")
-        tag = 1 << 58
         end = ((WORKSPACE - 1) << 32) | 1
-        probe(event + main + tagged + "}", False, [42] * 63 + [0])
-        probe(event + main + tagged + "}", True,
-              [34 * tag | end, 42, 42, 2 * tag, 42, tag, 42] + [tag] * 54 + [8 * tag | end, 42, end])
+        probe(EVENT + main + tagged + "}", False, [42] * 63 + [0])
+        probe(EVENT + main + tagged + "}", True,
+              [34 * TAG | end, 42, 42, 2 * TAG, 42, TAG, 42] + [TAG] * 54 + [8 * TAG | end, 42, end])
+
+        # The last formal's relative span resolves to the last workspace
+        # byte. Anonymous slots retain the wrapper's earlier formal facts.
+        wrapped = (EVENT + wrapper("subslice(p15,1,1)") + main + "let e=wrap(" + "packed_slice(0,1)," * 15 +
+                   f"packed_slice({WORKSPACE - 2},2));match e{{Event.H(s){{borrow v=s;")
+        local = [i * PARAM for i in range(1, 17)] + [42] * 48
+        local[0], local[2], local[3] = 8 * TAG | end, end, end
+        probe(wrapped + "}_{}}}", True, local, loans=[end], ordered=True)
+
+        # A failed guard preserves the original subject for the next
+        # binding in slot 63. A successful one clears it before reuse.
+        guard = (EVENT + main + "let e=Event.G(7);" + "".join(f"let n{i}=0;" for i in range(61)) +
+                 "match e{Event.G(i) if ")
+        for test, last_fact in [("i==8", 8), ("7==i", 0), ("false||i<7", 8), ("i>=7&&true", 0)]:
+            source = guard + test + " {} Event.G(j){} _{}}}"
+            probe(source, True, [7 * TAG | 8, 42] + [0] * 61 + [last_fact])
 
         # An option nested in ok also carries its tag through a result match.
         # A later err binding reuses the same slot and clears its fact.
         for payload, inner in [("some(42)", 1), ("none", 2)]:
             source = main + f"let r:result<option<u64>,u64>=ok({payload});match r{{"
             success = "ok(p){match p{some(n){print(n)}none{}}}"
-            for arms, fact in [(success + "err(e){}", 0), ("err(e){}" + success, inner * tag)]:
-                probe(source + arms + "}}", True, [(4 * inner + 1) * tag, 42, 42, fact, 42, 0] + [42] * 58)
+            for arms, fact in [(success + "err(e){}", 0), ("err(e){}" + success, inner * TAG)]:
+                probe(source + arms + "}}", True, [(4 * inner + 1) * TAG, 42, 42, fact, 42, 0] + [42] * 58)
 
         # The two-word option uses one logical field. Both views of s
         # outlive its slot and share a bit, with distinct exact spans.
@@ -887,6 +946,8 @@ class EmitterTests(unittest.TestCase):
                     "let a=Pos(9,1);let b=if false {a} else {Pos(at:7,..a)};"
                     "let i=b.at;borrow v=packed_slice(i,b.len);")
         cases = [
+            (wrapped + f"print(packed_set({WORKSPACE - 1},1))" + "}_{}}}", None, overlap),
+            (wrapped + f"print(packed_set({WORKSPACE - 2},1))" + "}_{}}}", None, None),
             (paired + "consume(edge(a,b,0))}", None, None),
             (paired + "consume(edge(a,b,1))}", None, overlap),
             (paired + "consume(edge(b,b,0))}", None, "arguments alias during a borrow"),
@@ -906,6 +967,10 @@ class EmitterTests(unittest.TestCase):
             (row + main + inputs + "let r=Row(" + "s0," * 8 + "s7);}",
              "too many record fields", "too many record fields"),
         ]
+        for test, error in [("i==7", None), ("i==8", overlap)]:
+            program = (EVENT + main + "let e=Event.G(7);borrow v=packed_slice(7,1);match e{Event.G(i) if " +
+                       test + " || packed_set(i,1)==0 {} _{}}}")
+            cases.append((program, None, error))
         for body, strict in [
             ("let at=if false {7} else {0};let copy=at;borrow v=packed_slice(0,1);print(packed_set(copy,1))", overlap),
             ("let at=if true {7} else {0};let copy=at;borrow v=packed_slice(0,1);print(packed_set(copy,1))", None),
@@ -930,7 +995,7 @@ class EmitterTests(unittest.TestCase):
                         issues = json.loads(proc.stdout)["diagnostics"]
                         self.assertEqual([issue["message"] for issue in issues], [error] if error else [])
 
-        print("Verified 64 loans and field pairs, tagged payloads, packed_copy at 512 frames, try and decoded lengths")
+        print("Verified 64 loans and field pairs, enum guards and returned spans, 512 frames, try and decoded lengths")
 
     def test_measured_sizes(self):
         host = {"x86_64": "x64", "aarch64": "arm64"}[platform.machine()]

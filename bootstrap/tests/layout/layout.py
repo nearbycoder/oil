@@ -406,6 +406,59 @@ class Compiler:
                  f"if ty == 6 {{ put({local}, slot, payload_loan(fact, ty)) }}")
         s.expect("try_binding", f"let fact = cell({span})",
                  f"set({span}, if (loan_tag(fact) & 3) == 1 {{ payload_loan(fact, success) }} else {{ 0 }})")
+        self.enum_guards(span, local, tag)
+        self.returned_slices(span, local)
+
+    def enum_guards(self, span, local, tag):
+        s = self.source
+        # Word one can lose its selection after a guard. Word two keeps
+        # the original subject until a guard is known to succeed.
+        s.expect("variant_payload", "tagged_loan(add(i, 1), cell(9)) | if cell(9) == 1 { position_fact() } else { 0 }",
+                 "result_type(f(2))", f"set({span}, fact)")
+        s.expect("variant_match", "set(call_loans(), 0)", f"put(call_loans(), 1, cell({span}))",
+                 f"put(call_loans(), 2, cell({span}))")
+        s.expect("variant_arm", "let subject = if cell(1718784) != 0 && ty == 1 { add(call_loans(), 2) } else { 0 }",
+                 "let selected = subject != 0 && loan_tag(cell(subject)) == add(i, 1)",
+                 f"if selected {{ put({local}, slot, cell(subject) & {tag - 1}) }}",
+                 "let guard = enter(57)", "put(guard, 9, if selected { subject } else { 0 })")
+        s.expect("conditional", f"set(call_loans(), loan_tag(cell({span})))",
+                 "if s == 57 && f(9) != 0 && cell(call_loans()) == 1 { set(f(9), 0) }")
+        s.expect("infix", f"save(9, loan_tag(cell({span})))", f"priority <= 4 {{ save(9, cell({span})) }}")
+        s.expect("position_test", "let left = if f(5) == f(6) { f(5) } else { sub(f(9), 1) }",
+                 "let right = sub(position_fact(), 1)", f"if left > {WORKSPACE} || right > {WORKSPACE} {{ 0 }}")
+        s.expect("apply_operator", f"let right = cell({span})", "unbounded_type(2)",
+                 "if f(9) == priority || loan_tag(right) == priority", f"set({span}, tagged_loan(priority, 0))",
+                 "position_test(op, symbol)", "result_type(2)", f"set({span}, outcome)")
+        s.expect("skipped_position", f"let depth = sub(cell(8), {self.root}) / 16", "let loans = call_loans()",
+                 "fold i in range(depth)", "let p = sub(cell(8), mul(add(i, 1), 16))",
+                 "getn(p, 9) == getn(p, 4)", "cell(sub(loans, mul(add(i, 1), 3)))")
+        s.expect("read_name", f"if ty == 1 && cell(1718784) != 0 && cell({span}) != 0 && skipped_position()"
+                 f"{{ set({span}, 0) }}")
+
+    def returned_slices(self, span, local):
+        s = self.source
+        # Bits 26..30 encode the one-based formal above the length.
+        # A relative span must never enter the absolute loan stack.
+        scale = 1 << 26
+        s.expect("slice_parameter", f"(span / {scale}) & 31")
+        s.expect("header", "if cell(1718784) != 0 && caps == 0 && is_enum(ret)", "for i in range(n)",
+                 f"if getn(variable(i), 1) == 6 {{ put({local}, i, mul(add(i, 1), {scale})) }}")
+        s.expect("statements", "if f(3) == 9", f"if slice_parameter(cell({span})) != 0 {{ set({span}, 0) }}",
+                 "set(9, 9)")
+        s.expect("narrow_span", f"let length = parent & {scale - 1}", "let param = slice_parameter(parent)",
+                 f"if length == 0 && count != 0 && span_fits(start, count, {WORKSPACE})",
+                 "parent | mul(start, 4294967296) | count", "span_fits(start, count, length)")
+        s.expect("finish_body", "if cell(1718784) != 0 && cell(10) == 0 && cell(9) == ret && is_enum(ret) &&"
+                 "(f(9) | f(10) | f(11)) == 0", f"let fact = cell({span})", "let tag = loan_tag(fact)",
+                 "if tag != 0 && getn(field_slot(ret, sub(tag, 1)), 1) == 6 && payload_loan(fact, 6) != 0",
+                 "save(9, 128); save(10, fact)", "request_order()")
+        s.expect("wrapped_loan", "let row = loan_pairs(d)",
+                 "if cell(1718788) == 0 || d < cell(1718788) || cell(row) != 128 { 0 }",
+                 "let fact = getn(row, 1)", "let span = payload_loan(fact, 6)", "let param = slice_parameter(span)",
+                 "let parent = getn(argument_origins(), sub(param, 1))", f"let count = span & {scale - 1}",
+                 "narrow_span(parent, span / 4294967296, count)", "if (view & 4294967295) == 0 { 0 }",
+                 "(fact ^ span) | view")
+        s.expect("emit_known", f"if is_enum(ret) && getn(d, 4) == 0 {{ set({span}, wrapped_loan(d)) }}")
 
     def field_scratch(self, span):
         s = self.source
@@ -432,9 +485,7 @@ class Compiler:
                  "result_type(base)", "if tracked {", f"set({span}, argument_origins())")
         # A branch owns the same row throughout its arms. Its selector and
         # saved input occupy the first two cells of a separate three-word row.
-        s.expect("conditional", f"set(call_loans(), loan_tag(cell({span})))")
         s.expect("match_step", "set(call_loans(), if success", f"put(call_loans(), 1, cell({span}))")
-        s.expect("variant_match", "set(call_loans(), 0)", f"put(call_loans(), 1, cell({span}))")
         s.expect("joined_span", "let choice = cell(call_loans())",
                  "if choice == 1 || prior == current { prior } else { if choice == 2 { current } else { 0 } }")
         fact = f"if cell(9) == 1 {{ position_fact() }} else {{ cell({span}) }}"

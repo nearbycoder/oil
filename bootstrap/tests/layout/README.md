@@ -85,7 +85,8 @@ storing a fact.
 - For a tagged value, the high six bits hold a one-based tag or zero
   for unknown. A result uses the low two of those bits and can carry
   an enum or option tag above them. The low 58 bits can hold the exact
-  span of the selected slice payload. A nonempty start fits in 25 bits.
+  span of a selected slice or the position of an unsigned enum payload.
+  A nonempty span's start fits in 25 bits.
 - An immutable record stores a row address, or zero
   for an opaque value. For a binding at slot `s`, logical field `i` uses
   cells `549536 + 2 * (s + i)` and the next cell. An unsigned field
@@ -135,12 +136,19 @@ The low byte of the first word selects the interpretation.
   then destination and source. All three operands can be symbolic.
   The maximum parameter index is 16, so even the count with a 32-bit
   addend fits above the kind. Both ranges must admit a nonempty copy.
+- Kind 128 marks a pure function returning a known enum slice. Word 1
+  holds the tagged fact and word 2 is zero. The length fits in 26 bits,
+  leaving bits 26–30 for a one-based slice parameter. With a parameter,
+  zero length means the entire argument. Otherwise the caller checks
+  the relative view against the actual span. Relative spans cannot
+  enter the local loan stack.
 
 Root words 9–11 collect pairs and word 12 masks the formals. Words 13–15
 stage a fixed-width store. A terminating primitive can set word 13 to
 255 to suppress later stores. The first eligible copy has separate
 storage in the root operand row. When the body ends, parameter pairs
 take priority over a fixed-width store, which takes priority over a copy.
+A returned slice can use only an otherwise empty row.
 The compiler publishes only words 9–11 of a successful body.
 
 ## Caller scratch
@@ -156,6 +164,10 @@ Store helpers and tracked builtins save operands. A constructor, update or
 branch can use all 16 cells for eight field pairs in declaration order.
 A branch returning a scalar or tagged fact uses word zero. Its selector
 and match input use the first two cells of the separate three-cell row.
+An enum match saves its original subject in the third cell. A failed
+guard leaves that fact available to a later arm for the same tag.
+Guard frame word 9 points to the saved subject so a successful guard
+can clear it. On a skipped path the checker withholds scalar positions.
 
 Each 68-cell effect plan holds up to 32 descriptor and selector pairs in
 words 3–66. The first handler always runs, so word 4 can hold its input.
@@ -174,8 +186,8 @@ even if payload words remain from a previous attempt.
 The root call-loan row at 1927200–1927202 tracks a local stdout capture.
 Its first cell holds zero for idle, one for an uncertain or overflowing
 capture, two after an unconditional exit, or the exact output length
-plus three. The next two cells hold
-the destination and capacity in cells. Each strict header resets the
+plus three. The next two cells hold the destination and capacity in
+cells. Each strict header resets the
 first cell, including after reordering or a rejected body. An eager
 `capture_end` checks the committed length against the loans live then.
 
@@ -230,8 +242,10 @@ It checks all 64 loans, byte lengths, scalar slots and field pairs in
 ordinary and strict mode. It distinguishes zero, the last byte, the end
 of the workspace, an out-of-range value and an unknown position. It
 checks both option tags inside a successful result in either arm order
-and unpacks the eighth enum variant inside an error into
-the last local slot, with the slice at the last workspace byte. A
+and unpacks the eighth enum variant inside an error into the last local
+slot, with the slice at the last workspace byte. A pure enum wrapper
+selects that same byte through its sixteenth parameter. Repeated guards
+reuse slot 63 with and without a known position. A
 reverse-labeled constructor fills frame 511's operand row while its
 arguments use frame 512. A 16-argument helper fills the same row after
 ordering has cleared the overlapping pending name initials. A zero-argument
