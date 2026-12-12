@@ -1,4 +1,4 @@
-// Build counts.oil before this entry point. Print lines, words and bytes.
+// Build with counts.oil. Print lines, words and bytes.
 fn main() -> unit needs { native, stdin, stdout } {
     while cell(4100) == 0 {
         match read_cells(4, 4096) {

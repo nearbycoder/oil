@@ -70,10 +70,11 @@ fn mach_header(text: u64, signature: u64, code_size: u64, constants: u64) -> uni
     segment("__TEXT", 4294967296, text, 0, text, 5, 2);
     section("__text", 1024, code_size, 2, 2147484672);
     section("__const", wrap_add(1024, code_size), constants, 0, 0);
-    // A zero-fill section reserves the 32 MiB cell workspace, an 8-byte
-    // cursor, 8 MiB snapshot arena and optional 64 MiB of pixels.
+    // Zero-fill the 32 MiB cell workspace, snapshot cursor and 8 MiB
+    // arena, then a 24-byte capture header and up to one byte per cell.
     let data = wrap_add(4294967296, text);
-    let bss = if cell(45) != 0 { 41943048 + 67108864 } else { 41943048 };
+    let workspace = 41943048 + 24 + 4194304;
+    let bss = if cell(45) != 0 { wrap_add(workspace, 67108864) } else { workspace };
     let data_size = wrap_mul(wrap_add(bss, 16383) / 16384, 16384);
     segment("__DATA", data, data_size, text, 0, 3, 1);
     field("__bss", 16);

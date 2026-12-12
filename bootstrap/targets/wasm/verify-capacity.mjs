@@ -48,13 +48,16 @@ check("", [...runtime, a, b], 41n);
 writeFileSync(b, base + "x");
 check("", [...runtime, a, b], /source too large/);
 
-const functions = Array.from(
-  { length: 1023 },
-  (_, i) => `fn f${i}(x:u64)->u64{sat_add(x,1)}`,
-).join("\n");
-const full = functions + "\nexport fn probe()->u64{f1022(40)}";
-check(full, runtime, 41n);
-check(full + "\nfn extra()->u64{1}", runtime, /too many functions/);
+// A chain can span the entire function table, even beyond the parser's
+// nesting limit. Each addition needs the proof from the next declaration.
+for (const [args, count] of [[[], 256], [runtime, 1024]]) {
+  const chain = Array.from({ length: count - 1 }, (_, i) =>
+    `${i ? "fn f" + i : "export fn probe"}()->u64{f${i + 1}()+1}\n`,
+  ).join("") + `fn f${count - 1}()->u64{`;
+  check(chain + "1}", args, BigInt(count));
+  check(chain + "probe()}", args, /recursive call cycle/);
+  check(chain + "1}\nfn extra()->u64{1}", args, /too many functions/);
+}
 const pool = (n) => `export fn probe()->u64{len("${"x".repeat(n)}")}`;
 check(pool(65536), runtime, 65536n);
 check(pool(65537), runtime, /literal pool too large/);

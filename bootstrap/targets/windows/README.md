@@ -64,13 +64,30 @@ support `==`, `!=`, prefix `!` and short-circuit `&&` and `||`. Use
 a boolean `if` condition with optional `else` to select a statement
 block. Locals belong to the block that declares them. Up to 64 blocks
 can nest, and a `process_exit` can terminate a branch. A value-producing
-`if` expression requires one expression per arm and the same type on
-both paths. The checker combines their numeric bounds.
+`if` requires a final expression of the same type on both paths. The
+checker combines their numeric bounds.
+
+Each arm of a value-producing `if` or `match` and the body of a `fold`
+may start with `let` declarations. A binding is visible after its initializer
+and expires at the end of that block. Sibling arms can reuse names and
+local slots. As in the [guarded division example](../../divisors.oil),
+copying a positive divisor preserves the proof within the arm.
+
+```oil
+fn ticks(n: u64, step: u64) -> u64 {
+    if step > 0 {
+        let divisor: u64 = step;
+        n / divisor
+    } else {
+        0
+    }
+}
+```
 
 A `result` carries an `ok(n)` or `err(n)` tag and an unsigned payload
 proven to fit 63 bits. A `match` evaluates its input once and requires
 both arms, success first. The bound payload is local to its arm. Use
-statement blocks or one expression per arm with matching result types.
+statement blocks or value blocks with matching result types.
 The [result fold](../../result-fold.oil) preserves the first error.
 
 The `read_byte()` expression requires `native` and `stdin`. It returns
@@ -181,7 +198,9 @@ unwind records, permissions, deterministic output and source rejection.
 It deliberately damages and truncates temporary copies to verify that
 invalid images fail inspection without execution.
 It also runs each valid source with the normal Linux bootstrap toolchain
-to check the expected output and exit status independently. Python
+to check the expected output and exit status independently, including
+the [while loop stress test](../../while.oil). It compares both checkers
+on direct divisor guards and local copies in both branches. Python
 models bit counts, overlapping copies, scan results and slice mutations.
 When `/dev/full` is available, the suite forces output failures and
 checks the platform-specific error codes as well.

@@ -173,10 +173,10 @@ def guards():
         guard = f"0{op}d" if rev else f"d{op}0"
         positive = compare(0, 1) if rev else compare(1, 0)
         accepted = compare(0, 0) != then and positive == then
-        expr = f"12{arith}d"
-        a, b = (expr, "0") if then else ("0", expr)
-        yield (f"fn safe(d:u64)->u64{{if {guard}{{{a}}}else{{{b}}}}} fn main()->unit{{}}",
-               0 if accepted else 2)
+        for expr in (f"12{arith}d", f"let step:u64=d;let n=12{arith}step;n"):
+            a, b = (expr, "0") if then else ("0", expr)
+            yield (f"fn safe(d:u64)->u64{{if {guard}{{{a}}}else{{{b}}}}} fn main()->unit{{}}",
+                   0 if accepted else 2)
 
 
 def stream_cases():
@@ -343,12 +343,23 @@ def run(folder, host):
            "WINEDLLOVERRIDES": "winemenubuilder.exe=d"}
     env.pop("DISPLAY", None)
     env.pop("WAYLAND_DISPLAY", None)
+    full_scope = b"".join(f"let x{i}={i};".encode() for i in range(64))
     fixed = [
         *slice_cases(),
         ((HERE / "../../result-fold.oil").read_bytes(),
          b"ok 0\nerr 9223372036854775807\nok 42\nerr 2\nerr 7\n", 0),
         ((HERE / "../../bounds.oil").read_bytes(),
          b"1\n2\n3\n0\n6\n4\n4\n18446744073709551615\n", 0),
+        ((HERE / "../../divisors.oil").read_bytes(),
+         b"aligned\n7\n0\n18446744073709551615\n1\n9\n10\n0\n", 0),
+        ((HERE / "../../while.oil").read_bytes(), b"1\n2000000\n2000002\n0\n1\n2\n2\n", 0),
+        (b'fn main()->unit needs{stdout}{let total=fold i in range(4) with sum=0{'
+         b'let d=i+1;let status:result=if i%2==0{let q=12/d;ok(q)}else{let q=12/d;err(q)};'
+         b'let delta=match status{ok(v){let amount:u64=v;amount}err(e){let amount=e+1;amount}};'
+         b'wrap_add(sum,delta)};let d=if true{let n=2;n}else{let n=4;n};print(total);print(12/d)}',
+         b"27\n6\n", 0),
+        (b'fn main()->unit needs{stdout}{print(if true{' + full_scope + b'x63}else{' +
+         full_scope + b'x0});let x63=1;print(x63)}', b"63\n1\n", 0),
         (b'fn main()->unit needs{native,stdout}{let r:result=ok(9223372036854775807);'
          b'match r{ok(n){match err(n){ok(x){process_exit(2)}err(x){print(x)}}}err(n){print(0)}};'
          b'let a=match r{ok(n){match err(0){ok(t){1}err(t){8}}}err(n){2}};'
@@ -393,6 +404,9 @@ def run(folder, host):
             b'if n==1{write("d")};if n!=1{write("e")};if !(full<n) == true{write("f")}}',
             ["x"] * size, [b"nonebcef", b"xabcdf", b"xaef", b"xaef", b"xaef"][size], 0))
     good += [
+        (b'fn main()->unit needs{stdout,stdin,native}{let n=fold i in range(3) with sum=0{'
+         b'let b=if i==1{let v=read_byte();let ignored=read_byte();v}else{let v=read_byte();v};'
+         b'wrap_add(sum,b)};print(n);print(read_byte())}', [], b"199\n69\n", 0, b"ABCDE"),
         (b'fn ticks(n:u64,d:u64)->u64{if d!=0{n/d}else{0}}'
          b'fn rem(n:u64,d:u64)->u64{if 0>=d{0}else{n%d}}'
          b'fn main()->unit needs{stdout,args}{let step=argc();'
@@ -551,6 +565,20 @@ def run(folder, host):
         b'fn main()->unit needs{args}{let d=argc();if d>0{};let n=42/d;}',
         b'fn main()->unit needs{args}{let d=argc();while d!=0{};let n=42/d;}',
         b'fn main()->unit needs{args}{let d=argc();let n=if d>0{42/d}else{0};let m=2%d;}',
+        b'fn main()->unit{let x=if true{let y=1;y}else{y};}',
+        b'fn main()->unit{let x=if true{1}else{let y=2;y};let z=y;}',
+        b'fn main()->unit{let x=if true{let y=y;y}else{0};}',
+        b'fn main()->unit{let x=if true{let y:bool=1;y}else{1};}',
+        b'fn f()->unit{}fn main()->unit{let x=if true{let y=f();1}else{0};}',
+        b'fn main()->unit{let x=if true{let y=1 y}else{0};}',
+        b'fn main()->unit{let x=if true{let y=1;}else{0};}',
+        b'fn main()->unit{let x=if true{1}else{let y=read_byte();y};}',
+        b'fn main()->unit{let x=if true{let y=1;y}else{let y=0;y};let z=1/x;}',
+        b'fn main()->unit{let x=if true{' + full_scope + b'let extra=0;extra}else{0};}',
+        b'fn main()->unit{let x=match ok(1){ok(n){let n=2;n}err(e){e}};}',
+        b'fn main()->unit{let x=match ok(1){ok(n){let y=n;y}err(e){y}};}',
+        b'fn main()->unit{let x=fold i in range(1) with v=0{let y=i;y};let z=y;}',
+        b'fn main()->unit{let x=fold i in range(1) with v=0{let y=v;y+1};}',
         b'fn main()->unit {let n=fold i in range(false) with v=1{v};}',
         b'fn main()->unit {let n=fold i in range(1) with v=1{true};}',
         b'fn main()->unit {let n=fold i in range(1) with i=0{i};}',

@@ -3,15 +3,17 @@
 // A nested process_exit unwinds directly to the saved stack pointer.
 fn darwin_entry() -> unit needs { native, args, stdout } {
     code("fd7bbfa9fd030091fb73bfa9f96bbfa9f763bfa9");
+    code("f55bbfa9160080d2"); // save x21..x22, x22 = no saved stdin
     code("fc030091fb0301aa1a0400715a239f1a"); // x28 = sp, x27 = argv, w26 = max(argc - 1, 0)
     code("f90302aa"); // x25 = initial environment vector
+    code("170080d2"); // x23 = no active stdout capture
     set(54, pc());
     word(0); // ADR x24, __bss
     set(15, branch(true));
     code("000080d2"); // fallthrough status 0
     set(52, pc());
     code("001c40929f030091"); // and x0, x0, #255; mov sp, x28
-    code("f763c1a8f96bc1a8fb73c1a8fd7bc1a8c0035fd6");
+    code("f55bc1a8f763c1a8f96bc1a8fb73c1a8fd7bc1a8c0035fd6");
     set(44, pc());
     code("400080d2"); // common status 2 for runtime faults
     jump(cell(52), false);
@@ -20,12 +22,36 @@ fn darwin_entry() -> unit needs { native, args, stdout } {
     jump(cell(52), false)
 }
 
+// x23 points just past the snapshot arena at [destination, capacity,
+// length, bytes...]. Check start <= cell_count - capacity before
+// scaling start. A second begin leaves the active capture untouched.
+fn darwin_capture() -> u64 needs { native, args, stdout } {
+    builtin("capture_begin", 11, 5, 5, "",
+        "d70100b50208a0d2420001eba30100541f0002eb680100541750a0d21703178bf7220091000f008be00600a9ff0a00f9000080d2c0035fd6200480d2c0035fd6a00580d2");
+    // Clear x23 on both success and overflow. Only a complete capture
+    // is widened to cells, so sources may overlap the destination.
+    builtin("capture_end", 0, 5, 5, "",
+        "170200b4e10a40a9e00a40f9e3620091170080d21f0002eb88010054040080d29f0000eba200005465686438257824f884040091fbffff1700f87fd3c0035fd6600280d2c0035fd6e00680d2");
+    // Append x10 bytes from x9 and an optional newline (x11). Latch
+    // overflow by storing a length above capacity and ignoring all
+    // further writes. The length can grow by at most one packed span.
+    let append = pc();
+    code("e18a40a95f0001eb2802005443000a8b63000b8be30a00f97f0001eb88010054");
+    code("e46200918400028be5030aaaa50000b42615403886140038a50400f1a1ffff54");
+    code("6b0000b4460180d286000039");
+    // Normal writers (x15 = 1) release their scratch space and
+    // return zero. packed_write (x15 = 0) returns ok(requested).
+    code("8f0000b4ff830091000080d2c0035fd640f97fd3c0035fd6");
+    append
+}
+
 // Shared write loop. Callers reserve 32 stack bytes, pass the data in
 // x9 and x10 and request a trailing newline in x11. Each call retries
 // EINTR and short writes, handles empty strings and rejects zero progress.
-fn darwin_write() -> unit needs { native, args, stdout } {
+fn darwin_write(append: u64) -> unit needs { native, args, stdout } {
     set(53, pc());
-    code("2f0080d2"); // x15 = stdout
+    code("2f0080d2570000b4"); // x15 = stdout, skip capture if x23 = 0
+    jump(append, false);
     set(55, pc()); // fault() enters here with x15 = stderr
     code("6a0100b4e0030faae10309aae2030aaa900080d2011000d4"); // write(x15,x9,x10)
     code("e2010054000200b42901008b4a0100ebe1feff54"); // carry, zero or remaining
@@ -54,9 +80,9 @@ fn darwin_digits() -> unit needs { native, args, stdout } {
 }
 
 // A fault writes its message, a space, a decimal u64 and a newline to
-// stderr. Pop the optional status into x23, preserved by both write
-// calls and restored by _main. A failed write takes the status-2 path
-// regardless of the requested exit code.
+// stderr. Both writes bypass capture and the process always exits, so
+// x23 can hold the status until _main restores the caller's registers.
+// A failed write forces status 2 regardless of the requested exit code.
 fn darwin_fault() -> unit needs { native, args, stdout } {
     let explicit = builtin_type("fault_status", 311, 1, 1, pc());
     code("f70741f802000014"); // ldr x23, [sp], #16; skip the default
@@ -77,6 +103,33 @@ fn darwin_number(name: bytes, newline: bool) -> unit needs { native, args, stdou
     darwin_digits();
     code(if newline { "2b0080d2" } else { "0b0080d2" });
     jump(cell(53), false)
+}
+
+fn darwin_input() -> unit needs { native, args, stdout } {
+    // Keep one private descriptor above stderr with fcntl(0,
+    // F_DUPFD_CLOEXEC, 3). Retry EINTR, reject a nested save.
+    builtin("stdin_save", 0, 5, 19, "",
+        "f60100b5000080d2610880d2620080d2900b80d2011000d4c30000541f1000f120ffff540000008b00040091c0035fd6f60300aa000080d2c0035fd6200480d2");
+    // x9 holds the source descriptor. x10 distinguishes a saved slot
+    // (1) from a temporary file (0). Never consume a slot on dup2 error.
+    let restore = builtin_type("stdin_restore", 0, 5, 19, pc());
+    code("760000b5600280d2c0035fd6e90316aa2a0080d2");
+    let install = branch(false);
+    let redirect_file = builtin_type("redirect_input", 3, 5, 17, pc());
+    // open(path, O_RDONLY | O_NOCTTY | O_CLOEXEC, 0), retrying EINTR.
+    // An open that returns descriptor zero already installed the file.
+    code("e00340f94120a0d2020080d2b00080d2011000d4830000541f1000f120ffff54");
+    code("17000014600200b4e90300aa0a0080d2");
+    link(install, pc(), false);
+    // dup2(x9, 0), retrying EINTR. Close temporary descriptors on both
+    // paths and preserve the dup2 result. Restore clears x22 before close.
+    code("e00309aa010080d2500b80d2011000d4830000541f1000f140ffff548a0100b5");
+    code("eb0300aa4a0000b4160080d2e00309aad00080d2011000d46a0000b482000054");
+    code("c0035fd6e0030baac0ffffb40000008b00040091c0035fd6");
+    // Validate the signed offset and origin, then reject write-only
+    // stdin via F_GETFL. Pass x9 and x10 to lseek(0, offset, origin).
+    builtin("stdin_seek", 11, 5, 19, "",
+        "2003f8b73f0800f1e8020054e90300aaea0301aa000080d2610080d2020080d2900b80d2011000d44201005480010037000080d2e10309aae2030aaaf01880d2011000d46200005400f87fd3c0035fd60000008b00040091c0035fd6600280d2c0035fd6a00580d2")
 }
 
 fn darwin_read_byte() -> unit needs { native, args, stdout } {
@@ -184,14 +237,16 @@ fn darwin_slices() -> unit needs { native, args, stdout } {
 // Direct I/O into packed ranges. The source and remaining length live
 // in x9 and x10. Preserve the original length in x11 for ok(count).
 // A zero-progress write returns err(EIO). Invalid spans return err(EINVAL).
-fn darwin_packed_io() -> unit needs { native, args, stdout } {
+fn darwin_packed_io(append: u64) -> unit needs { native, args, stdout } {
     let reader = builtin_type("packed_read", 11, 5, 3, pc());
     code("e00b40f9e10340f90340a0d2630001eb830200541f0003eb48020054");
     code("0903008bea0301aaeb0301aaca0100b4000080d2e10309aae2030aaa700080d2011000d4");
     code("c30000541f1000f120ffff540000008b00040091c0035fd600f87fd3c0035fd6a00580d2c0035fd6");
     let writer = builtin_type("packed_write", 11, 5, 5, pc());
-    code("e00b40f9e10340f90340a0d2630001ebe30000541f0003eba8000054");
-    code("0903008bea0301aa2f0080d2"); // x9 = data, x10 = count, x15 = stdout
+    code("e00b40f9e10340f90340a0d2630001eb630100541f0003eb28010054");
+    code("0903008bea0301aa970000b40b0080d20f0080d2"); // x9 = data, x10 = count, no newline
+    jump(append, false);
+    code("2f0080d2"); // x15 = stdout
     let send = branch(false);
     code("a00580d2c0035fd6"); // invalid packed range
     let diagnostic = builtin_type("write_error", 3, 5, 128, pc());
@@ -257,14 +312,16 @@ fn darwin_environment(empty: u64) -> unit needs { native, args, stdout } {
 
 fn darwin_runtime() -> unit needs { native, args, stdout } {
     darwin_entry();
-    darwin_write();
+    let append = darwin_capture();
+    darwin_write(append);
     darwin_fault();
     darwin_cells();
     darwin_packed();
     darwin_slices();
-    darwin_packed_io();
+    darwin_packed_io(append);
     darwin_scans();
     darwin_snapshots();
+    darwin_input();
     darwin_read_byte();
     darwin_read_cells();
     darwin_write_cells();
@@ -279,7 +336,7 @@ fn darwin_runtime() -> unit needs { native, args, stdout } {
     code("e00340f91f001aeb82000054600f008b000440f9c0035fd6");
     let empty = pc();
     literal_address();
-    constant_byte(0);
+    // darwin_compile writes the empty string after import resolution.
     code("c0035fd6");
     darwin_environment(empty);
     // These pure AArch64 byte primitives share the Linux calling convention.

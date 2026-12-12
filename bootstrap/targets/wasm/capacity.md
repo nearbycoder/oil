@@ -18,14 +18,15 @@ allowance. These limits are independent. A small source can still exhaust
 the code buffer. Host memory, cell storage and runtime snapshots do not
 consume the literal pool.
 
-Build one module per scene. Include its dependencies in declaration order
-and end with a small `main` that calls setup and paint. The
+Build one module per scene. Pass the dependencies and a small `main`
+that calls setup and paint to the compiler in any file order. The
 [Button integration check](verify-crude.sh) shows the full build and compares
 the frame with the native program.
 
 [verify-capacity.mjs](verify-capacity.mjs) checks exact fits and overflows,
-including combined files, a reference to the last function, and a
-token-dense invalid input. The lexer reserves space for one token per byte
-plus EOF. The final invalid example must reach the parser and report its
-first byte. When a second compiler is available, the tests compare both
-module bytes and rejection diagnostics.
+including combined files, a chain spanning every function slot in each
+mode, and a token-dense invalid input. The chain also checks that a call
+back to the first function is rejected. The lexer reserves space for one
+token per byte plus EOF. The final invalid example must reach the parser
+and report its first byte. When a second compiler is available, the tests
+compare both module bytes and rejection diagnostics.

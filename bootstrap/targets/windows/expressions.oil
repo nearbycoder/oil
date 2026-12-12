@@ -501,6 +501,36 @@ fn guarded_bound(proof: u64, arm: u64, low: u64) -> unit needs { native } {
     if cell(add(proof, 1)) == arm { set(cell(proof), low) }
 }
 
+fn binding_name() -> u64 needs { native } {
+    require(!eat("true") && !eat("false") && !eat("let") && !eat("if") && !eat("else"), "reserved binding name");
+    identifier()
+}
+
+fn binding_type() -> u64 needs { native } {
+    let declared = if eat(":") { typename() } else { 0 };
+    need("=");
+    declared
+}
+
+fn finish_binding(name: u64, declared: u64, actual: u64) -> unit needs { native } {
+    require(actual != 4, "expected a value");
+    require(declared == 0 || declared == actual, "binding type mismatch");
+    bind(name, actual);
+    need(";")
+}
+
+// A value block starts with zero or more bindings. A frame of kind 65
+// suspends the enclosing if, match or fold while checking one initializer.
+// The new name becomes visible only after its initializer has checked.
+fn value_body() -> unit needs { native } {
+    set(20, 0);
+    if eat("let") {
+        push(65, 0);
+        save(7, binding_name());
+        save(8, binding_type())
+    }
+}
+
 // Operation 14 removes the tag and branches on carry. Either path has
 // the numeric payload in RAX. Its local only lives inside that arm.
 fn match_arm(success: bool) -> unit needs { native } {
@@ -519,10 +549,10 @@ fn conditional_value() -> unit needs { native } {
     let proof = add(frame(), 9);
     let matching = field(0) == 62;
     if phase == 0 {
+        save(8, cell(16));
         if matching {
             require(cell(20) == 5, "match requires result");
             need("{");
-            save(8, cell(16));
             save(5, forward_jump(14));
             match_arm(true)
         } else {
@@ -533,10 +563,11 @@ fn conditional_value() -> unit needs { native } {
             save(5, forward_jump(12))
         };
         save(6, 1);
-        set(20, 0)
+        value_body()
     } else {
         need("}");
-        if matching { set(16, field(8)) } else { guarded_bound(proof, phase, 0) };
+        set(16, field(8));
+        if !matching { guarded_bound(proof, phase, 0) };
         if phase == 1 {
             save(2, cell(20)); save(3, cell(23)); save(4, cell(24));
             let skip_else = forward_jump(11);
@@ -549,7 +580,7 @@ fn conditional_value() -> unit needs { native } {
                 need("else"); need("{")
             };
             save(6, 2);
-            set(20, 0)
+            value_body()
         } else {
             if matching { need("}") };
             require(field(2) == cell(20) && cell(20) != 4, "incompatible branch values");
@@ -601,7 +632,7 @@ fn fold_value() -> unit needs { native } {
             enqueue(32, add(base, 2), 0);
             save(5, forward_jump(12));
             save(6, 2);
-            set(20, 0)
+            value_body()
         } else {
             need("}");
             require(field(2) == cell(20), "fold result type mismatch");
@@ -618,8 +649,15 @@ fn fold_value() -> unit needs { native } {
 }
 
 fn finish_operand() -> unit needs { native } {
-    if field(0) == 60 || field(0) == 62 { conditional_value() } else {
-        if field(0) == 61 { fold_value() } else { finish_regular() }
+    let op = field(0);
+    if op == 65 {
+        finish_binding(field(7), field(8), cell(20));
+        pop();
+        value_body()
+    } else {
+        if op == 60 || op == 62 { conditional_value() } else {
+            if op == 61 { fold_value() } else { finish_regular() }
+        }
     }
 }
 

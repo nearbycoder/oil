@@ -1,12 +1,14 @@
 // Private workspace of the compiler. Each region has a separate fixed bound.
-// 0..2 source length, token count and cursor. 3..7 functions, exports,
-// active bindings, parser depth, output cursor. 8..10 expression type and bounds.
+// 0..2 source length, token count and cursor. 3..7 current function index
+// (final count during assembly), exports, active bindings, parser depth,
+// output cursor. 8..10 expression type and bounds.
 // In --runtime mode source uses 10000..272143 plus one lookahead.
 // Descriptors start at 274000, plans at 350000, code at 400000..924287.
-// Scratch locals use 925000, provenance 935000, free local lists
+// Scratch locals use 925000, call graph and return bounds 935000, free local lists
 // 939200..939265 (two heads and 64 links), bindings 940000, frames
 // 941000..947155, type tables 948000/950000/952000 and local runs 954000.
-// Section scratch starts at 1000000, completed module at 2000000, decoded
+// Function lookup uses 955000..957047. Section scratch starts at 1000000
+// (one link per token before assembly), completed module at 2000000, decoded
 // literals at 3000000. At most 262144 tokens plus EOF each take one handle
 // at 3100000 and three cells at 3363000..4149434.
 // Cell 16 requests byte memory. 17 counts literal bytes and 18 marks
@@ -14,8 +16,10 @@
 // 21..22 enable workspace and pixel memory, 23 enables the output import.
 // 24 counts source functions, 25..26 select the private output writers.
 // 27 selects runtime checks. 28 counts deferred plans. 29 enables the
-// snapshot arena and its private cursor. Descriptors reserve
-// 1024 source functions plus both internal writers and the import signature.
+// snapshot arena and its private cursor. 30 tracks the innermost open
+// parenthesis while indexing a declaration. 31 is the function lookup cursor.
+// Descriptors reserve 1024 source functions plus both internal writers
+// and the import signature.
 
 fn add(a: u64, b: u64) -> u64 { wrap_add(a, b) }
 fn sub(a: u64, b: u64) -> u64 { wrap_sub(a, b) }

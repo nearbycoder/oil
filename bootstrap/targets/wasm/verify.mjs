@@ -9,6 +9,7 @@ import { dripTests } from "./verify-drip.mjs";
 import { memoryTests } from "./verify-memory.mjs";
 import { bytesTests } from "./verify-bytes.mjs";
 import { libraryTests } from "./verify-library.mjs";
+import { forwardTests } from "./verify-forward.mjs";
 // Exercise the emitted binary with the standard WebAssembly API, without WASI.
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
@@ -79,6 +80,7 @@ bytesTests(compile, reject);
 dripTests(compile, join(tmp, "game"), join(tmp, "pixels"));
 memoryTests(compile, reject);
 libraryTests(compile, run, runners, join(tmp, "expected-lib"));
+forwardTests(compile, reject);
 
 const { api, bytes } = compile(readFileSync("example.oil"));
 assert.deepEqual(Object.keys(api), [
@@ -136,12 +138,13 @@ writeFileSync(lib, helper);
 writeFileSync(consumer, exported);
 const joined = compile(helper + "\n" + exported);
 assert.equal(joined.api.x(), 42n);
+for (const args of [[], ["--runtime"]]) {
+  const reverse = compile("", undefined, [...args, consumer, lib]);
+  assert.equal(reverse.api.x(), 42n);
+  assert.deepEqual(reverse.bytes, compile(exported + "\n" + helper, undefined, args).bytes);
+}
 for (const runner of runners) {
   assert.deepEqual(run(runner, "", [lib, consumer]).stdout, joined.bytes);
-  assert.match(
-    run(runner, "", [consumer, lib], 2).stderr.toString(),
-    /forward/,
-  );
   assert.match(
     run(runner, "", [lib, lib + ".missing"], 2).stderr.toString(),
     /cannot open/,
@@ -550,8 +553,6 @@ for (const [source, message] of [
   ["export fn x()->u64{if 1{1}else{0}}", /expected bool condition/],
   ["export fn x()->u64{if true{1}else{false}}", /branch type mismatch/],
   ["export fn x()->u64{if true{1}}", /else/],
-  ["export fn x()->u64{x()}", /unknown or forward function/],
-  ["export fn x()->u64{y()} fn y()->u64{0}", /unknown or forward function/],
   ["export fn x()->u64{wrap_mul(1)}", /wrong argument count/],
   ["export fn x()->u64{wrap_mul(1,true)}", /argument type mismatch/],
   ["fn h(a:u64)->u64{a} export fn x()->u64{h()}", /wrong argument count/],

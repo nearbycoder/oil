@@ -23,11 +23,13 @@ seed=../../seeds/oil-linux-x64
 "$build/oil-macos" args.oil -o "$build/args"
 "$build/oil-macos" ../../tests/input/environment.oil -o "$build/environment"
 "$build/oil-macos" ../../tests/targets/pixels.oil -o "$build/pixels"
+"$build/oil-macos" ../../tests/capture/main.oil -o "$build/capture"
+"$build/oil-macos" ../../../examples/modules/main.oil -o "$build/modules"
 "$build/oil-macos" mirror.oil -o "$build/mirror"
 "$build/oil-macos" stream.oil -o "$build/stream"
 "$build/oil-macos" packed-stream.oil -o "$build/packed-stream"
 "$build/oil-macos" check --json counts.oil wc.oil
-"$build/oil-macos" build counts.oil wc.oil -o "$build/wc"
+"$build/oil-macos" build wc.oil counts.oil -o "$build/wc"
 ```
 
 [The preparation step](prepare.oil) selects complete declarations from
@@ -54,7 +56,11 @@ prints each argument on its own line, then returns the argument count.
 [Packed stream](packed-stream.oil) transfers binary data directly between
 the OS and a packed 64 KiB buffer. The [word counter](wc.oil) uses
 [a second source file](counts.oil) to count lines, ASCII-delimited words
-and bytes across page boundaries. Supply files in declaration order.
+and bytes across page boundaries. Functions may call later definitions
+in the same file or another input file. Recursive cycles fail compilation.
+Both build forms and `check` support [sibling imports](../../tests/imports).
+For example, `use math;` at the start of a source file includes
+`math.oil` from its directory. Repeated imports share one definition.
 
 User-defined functions, typed bindings, guarded division, result matching,
 loops, folds and conditionals share the bootstrap language rules.
@@ -65,8 +71,11 @@ loops, folds and conditionals share the bootstrap language rules.
 | `write_error(text)` for diagnostics without an added newline | `stderr` |
 | `write_cells(start, count)` with 0 to 4,096 low bytes | `native, stdout` |
 | `emit_byte` | `native, stdout` |
+| `capture_begin(start, capacity)`, `capture_end()` | `native, stdout` |
 | `read_cells(start, count)` with 1 to 4,096 bytes, returning `ok(n)` or `err(errno)` | `native, stdin` |
 | `read_byte` with EOF sentinel 256 | `native, stdin` |
+| `redirect_input(path)` | `native, fs` |
+| `stdin_save()`, `stdin_restore()`, `stdin_seek(offset, origin)` | `native, fs, stdin` |
 | `argc`, `arg` excluding the executable name | `args` |
 | `env(name)`, `has_env(name)` from the initial environment | `env` |
 | `bytes_to_cells`, `bytes_from_cells`, `bytes_remaining` | `native` |
@@ -123,8 +132,28 @@ of the program. Each snapshot consumes its length plus one terminator.
 Use `bytes_remaining()` to check capacity. A bad value, an out-of-bounds
 source range or exhausted arena ends the program with status 2.
 
+`capture_begin(start, capacity)` returns `ok(0)` for a valid destination
+in the cell workspace. Until `capture_end()`, all stdout operations write
+to a private buffer, including newlines, NUL bytes and packed output.
+Stderr and fault diagnostics still go to the terminal or pipe. End
+resumes normal output and returns `ok(length)` after copying one byte
+per cell. Overflow gives `err(27)` and leaves the destination unchanged.
+Begin rejects an invalid span with `err(22)` and a nested capture with
+`err(16)`. End without a capture gives `err(9)`. The buffer reserves
+4 MiB plus a 24-byte header in zero-fill space after the snapshot arena.
+
+`stdin_save()` keeps one duplicate of the current input descriptor.
+`redirect_input(path)` replaces stdin only after opening the file.
+`stdin_restore()` resumes the saved input at its shared position and
+closes the duplicate. Each returns `ok(0)` on success. A second save
+gives `err(16)` and restoring an empty slot gives `err(9)`.
+`stdin_seek(offset, origin)` returns the new absolute byte position.
+Use origin 0 for the start, 1 for the current position and 2 for EOF.
+Offsets above 2^63 − 1 or invalid origins give `err(22)`. Seeking on
+a pipe gives `err(29)`.
+
 Emitting a pixel load or store reserves a separate, initially zeroed
-64 MiB array after the snapshot arena. Its contents occupy no file
+64 MiB array after the capture buffer. Its contents occupy no file
 space. Calling only `pixel_capacity()` keeps the smaller memory layout.
 Loads and stores return the unsigned value. An index at or above
 16,777,216 or a store above 4,294,967,295 exits with status 2.
@@ -153,7 +182,8 @@ errors fail compilation before creating the destination.
 [The writer](image.oil) emits an ARM64 position-independent executable
 with a macOS 11 minimum version, 16 KiB text alignment, a guard region,
 read-execute text, zero-filled writable workspace and read-only link-edit
-data. The entry point uses Darwin's ARM64 read and write traps, handles
+data. The runtime uses Darwin's ARM64 [system calls](https://github.com/apple-oss-distributions/xnu/blob/main/bsd/kern/syscalls.master)
+and [file descriptor flags](https://github.com/apple-oss-distributions/xnu/blob/main/bsd/sys/fcntl.h), handles
 short writes and retries interrupted calls. Unrecoverable byte I/O
 failures return 2. The OS supplies standard process startup through dyld
 and libSystem. The image imports no functions. Darwin's raw syscall interface may change across releases.
@@ -184,11 +214,13 @@ The verifier checks both zero-fill layouts, including the position of
 
 The tests obtain reference output and status from the Linux backend.
 They compile the [packed workspace conformance program](../../tests/packed/bytes.oil)
-unchanged. When ARM64 code can run, a test harness copies the generated
+and [stdout capture test](../../tests/capture/main.oil) unchanged.
+When ARM64 code can run, a test harness copies the generated
 instructions and constants into a temporary Linux ARM64 executable.
 It replaces Darwin traps with branches to Linux test routines. This
 checks arguments, the stack pointer, reserved and callee-saved integer
-registers, binary I/O, EOF, exit status, interrupted calls, short writes
+registers, binary I/O, EOF, exit status, interrupted calls, short writes,
+capture overflow, input restoration, failed redirects, seeks past 4 GiB
 and I/O errors.
 
 **Platform validation remains open.** Linux cannot verify Apple's loader,

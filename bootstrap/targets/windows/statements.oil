@@ -9,15 +9,9 @@ fn output(newline: bool) -> unit needs { native } {
 }
 
 fn binding() -> unit needs { native } {
-    require(!eat("true") && !eat("false") && !eat("let") && !eat("if") && !eat("else"), "reserved binding name");
-    let name = identifier();
-    let declared = if eat(":") { typename() } else { 0 };
-    need("=");
-    let actual = expression();
-    require(actual != 4, "expected a value");
-    require(declared == 0 || declared == actual, "binding type mismatch");
-    bind(name, actual);
-    need(";")
+    let name = binding_name();
+    let declared = binding_type();
+    finish_binding(name, declared, expression())
 }
 
 fn statement() -> unit needs { native } {

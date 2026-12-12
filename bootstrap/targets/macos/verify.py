@@ -82,8 +82,8 @@ def verify_image(data, *, pixels=False):
     expect(cursor, 32 + 856)
     expect(data[cursor:1024], bytes(1024 - cursor))
     data_segment = offsets.pop(2)
-    data_size = 0x6804000 if pixels else 0x2804000
-    bss_size = 0x6800008 if pixels else 0x2800008
+    data_size = 0x6C04000 if pixels else 0x2C04000
+    bss_size = 0x6C00020 if pixels else 0x2C00020
     expect(read("16s4Q4I", data_segment),
            (b"__DATA".ljust(16, b"\0"), base + text_size, data_size, text_size, 0, 3, 3, 1, 0))
     expect(read("16s16s2Q8I", data_segment + 64),

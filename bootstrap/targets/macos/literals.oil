@@ -2,10 +2,11 @@
 // for position-independent addresses, resolved after all functions.
 // Reserve cells 2200000..2229999 for two 15000-entry relocation tables,
 // beyond the 1 MiB Darwin text budget starting at cell 2000000.
-// Store up to 1 MiB of constant bytes in cells 3131072..4179647.
+// Store up to 1 MiB of constant bytes in cells 3000000..4048575,
+// below the shared range checker tables starting at 4097152.
 fn constant_byte(c: u64) -> unit needs { native, args, stdout } {
     must(cell(50) < 1048576, "macOS constant data too large");
-    put(3131072, cell(50), c);
+    put(3000000, cell(50), c);
     inc(50)
 }
 
@@ -64,6 +65,6 @@ fn pixel_access(store: bool) -> unit needs { native, args, stdout } {
         code("1f4020eb40000054"); // reject values that cannot fit in w0
         jump(cell(44), false)
     };
-    code("0250a0d20203028b42200091"); // x2 = x24 + 0x2800008
+    code("0258a0d20203028b42800091"); // x2 = x24 + 0x2c00020, after capture
     code(if store { "407821b8" } else { "407860b8" })
 }

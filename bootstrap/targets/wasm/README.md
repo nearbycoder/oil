@@ -33,7 +33,7 @@ as i64 bit patterns. In JavaScript pass BigInt arguments and use
 `BigInt.asUintN(64, result)` to read large unsigned answers. Boolean
 parameters accept an i32 with zero meaning false. Boolean results are 0 or 1.
 
-The CLI accepts one or more source paths in declaration order and reads stdin
+The CLI accepts one or more source paths in any order and reads stdin
 when invoked without paths. By default, inputs share a 65,536-byte source budget
 including one newline inserted between files. The module
 goes to stdout unless a new file is requested with `-o`. A syntax or
@@ -48,11 +48,21 @@ printf '%s\n' 'export fn square(n:u64)->u64 { let x = n & 65535; x * x }' |
 
 ## Supported source
 
-Use functions in declaration order. Provide at least one `export fn`
-or a parameterless `fn main() -> unit`. The latter becomes a callable
-`main` export. Instantiation never calls it. Private helpers can be
-called from later functions. [The example](example.oil) shows
+Provide at least one `export fn` or a parameterless `fn main() -> unit`.
+The latter becomes a callable `main` export. Instantiation never calls it.
+[The example](example.oil) shows
 checked coordinates, a zero-safe average, a predicate and wrapping arithmetic.
+
+Both modes accept calls to functions declared later, including in another
+input file. All files share one function namespace. The compiler checks
+callees before callers and keeps Wasm function indices and exports in
+source order. Duplicate functions, unknown callees and recursive cycles
+are errors, including cycles in unused private functions.
+
+```oil
+export fn average(total: u64) -> u64 { total / group_size() }
+fn group_size() -> u64 { 4 }
+```
 
 - Parameters, immutable `let` bindings and return values use `u64`, `bool`,
   `bytes` or `result`. Private functions can also use `slice`. Functions
@@ -63,8 +73,8 @@ checked coordinates, a zero-safe average, a predicate and wrapping arithmetic.
   `&`, `^`, `|`, and unsigned `+`, `-`, `*`, `/`, `%`.
 - `count_ones`, `leading_zeros` and `trailing_zeros` take one u64. The
   checker tracks the result in 0 through 64.
-- Arithmetic requires provable bounds. Bounds propagate across calls to
-  earlier functions. Multiplication must fit at the largest possible product.
+- Arithmetic requires provable bounds. Bounds propagate across calls in
+  either declaration order. Multiplication must fit at the largest possible product.
   Division requires a nonzero lower bound. Use `wrap_add`, `wrap_sub` or
   `wrap_mul` for modular arithmetic. Use `sat_add` to clamp at the unsigned
   maximum and `sat_sub` to clamp at zero. Direct comparisons with zero
@@ -109,7 +119,8 @@ takes that u64 and a bool, bytes or u64 service and returns a result.
 `run(plan, service)` evaluates its service once, checks the union of
 the required capabilities at compile time and returns the final result.
 Plans are local, statically resolved and limited to 32 steps, with up to
-4,096 plan expressions per module. All handlers must be declared earlier.
+4,096 plan expressions per module. Handlers can be declared before or
+after their use. Handler references participate in cycle detection.
 
 ## Runtime checks and Crude integration
 
@@ -417,8 +428,9 @@ set `QEMU_X86_64` for the reverse. The suite compares both builds of
 each generator, checks emitted bytes and diagnostics across both CPUs,
 validates modules with the host WebAssembly engine, and compares exported
 calls with the same functions compiled to a native Oil executable.
-It also covers signed LEB128 boundaries, long names and sections,
-scope, type and arithmetic errors, resource limits and file creation.
+It also covers [forward calls and cycles](verify-forward.mjs), signed
+LEB128 boundaries, long names and sections, scope, type and arithmetic
+errors, resource limits and file creation.
 
 The [WebAssembly Core 1 binary format](https://www.w3.org/TR/wasm-core-1/#binary-format)
 defines the sections and integer encodings used by this generator.

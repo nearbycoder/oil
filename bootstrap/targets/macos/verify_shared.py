@@ -24,28 +24,54 @@ def branch(start, end, link=False):
 
 
 def route_io(image, end, mode):
-    # Model Darwin read and write with their Linux counterparts. Preserve
-    # the main function's link register by using branches, never BL.
+    # Translate Darwin syscall numbers to Linux ARM64. Use a single
+    # svc stub that sets Darwin's carry flag on error and returns via
+    # x16, leaving the generated code's link register untouched.
+    numbers = {3: 63, 4: 64, 5: 56, 6: 57, 90: 24, 92: 25, 199: 62}
     stub = 448
+    syscall = stub
+    common = [0xD4000001, 0xF100001F, 0x5400006B, 0xAB1F03FF, 0x14000003,
+              0xCB0003E0, 0xEB00001F, 0xD61F0200]
+    struct.pack_into(f"<{len(common)}I", image, stub, *common)
+    stub += 4 * len(common)
     for site in range(1024, end, 4):
         if struct.unpack_from("<I", image, site)[0] != 0xD4001001:
             continue
+        load, = struct.unpack_from("<I", image, site - 4)
+        expect(load & 0xFFE0001F, 0xD2800010)  # mov x16, #number
+        number = (load >> 5) & 0xFFFF
+        target = numbers[number]
         struct.pack_into("<I", image, site, branch(site, stub))
+        resume = site + 4
         words = []
         if mode == "error":
             words += [0xD28000A0, 0xEB00001F]  # EIO with carry set
         elif mode == "denied":
             words += [0xD28001A0, 0xEB00001F]  # EACCES with carry set
-        elif mode == "zero":
+        elif mode == "zero" and number in (3, 4):
             words += [0xD2800000, 0xAB1F03FF]
         else:
-            if mode == "retry":
-                # One interrupted call, then at most seven bytes per syscall.
+            if mode == "retry" and number != 6:
+                # Interrupt the first retryable call. Limit reads and writes
+                # to seven bytes without truncating descriptor arguments.
                 words += [0xB50000B1, 0xD2800031, 0xD2800080, 0xEB00001F,
-                          branch(stub + 16, site + 4), 0xD28000E8, 0xEB08005F, 0x9A889042]
-            words += [0x9100F208, 0xD4000001, 0xF100001F, 0x5400006B,
-                      0xAB1F03FF, 0x14000003, 0xCB0003E0, 0xEB00001F]
-        words.append(branch(stub + len(words) * 4, site + 4))
+                          branch(stub + 16, site + 4)]
+                if number in (3, 4):
+                    words += [0xD28000E8, 0xEB08005F, 0x9A889042]
+            if number == 5:
+                # open -> openat(AT_FDCWD, path, O_CLOEXEC | O_NOCTTY, 0).
+                expect(struct.unpack_from("<I", image, site - 12)[0], 0xD2A02041)
+                words += [0xD2800003, 0xAA0003E1, 0x92800C60, 0xD2802002, 0xF2A00102]
+            elif number == 90:
+                words += [0xD2800002]  # dup2 -> dup3 with flags = 0
+            elif number == 92:
+                # Translate F_DUPFD_CLOEXEC (67 -> 1030), keep F_GETFL.
+                words += [0xF1010C3F, 0x54000041, 0xD28080C1]
+            words.append(0xD2800008 | (target << 5))
+            delta = site + 4 - (stub + len(words) * 4)
+            words.append(0x10000010 | ((delta // 4) << 5))  # adr x16, return
+            resume = syscall
+        words.append(branch(stub + len(words) * 4, resume))
         if stub + len(words) * 4 > 1024:
             raise ValueError("test stub space exhausted")
         struct.pack_into(f"<{len(words)}I", image, stub, *words)
@@ -63,7 +89,7 @@ def execute(tmp, runner, image, args=(), data=b"", mode="normal", *, pixels=Fals
                      1, base + entry, 64, 0, 0, 64, 56, 2, 0, 0, 0)
     struct.pack_into("<IIQQQQQQ", test, 64, 1, 5, 0, base, base, len(test), len(test), 16384)
     workspace = base + (len(test) + 16383) // 16384 * 16384
-    memory = 0x6804000 if pixels else 0x2804000
+    memory = 0x6C04000 if pixels else 0x2C04000
     struct.pack_into("<IIQQQQQQ", test, 120, 1, 6, 0, workspace, workspace, 0, memory, 16384)
     # Seed the Apple-reserved x18 and callee-saved x19..x28 with distinct
     # markers and x29 with the entry sp. Fail with 254 on any corruption,
@@ -87,26 +113,52 @@ def execute(tmp, runner, image, args=(), data=b"", mode="normal", *, pixels=Fals
                           env=probe_environment(), timeout=60 if pixels else 10)
 
 
-def verify_pixels(tmp, arch, runner, command, seed):
-    # The Linux example checks every pixel and both neighboring arenas.
-    source = "../../tests/targets/pixels.oil"
-    native = tmp / f"pixel-reference-{arch}"
-    apple = tmp / f"pixel-target-{arch}"
+def verify_pixel_program(tmp, arch, runner, command, seed, source, output, flags=()):
+    native = tmp / f"{source.stem}-reference-{arch}"
+    apple = tmp / f"{source.stem}-target-{arch}"
     subprocess.run([*seed, "build", source, "-o", native], check=True, timeout=15)
     subprocess.run([*command, "build", source, "-o", apple], check=True, timeout=15)
     image = apple.read_bytes()
     verify_image(image, pixels=True)
-    other = tmp / f"pixel-target-{'x64' if arch == 'arm64' else 'arm64'}"
+    other = tmp / f"{source.stem}-target-{'x64' if arch == 'arm64' else 'arm64'}"
     if other.exists():
         expect(other.read_bytes(), image)
-    for flag in ("", "load", "store", "huge", "huge-store", "color", "cell"):
+    for flag in ("", *flags):
         args = (flag,) if flag else ()
-        expected = (2, b"", b"") if flag else (0, b"A\n16777216\n", b"")
+        expected = (2, b"", b"") if flag else (0, output, b"")
         actual = subprocess.run([*runner, native, *args], capture_output=True, timeout=60)
         expect((actual.returncode, actual.stdout, actual.stderr), expected)
         if arch == "arm64":
             actual = execute(tmp, runner, image, args=args, pixels=True)
             expect((actual.returncode, actual.stdout, actual.stderr), expected)
+
+
+def verify_pixels(tmp, arch, runner, command, seed):
+    # The Linux example checks every pixel, the cell workspace and snapshots.
+    verify_pixel_program(tmp, arch, runner, command, seed, Path("../../tests/targets/pixels.oil"),
+                         b"A\n16777216\n", ("load", "store", "huge", "huge-store", "color", "cell"))
+    # Fill both arenas to their final byte and keep a marker at pixel
+    # zero. An overlap at either edge of the capture buffer is observable.
+    source = tmp / "arenas.oil"
+    source.write_text("""
+fn count(r: result) -> u64 needs { native } {
+    match r { ok(n) { n } err(e) { let failed = fault("unexpected errno", e); 0 } }
+}
+fn main() -> unit needs { native, stdout } {
+    for i in range(4095) { let put = put_cell(i, 65); };
+    for i in range(2047) { let snapshot = bytes_from_cells(0, 4095); };
+    let final = bytes_from_cells(0, 4095);
+    let color = pixel_store(0, 4294967295);
+    let mark = packed_set(4194303, 251);
+    let started = count(capture_begin(0, 4194304));
+    let sent = count(packed_write(0, 4194304));
+    print(count(capture_end()));
+    print(cell(4194303));
+    print(len(final));
+    print(pixel_load(0))
+}
+""")
+    verify_pixel_program(tmp, arch, runner, command, seed, source, b"4194304\n251\n4095\n4294967295\n")
 
 
 def verify_checks(tmp, seed, command):
@@ -150,15 +202,62 @@ def verify_checks(tmp, seed, command):
     expect(json.loads(result.stdout)["diagnostics"][0]["message"], "macOS constant data too large")
 
 
+def verify_imports(tmp, arch, runner, command):
+    # The import traversal reuses storage for the literal pool. Check
+    # both the runtime empty string and the first source literal.
+    root = tmp / "root.oil"
+    leaf = tmp / "leaf.oil"
+    # The first forward call occurs after several complete declarations
+    # and a literal in main. Re-emitting main must preserve earlier ADRs
+    # and discard any duplicate literal or relocation from the first pass.
+    prefix = ('use leaf; use leaf; fn left()->bytes{"<"} fn right()->bytes{">"}')
+    main = ('fn main()->unit needs{stdout,args}{print(arg(0));write(left());'
+            'write(label());write(" before ");write(later());print(right())}')
+    later = 'fn later()->bytes{"after"}'
+    root.write_text(prefix + main + later)
+    leaf.write_text('fn label()->bytes{"imported"}')
+    result = subprocess.check_output([*command, "check", "--json", root], timeout=10)
+    report = json.loads(result)
+    expect(report["count"], 5)
+    expect(report["sourceBytes"], root.stat().st_size + leaf.stat().st_size + 1)
+    for index, args in enumerate(([root], ["build", root], [root, leaf])):
+        path = tmp / f"imports-{arch}-{index}"
+        subprocess.run([*command, *args, "-o", path], check=True, timeout=15)
+        if index == 0:
+            image = path.read_bytes()
+            verify_image(image)
+            expect(len(image), report["imageBytes"])
+        else:
+            expect(path.read_bytes(), image)
+    root.write_text(prefix + later + main)
+    ordered = tmp / f"imports-ordered-{arch}"
+    subprocess.run([*command, "build", root, "-o", ordered], check=True, timeout=15)
+    expect(ordered.read_bytes(), image)
+    other = tmp / f"imports-ordered-{'x64' if arch == 'arm64' else 'arm64'}"
+    if other.exists():
+        expect(other.read_bytes(), image)
+    if arch == "arm64":
+        actual = execute(tmp, runner, image)
+        expect((actual.returncode, actual.stdout, actual.stderr), (0, b"\n<imported before after>\n", b""))
+    leaf.write_text("use root;")
+    failed = subprocess.run([*command, "check", root, "--json"], capture_output=True, timeout=10)
+    expect(failed.returncode, 2)
+    diagnostic = json.loads(failed.stdout)["diagnostics"][0]
+    expect((diagnostic["file"], diagnostic["message"]), (str(leaf), "cyclic import"))
+
+
 def verify(tmp, arch, runner):
     command = [*runner, tmp / f"shared-{arch}"]
     seed = [*runner, f"../../seeds/oil-linux-{arch}"]
     verify_sha(tmp, [*runner, tmp / f"sha-{arch}"])
     verify_checks(tmp, seed, command)
     verify_pixels(tmp, arch, runner, command, seed)
+    verify_imports(tmp, arch, runner, command)
     # Reuse the independent byte oracle, including the randomized child
     # views and sentinels that detect writes outside a slice.
     slices, observations = runpy.run_path("../../tests/slices.py")["program"]()
+    redirect = tmp / "input file"
+    redirect.write_bytes(bytes(range(256)) * 16)
     cases = [
         (b'fn main()->unit needs{native}{let v=fault("failed",18446744073709551615);}',
          2, (), b"", b"", b"failed 18446744073709551615\n"),
@@ -182,6 +281,40 @@ def verify(tmp, arch, runner):
         (b'fn main()->unit needs{native,stdout}{let v=packed_set(0,65);match packed_write(0,1){'
          b'ok(n){process_exit(n)}err(e){process_exit(e)}}}',
          1, (), b"A", b"", b"", {"zero": 5, "error": 5, "denied": 13}),
+        # Reuse the full Linux capture test, including the 4 MiB limit,
+        # overlapping sources, NUL bytes and rollback after overflow.
+        (Path("../../tests/capture/main.oil").read_bytes(), 0, (),
+         'before\n{"scene":18446744073709551615\nλ}\n0'.encode() + b"\0ABA\x01OK\nafter\n",
+         b"", b"diagnostic"),
+        (b'fn main()->unit needs{native,stdout}{let r=capture_begin(0,1);'
+         b'write("x");let v=fault_status("captured",12,7);}',
+         7, (), b"", b"", b"captured 12\n"),
+        (b'fn main()->unit needs{native,stdout}{let mark=put_cell(0,999);'
+         b'let r=capture_begin(0,0);match packed_write(0,33554432){'
+         b'ok(n){if n!=33554432{process_exit(77)}}err(e){process_exit(e)}};'
+         b'print("");match capture_end(){ok(n){process_exit(78)}err(e){print(e)}};'
+         b'print(cell(0))}', 0, (), b"27\n999\n"),
+        # An invalid redirect leaves both streams intact. Restoring stdin
+        # must resume the original pipe at its shared position.
+        (b'fn value(r:result)->u64 needs{native}{match r{ok(n){n}err(e){process_exit(99);0}}}'
+         b'fn error(r:result)->u64 needs{native}{match r{ok(n){process_exit(88);0}err(e){e}}}'
+         b'fn main()->unit needs{args,native,fs,stdin,stdout}{'
+         b'print(error(stdin_restore()));print(value(stdin_save()));print(error(stdin_save()));'
+         b'print(error(stdin_seek(0,1)));print(read_byte());print(value(redirect_input(arg(0))));'
+         b'print(error(stdin_seek(9223372036854775808,0)));print(error(stdin_seek(0,3)));'
+         b'print(value(stdin_seek(125,0)));print(error(redirect_input(arg(1))));'
+         b'print(value(stdin_seek(130,1)));print(read_byte());print(value(stdin_seek(0,1)));'
+         b'print(value(stdin_seek(0,2)));print(read_byte());print(value(stdin_seek(4294967297,0)));'
+         b'print(value(stdin_restore()));print(read_byte());print(error(stdin_restore()))}',
+         0, (redirect, tmp / "absent"),
+         b"9\n0\n16\n29\n65\n0\n22\n22\n125\n2\n255\n255\n256\n4096\n256\n4294967297\n0\n0\n9\n",
+         b"A\0"),
+        (b'fn main()->unit needs{native,fs,stdin,stdout}{match stdin_save(){'
+         b'ok(n){print(n)}err(e){process_exit(e)}}}', 0, (), b"0\n", b"", b"",
+         {"error": 5, "denied": 13, "zero": 2}),
+        (b'fn main()->unit needs{native,fs,args,stdout}{match redirect_input(arg(0)){'
+         b'ok(n){print(n)}err(e){process_exit(e)}}}', 0, (redirect,), b"0\n", b"", b"",
+         {"error": 5, "denied": 13, "zero": 2}),
         (b"fn main()->unit{}", 0),
         # verify_image requires the smaller data segment for a pure query.
         (b"fn main()->unit needs{stdout}{print(pixel_capacity())}", 0, (), b"16777216\n"),
@@ -404,9 +537,13 @@ def verify(tmp, arch, runner):
     subprocess.run([*command, "build", *sources, "-o", apple], check=True)
     shorthand = tmp / f"counts-shorthand-{arch}"
     subprocess.run([*command, *sources, "-o", shorthand], check=True)
+    forward = tmp / f"counts-forward-{arch}"
+    subprocess.run([*command, "check", *reversed(sources)], check=True)
+    subprocess.run([*command, "build", *reversed(sources), "-o", forward], check=True)
     image = apple.read_bytes()
     verify_image(image)
     expect(shorthand.read_bytes(), image)
+    expect(forward.read_bytes(), image)
     other = tmp / f"counts-target-{'x64' if arch == 'arm64' else 'arm64'}"
     if other.exists():
         expect(other.read_bytes(), image)
@@ -419,10 +556,13 @@ def verify(tmp, arch, runner):
                 actual = execute(tmp, runner, image, data=data, mode=mode)
                 expect((actual.returncode, actual.stdout, actual.stderr), (0, expected, b""))
     denied = tmp / "invalid"
-    for options in [[], ["build"], ["build", "-o", denied], ["build", "wc.oil", "-o", denied],
-                    ["build", "wc.oil", "counts.oil", "-o", denied]]:
+    for options in [[], ["build"], ["build", "-o", denied], ["build", "wc.oil", "-o", denied]]:
         failed = subprocess.run([*command, *options], capture_output=True, timeout=10)
         expect((failed.returncode, denied.exists()), (2, False))
+    src.write_bytes(b'fn main()->unit{other()}fn other()->unit{main()}')
+    failed = subprocess.run([*command, src, "-o", denied], capture_output=True, timeout=10)
+    expect((failed.returncode, denied.exists()), (2, False))
+    expect(b"recursive call cycle" in failed.stderr, True)
     for source in [
         b"",
         b"fn main2()->unit{}",
@@ -442,6 +582,18 @@ def verify(tmp, arch, runner):
         b'fn main()->unit needs{stdout}{let n=write_cells(0,2);}',
         b'fn main()->unit needs{native}{let n=read_cells(0,8);}',
         b'fn main()->unit needs{stdin}{let n=read_cells(0,8);}',
+        b'fn main()->unit needs{native}{let r=capture_begin(0,1);}',
+        b'fn main()->unit needs{stdout}{let r=capture_begin(0,1);}',
+        b'fn main()->unit needs{native}{let r=capture_end();}',
+        b'fn main()->unit needs{stdout}{let r=capture_end();}',
+        b'fn main()->unit needs{native,stdout}{let r=capture_begin(0,true);}',
+        b'fn main()->unit needs{native,fs}{let r=stdin_save();}',
+        b'fn main()->unit needs{native,stdin}{let r=stdin_restore();}',
+        b'fn main()->unit needs{fs,stdin}{let r=stdin_seek(0,1);}',
+        b'fn main()->unit needs{native,fs,stdin}{let r=stdin_seek(false,1);}',
+        b'fn main()->unit needs{native}{let r=redirect_input("file");}',
+        b'fn main()->unit needs{fs}{let r=redirect_input("file");}',
+        b'fn main()->unit needs{native,fs}{let r=redirect_input(0);}',
         b'fn main()->unit{let x=bytes_remaining();}',
         b'fn main()->unit{let x=packed_slice(33554432,1);}',
         b'fn main()->unit{let x=packed_slice(18446744073709551615,0);}',
@@ -502,7 +654,7 @@ def verify(tmp, arch, runner):
         for symbol in ("_main", "__mh_execute_header", "svc", "ret"):
             if symbol not in listing:
                 raise AssertionError(f"missing {symbol} in llvm-objdump")
-    print(f"Verified signatures, {len(cases) + 3} compiled Darwin programs and checker errors from linux-{arch}")
+    print(f"Verified signatures, {len(cases) + 5} compiled Darwin programs and checker errors from linux-{arch}")
 
 
 if __name__ == "__main__":

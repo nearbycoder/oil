@@ -98,11 +98,17 @@ fn bind(name: u64) -> u64 needs { native } {
     slot
 }
 
-fn find_function(name: u64) -> u64 needs { native } {
-    fold i in range(cell(3)) with found = 0 {
-        let d = descriptor(i);
-        if same(cell(d), name) { d } else { found }
-    }
+// Every call can refer to the whole table. Use linear probing with at
+// most 1024 declarations in 2048 slots. A zero descriptor ends the search.
+fn function_slot(name: u64) -> u64 needs { native } {
+    let hash = fold i in range(size(name)) with h = 0 {
+        add(mul(h, 131), source(add(pos(name), i)))
+    };
+    set(31, hash & 2047);
+    while get(955000, cell(31)) != 0 && !same(cell(get(955000, cell(31))), name) {
+        set(31, add(cell(31), 1) & 2047)
+    };
+    add(955000, cell(31))
 }
 
 fn named(name: u64, spelling: bytes, opcode: u64) -> u64 needs { native } {
@@ -235,19 +241,85 @@ fn capabilities() -> u64 needs { native } {
     }
 }
 
-fn header() -> unit needs { native } {
-    reset_locals();
+fn function_number(d: u64) -> u64 { sub(d, descriptor(0)) / 72 }
+
+// Before checking a body, these fields hold its first and last call tokens,
+// the token after the declaration and the caller in the active traversal.
+// Once checked, the first two fields hold the proved return interval.
+fn summary(d: u64) -> u64 {
+    add(935000, mul(function_number(d), 4))
+}
+
+// A handler is a dependency even though its name has no argument list.
+// Only the immediate argument of the enclosing plan operator counts.
+fn handler_name(t: u64, open: u64) -> bool needs { native } {
+    open != 0 && ((is_at(sub(t, 1), "(") && is_at(sub(open, 1), "defer")) ||
+        (is_at(sub(t, 1), ",") &&
+         (is_at(sub(open, 1), "and_then") || is_at(sub(open, 1), "recover"))))
+}
+
+// Use section scratch for a stack of opening parentheses and a list of
+// call sites per function. These use disjoint tokens. Each call link is
+// replaced by its resolved descriptor before the body is checked.
+fn token_link(t: u64) -> u64 { add(1000000, t) }
+
+fn index_token(info: u64) -> unit needs { native } {
+    let t = cursor();
+    let open = cell(30);
+    if at_word("(") { set(token_link(t), open); set(30, t) };
+    if at_word(")") && open != 0 { set(30, cell(token_link(open))) };
+    if kind(t) == 1 {
+        // The range in "for i in range(...)" is syntax, even when the
+        // program also declares a function named range.
+        let direct = is_at(add(t, 1), "(") && !is_at(sub(t, 1), "in");
+        if direct || handler_name(t, open) {
+            let last = get(info, 1);
+            if last == 0 { set(info, t) } else { set(token_link(last), t) };
+            put(info, 1, t)
+        };
+        // Import indices and snapshot bounds must be known module-wide
+        // before emitting a single function.
+        if direct && is_at(t, "bytes_from_cells") { set(29, 1) };
+        if direct && (is_at(t, "emit_byte") || is_at(t, "write_cells") ||
+            is_at(t, "packed_write") || is_at(t, "print") || is_at(t, "write")) {
+            set(23, 1)
+        }
+    };
+    inc(2)
+}
+
+fn declaration() -> unit needs { native } {
     let visible = eat("export");
     need("fn");
     let name = ident();
-    require(cell(3) < (if cell(27) != 0 { 1024 } else { 256 }), "too many functions", pos(name));
-    require(find_function(name) == 0, "duplicate function", pos(name));
-    let entry = is_at(name, "main");
+    require(cell(24) < (if cell(27) != 0 { 1024 } else { 256 }), "too many functions", pos(name));
+    let slot = function_slot(name);
+    require(cell(slot) == 0, "duplicate function", pos(name));
     require(intrinsic(name) == 0 &&
         !is_at(name, "defer") && !is_at(name, "and_then") && !is_at(name, "recover") &&
         !is_at(name, "run"), "reserved function name", pos(name));
-    let d = current_fn();
+    let d = descriptor(cell(24));
+    inc(24);
+    set(slot, d);
     set(d, name);
+    if visible { put(d, 1, 1) };
+    // Neither keyword is valid inside a declaration. The body parser
+    // must consume exactly this span, including its closing brace.
+    let info = summary(d);
+    set(30, 0);
+    while kind(cursor()) != 0 && !at_word("fn") && !at_word("export") {
+        index_token(info)
+    };
+    put(info, 2, cursor())
+}
+
+fn header() -> unit needs { native } {
+    reset_locals();
+    let d = current_fn();
+    let name = cell(d);
+    set(2, add(name, 1));
+    let visible = get(d, 1) != 0;
+    let entry = is_at(name, "main");
     if visible || entry { put(d, 1, 1); inc(4) };
     put(d, 5, cell(7));
     set(5, 0);
@@ -281,12 +353,6 @@ fn header() -> unit needs { native } {
     block()
 }
 
-// The declaration graph is acyclic. A function's return interval holds
-// for all checked inputs and can be reused at every later call.
-fn summary(d: u64) -> u64 {
-    add(935000, mul(sub(d, descriptor(0)) / 72, 4))
-}
-
 fn finish_function() -> unit needs { native } {
     let d = current_fn();
     must(cell(8) == get(d, 2), "return type mismatch");
@@ -294,7 +360,6 @@ fn finish_function() -> unit needs { native } {
     put(d, 6, sub(cell(7), get(d, 5)));
     put(summary(d), 0, cell(9));
     put(summary(d), 1, cell(10));
-    inc(3);
     leave()
 }
 
@@ -924,7 +989,7 @@ fn invoke() -> unit needs { native } {
         builtin_call(field(5))
     } else {
         emit(16);
-        unsigned(function_index(sub(d, descriptor(0)) / 72));
+        unsigned(function_index(function_number(d)));
         value(get(d, 2), cell(summary(d)), get(summary(d), 1))
     };
     phase(2)
@@ -932,8 +997,8 @@ fn invoke() -> unit needs { native } {
 
 fn call(name: u64) -> unit needs { native } {
     let op = intrinsic(name);
-    let d = find_function(name);
-    require(op != 0 || d != 0, "unknown or forward function", pos(name));
+    let d = cell(token_link(name));
+    require(op != 0 || d != 0, "unknown function", pos(name));
     require(cell(27) != 0 || ((op < 19 || op > 23) && op != 39), "requires --runtime", pos(name));
     let caps = if op == 0 { get(d, 7) } else {
         if formatted(op) { 2 } else {
@@ -989,7 +1054,7 @@ fn argument() -> unit needs { native } {
 // A plan is statically resolved. Its runtime representation is just the
 // eagerly evaluated input. Each new step points back to an immutable plan.
 fn handler() -> u64 needs { native } {
-    let d = find_function(ident());
+    let d = cell(token_link(ident()));
     must(d != 0 && get(d, 3) == 2 && get(d, 2) == 5 && slot_type(d, 0) == 126 &&
         slot_type(d, 1) != 5 && slot_type(d, 1) != 6, "expected handler (u64, service) -> result");
     d
@@ -1032,7 +1097,7 @@ fn perform(base: u64) -> unit needs { native } {
             emit(32); unsigned(output); constant(1); emit(136)
         };
         emit(32); unsigned(service);
-        emit(16); unsigned(function_index(sub(get(step, 3), descriptor(0)) / 72));
+        emit(16); unsigned(function_index(function_number(get(step, 3))));
         if i != 0 { emit(5); emit(32); unsigned(output); emit(11) }
     };
     release_local(service);
@@ -1475,26 +1540,48 @@ fn step() -> unit needs { native } {
     }
 }
 
+// Visit callees first so every call can use the checked signature, effects
+// and return bounds. Field 3 is zero before a visit, the caller descriptor
+// while active (the root points to itself), and one after completion.
+// Walking parent links keeps call depth independent of parser depth.
+fn check_tree(root: u64) -> unit needs { native } {
+    set(3, root);
+    put(summary(current_fn()), 3, current_fn());
+    while get(summary(current_fn()), 3) != 1 {
+        let info = summary(current_fn());
+        let name = cell(info);
+        if name != 0 {
+            set(info, cell(token_link(name)));
+            let d = cell(function_slot(name));
+            set(token_link(name), d);
+            if d != 0 {
+                let state = get(summary(d), 3);
+                require(state <= 1, "recursive call cycle", pos(name));
+                if state == 0 {
+                    put(summary(d), 3, current_fn());
+                    set(3, function_number(d))
+                }
+            }
+        } else {
+            header();
+            while cell(6) != 0 { step() };
+            must(cursor() == get(info, 2), "fn");
+            set(3, function_number(get(info, 3)));
+            put(info, 3, 1)
+        }
+    }
+}
+
 fn compile() -> unit needs { native } {
     lex();
-    // Know the import count before assigning call targets. Scan tokens
-    // so that comments, literals and shadowing bindings have no effect.
-    for t in range(sub(cell(1), 1)) {
-        if kind(t) == 1 && is_at(t, "fn") { inc(24) };
-        if kind(t) == 1 && is_at(t, "bytes_from_cells") && is_at(add(t, 1), "(") { set(29, 1) };
-        if kind(t) == 1 && is_at(add(t, 1), "(") &&
-            (is_at(t, "emit_byte") || is_at(t, "write_cells") || is_at(t, "packed_write") ||
-             is_at(t, "print") || is_at(t, "write")) {
-            set(23, 1)
-        }
-    };
+    while kind(cursor()) != 0 { declaration() };
     select_buffer(400000, 924288);
-    while kind(cursor()) != 0 {
-        header();
-        while cell(6) != 0 { step() }
+    for i in range(cell(24)) {
+        if get(summary(descriptor(i)), 3) == 0 { check_tree(i) }
     };
+    set(2, sub(cell(1), 1));
+    set(3, cell(24));
     must(cell(4) != 0, "missing export");
-    must(cell(3) == cell(24), "inconsistent function count");
     if cell(25) != 0 { append_writer(cell(25)) };
     if cell(26) != 0 { append_writer(cell(26)) };
     assemble()

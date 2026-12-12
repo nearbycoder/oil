@@ -46,7 +46,7 @@ fn main() -> unit needs { native, fs, stdout, args } {
     let pixels = boundary(symbols, end, "fn pixel_access(");
     let scalar = boundary(pixels, end, "fn scalar_call(");
     let models = boundary(scalar, end, "fn sim_byte(");
-    let declarations = boundary(models, end, "fn declarations(");
+    let declarations = boundary(models, end, "fn module_bucket(");
     let driver = boundary(declarations, end, "fn compile(");
     let first = redirect(arg(1), 2);
     include_declarations(1024, elf);

@@ -15,12 +15,12 @@ fn darwin_image() -> unit needs { native, args, stdout } {
         put(out, 3, (instruction / 16777216) & 255)
     };
     for i in range(cell(50)) {
-        put(add(200000, pc()), i, getn(3131072, i))
+        put(add(200000, pc()), i, getn(3000000, i))
     };
     image(sub(pc(), 1024), cell(50))
 }
 
-fn darwin_compile() -> unit needs { native, args, stdout } {
+fn darwin_compile() -> unit needs { native, args, fs, stdin, stdout } {
     set(2, 1);
     set(32, 1);
     for i in range(7) { put(33, i, mul(getn(32, i), 256)) };
@@ -28,6 +28,10 @@ fn darwin_compile() -> unit needs { native, args, stdout } {
     darwin_runtime();
     set(29, cell(6));
     lex();
+    load_imports();
+    // Import traversal uses the literal pool as temporary token storage.
+    // The first address was reserved by arg() and env() for misses.
+    constant_byte(0);
     declarations(true);
     must(!at_word("model"), "models unavailable on macOS");
     must(cell(11) != 0, "missing main");
@@ -45,7 +49,11 @@ fn main() -> unit needs { native, args, fs, stdin, stdout } {
         if equal(arg(0), "build") { 1 } else { 0 }
     };
     if checking { set(24, 2) };
-    if front || back { set(26, first) };
+    // The shared loader reserves file ID zero. Shorthand builds have
+    // their first input at argv[0], so give each path an ID one higher.
+    if first == 0 { set(89, 1) };
+    let first_id = add(first, cell(89));
+    if front || back { set(26, first_id) };
     let end = if checking {
         if back { sub(argc(), 1) } else { argc() }
     } else {
@@ -54,17 +62,25 @@ fn main() -> unit needs { native, args, fs, stdin, stdout } {
         sub(argc(), 2)
     };
     require(end > first, "usage: oil-macos check [--json] sources...", 0);
-    for i in range(sub(end, first)) {
+    let count = sub(end, first);
+    if count <= 2048 {
+        set(80, first_id);
+        set(81, add(first_id, count));
+        set(82, cell(81))
+    };
+    for i in range(count) {
         let index = add(first, i);
+        let id = add(first_id, i);
         match redirect_input(arg(index)) {
             ok(value) {}
             err(code) {
-                set(27, index);
+                set(27, id);
                 set(28, code);
                 stop("cannot open input", cell(3))
             }
         };
-        read_input()
+        read_input();
+        if cell(81) != 0 { put(module_slot(id), 4, add(9999, cell(3))) }
     };
     darwin_compile();
     if cell(26) != 0 {
@@ -74,9 +90,9 @@ fn main() -> unit needs { native, args, fs, stdin, stdout } {
         write(",\"sourceBytes\":");
         write(sub(cell(3), 1));
         write(",\"tokens\":");
-        write(sub(cell(4), add(cell(29), 1)));
+        write(sub(add(cell(4), cell(85)), add(cell(29), 1)));
         write(",\"tokenSlots\":");
-        write(cell(4));
+        write(add(cell(4), cell(85)));
         write(",\"imageBytes\":");
         write(mach_pos());
         print(",\"reused\":0,\"diagnostics\":[]}")
