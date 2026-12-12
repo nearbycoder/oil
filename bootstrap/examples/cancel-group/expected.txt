@@ -8,6 +8,15 @@ pass=1 job=3 stopped=125 cleanup=ok retired=2 joined=1
 pass=1 job=4 stopped=125 cleanup=ok retired=2 joined=1
 pass=1 job=5 stopped=125 cleanup=ok retired=2 joined=1
 joined=7 retired=14 scoped=14 external=0
+tick=5 setup_error=6 submitted=1
+pass=1 job=0 stopped=125 cleanup=ok retired=0 joined=1
+joined=1 retired=0 scoped=0 external=0
+tick=6 setup_error=3 submitted=4
+pass=1 job=1 stopped=125 cleanup=ok retired=2 joined=1
+pass=1 job=2 stopped=125 cleanup=ok retired=2 joined=1
+pass=1 job=0 stopped=125 cleanup=ok retired=2 joined=1
+pass=1 job=3 stopped=125 cleanup=ok retired=1 joined=1
+joined=4 retired=7 scoped=7 external=0
 decode 2a10200x00ff60
 tick=11 ready job=0
 tick=12 stopped job=1
@@ -18,13 +27,17 @@ tick=14 group_cancelled=2
 job=3 retired_early=1
 pass=1 job=6 stopped=125 cleanup=ok retired=2 joined=1
 pass=1 job=0 success=42 cleanup=6 retired=1 joined=0
-pass=1 job=1 stopped=110 cleanup=ok retired=2 joined=1
-pass=1 job=2 stopped=125 cleanup=ok retired=2 joined=1
+pass=1 job=1 stopped=110 cleanup=6 retired=1 joined=0
+pass=1 job=2 stopped=125 cleanup=6 retired=1 joined=0
 pass=1 job=3 failure=84 cleanup=4 retired=1 joined=0
 pass=1 job=4 stopped=125 cleanup=ok retired=2 joined=1
 pass=1 job=5 stopped=125 cleanup=ok retired=2 joined=1
 pass=2 job=0 success=42 cleanup=ok retired=1 joined=1
+pass=2 job=1 stopped=110 cleanup=6 retired=0 joined=0
+pass=2 job=2 stopped=125 cleanup=6 retired=0 joined=0
 pass=2 job=3 failure=84 cleanup=ok retired=0 joined=1
+pass=3 job=1 stopped=110 cleanup=ok retired=1 joined=1
+pass=3 job=2 stopped=125 cleanup=ok retired=1 joined=1
 joined=7 retired=14 scoped=13 external=1
 decode 2a10200f00ff60
 tick=21 ready job=0

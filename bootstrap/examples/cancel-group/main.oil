@@ -7,9 +7,11 @@ fn submit(s: u64, table: u64, input: u64, id: u64[0..=6], start: u64)
     let delay = if id == 6 { 8 } else { 0 };
     let timeout = if id == 1 || id == 2 { 1 + id } else { 10 };
     let job = try schedule_after_scoped(s, id, delay, timeout, scope);
+    begin_job(id);
     let loan = try schedule_borrow(s, job, input, false);
+    remember(table, id, 0, loan);
     let scratch = try schedule_alloc(s, job, 1);
-    remember(table, id, loan, scratch);
+    remember(table, id, 1, scratch);
     if id == 6 {
         // Withdraw this request before its first turn.
         expect(schedule_cancel(s, job), 1);
@@ -22,6 +24,33 @@ fn submit(s: u64, table: u64, input: u64, id: u64[0..=6], start: u64)
         expect(schedule_cancel_at(s, job, at), 0)
     };
     ok(0)
+}
+
+fn submit_all(s: u64, table: u64, input: u64, start: u64) -> result needs { native } {
+    fold id in range(JOBS) with status = ok(0) {
+        let done = try status;
+        submit(s, table, input, id, start)
+    }
+}
+
+// A failed acquisition leaves a job in the group. Drain every submitted
+// scope before propagating the error. No consumer has seen scratch yet.
+fn start_group(s: u64, table: u64, input: u64, start: u64) -> result needs { native, stdout } {
+    expect(schedule_begin(s, start, 0), 0);
+    match submit_all(s, table, input, start) {
+        ok(n) { ok(n) }
+        err(code) {
+            let count = checked(schedule_count(s));
+            write("tick="); write(start); write(" setup_error="); write(code);
+            write(" submitted="); print(count);
+            expect(schedule_cancel_all(s), count);
+            expect(schedule_cancel_all(s), 0);
+            reject(schedule_deadline(s), 11);
+            sweep(s, table, 1);
+            report(s, count, 0);
+            err(code)
+        }
+    }
 }
 
 // Zero means the first digit is still pending. Store high + 1 so a
@@ -94,31 +123,65 @@ fn drive(s: u64, table: u64) -> unit needs { native, stdout } {
     expect(schedule_count(s), JOBS)
 }
 
+fn reclaim(table: u64, input: u64, submitted: u64) -> unit needs { native } {
+    expect(own_release(table, input), 0);
+    // Reuse every word and descriptor simultaneously, without a reset.
+    let all = checked(own_alloc(table, PAYLOAD_WORDS));
+    for i in range(DESCRIPTORS - 1) {
+        let loan = checked(own_borrow(table, all));
+        let saved = put_cell(304 + i, loan);
+    };
+    reject(own_borrow(table, all), 3);
+    // Reuse must not bring an old handle back to life.
+    reject(own_len(table, input), 4);
+    for id in range(submitted) { same(live_mask(table, handles(id)), 0) };
+    for i in range(DESCRIPTORS - 1) { expect(own_end(table, cell(304 + i)), 0) };
+    expect(own_release(table, all), 0)
+}
+
+fn failed_starts(s: u64, table: u64) -> unit needs { native, stdout } {
+    // An exclusive writer blocks the first input loan. The empty scope
+    // must detach, and the caller's writer must still be usable.
+    let input = checked(own_alloc(table, INPUT_WORDS));
+    let writer = checked(own_borrow_mut(table, input));
+    reject(start_group(s, table, input, 5), 6);
+    expect(own_set(table, writer, 0, 42), 42);
+    expect(own_end(table, writer), 0);
+    reclaim(table, input, 1);
+
+    // Leave room for three scratch owners. Job 3 gets its loan, then
+    // runs out of payload. The reservation belongs to the caller.
+    let next = checked(own_alloc(table, INPUT_WORDS));
+    let reserved = checked(own_alloc(table, 4));
+    reject(start_group(s, table, next, 6), 3);
+    expect(own_len(table, reserved), 4);
+    expect(own_release(table, reserved), 0);
+    reclaim(table, next, 4)
+}
+
 fn batch(s: u64, table: u64, start: u64, text: bytes, inject: bool) -> unit needs { native, stdout } {
     write("decode "); print(text);
-    expect(schedule_begin(s, start, 0), 0);
     same(len(text), INPUT_WORDS);
     let input = checked(own_alloc(table, INPUT_WORDS));
     for i in range(INPUT_WORDS) {
         let stored = checked(own_set(table, input, i, byte_or(text, i, 0)));
     };
-    for id in range(JOBS) { expect(submit(s, table, input, id, start), 0) };
+    expect(start_group(s, table, input, start), 0);
     drive(s, table);
     let outside = if inject { interrupted_cleanup(s, table, input) } else { sweep(s, table, 1); 0 };
-    report(s, outside);
-    expect(own_release(table, input), 0);
-    // Reclaim the whole payload without resetting the table.
-    let all = checked(own_alloc(table, PAYLOAD_WORDS));
-    expect(own_release(table, all), 0)
+    report(s, JOBS, outside);
+    reclaim(table, input, JOBS)
 }
 
 fn main() -> unit needs { native, stdout } {
-    // [0,87) scheduler, [87,136) scopes, [136,164) accounting,
-    // [164,285) ownership table with 16 descriptors and 21 data words.
+    // [0,87) scheduler, [87,136) scopes, [136,171) accounting,
+    // [171,304) table with 18 descriptors and 21 data words,
+    // [304,321) temporary loans for the reuse check.
     let s = checked(schedule_new(0, JOBS));
-    let table = checked(own_new(164, checked(own_size(16, PAYLOAD_WORDS)), 16));
+    let table = checked(own_new(171, checked(own_size(DESCRIPTORS, PAYLOAD_WORDS)), DESCRIPTORS));
     // Repair one invalid digit at a time, reusing every slot and scope.
     batch(s, table, 0, "?a10200x00ff60", false);
+    failed_starts(s, table);
     batch(s, table, 10, "2a10200x00ff60", true);
     batch(s, table, 20, "2a10200f00ff60", false)
 }
