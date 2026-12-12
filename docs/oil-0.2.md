@@ -7,6 +7,21 @@ boundaries. A successful check covers the selected language rules. It
 cannot guarantee successful system calls, valid external data or enough
 memory at runtime.
 
+## Changes for existing programs
+
+* As of `df7a2bd4`, Linux checks `--must-use` through calls that can end the
+  process. Match a pending result **before** calling an assertion or helper
+  that can exit. [The wire test](../bootstrap/lib/wire/tests/bounds.oil)
+  saves the checked payload before testing overlapping writes.
+* Ordinary functions remain shared. The [private helper tests](../bootstrap/tests/private-functions/)
+  show how two files can each declare `private fn adjust`. Pass paths to
+  the self-hosted compiler. [opack](../bootstrap/tools/opack/) refuses to
+  merge those files because doing so would erase the visibility boundary.
+  Private types, module aliases and independent linking are still open.
+* [Signed widths](../bootstrap/tests/signed-narrow/) express constraints.
+  Use the [wire library](../bootstrap/lib/wire/) for actual packet bytes.
+  An `i16` in a record occupies a full word.
+
 ## 1. A checked edit loop
 
 A useful loop starts with [a locked project](../bootstrap/tools/oproject/).
@@ -31,6 +46,10 @@ affected tests first and the complete suite before shipping.
   checker can handle one such resize in each of several functions.
   Changing 500 of 1,001 functions reused the other 501 at the frame
   limit. Changed headers and ambiguous edits still trigger a full check.
+  [Signed signature reuse](../bootstrap/tools/ocheck/) at `6736834d`
+  permits unchanged `i8`, `i16`, `i32` and `i64` signatures. A new range,
+  width or header still requires a fresh check. Each host matched
+  950 consecutive requests and 610 edits with and without statistics.
   Use `offset` and `limit` on session queries to page through large graphs.
 * The [locked-project study](../bench/agent/incremental/) matched 1,147
   paired outcomes. Both focused runs missed a failure outside the selected
@@ -49,6 +68,10 @@ affected tests first and the complete suite before shipping.
   verified test helpers and eligible runners for the full suite. It checks
   every changed snapshot and always executes the tests. The cache can
   still cost more than a clean run for a tiny project or a changed assertion.
+  In the [helper reuse study](../bench/agent/project-reuse/), the new
+  cached command beat the old cached command in 179 of 180 pairs. The
+  new clean command beat the new cached command in 179 pairs as well.
+  All 28 accepted requests ran their tests. Ten skipped a runner build.
 * [Multiple diagnostics](../bootstrap/tests/multi/) report at most one
   independent error per function, up to 32. Parse and dependency errors
   can stop recovery earlier. [ofix](../bootstrap/tools/ofix/) checks a
@@ -129,6 +152,9 @@ the checker rejected `1/(3%2)` for possible division by zero. At
 `d55ba3ef`, both Linux seeds proved all 468 inline expressions, including
 this one. Both operands must have exact bounds and pass the ordinary
 arithmetic checks. Their runtime effects still run in source order.
+The [reference checker](../tests/reference_exact.rs), both [Wasm modes](../bootstrap/targets/wasm/)
+and the [Windows generator](../bootstrap/targets/windows/) also proved
+all 468 valid cases and rejected all 44 invalid small pairs.
 
 [Scalar options](../bootstrap/tests/option/) cover unsigned words, booleans
 and bytes. With `90b6e9ec` the native compiler can also store each in
@@ -166,7 +192,7 @@ constrain values while retaining the existing word representation.
 [Module visibility](../bootstrap/tools/ovis/) is a separate locked-project
 gate. With `--direct-imports`, every reference to another file in the
 same directory needs a direct `use`. The gate checks inactive branches
-as well. The compiler still shares a namespace across files.
+as well. The compiler shares ordinary names across files and resolves private functions locally.
 [Import graph tests](../bootstrap/tests/module-graph/) check that each
 imported function has a complete body in its source file. Command-line
 fragments can still form a single declaration. A generic parameter
@@ -213,13 +239,15 @@ including a direct enum constructor and a zero-trip fold. Immutable
 aliases retain known enum tags when all reachable arms agree. A changing
 fold or a call returning an enum leaves the tag unknown.
 
-[Execution traces](../bootstrap/tests/result-paths/) at `b1a49514`
-agreed with `--must-use` on 400 functions. The suite ran 8,188 calls
-on Linux x64 and another 8,188 on QEMU ARM64. Five separate probes
-found four extra rejections and one missed drop. A helper can exit
-before its caller reads the result.
-The default suite reports these discrepancies. Run
-`bootstrap/tests/result-paths/verify.sh --exact` to fail on them.
+[Execution traces](../bootstrap/tests/result-paths/) at `df7a2bd4`
+agreed with `--must-use` on 427 functions, with 8,216 executions on
+each Linux target. The original missed drop through an exiting helper
+and extra rejection through a generic identity now have required tests.
+The compiler summarizes exit and return paths for the first boolean,
+option or result parameter. It can lose correlations among arguments.
+Three extra rejections remain in the guard payload, fold and loop index
+probes. Run `bootstrap/tests/result-paths/verify.sh --exact` to require
+agreement on those as well.
 
 [oguard](../bootstrap/tools/oguard/) and [olint](../bootstrap/tools/olint/)
 can flag lost errors. [oloan](../bootstrap/tools/oloan/) can trace overlapping
@@ -394,6 +422,16 @@ ojq won 524 of 837 pairs against earlier Oil, 341 against jq and 159
 against bjq. The literal control slowed 3.89%. Both command studies
 timed Linux x64 and checked Oil output on emulated ARM64.
 
+[Literal branches](../bench/updates/oawk-literals/) at `1395758a`
+improved 48 of 50 oawk workloads by paired interval. On the
+three-alternative grouping input, oawk ran in 2.527 ms, gawk in
+3.177 ms and bawk in 1.237 ms. The repeat preserved that ordering.
+The [JSON scanner](../bench/updates/ojq-scan/) at `2d4cf143` improved
+26 of 35 workloads by paired interval. The nine direct comparisons still
+lost every round to jq and bjq. Two CSV pilots regressed. The larger
+study did not resolve the difference. These samples predate the
+direct field and subscript optimization at `abaff72f`.
+
 **Next acceptance test.** Repeat matched builds on newer commits with
 independent compiler copies. Separate cold and warm costs and preserve
 the slow cases. Compare every available Blood and native competitor
@@ -404,7 +442,10 @@ Measure command execution on ARM64 hardware.
 
 [Linux address maps](../bootstrap/tools/oaddr/) translate a program counter
 to its source. Use `--break PATH LINE[:COLUMN]` for the reverse lookup.
-It requires the source list, image and expected snapshot. A missing or
+It requires the source list, image and expected snapshot.
+For the adjacent instructions in a stack trace, add `--image EXE --json --neighbors`
+to an address or stack query. [oaddr](../bootstrap/tools/oaddr/) can tell
+whether a saved return immediately follows a call in the supplied image. A missing or
 ambiguous location yields no address. The [library](../bootstrap/lib/)
 includes bounded files, binary codecs, HTTP, WebSocket frames, checked
 numbers and task queues. The [platform report](platform-bootstrap.md)
@@ -434,16 +475,16 @@ at `e17bd323` scales `i16` samples by `i8` gains, sums in `i32` and
 clips to `i16`. Tests cover all 65,536 sample values per channel and
 split or incomplete frames.
 
-At `d55ba3ef`, Apple silicon rebuilt its signed compiler twice,
+At `190f591a`, Apple silicon rebuilt its signed compiler twice,
 reproduced both Linux seeds and five tool builds, and rejected an
 incomplete import and oversized code without creating output. The
 [Windows suite](../bootstrap/targets/windows/README.md#native-windows-verification-over-ssh)
-at `67e11e19` passed 217 cases on Windows x64 and rebuilt the PE compiler twice.
+at `190f591a` passed 221 cases on Windows x64 and rebuilt the PE compiler twice.
 The rebuilt compiler generated the Windows-hosted Linux compiler,
 which reproduced both Linux seeds. The Intel Mac compiler rebuilt
 twice using a Linux syscall adapter.
 
-The [portable suite](../bootstrap/tests/portable/) at `67e11e19` ran 27 programs
+The [portable suite](../bootstrap/tests/portable/) at `190f591a` ran 27 programs
 and rejected 123 on each Linux target and on Apple silicon. Windows x64
 on hardware and under Wine ran 23 programs and rejected 110.
 Each Wasm mode ran 24 and rejected 110. Linux ARM64 ran under QEMU.

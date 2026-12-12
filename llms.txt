@@ -33,7 +33,8 @@ flags after --json are mutually exclusive.
                suppress follow-on errors. Some errors stop the check.
 
 Use --must-use and --strict-borrows before paths on check or build.
-Read every result on each path. Mark an intentional local discard with
+Read every result on each path, including before a helper call that can
+exit the process. Mark an intentional local discard with
 `let _discard_REASON = expr;`. Strict borrows track aliases of a loan.
 Raw writes and independently formed overlapping views can bypass checks.
 Build with --reachable to omit functions unreachable from main and exports.
