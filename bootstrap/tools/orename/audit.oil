@@ -56,6 +56,14 @@ fn requests() -> unit needs { native, stdout } {
         let arm = text(id, "kind", "arm");
         require(arm || text(id, "kind", "field") || text(id, "kind", "local"));
         word(id, "kind", false); write(" ");
+        match json_member(128, id, "ownerFile") {
+            ok(file) {
+                let index = checked(json_uint(128, file));
+                require(index < 1024 && !text(id, "kind", "field"));
+                write(index); write(":")
+            }
+            err(code) { require(code == 15) }
+        };
         word(id, "owner", false); write(" ");
         write(if arm { uint(id, "arm") } else { 0 }); write(" ");
         word(id, "old", false); write(" ");

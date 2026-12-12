@@ -59,6 +59,14 @@ orename check PROJECT PLAN -o NEW_PATCH [--timeout SECONDS]
 | `--local FUNCTION OLD NEW` | A unique parameter or explicitly annotated `let` in that function, plus its in-scope reads. Repeated `let` names are ambiguous even in disjoint blocks. |
 | `--arm FUNCTION INDEX OLD NEW` | One guarded enum pattern binding, plus reads in its guard and body. Count only guarded enum arms throughout the function, starting at zero, including nested matches in source order. Check the enum and variant in the plan. |
 
+For `--local` and `--arm`, a bare function name must identify one declaration
+across all locked sources. If two files declare `private fn adjust`, use
+`--local 0:adjust x input` or `--arm 1:adjust 0 s reading` to choose a file.
+The number before `:` is the zero-based source index in `Oil.lock`. Skip the
+manifest line and count sources in import order, including transitive
+imports. A bare `adjust` fails with `ambiguous_owner` even if only one
+function has a binding with that spelling.
+
 Use 1–32 selectors. All address the same original bytes. A duplicate
 target, a capture, an unresolved selection, a no-op or a failed inverse
 lookup rejects the entire plan. Swapping names already in use requires a
@@ -76,7 +84,9 @@ Keep the exact bytes of the successful plan, including its final LF.
 * `plan.files` follows locked import order. `plan.symbols` follows request
   order. Each symbol includes its binding kind, old and new names and
   declared type with trivia removed. Generic fields retain the type
-  variable. The plan reports a borrowed parameter with `borrowed: true`.
+  variable. A private function's `ownerFile` indexes `plan.files` and
+  identifies the declaration for replay. The plan reports a borrowed
+  parameter with `borrowed: true`.
 * `plan.changes` groups sites by enclosing declaration in source order.
   Each site is `[symbolIndex, fileIndex, byte, candidateByte, role]`.
   Indices and file-local UTF-8 byte offsets start at zero. The exclusive

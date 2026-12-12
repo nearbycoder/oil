@@ -14,6 +14,37 @@ fn next_name(n: u64) -> bytes needs { native, args } {
     operand(n, if cell(40) == 0 { 4 } else { 3 })
 }
 
+// Resolve the owner before inspecting its bindings. Neither a parameter
+// spelling nor a guarded arm number can disambiguate two private functions,
+// especially when the inverse lookup sees different parameter names.
+fn select_owner(text: bytes, field: bool) -> u64 needs { native, args, stdout } {
+    // At most four digits and ':' before the usual 256-byte identifier.
+    let n = match bytes_to_cells(text, 128, 261) {
+        ok(length) { length }
+        err(code) { rename_error("usage"); 0 }
+    };
+    let prefix = fold i in range(n) with skip = 0 {
+        if !field && get(128, i) == 58 { wrap_add(i, 1) } else { skip }
+    };
+    let file_index = if prefix == 0 { 0 } else {
+        if prefix > 5 || (prefix > 2 && get(128, 0) == 48) { rename_error("usage") };
+        index_number(bytes_from_cells(128, wrap_sub(prefix, 1)), 1023)
+    };
+    let owner = bytes_from_cells(wrap_add(128, prefix), wrap_sub(n, prefix));
+    set(17, index_identifier(owner, 128));
+    let d = fold k in range(cell(8)) with found = 0 {
+        let item = decl(k);
+        let t = cell(item);
+        if get(item, 10) == (if field { 2 } else { 0 }) && matches(t, false) &&
+            (prefix == 0 || get(token(t), 4) == file_index) {
+            if found != 0 { syntax(t, "ambiguous_owner") };
+            item
+        } else { found }
+    };
+    if d == 0 { rename_error("owner_not_found") };
+    d
+}
+
 // Select definitions only. An arm ordinal counts *guarded enum arms*
 // in lexical order throughout the function, independent of spelling.
 fn select_arm(d: u64, ordinal: u64) -> u64 needs { native, args, stdout } {
@@ -46,23 +77,15 @@ fn select_symbol(n: u64) -> unit needs { native, args, stdout } {
     let field = equal(kind, "field");
     let arm = equal(kind, "arm");
     if !field && !arm && !equal(kind, "local") { rename_error("usage") };
-    let owner = operand(n, 1);
     let old = current_name(n);
     let new = next_name(n);
-    let valid_owner = index_identifier(owner, 128);
     let valid_name = index_identifier(old, 128);
     set(38, index_identifier(new, 520));
     if equal(old, new) { rename_error("no_change") };
     // The shared resolver predates wildcard patterns. Never interpret
     // their marker as a lexical read, or introduce such a spelling.
     if equal(old, "_") || equal(new, "_") { rename_error("reserved_name") };
-    let d = fold k in range(cell(8)) with found = 0 {
-        let item = decl(k);
-        if get(item, 10) == (if field { 2 } else { 0 }) && is_name(cell(item), owner) {
-            item
-        } else { found }
-    };
-    if d == 0 { rename_error("owner_not_found") };
+    let d = select_owner(operand(n, 1), field);
     let key = if field {
         fold p in range(get(d, 4)) with found = 0 {
             let t = parameter_token(d, p);

@@ -263,6 +263,72 @@ def callbacks():
     assert not marker.exists()
 
 
+def private_owners():
+    # Imports reverse manifest order. Each adjust sees a different make,
+    # even though both calls and both guarded patterns are spelled alike.
+    app = WORK / "private"
+    app.mkdir()
+    files = ["leaf.oil", "middle.oil", "main.oil"]
+    (app / "Oil.pack").write_text("root app\npackage app\n" + "".join(f"source {f}\n" for f in reversed(files)))
+    adjust = b"private fn adjust(e:Event)->u64{match e{Event.More(s) if s>0 {make(s).value} _ {0}}}\n"
+    leaf = (b"record Left(value:u64);\nrecord Right(value:u64,amount:u64);\nenum Event{More(u64),Empty(bool)}\n"
+            b"private fn make(x:u64)->Left{Left(value:x)}\n" + adjust +
+            b"private fn entry(n:u64)->u64{adjust(Event.More(n))}\nfn left()->u64{entry(1)}\n")
+    middle = (b"use leaf;\n" + adjust.replace(b"e:Event", b"v:Event").replace(b"match e", b"match v") +
+              b"private fn make(x:u64)->Right{Right(value:x,amount:0)}\n"
+              b"fn total()->u64{wrap_add(left(),adjust(Event.More(2)))}\n")
+    main = (b'use middle;\n// private fn entry(n:u64)\nfn main()->unit needs{stdout}{print(total())}\n'
+            b'fn test_total()->bool{total()==3}\n')
+    for file, body in zip(files, (leaf, middle, main)):
+        (app / file).write_bytes(body)
+    relock(app)
+    for args, name in [(("--local", "make", "x", "width"), b"make"),
+                       (("--local", "adjust", "e", "event"), b"adjust"),
+                       (("--arm", "adjust", "0", "s", "reading"), b"adjust")]:
+        result = json.loads(invoke(app, "plan", "--local", "entry", "n", "input", *args, failure="resolve"))
+        error = result["detail"]["error"]
+        assert "plan" not in result and error["code"] == "ambiguous_owner"
+        assert (error["file"], error["byte"]) == (files[1], middle.index(b"fn " + name) + 3)
+    for owner, code in [("2:make", "owner_not_found"), ("1:entry", "owner_not_found"),
+                        ("00:make", "usage"), ("1024:make", "usage"), ("0:1:make", "usage")]:
+        result = json.loads(invoke(app, "plan", "--local", owner, "x", "width", failure="resolve"))
+        assert result["detail"]["error"]["code"] == code
+
+    saved = WORK / "private.json"
+    raw = invoke(app, "plan", "--local", "1:make", "x", "width", "--arm", "0:adjust", "0", "s", "reading",
+                 "--field", "Left", "value", "amount", "--local", "0:make", "x", "size",
+                 "--local", "entry", "n", "input")
+    saved.write_bytes(raw)
+    plan = json.loads(raw)["plan"]
+    assert plan["files"] == files and [s.get("ownerFile") for s in plan["symbols"]] == [1, 0, None, 0, 0]
+    expected = {
+        files[0]: leaf.replace(b"Left(value:", b"Left(amount:").replace(b".value", b".amount")
+        .replace(b"make(x:", b"make(size:").replace(b"amount:x", b"amount:size")
+        .replace(b"More(s) if s>0 {make(s)", b"More(reading) if reading>0 {make(reading)")
+        .replace(b"entry(n:", b"entry(input:").replace(b"More(n)", b"More(input)"),
+        files[1]: middle.replace(b"make(x:", b"make(width:").replace(b"value:x", b"value:width"),
+        files[2]: main,
+    }
+    replay(app, saved, expected, [[2, "test_total"]])
+    # The same binding exists in the other file. Replay must still reject
+    # a changed owner, a missing qualifier and a duplicate JSON key.
+    for replacement, stage in [(b'"ownerFile":1,', "replay"), (b"", "resolve"),
+                               (b'"ownerFile":0,"ownerFile":1,', "snapshot")]:
+        saved.write_bytes(raw.replace(b'"ownerFile":0,', replacement, 1))
+        reject(app, saved, stage)
+
+    # The compiler knows the type returned by run, but its err payload is
+    # opaque to oindex. Neither old nor new may hide a projection there.
+    for field in (b"value", b"amount"):
+        body = (middle + b"private fn send(x:u64,b:bool)->result<u64,Right>{err(make(x))}\n"
+                b"fn read()->u64{match run(defer(send,2),true){ok(n){n}err(r){r." + field + b"}}}\n")
+        (app / files[1]).write_bytes(body)
+        relock(app)
+        result = json.loads(invoke(app, "plan", "--field", "Left", "value", "amount", failure="resolve"))
+        error = result["detail"]["error"]
+        assert (error["code"], error["file"], error["byte"]) == ("rename_conflict", files[1], body.rindex(field))
+
+
 def limits():
     # Cross the output buffer boundary and exercise growing byte offsets.
     source = (b"fn sink(x:u64)->unit{}\nfn use_all(n:u64)->unit{\n" + b"sink(n);\n" * 8191 +
@@ -440,6 +506,7 @@ with tempfile.TemporaryDirectory() as directory:
     app, saved = example()
     nested()
     callbacks()
+    private_owners()
     limits()
     invalid(app)
     freshness(app, saved)

@@ -20,9 +20,13 @@ fn declared_type(t: u64) -> unit needs { native, stdout } {
 }
 fn describe(n: u64) -> unit needs { native, args, stdout } {
     let row = symbol(n);
+    let d = cell(row);
     let key = get(row, 1);
     out("{\"kind\":\""); out(operand(n, 0));
-    out("\",\"owner\":"); name(cell(cell(row)));
+    out("\",\"owner\":"); name(cell(d));
+    if private_function(d) {
+        out(",\"ownerFile\":"); number(get(token(cell(d)), 4))
+    };
     if get(row, 3) != 0 {
         out(",\"arm\":"); number(index_number(operand(n, 2), 524287));
         out(",\"enum\":"); name(wrap_sub(key, 4));
@@ -30,9 +34,9 @@ fn describe(n: u64) -> unit needs { native, args, stdout } {
     };
     out(",\"old\":\""); out(operand(n, 3));
     out("\",\"new\":\""); out(operand(n, 4));
-    out("\",\"binding\":\""); out(rename_kind(cell(row), key));
+    out("\",\"binding\":\""); out(rename_kind(d, key));
     out("\",\"type\":"); declared_type(get(row, 2));
-    if key < get(cell(row), 2) && borrowed_parameter(key) { out(",\"borrowed\":true") };
+    if key < get(d, 2) && borrowed_parameter(key) { out(",\"borrowed\":true") };
     out("}")
 }
 fn site_kind(row: u64, t: u64) -> bytes needs { native } {

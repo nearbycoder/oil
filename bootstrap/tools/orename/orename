@@ -33,6 +33,7 @@ Selectors (1..32, all against the same locked project):
     --field RECORD OLD NEW
     --local FUNCTION OLD NEW       parameter or annotated let
     --arm FUNCTION INDEX OLD NEW   zero-based guarded enum arm in source order
+Use FILE_INDEX:FUNCTION for repeated private names (zero-based Oil.lock order).
 Save the exact plan JSON. Check replays it, runs both full suites, compares
 images and publishes a diff outside the project. No in-place changes.
 HELP
