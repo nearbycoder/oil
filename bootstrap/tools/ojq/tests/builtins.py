@@ -74,6 +74,12 @@ def cases():
     joinables = [[], [True], [None], ["", "", "end"], ["a", None, False, 1, -2.5, "🥳"],
                  [1, {}], {"second": 2, "first": 1}, {"x": [1]}, False, None, "abc"]
     yield "join", [[items, sep] for items in joinables for sep in ("", "·", "\x00", "a,b", None, 2)]
+    numbers = [" ", "\t3", "3 ", "-0", "-00.00", "9", "05", " +.0e5", "-.5", ".5", "+1",
+               "+00", ".", "-", "--3", "1.e-4", "1.", ".e2", "00034", "00034.500e-3", "5e+0",
+               "1E+010", "12e", "1e-", "01.00", "2..3", "1_000", "1e002", "0xAF", "-06e+001",
+               "2\x003", "123456789012345678901234567890", "-0.00000001e-10"]
+    yield "tonumber", [[v] for v in values + numbers]
+    yield "toboolean", [[v] for v in values + ["true", "false", "0", "TRUE", "true\x00"]]
 
 def run(command, data):
     result = subprocess.run(command, input=data, capture_output=True, timeout=40)

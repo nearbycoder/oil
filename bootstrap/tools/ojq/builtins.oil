@@ -340,6 +340,50 @@ fn jb_join(input: u64, separator: u64) -> u64 needs { native, stdout } {
     }
 }
 
+fn jb_peek(text: u64, index: u64) -> u64 needs { native } {
+    if index < cell(text) { jb_at(text, index) } else { 256 }
+}
+
+fn jb_digits(text: u64, start: u64) -> u64 needs { native } {
+    j_set(12122, start);
+    while ascii_is_digit(jb_peek(text, cell(12122))) { j_inc(12122) };
+    cell(12122)
+}
+
+// Normalize jq's signed decimal strings to a valid JSON number token.
+// Do not treat user text as JSON input or overwrite the streaming reader.
+fn jb_number(text: u64) -> u64 needs { native } {
+    let sign = jb_peek(text, 0);
+    let start = if sign == 43 || sign == 45 { 1 } else { 0 };
+    let integer = jb_digits(text, start);
+    let dot = jb_peek(text, integer) == 46;
+    let fraction = if dot { wrap_add(integer, 1) } else { integer };
+    let end = jb_digits(text, fraction);
+    let exp = jb_peek(text, end);
+    let exponent = exp == 69 || exp == 101;
+    let after = wrap_add(end, 1);
+    let symbol = jb_peek(text, after);
+    let digits = if symbol == 45 || symbol == 43 { wrap_add(after, 1) } else { after };
+    if (start == integer && fraction == end) ||
+            (end != cell(text) && (!exponent || digits >= cell(text) || jb_digits(text, digits) != cell(text))) {
+        0
+    } else {
+        let output = j_alloc(1);
+        if sign == 45 { j_append(45) };
+        j_set(12122, start);
+        while cell(12122) < integer && jb_at(text, cell(12122)) == 48 { j_inc(12122) };
+        let first = cell(12122);
+        if first == integer { j_append(48) };
+        for i in range(wrap_sub(integer, first)) { j_append(jb_at(text, wrap_add(first, i))) };
+        if fraction < end {
+            j_append(46);
+            for i in range(wrap_sub(end, fraction)) { j_append(jb_at(text, wrap_add(fraction, i))) }
+        };
+        for i in range(wrap_sub(cell(text), end)) { j_append(jb_at(text, wrap_add(end, i))) };
+        j_scalar(3, j_end_text(output))
+    }
+}
+
 fn j_builtin(name: u64, input: u64, first: u64, second: u64) -> u64 needs { native, stdin, stdout } {
     j_set(12120, 0);
     if first == 0 && second == 0 {
@@ -390,6 +434,20 @@ fn j_builtin(name: u64, input: u64, first: u64, second: u64) -> u64 needs { nati
             if j_is(name, "tojson") { j_set(12120, j_scalar(4, j_tojson(input))) }
         } else {
             if j_is(name, "join") && cell(input) >= 5 { j_set(12120, jb_join(input, first)) }
+        }
+    };
+    if first == 0 && second == 0 {
+        let tag = cell(input);
+        if j_is(name, "tonumber") {
+            if tag == 3 { j_set(12120, input) };
+            if tag == 4 { j_set(12120, jb_number(j_get(input, 1))) }
+        };
+        if j_is(name, "toboolean") {
+            if tag == 1 || tag == 2 { j_set(12120, input) };
+            if tag == 4 {
+                if j_is(j_get(input, 1), "true") { j_set(12120, 26) };
+                if j_is(j_get(input, 1), "false") { j_set(12120, 25) }
+            }
         }
     };
     cell(12120)
