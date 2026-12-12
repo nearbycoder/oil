@@ -30,6 +30,10 @@ symlinks are never replaced. Shell redirection can supply an open file.
   counter saturates at 2⁶⁴ − 1.
 * `-d`, `--repeated` select groups of two or more lines.
 * `-u`, `--unique` select singleton groups. Combining `-du` selects none.
+* `-i`, `--ignore-case` compare ASCII letters without regard to case.
+  Bytes above 127 are unchanged. Locale-specific folding is unsupported.
+* `-z`, `--zero-terminated` read and write NUL-delimited records.
+  With `-f`, embedded newlines also separate fields, as in GNU uniq 9.12.
 * `-f N`, `--skip-fields=N` skip N fields. Each consists of any leading
   spaces and tabs followed by a run of bytes other than space and tab.
 * `-s N`, `--skip-chars=N` skip N bytes after any skipped fields.
@@ -44,11 +48,11 @@ be combined, with a numeric option last in its cluster.
 
 ## Limits
 
-Each line can contain up to 15 MiB before the LF delimiter. The total
+Each record can contain up to 15 MiB before its delimiter. The total
 input and group lengths can exceed the workspace. The scanner reads
 up to 64 KiB at a time and retains one representative and an unfinished
-line across reads. It preserves NULs, carriage returns and other raw
-bytes, and terminates a final nonempty line even if it lacked an LF.
+record across reads. It preserves carriage returns and other raw
+bytes, and adds a missing LF (or NUL with `-z`) to a final nonempty record.
 Output is buffered. Invalid arguments, input and write errors, and
 oversized lines exit 1. Exclusive output creation errors exit 2 in the
 Oil runtime. Errors can leave a partial output. Only the listed options

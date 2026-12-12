@@ -54,24 +54,46 @@ fn uq_finish() -> unit needs { native, stdout } {
     }
 }
 
+// Each low seven-bit lane plus 63 or 37 fits in one byte, so the
+// additions cannot carry into a neighbor. Their high bits disagree
+// exactly for 65..90. Exclude original high bytes, then move the mask
+// down to the ASCII case bit. No byte outside A..Z changes.
+fn uq_lower(word: u64) -> u64 {
+    let low = word & 9187201950435737471;
+    let upper = wrap_add(low, 4557430888798830399) ^ wrap_add(low, 2676586395008836901);
+    let letters = (upper & 9259542123273814144) & (word ^ 9259542123273814144);
+    word | (letters / 4)
+}
+
+fn uq_diff(a: u64, b: u64) -> u64 needs { native } {
+    let x = packed_word(a);
+    let y = packed_word(b);
+    if cell(8) == 0 || x == y { x ^ y } else { uq_lower(x) ^ uq_lower(y) }
+}
+
 // Both row windows have at least eight spare bytes after the final
 // payload. For short rows ignore differences beyond the payload.
 fn uq_equal(a: u64, b: u64, n: u64) -> bool needs { native } {
-    let diff = packed_word(a) ^ packed_word(b);
+    let diff = uq_diff(a, b);
     if n <= 8 {
         trailing_zeros(diff) >= wrap_mul(n, 8)
     } else {
         let last = wrap_sub(n, 8);
-        if diff != 0 || packed_word(wrap_add(a, last)) != packed_word(wrap_add(b, last)) {
+        if diff != 0 || uq_diff(wrap_add(a, last), wrap_add(b, last)) != 0 {
             false
         } else {
             uq_set(12, 8);
-            while cell(12) < last && packed_word(wrap_add(a, cell(12))) == packed_word(wrap_add(b, cell(12))) {
+            while cell(12) < last && uq_diff(wrap_add(a, cell(12)), wrap_add(b, cell(12))) == 0 {
                 uq_set(12, wrap_add(cell(12), 8))
             };
             cell(12) >= last
         }
     }
+}
+
+// With NUL-terminated input GNU uniq also treats embedded LF as blank.
+fn uq_blank(c: u64) -> bool {
+    c == 32 || c == 9 || c == 10
 }
 
 // A field includes its leading blanks. The blanks following the last
@@ -81,10 +103,16 @@ fn uq_skip(start: u64, n: u64) -> u64 needs { native } {
     uq_set(25, start);
     uq_set(26, 0);
     while cell(26) < cell(19) && cell(25) < end {
-        while cell(25) < end && (packed_get(cell(25)) == 32 || packed_get(cell(25)) == 9) {
+        while cell(25) < end && uq_blank(packed_get(cell(25))) {
             uq_set(25, wrap_add(cell(25), 1))
         };
-        uq_set(25, packed_find2(cell(25), wrap_sub(end, cell(25)), 32 + 9 * 256));
+        if cell(7) == 0 {
+            while cell(25) < end && !uq_blank(packed_get(cell(25))) {
+                uq_set(25, wrap_add(cell(25), 1))
+            }
+        } else {
+            uq_set(25, packed_find2(cell(25), wrap_sub(end, cell(25)), 32 + 9 * 256))
+        };
         uq_set(26, wrap_add(cell(26), 1))
     };
     let offset = wrap_add(wrap_sub(cell(25), start), cell(20));
@@ -116,7 +144,7 @@ fn uq_record(start: u64, n: u64) -> unit needs { native, stdout } {
 // point save it (including its delimiter) in the region at 512 KiB.
 fn uq_scan(from: u64, end: u64) -> unit needs { native, stdout, stderr } {
     uq_set(11, 16777216);
-    let first = packed_find(from, wrap_sub(end, from), 10);
+    let first = packed_find(from, wrap_sub(end, from), cell(7));
     uq_set(16, first);
     while cell(16) < end {
         let stop = cell(16);
@@ -125,7 +153,7 @@ fn uq_scan(from: u64, end: u64) -> unit needs { native, stdout, stderr } {
         uq_record(cell(11), n);
         let next = wrap_add(stop, 1);
         uq_set(11, next);
-        uq_set(16, packed_find(next, wrap_sub(end, next), 10))
+        uq_set(16, packed_find(next, wrap_sub(end, next), cell(7)))
     };
     if cell(1) >= 16777216 {
         let saved = packed_copy(524288, cell(1), wrap_add(cell(2), 1));
@@ -157,7 +185,7 @@ fn main() -> unit needs { native, args, fs, stdin, stdout, stderr } {
         if n == 0 {
             uq_set(9, 1);
             if cell(10) > 0 {
-                let terminator = packed_set(from, 10);
+                let terminator = packed_set(from, cell(7));
                 uq_record(16777216, cell(10))
             };
             uq_finish();

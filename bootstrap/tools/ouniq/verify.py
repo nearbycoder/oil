@@ -70,6 +70,27 @@ compare(b"x\xc3\xa9\nx\xc3\xa8\nx\xc3\xa8", "-cw2")
 for args in [("-cf",), ("-s", ""), ("-w-1",), ("--skip-chars=",),
              ("--check-chars", "1x"), ("--skip-fields=1x",), ("-s1d",)]:
     compare(sample, *args)
+binary = b"\x00\x00A\nB\x00a\nb\x00a\nx\x00\x00first Key\x00Second kEy\x00X"
+for args in [("-z",), ("-zci",), ("-izd",), ("-izu",), ("-zciw1",),
+             ("--zero-terminated", "--ignore-case", "--count")]:
+    compare(binary, *args)
+    compare(b"", *args)
+compare(b"A\x00x\na\x00X\na\x00Y\nA\x00z", "-ic")
+compare(binary.replace(b"\n", b"\t"), "-zicf1")
+# GNU 9.12 includes LF in its -z field separators. Pin this case for
+# hosts with older coreutils versions that only recognize tab and space.
+result = run([*command, "-zcf1"], b"\nabc\x00abc\x00a\nb\x00X\nb\x00a\x0bb\x00x\x0by")
+assert result.returncode == 0 and result.stdout == b"      2 \nabc\x00      2 a\nb\x00      2 a\x0bb\x00"
+compare((b"AB\ncD" * 20000) + b"\x00" + (b"ab\nCd" * 20000), "-zic")
+# Toggle the case bit in every byte of every lane, including punctuation
+# and high bytes. Use NUL delimiters where the pair contains LF.
+for delim, flags in [(10, "-ic"), (0, "-zic")]:
+    pairs = []
+    for i in range(256):
+        if delim not in (i, i ^ 32):
+            for offset in range(8):
+                pairs.extend(b"a" * offset + bytes([x]) + b"B" * (7 - offset) for x in (i, i ^ 32))
+    compare(bytes([delim]).join(pairs), flags)
 compare(b"", "--invalid")
 compare(b"", "-q")
 compare(b"", "one", "two", "three")
