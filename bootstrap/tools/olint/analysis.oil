@@ -62,7 +62,7 @@ fn zero(i: u64) -> bool needs { native } {
 fn inspect_fields(d: u64) -> unit needs { native } {
     for p in range(get(d, 4)) {
         let t = wrap_add(parameter_token(d, p), 2);
-        if !is_name(t, "bool") && !unsigned_type_at(t) { note(t, 4194304) }
+        if !is_name(t, "bool") && !unsigned_type_at(t) && type_parameter_ref(t) == 0 { note(t, 4194304) }
     }
 }
 
@@ -116,8 +116,8 @@ fn match_subject(open: u64) -> u64 needs { native } {
 }
 
 // Visit the immediate arms once, after their payload scopes have closed.
-// Cell 89 is the arm cursor. Slots 90..97 remember up to eight first
-// occurrences. Cells 98..100 track validity, result kind and termination.
+// Cell 89 is the arm cursor. Slots 90..97 remember the unconditional
+// arms. Cells 98..100 track validity, result kind and termination.
 // Do not propagate facts through an incomplete or unresolved match.
 fn enum_match(open: u64, close: u64, end: u64) -> u64 needs { native } {
     let subject = match_subject(open);
@@ -136,7 +136,9 @@ fn enum_match(open: u64, close: u64, end: u64) -> u64 needs { native } {
         while cell(89) < close {
             let arm = cell(89);
             let key = wrap_add(arm, 2);
-            if !variant_binding(wrap_add(arm, 4)) {
+            let binding = wrap_add(arm, 4);
+            let body = if variant_binding(binding) { variant_body(binding) } else { 0 };
+            if body == 0 || body >= close || mate(body) <= body || mate(body) >= close {
                 set(98, 0);
                 set(89, close)
             } else {
@@ -150,7 +152,9 @@ fn enum_match(open: u64, close: u64, end: u64) -> u64 needs { native } {
                         for j in range(get(d, 4)) {
                             if variant_token(d, j) == variant {
                                 let previous = get(90, j);
-                                if previous == 0 { put(90, j, key) } else {
+                                if previous == 0 {
+                                    if !guarded_binding(binding) { put(90, j, key) }
+                                } else {
                                     note(key, 67108864);
                                     put(token(key), 3, get(token(key), 3) | wrap_mul(previous, 4194304));
                                     set(98, 0)
@@ -159,7 +163,7 @@ fn enum_match(open: u64, close: u64, end: u64) -> u64 needs { native } {
                         }
                     }
                 };
-                let last = mate(wrap_add(arm, 6));
+                let last = mate(body);
                 set(99, join_results(cell(99), block_result(last)));
                 if !terminates(last) { set(100, 0) };
                 set(89, after(last))
@@ -185,10 +189,10 @@ fn inspect(d: u64) -> unit needs { native } {
     let end = get(d, 3);
     for j in range(body_length(d)) {
         let i = wrap_add(body_start(d), j);
-        // A compact result<T,E>=value annotation can otherwise look like
-        // an unsigned comparison if E and value share their spelling.
+        // A compact let p:Pair<T>=value annotation can otherwise look like
+        // an unsigned comparison if T and value share their spelling.
         if j > 0 && after(i) < end && comparison(i) &&
-            !(first(i) == 62 && i >= 5 && result_annotation(wrap_sub(i, 5))) {
+            !(first(i) == 62 && payload_annotation(before(i))) {
             compare(i);
             bounded_check(body_start(d), end, i);
             if first(i) == 60 || first(i) == 62 { unsigned_bound(i) }

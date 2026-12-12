@@ -947,6 +947,48 @@ def enums():
     check(src, [("unused-result", b"dropped")])
 
 
+def guarded_arms():
+    # A guard can narrow the value used by its body. Coverage still
+    # requires an unconditional arm, and later guards are duplicates.
+    root = Path(__file__).resolve().parents[3] / "tests/match-guards"
+    for path in sorted((root / "pass").glob("*.oil")):
+        check(path.read_bytes(), [], ("--strict",))
+    for name, rule, token in [
+        ("after-coverage", "duplicate-arm", b"Flag"),
+        ("after-fallback", "duplicate-arm", b"Number"),
+        ("duplicate", "duplicate-arm", b"Number"),
+        ("guard-only", "missing-arm", b"}"),
+        ("guard-effect", "missing-effect", b"cell"),
+        ("body-effect", "missing-effect", b"print"),
+        ("shadow", "shadowed-binding", b"b"),
+    ]:
+        source = (root / f"fail/{name}.oil").read_bytes()
+        row, = check(source, [(rule, token)], ("--context",))["diagnostics"]
+        if name == "duplicate":
+            assert row["related"]["byte"] == source.index(b"Number(n) {}")
+        if name == "guard-effect":
+            assert row["missing"] == ["native"]
+
+    # Payload types are live throughout the guard and body, but end before
+    # the next arm, even when a nested match appears in the guard.
+    types = b"enum E{B(bool),N(u64)}fn accept(e:E)->bool{true}"
+    src = (types + b"fn f(e:E)->E{match e{E.B(x) if match e{E.N(z){accept(E.N(x))}E.B(y){y}}"
+           b"{E.N(x)}E.N(x){E.N(x)}E.B(x){E.B(x)}}}")
+    rows = check(src, [("variant-payload", b"N")] * 2)["diagnostics"]
+    assert all(row["actual"] == "bool" for row in rows)
+    src = (b"record P(on:bool);enum Event{Point(P),N(u64)}"
+           b"fn f(e:Event)->unit{match e{Event.Point(p) if match Event.N(p.on){"
+           b"Event.N(n){true}Event.Point(other){false}}{}Event.Point(p){}Event.N(n){}}}")
+    check(src, [("variant-payload", b"N")])
+    flow = (b"enum E{N(u64)}fn f(e:E)->unit needs{native,stdout}{match e{"
+            b"E.N(n) if n==0{print(n)}E.N(n){process_exit(n)}};print(2)}")
+    check(flow, [])
+    check(flow.replace(b"print(n)", b"process_exit(n)"), [("after-exit", b"print")])
+    result = b"enum E{N(u64)}fn f(e:E)->unit{let lost=match e{E.N(n) if n==0{ok(n)}E.N(n){err(n)}};}"
+    check(result, [("unused-result", b"lost")])
+    check(result.replace(b"ok(n)", b"external(n)"), [])
+
+
 def enum_payloads():
     types = (b"record Point(x:u64);record Other(x:u64);"
              b"enum Event{Move(Point),Data(bytes),Region(slice),Count(u64),Flag(bool)}")
@@ -1189,6 +1231,40 @@ def generic_calls():
     check(src.replace(b"3,4", b'3,"hi"'), [], strict)
 
 
+def generic_records():
+    types = (b"record Pair<T>(a:T,b:T);record Entry<V,K>(key:K,value:V);enum Tag{N(u64),B(bool)}"
+             b"fn duplicate<T>(x:T)->Pair<T>{Pair(x,x)}"
+             b"fn first<T>(p:Pair<T>)->T{p.a}"
+             b"fn swap<A,B>(e:Entry<A,B>)->Entry<B,A>{Entry(e.value,e.key)}")
+    head = (types + b"fn f(p:Pair<bool>,view:slice)->Tag{"
+            b"let a=Pair(b:\"two\",a:\"one\");let b=Pair(a:\"three\",..a);let alias=b;"
+            b"let flags:Pair<bool>=Pair(true,false);let row=Entry(value:false,key:\"key\");Tag.N(")
+    main = b"fn main()->unit{}"
+    for expr, actual in [(b"p.a", "bool"), (b"alias.b", "bytes"), (b"flags.a", "bool"),
+                         (b"first(a)", "bytes"), (b"first(duplicate(view))", "slice"),
+                         (b"Pair(false,false).a", "bool"), (b"swap(row).key", "bool"),
+                         (b"swap(row).value", "bytes"), (b"swap(Entry(false,view)).key", "slice")]:
+        src = head + expr + b")}"
+        compiler_check(src + main, "variant payload type mismatch")
+        row, = check(src, [("variant-payload", b"N")])["diagnostics"]
+        assert (row["expected"], row["actual"]) == ("u64", actual)
+    # The base supplies all the type arguments even if overrides cover
+    # every field. Conflicts and unresolved values suppress inference.
+    for expr in (b"Pair(false,1).a", b"Pair(a:false,b:false,..a).a",
+                 b"first(Pair(false,unknown()))", b"first(unknown())", b"first(Entry(false,1))",
+                 b"Pair(1,2).a", b"p.a==p.b", b"if true{a}else{b}.a"):
+        check(head + expr + b")}", [])
+    src = (types + b"fn h(n:u64,b:bool)->result{ok(n)}"
+           b"fn run_it()->result{let p=Pair(a:1,b:2);run(defer(h,1),first(p))}")
+    compiler_check(src + main, "wrong service type")
+    row, = check(src, [("service-mismatch", b"run")], ("--strict",))["diagnostics"]
+    assert (row["expected"], row["actual"]) == ("bool", "u64")
+    check(src.replace(b"a:1,b:2", b"a:true,b:false"), [], ("--strict",))
+    check(b"record Box<T>(value:T,invalid:bytes);", [("record-field-type", b"bytes")])
+    check(b"record Box<T>(v:T);fn f(bool:u64)->unit{let x:Box<bool>=Box(false);}",
+          [("unused-parameter", b"bool"), ("unused-binding", b"x")], ("--strict",))
+
+
 def generic_results():
     helpers = (b"enum Tag{N(u64),B(bool)}"
                b"fn unwrap<T,E>(r:result<T,E>,fallback:T)->T{match r{ok(v){v}err(e){fallback}}}"
@@ -1316,11 +1392,13 @@ if __name__ == "__main__":
     records()
     record_updates()
     enums()
+    guarded_arms()
     enum_payloads()
     handles()
     result_branches()
     typed_bindings()
     generic_calls()
+    generic_records()
     generic_results()
     intentional()
     remainders()

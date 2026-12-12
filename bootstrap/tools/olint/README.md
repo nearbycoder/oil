@@ -72,8 +72,8 @@ byte length. A diagnostic carries a rule `code`, a `message` and these fields.
   declaration. For `stale-handle`, it points to the handle
   argument at the first close. Enum diagnostics link to the variant
   declaration for payload or arity errors, the expected enum declaration
-  for unknown, unqualified or wrong-enum references, the first occurrence
-  for duplicate arms and the first uncovered variant for missing arms.
+  for unknown, unqualified or wrong-enum references, the first unconditional
+  arm for duplicate arms and the first uncovered variant for missing arms.
   Both contain the same six location fields
   as the primary diagnostic, so they can refer to other files. Builtins
   have no source declaration.
@@ -123,13 +123,13 @@ default status. The default checks favor local evidence.
 | `mixed-record-arguments` | A positional field appears alongside a labeled field or an update base |
 | `record-update` | A base is empty, precedes another argument or appears in an ordinary call, or an override lacks a distinct, known field label or a value |
 | `record-update-base` | The inferred base type differs from the record being updated |
-| `record-field-type` | A field declaration uses a type other than `bool`, `u8`, `u16`, `u32`, `u64` or a range of one of those unsigned types |
+| `record-field-type` | A record field needs `bool`, an unsigned type with optional bounds or a type parameter of this record |
 | `unknown-variant` | A resolved enum has no variant with this name |
 | `unqualified-variant` | A bare call uses the name of an enum |
 | `variant-arity` | A variant constructor has zero or multiple payload arguments |
 | `variant-payload` | A known argument type disagrees with the variant declaration |
-| `duplicate-arm` | A variant appears twice in the same match |
-| `missing-arm` | A match omits one or more declared variants |
+| `duplicate-arm` | An arm for a variant follows its unconditional arm |
+| `missing-arm` | A variant has no unconditional arm, even if a guard is always true |
 | `wrong-enum` | An arm uses a different enum from the subject or the first resolved arm |
 
 `--strict` enables the default rules and the following additional checks.
@@ -269,6 +269,16 @@ resolved calls. Unresolved calls and complex expressions may leave the
 type unknown. Use a compiler supporting updates for complete syntax,
 field type and range checking.
 
+For [generic records](../../tests/generic-records/), the linter tracks up
+to four scalar arguments through annotations, positional and labeled
+constructors, aliases, updates and resolved calls. For example, given
+`record Pair<T>(a:T,b:T);`, `Pair(true,false).a` has type `bool`.
+Passing it to a variant that expects `u64` produces `variant-payload`.
+Repeated fields and an update base must agree on the type argument.
+Conflicting evidence, unresolved calls and complex expressions can leave
+an argument unknown. In that case the linter skips findings that depend
+on that argument. Use `oil check` to validate all substitutions.
+
 [The readings example](examples/readings.oil) exercises both variants of
 an enum. This smaller example omits `Flag`. The diagnostic points to the
 closing brace of the match, with a related span on the declaration of
@@ -287,6 +297,13 @@ typed bindings, aliases, direct calls and field projections. Each pattern
 introduces a local payload binding in that arm only. For example,
 `Event.Move(p) { Event.Count(p.x) }` checks the type of `x` on the record
 declared by `Move`. A nested call inside a constructor still contributes effects.
+
+An enum arm can have a [guard](../../tests/match-guards/) such as
+`Reading.Count(n) if n != 0 { 84 / n }`. The payload binding is visible
+in the guard and body. Both contribute effects. Several guards for the
+same variant can precede its unconditional arm. Coverage requires that
+final arm for every variant. The compiler checks guard types and any
+range facts needed in the body.
 
 The coverage check uses a simple subject's declared or inferred enum
 when available. Otherwise it checks against the enum of the first arm

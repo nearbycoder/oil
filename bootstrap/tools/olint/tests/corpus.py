@@ -35,6 +35,9 @@ def verify(compiler, program, emulator, other, *project):
             ["result-fold.oil"], ["while.oil"], ["snapshots.oil"], ["models/fixed.oil", "models/counter.oil"],
             ["tests/try/bindings.oil"], ["tests/services/plan.oil"], ["tests/ranges/timing.oil"],
             ["tests/narrow/widths.oil"], ["tools/olint/examples/readings.oil"], ["../examples/variants.oil"]]
+    for suite in ("generic-records", "match-guards"):
+        core.extend([str(path)] for path in sorted(Path("tests", suite, "pass").glob("*.oil")))
+    core.append(["tests/generic-records/pass/imports/boxes.oil", "tests/generic-records/pass/imports/main.oil"])
     for files in core:
         subprocess.run([compiler, "check", *files], check=True, timeout=15)
         report = compare(files, b"")

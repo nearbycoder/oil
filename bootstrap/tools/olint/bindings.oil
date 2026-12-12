@@ -2,11 +2,12 @@
 // former delimiter stack to remember the live count at each block.
 // Each slot holds the name token, disposition, read flag, plan effects,
 // expected plan service, value type, root slot, first close, result kind
-// and the two inferred payload types for a result.
+// and the two inferred payload types for a result. The last cell packs
+// up to four scalar record arguments in four bits each, zero if unknown.
 // Three 8192-cell stacks at 4060000, 4070000 and 4080000 save the handle
 // mask, last statement start and presence of try for each block.
 fn local_slot(index: u64) -> u64 {
-    wrap_add(2922000, wrap_mul(index, 10))
+    wrap_add(2922000, wrap_mul(index, 11))
 }
 
 fn lookup(i: u64) -> u64 needs { native } {
@@ -40,6 +41,7 @@ fn bind(i: u64, disposition: u64) -> unit needs { native } {
         put(p, 7, 0);
         put(p, 8, 0);
         put(p, 9, 0);
+        put(p, 10, 0);
         inc(61)
     }
 }
@@ -311,15 +313,34 @@ fn generic_return(i: u64, stop: u64) -> bool needs { native } {
         after(mate(after(i))) == stop && type_parameter_ref(get(d, 5)) != 0
 }
 
-// A result<T,T> input can require both outputs of a nested call to
-// agree. Queue that call just once, with up to two type parameter keys.
-// The high bits above the two mates hold the next call and the two
-// 19-bit keys. Restore both links on removal, even after a conflict.
-fn queue_inference(i: u64, a: u64, b: u64) -> unit needs { native } {
+// One scalar can be constrained by several type arguments of a single
+// record or result. Follow all requested slots of a nested call together,
+// even if the same parameter occurs more than once.
+fn argument_bit(j: u64) -> u64 {
+    fold n in range(j) with bit = 1 { wrap_mul(bit, 2) }
+}
+fn argument_scale(j: u64) -> u64[1..=4096] {
+    if j == 0 { 1 } else { if j == 1 { 16 } else { if j == 2 { 256 } else { 4096 } } }
+}
+fn argument_token(t: u64, j: u64) -> u64 {
+    wrap_add(wrap_add(t, 2), wrap_mul(j, 2))
+}
+fn parameter_bit(d: u64, t: u64) -> u64 needs { native } {
+    let key = type_parameter_ref(t);
+    if key == 0 { 0 } else {
+        fold j in range(type_parameter_count(d)) with bit = 0 {
+            if type_parameter_token(d, j) == key { argument_bit(j) } else { bit }
+        }
+    }
+}
+
+// A temporary worklist uses the spare bits above the two delimiter mates.
+// One link holds the previous call, the other a mask of up to four keys.
+fn queue_inference(i: u64, mask: u64) -> unit needs { native } {
     let open = after(i);
     let close = mate(open);
     set(link(open), close | wrap_mul(cell(101), 1048576));
-    set(link(close), open | wrap_mul(a, 1048576) | wrap_mul(b, 549755813888));
+    set(link(close), open | wrap_mul(mask, 1048576));
     set(101, i)
 }
 
@@ -329,46 +350,149 @@ fn evidence(t: u64) -> unit needs { native } {
     } else { set(103, 1) }
 }
 
-fn requested_type(t: u64, a: u64, b: u64) -> bool needs { native } {
-    let key = type_parameter_ref(t);
-    key != 0 && (key == a || key == b)
+// Read the selected slots from a local, constructor or returned record.
+// A call can permute its input type parameters or return a fixed scalar.
+fn record_evidence(begin: u64, end: u64, d: u64, mask: u64) -> unit needs { native } {
+    inner_expression(begin, end);
+    let i = cell(66);
+    let stop = cell(67);
+    let count = type_parameter_count(d);
+    if after(i) == stop && alpha(first(i)) {
+        let p = lookup(i);
+        if p == 0 || get(p, 5) != wrap_mul(d, 4) { evidence(0) } else {
+            for j in range(count) {
+                if (mask & argument_bit(j)) != 0 { evidence((get(p, 10) / argument_scale(j)) & 15) }
+            }
+        }
+    } else {
+        let callee = target(i);
+        if i >= stop || !alpha(first(i)) || role(i) != 1 || callee == 0 || after(mate(after(i))) != stop {
+            evidence(0)
+        } else {
+            if callee == d { queue_inference(i, mask) } else {
+                let ret = get(callee, 5);
+                if get(callee, 10) != 0 || target(ret) != d || record_argument_count(ret) != count {
+                    evidence(0)
+                } else {
+                    let keys = fold j in range(count) with requested = 0 {
+                        if (mask & argument_bit(j)) == 0 { requested } else {
+                            let t = argument_token(ret, j);
+                            let bit = parameter_bit(callee, t);
+                            if bit == 0 { evidence(binding_type(t)) };
+                            requested | bit
+                        }
+                    };
+                    if keys != 0 { queue_inference(i, keys) }
+                }
+            }
+        }
+    }
 }
 
-fn return_argument(begin: u64, end: u64, t: u64, a: u64, b: u64) -> unit needs { native } {
-    if requested_type(t, a, b) {
-        inner_expression(begin, end);
-        let i = cell(66);
-        if generic_return(i, cell(67)) {
-            queue_inference(i, type_parameter_ref(get(target(i), 5)), 0)
-        } else { evidence(simple_type(i, cell(67))) }
+fn projection_bit(i: u64, stop: u64) -> u64 needs { native } {
+    let key = before(stop);
+    let d = target(key);
+    if wrap_add(i, 3) <= stop && role(key) == 7 && get(d, 10) == 2 && type_parameter_count(d) != 0 {
+        parameter_bit(d, wrap_add(field_token(d, key), 2))
+    } else { 0 }
+}
+
+fn scalar_evidence(begin: u64, end: u64) -> unit needs { native } {
+    inner_expression(begin, end);
+    let i = cell(66);
+    let stop = cell(67);
+    if generic_return(i, stop) {
+        queue_inference(i, parameter_bit(target(i), get(target(i), 5)))
+    } else {
+        let bit = projection_bit(i, stop);
+        if bit != 0 {
+            record_evidence(i, wrap_sub(stop, 2), target(before(stop)), bit)
+        } else { evidence(simple_type(i, stop)) }
+    }
+}
+
+fn return_argument(begin: u64, end: u64, d: u64, t: u64, mask: u64) -> unit needs { native } {
+    if (parameter_bit(d, t) & mask) != 0 { scalar_evidence(begin, end) };
+    let slots = fold j in range(annotation_arguments(t)) with requested = 0 {
+        if (parameter_bit(d, argument_token(t, j)) & mask) == 0 { requested } else {
+            requested | argument_bit(j)
+        }
     };
-    if typed_result_at(t) {
-        let success = requested_type(wrap_add(t, 2), a, b);
-        let failure = requested_type(wrap_add(t, 4), a, b);
-        if success || failure {
+    if slots != 0 {
+        if typed_result_at(t) {
             inner_expression(begin, end);
             let i = cell(66);
             let ret = result_annotation_of_call(i, cell(67));
             let pair = known_result(i, cell(67), ret);
             let typed = ret != 0 && typed_result_at(ret);
-            let x = if success && typed { type_parameter_ref(wrap_add(ret, 2)) } else { 0 };
-            let y = if failure && typed { type_parameter_ref(wrap_add(ret, 4)) } else { 0 };
-            if success && x == 0 { evidence(payload_type(pair, true)) };
-            if failure && y == 0 { evidence(payload_type(pair, false)) };
-            if x != 0 || y != 0 { queue_inference(i, x, y) }
+            let keys = fold j in range(2) with requested = 0 {
+                if (slots & argument_bit(j)) == 0 { requested } else {
+                    let bit = if typed { parameter_bit(target(i), argument_token(ret, j)) } else { 0 };
+                    if bit == 0 { evidence(payload_type(pair, j == 0)) };
+                    requested | bit
+                }
+            };
+            if keys != 0 { queue_inference(i, keys) }
+        } else {
+            let record = target(t);
+            if record != 0 && get(record, 10) == 2 && type_parameter_count(record) == record_argument_count(t) {
+                record_evidence(begin, end, record, slots)
+            } else { evidence(0) }
         }
     }
 }
 
-// Cell 101 heads a list of nested calls. Cell 102 holds the agreed
-// type. Unknown or conflicting evidence sets 103 and suppresses inference.
-fn infer_type(i: u64, key: u64) -> u64 needs { native } {
+// Cells 126..128 track argument style, field coverage and a final base.
+// An update must agree with the base even when all fields are replaced.
+fn constructor_evidence(call: u64, d: u64, mask: u64) -> unit needs { native } {
+    let close = mate(after(call));
+    let count = get(d, 4);
+    set(126, 0);
+    set(127, 0);
+    set(128, 0);
+    let next = fold j in range(after(count)) with begin = wrap_add(call, 2) {
+        if begin >= close { begin } else {
+            let end = argument_end(begin, close);
+            if lint_update_start(begin) {
+                if after(end) < close || cell(126) == 1 { evidence(0) };
+                set(128, 1);
+                record_evidence(wrap_add(begin, 2), end, d, mask)
+            } else {
+                let labeled = argument_label(begin);
+                let value = if labeled { wrap_add(begin, 2) } else { begin };
+                set(126, cell(126) | if labeled { 2 } else { 1 });
+                let index = if labeled {
+                    fold k in range(count) with found = count {
+                        if same_name(parameter_token(d, k), begin) { k } else { found }
+                    }
+                } else { j };
+                let bit = argument_bit(index);
+                if index >= count || (cell(127) & bit) != 0 || value >= end {
+                    evidence(0)
+                } else {
+                    set(127, cell(127) | bit);
+                    let t = wrap_add(parameter_token(d, index), 2);
+                    if (parameter_bit(d, t) & mask) != 0 { scalar_evidence(value, end) }
+                }
+            };
+            after(end)
+        }
+    };
+    if next < close || cell(126) == 3 || (cell(128) == 0 && cell(127) != before(argument_bit(count))) {
+        evidence(0)
+    }
+}
+
+// A zero stop starts with a generic function call. Otherwise inspect one
+// slot of the record expression [i, stop). Drain the worklist even after
+// conflicting or unknown evidence so the original mates are restored.
+fn infer_type(i: u64, stop: u64, record: u64, mask: u64) -> u64 needs { native } {
     let saved_begin = cell(66);
     let saved_end = cell(67);
     set(101, 0);
     set(102, 0);
     set(103, 0);
-    queue_inference(i, key, 0);
+    if stop == 0 { queue_inference(i, mask) } else { record_evidence(i, stop, record, mask) };
     while cell(101) != 0 {
         let call = cell(101);
         let d = target(call);
@@ -378,15 +502,17 @@ fn infer_type(i: u64, key: u64) -> u64 needs { native } {
         set(101, cell(link(open)) / 1048576);
         set(link(open), close);
         set(link(close), open);
-        let next = fold p in range(get(d, 4)) with arg_start = after(open) {
-            let end = argument_end(arg_start, close);
-            if arg_start >= end { set(103, 1) } else {
-                let t = wrap_add(parameter_token(d, p), 2);
-                return_argument(arg_start, end, t, keys & 524287, keys / 524288)
+        if get(d, 10) == 2 { constructor_evidence(call, d, keys) } else {
+            let next = fold p in range(get(d, 4)) with arg_start = after(open) {
+                let end = argument_end(arg_start, close);
+                if arg_start >= end { set(103, 1) } else {
+                    let t = wrap_add(parameter_token(d, p), 2);
+                    return_argument(arg_start, end, d, t, keys)
+                };
+                after(end)
             };
-            after(end)
-        };
-        if next < close { set(103, 1) }
+            if next < close { set(103, 1) }
+        }
     };
     set(66, saved_begin);
     set(67, saved_end);
@@ -394,8 +520,8 @@ fn infer_type(i: u64, key: u64) -> u64 needs { native } {
 }
 
 fn call_type(call: u64, t: u64) -> u64 needs { native } {
-    let key = type_parameter_ref(t);
-    if key == 0 { binding_type(t) } else { infer_type(call, key) }
+    let bit = parameter_bit(target(call), t);
+    if bit == 0 { binding_type(t) } else { infer_type(call, 0, 0, bit) }
 }
 
 fn result_types(i: u64, stop: u64) -> u64 needs { native } {
@@ -406,7 +532,26 @@ fn result_types(i: u64, stop: u64) -> u64 needs { native } {
 }
 
 fn value_service(i: u64, stop: u64) -> u64 needs { native } {
-    if generic_return(i, stop) { call_type(i, get(target(i), 5)) } else { simple_type(i, stop) }
+    if generic_return(i, stop) { call_type(i, get(target(i), 5)) } else {
+        let bit = projection_bit(i, stop);
+        if bit != 0 { infer_type(i, wrap_sub(stop, 2), target(before(stop)), bit) } else { simple_type(i, stop) }
+    }
+}
+
+// Capture type arguments while the initializer's bindings are still live.
+fn record_slots(value: u64, annotation: u64, i: u64, stop: u64) -> u64 needs { native } {
+    if !record_type(value) { 0 } else {
+        let d = value / 4;
+        let count = type_parameter_count(d);
+        fold j in range(count) with slots = 0 {
+            let t = if annotation == 0 { infer_type(i, stop, d, argument_bit(j)) } else {
+                if record_argument_count(annotation) == count {
+                    binding_type(argument_token(annotation, j))
+                } else { 0 }
+            };
+            if (t >= 1 && t <= 3) || t == 8 { slots | wrap_mul(t, argument_scale(j)) } else { slots }
+        }
+    }
 }
 
 // Chains are visited backwards. Compare the next outer handler with its
@@ -628,9 +773,11 @@ fn bind_value(key: u64, value: u64, semi: u64) -> unit needs { native } {
         if result_kind != 0 { result_types(rhs, stop) } else { 0 }
     };
     let borrowed = borrow_statement(before(key));
+    let annotation = if first(after(key)) == 58 { wrap_add(key, 2) } else { 0 };
     let value_type = if borrowed { 8 } else {
-        if first(after(key)) == 58 { binding_type(wrap_add(key, 2)) } else { value_service(rhs, stop) }
+        if annotation != 0 { binding_type(annotation) } else { value_service(rhs, stop) }
     };
+    let slots = record_slots(value_type, annotation, rhs, stop);
     set(77, 0);
     let plan = if alias != 0 { get(alias, 3) } else {
         if call && plan_call(rhs) { plan_caps(rhs, stop) } else { unknown_flag() }
@@ -649,6 +796,7 @@ fn bind_value(key: u64, value: u64, semi: u64) -> unit needs { native } {
         put(p, 5, value_type);
         put(p, 8, result_kind);
         put(p, 9, origin);
+        put(p, 10, slots);
         if alias != 0 { put(p, 6, get(alias, 6)) }
     }
 }
@@ -667,7 +815,7 @@ fn schedule_let(i: u64, end: u64) -> unit needs { native } {
     let key = after(i);
     let equal_at = let_equal(key);
     if alpha(first(key)) && equal_at < end && (is_name(equal_at, "=") ||
-        (is_name(equal_at, ">=") && result_annotation(wrap_add(key, 2)))) {
+        (is_name(equal_at, ">=") && annotation_arguments(wrap_add(key, 2)) != 0)) {
         let value = after(equal_at);
         set(64, value);
         while cell(64) < end && first(cell(64)) != 59 && first(cell(64)) != 125 {
@@ -787,7 +935,7 @@ fn handle_use(i: u64) -> unit needs { native } {
             let p = lookup(key);
             if p != 0 {
                 let root = get(p, 6);
-                let index = wrap_sub(root, local_slot(0)) / 10;
+                let index = wrap_sub(root, local_slot(0)) / 11;
                 let bit = fold n in range(index) with mask = 1 { wrap_mul(mask, 2) };
                 if (cell(79) & bit) != 0 {
                     note(key, 2097152);
@@ -819,18 +967,22 @@ fn check_try_block(close: u64, wrong_return: bool) -> unit needs { native } {
 fn local_token(i: u64, end: u64) -> unit needs { native } {
     let c = first(i);
     if c == 123 {
-        put(4050000, cell(62), cell(61));
+        // The payload was already live in the guard, including in any
+        // nested blocks. Retire it only when the actual arm body closes.
+        let a = (cell(link(i)) / 1048576) & 1048575;
+        let guarded = a != 0 && guarded_binding(a);
+        put(4050000, cell(62), if guarded { before(cell(61)) } else { cell(61) });
         put(4060000, cell(62), cell(79));
         inc(62);
         start_block(i);
-        let a = (cell(link(i)) / 1048576) & 1048575;
         let b = cell(link(i)) / 1099511627776;
         let initial = if b == 0 { 0 } else { expression_result(wrap_add(b, 2), i) };
         let state_type = if b == 0 { 0 } else { value_service(cell(66), cell(67)) };
+        let slots = record_slots(state_type, 0, cell(66), cell(67));
         let origin = if initial != 0 && !is_name(cell(66), "ok") && !is_name(cell(66), "err") {
             result_types(cell(66), cell(67))
         } else { 0 };
-        if a != 0 {
+        if a != 0 && !guarded {
             let key = wrap_sub(a, 2);
             let t = if variant_binding(a) {
                 if role(key) == 7 { variant_type(key) } else { 0 }
@@ -846,7 +998,8 @@ fn local_token(i: u64, end: u64) -> unit needs { native } {
                 set(link(b), 524288 | initial);
                 put(local_slot(before(cell(61))), 5, state_type);
                 put(local_slot(before(cell(61))), 8, initial);
-                put(local_slot(before(cell(61))), 9, origin)
+                put(local_slot(before(cell(61))), 9, origin);
+                put(local_slot(before(cell(61))), 10, slots)
             }
         }
     };
@@ -886,7 +1039,19 @@ fn local_token(i: u64, end: u64) -> unit needs { native } {
         if record_name(i) {
             let key = wrap_add(i, 4);
             let pattern = variant_binding(key);
-            if pattern { enter_names(wrap_add(key, 2), key, 0) };
+            if pattern {
+                let body = variant_body(key);
+                if body != 0 && body < end {
+                    enter_names(body, key, 0);
+                    if guarded_binding(key) {
+                        bind(key, 0);
+                        let tag = wrap_add(i, 2);
+                        if cell(63) == 0 && role(tag) == 7 {
+                            put(local_slot(before(cell(61))), 5, variant_type(tag))
+                        }
+                    }
+                }
+            };
             if role(i) == 6 && first(after(i)) == 46 && get(target(i), 10) == 3 {
                 check_variant(wrap_add(i, 2), pattern)
             }
@@ -944,7 +1109,10 @@ fn scopes(d: u64) -> unit needs { native } {
     for p in range(get(d, 4)) {
         let key = parameter_token(d, p);
         bind(key, check);
-        put(local_slot(p), 5, binding_type(wrap_add(key, 2)));
+        let annotation = wrap_add(key, 2);
+        let kind = binding_type(annotation);
+        put(local_slot(p), 5, kind);
+        put(local_slot(p), 10, record_slots(kind, annotation, 0, 0));
         if is_name(wrap_add(key, 2), "result") {
             put(local_slot(p), 8, 64);
             put(local_slot(p), 9, declared_result(wrap_add(key, 2)))

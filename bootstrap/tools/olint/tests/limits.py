@@ -65,6 +65,16 @@ def verify(temp, command, emulator, other):
     row, = invoke(src, 1)["diagnostics"]
     assert row["code"] == "variant-payload" and row["actual"] == "bool"
     assert not invoke(src.replace(b"bool,bool", b"bool,u64"), 0)["diagnostics"]
+    # Four slots can jointly constrain one scalar. Queue each intermediate
+    # call once, even when it permutes all four parameters on every step.
+    nested = b"flip(" * 8189 + b"p" + b")" * 8189
+    src = (b"record Row<A,B,C,D>(a:A,b:B,c:C,d:D);enum Tag{N(u64)}"
+           b"fn flip<A,B,C,D>(p:Row<A,B,C,D>)->Row<D,C,B,A>{Row(p.d,p.c,p.b,p.a)}"
+           b"fn first<T>(p:Row<T,T,T,T>)->T{p.a}"
+           b"fn f(p:Row<bool,bool,bool,bool>)->Tag{Tag.N(first(" + nested + b"))}")
+    row, = invoke(src, 1)["diagnostics"]
+    assert row["code"] == "variant-payload" and row["actual"] == "bool"
+    assert not invoke(src.replace(b"bool,bool,bool,bool", b"bool,bool,u64,bool"), 0)["diagnostics"]
     # The innermost constructor reaches the delimiter limit. Result
     # summaries propagate out through every arm without recursive calls.
     chain = b"if true{ok(0)}else{" * 8190 + b"err(1)" + b"}" * 8190
