@@ -60,6 +60,10 @@ def cases():
     yield "explode", [[s] for s in strings + ["".join(map(chr, points)), None, 0]]
     yield "implode", [[a] for a in ([], points, [65.5], [0, 1, 2], [55296, 57343, -1, 1114112],
                                       [False], [1, "a"], "oops", None)]
+    space = [9, 10, 11, 12, 13, 32, 133, 160, 5760, *range(8192, 8203), 8232, 8233, 8239,
+             8287, 12288, 8203, 65279]
+    for name in ("trim", "ltrim", "rtrim"):
+        yield name, [[chr(c) + "  🪔  " + chr(c)] for c in space] + [[""], [" \t\n "], [False]]
 
 def run(command, data):
     result = subprocess.run(command, input=data, capture_output=True, timeout=40)
