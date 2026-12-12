@@ -226,6 +226,10 @@ fn switch(c: u64, word: bytes, index: u64) -> unit needs { native } {
     if equal(word, "--auto-hybrid-regex") { flag(188, 1) };
     if equal(word, "--no-auto-hybrid-regex") { flag(188, 0) };
     if equal(word, "--no-encoding") { flag(222, 0) };
+    if c == 85 || equal(word, "--multiline") { flag(189, 1) };
+    if equal(word, "--no-multiline") { flag(189, 0) };
+    if equal(word, "--multiline-dotall") { flag(190, 1) };
+    if equal(word, "--no-multiline-dotall") { flag(190, 0) };
     if c == 70 || equal(word, "--fixed-strings") { flag(75, 1) };
     if equal(word, "--no-fixed-strings") { flag(75, 0) };
     if equal(word, "--no-unicode") { flag(88, 1) };

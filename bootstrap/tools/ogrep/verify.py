@@ -264,6 +264,9 @@ def command_cases(modern):
     yield ["-EUTF-8", "-a", "-n", "."], b"x\xc2\x80\xf1\x81"
     yield ["--encoding=latin1", "-a", "-n", "."], b"\x80\x82\x97\xff"
     yield ["-Elatin1", "--no-encoding", "-n", "foo"], b"\xef\xbb\xbffoo\n"
+    for mode in ("-Unb", "-UnC1", "-Um1 -A2", "-Uvc", "-Unv", "-Uc", "-U --count-matches"):
+        yield [*mode.split(), r"cat\ndog"], b"pre\ncat\ndog\nafter\nnext\ncat\ndog\n"
+    yield ["-Un", "--crlf", r"a\r?\nb"], b"a\r\nb\r\nx\r\na\nb\n"
     for flag in ("", "--binary", "-uuu", "-a"):
         for mode in ("-n", "-c", "-q", "-l", "--files-without-match", "--count-matches"):
             yield [*flag.split(), mode, "foo", "binary"], sample

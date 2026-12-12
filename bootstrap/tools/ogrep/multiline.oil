@@ -16,3 +16,102 @@ fn multiline_subject() -> u64 needs { native, stdin } {
     check(size <= 4000000, "ogrep: multiline input exceeds 4000000 bytes at", size);
     if cell(99) == 1 { 0 } else { size }
 }
+
+// Slot 231 is the next match start, or the subject length when exhausted.
+// 232 is its exclusive end, 233 the next candidate and 234 the preceding
+// match end plus one. An empty match cannot stall the iterator.
+fn multiline_next() -> unit needs { native } {
+    let size = cell(238);
+    set(231, size);
+    while cell(233) < size && cell(231) == size {
+        match regex_find(5242880, size, cell(233)) {
+            ok(pos) {
+                let width = cell(100);
+                check(pos >= cell(233) && pos <= size && width <= wrap_sub(size, pos), "ogrep: invalid multiline span at byte", pos);
+                let end = wrap_add(pos, width);
+                if width != 0 || cell(234) != wrap_add(pos, 1) {
+                    set(231, pos);
+                    set(232, end)
+                };
+                set(234, wrap_add(end, 1));
+                set(233, if width == 0 { wrap_add(pos, 1) } else { end })
+            }
+            err(code) {
+                check(code == 1, "ogrep: multiline search error at byte", cell(233));
+                set(233, size)
+            }
+        }
+    }
+}
+
+fn line_end(at: u64) -> u64 needs { native } {
+    let found = packed_find(wrap_add(5242880, at), wrap_sub(cell(238), at), cell(239));
+    wrap_sub(found, 5242880)
+}
+
+// Reuse the ordinary record path so before/after context, passthru,
+// inversion and file labels retain their usual treatment. Only the last
+// row of a multiline hit consumes a match from the -m budget.
+fn multiline_row(path: bytes, present: bool, last: u64) -> unit needs { native, stdout } {
+    let start = cell(240);
+    let next = if last < cell(238) { wrap_add(last, 1) } else { last };
+    let count = cell(34);
+    let limit = cell(8);
+    let continued = present && cell(2) == 0 && next < cell(236);
+    if continued { set(8, 18446744073709551615) };
+    record(path, wrap_add(5242880, start), wrap_sub(last, start), last < cell(238), if present { 2 } else { 1 });
+    if continued {
+        if cell(39) == 0 { set(34, count) };
+        set(8, limit)
+    };
+    set(240, next)
+}
+
+// Collect touching hits on the same physical row before printing it.
+// Slots 235..236 delimit the current group. 237 counts actual matches.
+fn multiline_group(path: bytes) -> unit needs { native, stdout } {
+    let first = cell(240);
+    set(235, first);
+    set(236, wrap_add(cell(231), 1));
+    set(37, wrap_sub(cell(231), first));
+    while cell(231) < cell(236) && cell(231) < cell(238) {
+        if cell(232) >= cell(236) || cell(232) == cell(231) {
+            let at = if cell(232) > cell(231) { wrap_sub(cell(232), 1) } else { cell(232) };
+            let last = line_end(at);
+            set(236, if last < cell(238) { wrap_add(last, 1) } else { last })
+        };
+        set(237, wrap_add(cell(237), 1));
+        multiline_next()
+    };
+    while cell(240) < cell(236) && cell(39) == 0 {
+        multiline_row(path, true, line_end(cell(240)))
+    }
+}
+
+fn multiline_scan(path: bytes) -> unit needs { native, stdin, stdout } {
+    let size = multiline_subject();
+    let sep = if cell(13) == 2 { 0 } else { 10 };
+    set(233, 0);
+    set(234, 0);
+    set(237, 0);
+    set(238, size);
+    set(239, sep);
+    set(240, 0);
+    if cell(14) == 0 && sep != 0 {
+        let nul = wrap_sub(packed_find(5242880, size, 0), 5242880);
+        if nul < size { set(38, wrap_add(nul, 1)) }
+    };
+    multiline_next();
+    while cell(240) < size && cell(39) == 0 {
+        let last = line_end(cell(240));
+        if cell(231) <= last && cell(231) < size {
+            multiline_group(path)
+        } else {
+            multiline_row(path, false, last)
+        }
+    };
+    if cell(2) == 0 && (cell(0) == 1 || cell(0) == 2) {
+        set(34, cell(237));
+        set(35, cell(237))
+    }
+}

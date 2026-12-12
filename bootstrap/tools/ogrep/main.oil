@@ -578,7 +578,7 @@ fn search_stream(label_text: bytes) -> u64 needs { native, stdin, stdout } {
     set(8, cell(78));
     set(99, 0);
     set(197, 0);
-    scan(label_text);
+    if cell(189) == 1 && cell(210) == 0 { multiline_scan(label_text) } else { scan(label_text) };
     if cell(99) == 1 {
         if cell(0) == 4 { 0 } else { 1 }
     } else {

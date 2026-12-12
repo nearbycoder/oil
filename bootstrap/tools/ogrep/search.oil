@@ -64,8 +64,8 @@ fn prepare(s: bytes, skip: u64) -> unit needs { native } {
     set(16, n);
     let smart = fold i in range(n) with insensitive = true {
         let c = byte_or(s, wrap_add(skip, i), 0);
-        check((c != 10 || cell(13) == 2) && (c != 13 || cell(13) != 1), "ogrep: record separator in literal at byte", i);
-        if cell(75) == 0 && metacharacter(c) { set(77, 1) };
+        check(cell(189) == 1 || ((c != 10 || cell(13) == 2) && (c != 13 || cell(13) != 1)), "ogrep: record separator in literal at byte", i);
+        if cell(75) == 0 && (metacharacter(c) || cell(189) == 1) { set(77, 1) };
         set(wrap_add(256, i), c);
         insensitive && !upper(c)
     };
@@ -91,8 +91,8 @@ fn prepare(s: bytes, skip: u64) -> unit needs { native } {
     // neighbor even when the literal itself is entirely ASCII.
     let unicode_literal = cell(77) == 0 && cell(88) == 0 && n > 0 && n <= 4094 &&
         (cell(10) == 1 || cell(15) == 1);
-    if cell(77) == 1 || unicode_literal {
-        if unicode_literal {
+    if cell(77) == 1 || unicode_literal || cell(189) == 1 {
+        if unicode_literal || (cell(189) == 1 && cell(77) == 0) {
             set(77, 1);
             pattern_alternative(s, skip, true);
             regex_prepare(bytes_from_cells(70000, cell(202)), 0)
