@@ -1169,29 +1169,19 @@ fn jb_tonumber(input: u64) -> u64 needs { native } {
 fn jb_zero(name: u64, input: u64) -> unit needs { native, stdout } {
     let tag = cell(input);
     let n = cell(name);
-    if n == 2 {
-        if j_is(name, "sh") { j_set(12120, jb_delimited(input, 39)) }
-    };
     if n == 3 {
         if j_is(name, "all") && tag >= 5 { j_set(12120, jb_truth(input, false)) };
         if j_is(name, "any") && tag >= 5 { j_set(12120, jb_truth(input, true)) };
-        if j_is(name, "csv") && tag == 5 { j_set(12120, jb_delimited(input, 34)) };
         if j_is(name, "max") && tag == 5 { j_set(12120, jb_extreme(input, true)) };
         if j_is(name, "min") && tag == 5 { j_set(12120, jb_extreme(input, false)) };
-        if j_is(name, "not") { j_set(12120, jb_bool(tag <= 1)) };
-        if j_is(name, "tsv") && tag == 5 { j_set(12120, jb_delimited(input, 9)) };
-        if j_is(name, "uri") { j_set(12120, jb_escape(jb_string(input), true)) }
+        if j_is(name, "not") { j_set(12120, jb_bool(tag <= 1)) }
     };
     if n == 4 {
-        if j_is(name, "html") { j_set(12120, jb_escape(jb_string(input), false)) };
-        if j_is(name, "json") { j_set(12120, j_scalar(4, j_tojson(input))) };
         if j_is(name, "keys") && tag >= 5 { j_set(12120, jb_keys(input, true)) };
         if j_is(name, "last") { j_set(12120, jb_endpoint(input, true)) };
         if j_is(name, "sort") && tag == 5 { j_set(12120, jb_ordered(input, false, false)) };
-        if j_is(name, "text") { j_set(12120, j_scalar(4, jb_string(input))) };
         if j_is(name, "trim") && tag == 4 { j_set(12120, jb_trim(j_get(input, 1), true, true)) };
-        if j_is(name, "type") { j_set(12120, j_scalar(4, j_text(jb_type(tag)))) };
-        if j_is(name, "urid") { j_set(12120, jb_urid(jb_string(input))) }
+        if j_is(name, "type") { j_set(12120, j_scalar(4, j_text(jb_type(tag)))) }
     };
     if n == 5 {
         if j_is(name, "empty") { j_set(12120, 1) };
@@ -1202,7 +1192,6 @@ fn jb_zero(name: u64, input: u64) -> unit needs { native, stdout } {
     };
     if n == 6 {
         if j_is(name, "arrays") { j_set(12120, jb_select(input, tag == 5)) };
-        if j_is(name, "base64") { j_set(12120, jb_base64(jb_string(input))) };
         if j_is(name, "gmtime") { j_set(12120, jb_gmtime(input)) };
         if j_is(name, "length") { j_set(12120, jb_length(input)) };
         if j_is(name, "mktime") && tag == 5 && jb_broken_time(input) { j_set(12120, jb_mktime_result()) };
@@ -1212,7 +1201,6 @@ fn jb_zero(name: u64, input: u64) -> unit needs { native, stdout } {
         if j_is(name, "values") { j_set(12120, jb_select(input, tag > 0)) }
     };
     if n == 7 {
-        if j_is(name, "base64d") { j_set(12120, jb_base64d(jb_string(input))) };
         if j_is(name, "explode") && tag == 4 { j_set(12120, jb_explode(j_get(input, 1))) };
         if j_is(name, "finites") { j_set(12120, jb_select(input, tag == 3)) };
         if j_is(name, "flatten") { j_set(12120, jb_flatten(input, 0)) };
@@ -1290,29 +1278,62 @@ fn jb_one(name: u64, input: u64, first: u64) -> unit needs { native, stdout } {
     }
 }
 
-// An unsupported name is a compile error even if it is never evaluated.
-// The direct tests check each dispatched name against this list.
+fn j_format(name: u64, input: u64) -> u64 needs { native, stdout } {
+    let tag = cell(input);
+    let n = cell(name);
+    j_set(12120, 0);
+    if n == 2 {
+        if j_is(name, "sh") { j_set(12120, jb_delimited(input, 39)) }
+    };
+    if n == 3 {
+        if j_is(name, "csv") && tag == 5 { j_set(12120, jb_delimited(input, 34)) };
+        if j_is(name, "tsv") && tag == 5 { j_set(12120, jb_delimited(input, 9)) };
+        if j_is(name, "uri") { j_set(12120, jb_escape(jb_string(input), true)) }
+    };
+    if n == 4 {
+        if j_is(name, "html") { j_set(12120, jb_escape(jb_string(input), false)) };
+        if j_is(name, "json") { j_set(12120, j_scalar(4, j_tojson(input))) };
+        if j_is(name, "text") { j_set(12120, j_scalar(4, jb_string(input))) };
+        if j_is(name, "urid") { j_set(12120, jb_urid(jb_string(input))) }
+    };
+    if n == 6 {
+        if j_is(name, "base64") { j_set(12120, jb_base64(jb_string(input))) }
+    };
+    if n == 7 {
+        if j_is(name, "base64d") { j_set(12120, jb_base64d(jb_string(input))) }
+    };
+    cell(12120)
+}
+
+// The direct tests check each dispatched name against the corresponding namespace.
+fn j_format_exists(name: u64) -> bool needs { native } {
+    let n = cell(name);
+    (n == 2 && j_is(name, "sh"))
+        || (n == 3 && (j_is(name, "csv") || j_is(name, "tsv") || j_is(name, "uri")))
+        || (n == 4 && (j_is(name, "html") || j_is(name, "json") || j_is(name, "text")
+            || j_is(name, "urid")))
+        || (n == 6 && j_is(name, "base64"))
+        || (n == 7 && j_is(name, "base64d"))
+}
+
 fn j_builtin_exists(name: u64) -> bool needs { native } {
     let n = cell(name);
-    (n == 2 && (j_is(name, "in") || j_is(name, "sh")))
-        || (n == 3 && (j_is(name, "all") || j_is(name, "any") || j_is(name, "csv")
-            || j_is(name, "has") || j_is(name, "max") || j_is(name, "min")
-            || j_is(name, "not") || j_is(name, "tsv") || j_is(name, "uri")))
-        || (n == 4 && (j_is(name, "html") || j_is(name, "join") || j_is(name, "json")
-            || j_is(name, "keys") || j_is(name, "last") || j_is(name, "sort")
-            || j_is(name, "text") || j_is(name, "trim") || j_is(name, "type")
-            || j_is(name, "urid")))
+    (n == 2 && j_is(name, "in"))
+        || (n == 3 && (j_is(name, "all") || j_is(name, "any") || j_is(name, "has")
+            || j_is(name, "max") || j_is(name, "min") || j_is(name, "not")))
+        || (n == 4 && (j_is(name, "join") || j_is(name, "keys") || j_is(name, "last")
+            || j_is(name, "sort") || j_is(name, "trim") || j_is(name, "type")))
         || (n == 5 && (j_is(name, "empty") || j_is(name, "first") || j_is(name, "index")
             || j_is(name, "ltrim") || j_is(name, "nulls") || j_is(name, "rtrim")
             || j_is(name, "split")))
-        || (n == 6 && (j_is(name, "arrays") || j_is(name, "base64") || j_is(name, "gmtime")
-            || j_is(name, "inside") || j_is(name, "length") || j_is(name, "mktime")
-            || j_is(name, "rindex") || j_is(name, "todate") || j_is(name, "tojson")
-            || j_is(name, "unique") || j_is(name, "values")))
-        || (n == 7 && (j_is(name, "base64d") || j_is(name, "bsearch") || j_is(name, "explode")
-            || j_is(name, "finites") || j_is(name, "flatten") || j_is(name, "implode")
-            || j_is(name, "indices") || j_is(name, "numbers") || j_is(name, "objects")
-            || j_is(name, "reverse") || j_is(name, "scalars") || j_is(name, "strings")))
+        || (n == 6 && (j_is(name, "arrays") || j_is(name, "gmtime") || j_is(name, "inside")
+            || j_is(name, "length") || j_is(name, "mktime") || j_is(name, "rindex")
+            || j_is(name, "todate") || j_is(name, "tojson") || j_is(name, "unique")
+            || j_is(name, "values")))
+        || (n == 7 && (j_is(name, "bsearch") || j_is(name, "explode") || j_is(name, "finites")
+            || j_is(name, "flatten") || j_is(name, "implode") || j_is(name, "indices")
+            || j_is(name, "numbers") || j_is(name, "objects") || j_is(name, "reverse")
+            || j_is(name, "scalars") || j_is(name, "strings")))
         || (n == 8 && (j_is(name, "booleans") || j_is(name, "contains") || j_is(name, "endswith")
             || j_is(name, "fromdate") || j_is(name, "ltrimstr") || j_is(name, "rtrimstr")
             || j_is(name, "tonumber") || j_is(name, "tostring")))
@@ -1321,7 +1342,7 @@ fn j_builtin_exists(name: u64) -> bool needs { native } {
         || (n == 12 && (j_is(name, "ascii_upcase") || j_is(name, "from_entries")))
         || (n == 13 && (j_is(name, "keys_unsorted") || j_is(name, "todateiso8601")))
         || (n == 14 && (j_is(name, "ascii_downcase") || j_is(name, "utf8bytelength")))
-        || (n == 15 && (j_is(name, "fromdateiso8601")))
+        || (n == 15 && j_is(name, "fromdateiso8601"))
 }
 
 fn j_builtin(name: u64, input: u64, first: u64, second: u64) -> u64 needs { native, stdin, stdout } {

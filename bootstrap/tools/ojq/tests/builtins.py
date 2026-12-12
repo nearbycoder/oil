@@ -28,8 +28,13 @@ fn main() -> unit needs { native, stdin, stdout } {
         let a = cell(value);
         let b = if a == 0 { 0 } else { cell(a) };
         let name = j_get(jb_arg(head), 1);
-        j_require(j_builtin_exists(name), "missing builtin registration at byte");
-        let result = j_builtin(name, jb_arg(value), jb_arg(a), jb_arg(b));
+        let format = j_format_exists(name);
+        j_require(format != j_builtin_exists(name), "missing or conflicting registration at byte");
+        let result = if format {
+            j_format(name, jb_arg(value))
+        } else {
+            j_builtin(name, jb_arg(value), jb_arg(a), jb_arg(b))
+        };
         if result == 0 {
             j_fixed("\"!\"\n")
         } else {
