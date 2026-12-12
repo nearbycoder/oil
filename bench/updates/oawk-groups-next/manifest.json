@@ -1,0 +1,59 @@
+{
+  "archives": {
+    "compiler": {
+      "revision": "480db0b7a6bc1c0ae857938c4f37f38d8ed22308",
+      "sha256": {
+        "bootstrap/seeds/oil-linux-x64": "9c3a90d2162a3832fb97eb11c347ee0766e887428e459264ee4831b8ce62b433",
+        "bootstrap/seeds/oil-linux-arm64": "e18d79395f085cafac73650402385a37f0a0ddc3768fe0dc491cbd7a7fd7e0d7",
+        "bootstrap/SHA256SUMS": "781cb0e6b65419af723518b22a999f9d033c0201c8502b127d32c9a561adf75e"
+      }
+    },
+    "before": {
+      "revision": "37554ac18c6033f2010536a60c4c4001d8facea2",
+      "sha256": {
+        "bootstrap/tools/oawk/number.oil": "9cc4c05a0f13356caa807c2452140936ee983007c95a6cfd14bd5923b6ef33a9",
+        "bootstrap/tools/oawk/regex.oil": "8c64982e6d5ee805e2d15573cfe8ec3daf671059e1fe851c14fd27c50575ab57",
+        "bootstrap/tools/oawk/records.oil": "3fa4e5c4fb21830173342acaa1adf951185e2a4815bae1dae5684b5b3d8c6186",
+        "bootstrap/tools/oawk/engine.oil": "4b45c687e088bbd8d4d721efa7dd87abdeebf7d06c5dd37ecd2c6e6e34d22e3a",
+        "bootstrap/tools/oawk/main.oil": "cfe1ad9f625839619335955d8d4a390879291e83123ac85cdfcf9a4f7ded9aa6"
+      }
+    },
+    "after": {
+      "revision": "8691a458b2522c2799c39028a2082a55d502d7a4",
+      "sha256": {
+        "bootstrap/tools/oawk/number.oil": "9cc4c05a0f13356caa807c2452140936ee983007c95a6cfd14bd5923b6ef33a9",
+        "bootstrap/tools/oawk/regex.oil": "10ce36e7e627a6ac7b3bd2ce673ddb95010c95a5d9430ba3066c35932bf0418b",
+        "bootstrap/tools/oawk/records.oil": "3fa4e5c4fb21830173342acaa1adf951185e2a4815bae1dae5684b5b3d8c6186",
+        "bootstrap/tools/oawk/engine.oil": "4b45c687e088bbd8d4d721efa7dd87abdeebf7d06c5dd37ecd2c6e6e34d22e3a",
+        "bootstrap/tools/oawk/main.oil": "cfe1ad9f625839619335955d8d4a390879291e83123ac85cdfcf9a4f7ded9aa6"
+      }
+    }
+  },
+  "build": {
+    "before": {
+      "bytes": 185256,
+      "sha256": "511b689556ccd5ee155ab3b1393854c771669b507bd038f34c8d625b6cf1a02b"
+    },
+    "before-arm64": {
+      "bytes": 212820,
+      "sha256": "78220fa5b01c5d8723685d27b7754b8fa791dd1b6e685db569789b2ea9c1db7f"
+    },
+    "after": {
+      "bytes": 186536,
+      "sha256": "65bb782600f6361dc58c8e856c074ac0e2ac4acd9bb2f58ad825b5b5bf864ec4"
+    },
+    "after-arm64": {
+      "bytes": 214332,
+      "sha256": "323983fc48c5780d0cf7876b5cf9ddd131a54520e74052fdf2d2fd068a330428"
+    },
+    "gawk": {
+      "bytes": 1459216,
+      "sha256": "19deee5f93180e2ffd1ee02c13d29391a2513499661234545c279fd14b360dfe"
+    },
+    "bawk": {
+      "bytes": 1596336,
+      "sha256": "35e31cca4edb795b48c98275f274681673013db97c426f2593e52c6bea98beeb"
+    }
+  },
+  "samples_sha256": "009be316b41f30820f54c2420a4e8dd65d028b8cd9c39029b20f47be6d90ba43"
+}
