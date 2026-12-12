@@ -102,6 +102,7 @@ bootstrap/examples/frame-router/verify.sh
 bootstrap/examples/framed-sensor/verify.sh
 bootstrap/examples/framed-recovery/verify.sh
 bootstrap/examples/reading-cache/verify.sh
+bootstrap/examples/telemetry-window/verify.sh
 bootstrap/examples/packet-log/verify.sh
 bootstrap/examples/array-kernel/verify.sh
 bootstrap/examples/event-counts/verify.sh bootstrap/seeds

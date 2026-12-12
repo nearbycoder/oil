@@ -161,6 +161,9 @@ The self-build requires only a seed, Oil source and a Linux kernel.
   can use `option<T>` when `T` resolves to one of these three types.
   See the [four-station cache](examples/reading-cache/) for a container
   that distinguishes a missing reading from zero, false and empty bytes.
+  The [telemetry window](examples/telemetry-window/) uses the same
+  three-second window for load and throttling. Either measurement can
+  be missing independently of the other.
 * [Generic functions](tests/generics/) and [generic records](tests/generic-records/)
   take up to four type parameters. Calls infer these from inputs, including
   record fields and the payloads of [`result<T, E>`](tests/parametric/).
