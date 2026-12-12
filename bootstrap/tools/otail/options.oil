@@ -1,17 +1,17 @@
 // 0 count, 1 byte mode, 2 delimiter, 3 next argument, 4 from start.
 // 5 file count, 6 headers (auto, quiet, verbose), 7 end of options,
 // 8 prior header, 9 exit status, 10..15 stream, 16 last stdin index,
-// 17 header cursor, 18 option cursor, 19..20 ring boundaries, 21..22 reverse scan.
+// 17 header cursor, 18 option cursor, 19..20 ring boundaries, 21..23 reverse scan.
 // 32..47 descriptor metadata, 64..4159 file argument indices.
 fn set(index: u64, value: u64) -> unit needs { native } {
     let saved = put_cell(index, value);
 }
 
 fn error(message: bytes, detail: bytes) -> unit needs { stderr } {
-    let tool = write_error("otail: ");
-    let reason = write_error(message);
-    let value = write_error(detail);
-    let newline = write_error("\n");
+    let _discard_tool = write_error("otail: ");
+    let _discard_reason = write_error(message);
+    let _discard_value = write_error(detail);
+    let _discard_newline = write_error("\n");
 }
 
 fn invalid(message: bytes, value: bytes) -> unit needs { native, stderr } {

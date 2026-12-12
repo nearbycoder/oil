@@ -2,6 +2,7 @@
 // 9 aggregate status, 10 end of newest span, 11 available bytes before clamping, 12 EOF or error.
 fn base() -> u64 { 65536 }
 fn capacity() -> u64 { 16777216 }
+fn probe_size() -> u64 { 65536 }
 
 fn smaller(a: u64, b: u64) -> u64 {
     if a < b { a } else { b }
@@ -200,57 +201,100 @@ fn from_start(name: bytes, count: u64) -> unit needs { native, stdin, stdout, st
     }
 }
 
+// A short read can still make progress. Never scan stale bytes after a
+// truncation or assume a short read proves EOF on an unverified input.
+fn read_window(pos: u64, width: u64, probe: bool) -> bool needs { native, fs, stdin } {
+    let placed = match stdin_seek(pos, 0) {
+        ok(offset) { offset == pos }
+        err(code) { false }
+    };
+    set(23, 0);
+    while placed && cell(23) < width {
+        let used = cell(23);
+        match packed_read(wrap_add(base(), used), wrap_sub(width, used)) {
+            ok(n) {
+                if n == 0 { break };
+                set(23, wrap_add(used, n))
+            }
+            err(code) { break }
+        }
+    };
+    cell(23) == width && (!probe || match packed_read(wrap_add(base(), width), 1) {
+        ok(n) { n == 0 }
+        err(code) { false }
+    })
+}
+
+// Returning false asks stream() to retry sequentially. A failed restore
+// must instead finish this operand without emitting a partial suffix.
+fn retry_stream(name: bytes, start: u64) -> bool needs { native, fs, stdin, stderr } {
+    let restored = match stdin_seek(start, 0) {
+        ok(offset) { offset == start }
+        err(code) { false }
+    };
+    if !restored { input_error("cannot reposition ", name) };
+    !restored
+}
+
 // Count delimiters backwards, excluding the very last byte whether or
-// not it terminates a record. Once the start is found, emit the rest of
-// that block and continue forward without storing the entire suffix.
-fn regular_records(name: bytes, start: u64, end: u64, count: u64) -> bool needs { native, fs, stdin, stdout, stderr } {
+// not it terminates a record. With only a seek-derived end, try one
+// window. With regular-file metadata, search and stream without a cap.
+fn regular_records(name: bytes, start: u64, end: u64, count: u64, probe: bool) -> bool needs { native, fs, stdin, stdout, stderr } {
+    let block = if probe { probe_size() } else { 131072 };
     set(21, end);
     set(22, count);
     while cell(21) > start && cell(22) != 0 {
-        let width = smaller(131072, wrap_sub(cell(21), start));
+        let width = smaller(block, wrap_sub(cell(21), start));
         let pos = wrap_sub(cell(21), width);
         let span = if cell(21) == end { wrap_sub(width, 1) } else { width };
-        let full = match stdin_seek(pos, 0) {
-            ok(offset) {
-                match packed_read(base(), width) {
-                    ok(n) { n == width }
-                    err(code) { false }
-                }
+        if !read_window(pos, width, probe) { break };
+        set(21, pos);
+        let hits = packed_count(base(), span, cell(2));
+        if hits >= cell(22) || pos == start {
+            let skip = if hits < cell(22) { 0 } else {
+                record_offset(span, wrap_add(wrap_sub(hits, cell(22)), 1), cell(2))
+            };
+            emit(wrap_add(base(), skip), wrap_sub(width, skip));
+            if wrap_add(pos, width) < end { from_start(name, 1) };
+            set(22, 0)
+        } else { set(22, wrap_sub(cell(22), hits)) };
+        if probe { break }
+    };
+    cell(22) == 0 || retry_stream(name, start)
+}
+
+// Without procfs a seekable descriptor can still have a usable EOF.
+// Avoid probing small virtual files and counts that cannot fit a window.
+fn probe_records(name: bytes, start: u64, count: u64) -> bool needs { native, fs, stdin, stdout, stderr } {
+    if count >= probe_size() { false } else {
+        match stdin_seek(0, 2) {
+            ok(end) {
+                if end > probe_size() && sat_sub(end, start) > count {
+                    regular_records(name, start, end, count, true)
+                } else { retry_stream(name, start) }
             }
             err(code) { false }
-        };
-        set(21, pos);
-        if full {
-            let hits = packed_count(base(), span, cell(2));
-            if hits >= cell(22) || pos == start {
-                let skip = if hits < cell(22) { 0 } else {
-                    record_offset(span, wrap_add(wrap_sub(hits, cell(22)), 1), cell(2))
-                };
-                emit(wrap_add(base(), skip), wrap_sub(width, skip));
-                if wrap_add(pos, width) < end { from_start(name, 1) };
-                set(22, 0)
-            } else { set(22, wrap_sub(cell(22), hits)) }
-        } else { set(21, start) }
-    };
-    if cell(22) == 0 { true } else {
-        // No output yet. Retry sequentially after an unexpected short read.
-        match stdin_seek(start, 0) {
-            ok(offset) { false }
-            err(code) { input_error("cannot reposition ", name); true }
         }
     }
 }
 
-// Require both type and size from statx on the open descriptor.
+// Require both type and size from metadata on the open descriptor.
 // Virtual files can advertise zero or a small page-aligned size.
-fn regular_end() -> u64 needs { native, fs } {
-    match file_info("/proc/self/fd/0", 32, true) {
-        ok(info) {
-            let size = cell(33);
-            if (cell(32) & 61440) == 32768 && (cell(47) & 513) == 513 &&
-               (size > 65536 || size % 4096 != 0) { size } else { 0 }
+fn regular_file(name: bytes, start: u64, count: u64, raw: bool, forward: bool) -> bool needs { native, fs, stdin, stdout, stderr } {
+    let end = cell(33);
+    let available = sat_sub(end, start);
+    if (cell(32) & 61440) != 32768 || (cell(47) & 513) != 513 ||
+       (end <= 65536 && end % 4096 == 0) { false } else {
+        if raw {
+            let skip = if forward { sat_sub(count, 1) } else { sat_sub(available, count) };
+            match stdin_seek(skip, 1) {
+                ok(pos) { from_start(name, 1); true }
+                err(code) { false }
+            }
+        } else {
+            if count >= available { from_start(name, 1); true }
+            else { regular_records(name, start, end, count, false) }
         }
-        err(code) { 0 }
     }
 }
 
@@ -259,19 +303,9 @@ fn regular_input(name: bytes, count: u64, raw: bool, forward: bool) -> bool need
     if forward && !raw { false } else {
         match stdin_seek(0, 1) {
             ok(start) {
-                let end = regular_end();
-                let available = sat_sub(end, start);
-                if end == 0 { false } else {
-                    if raw {
-                        let skip = if forward { sat_sub(count, 1) } else { sat_sub(available, count) };
-                        match stdin_seek(skip, 1) {
-                            ok(pos) { from_start(name, 1); true }
-                            err(code) { false }
-                        }
-                    } else {
-                        if count >= available { from_start(name, 1); true }
-                        else { regular_records(name, start, end, count) }
-                    }
+                match file_info("/proc/self/fd/0", 32, true) {
+                    ok(info) { regular_file(name, start, count, raw, forward) }
+                    err(code) { !raw && probe_records(name, start, count) }
                 }
             }
             err(code) { false }

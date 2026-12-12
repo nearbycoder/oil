@@ -1,0 +1,33 @@
+// verify.sh redirects only the reverse reader here. The sequential retry
+// still reads the real input through bulk_read. Force nonuniform final
+// chunks and bound the entire probe, including its one-byte EOF check.
+fn partial_read(at: u64, size: u64) -> result needs { native, stdin } {
+    let used = cell(51);
+    if sat_add(used, size) > 65537 { let failed = fault("probe exceeded budget", used); };
+    if used != 0 && cell(52) == 1 { ok(0) } else {
+        if used != 0 && cell(52) == 2 { err(5) } else {
+            if used == 65536 && cell(52) == 3 { ok(1) } else {
+                match packed_read(at, smaller(size, 4093)) {
+                    ok(n) { set(51, wrap_add(used, n)); ok(n) }
+                    err(code) { err(code) }
+                }
+            }
+        }
+    }
+}
+
+fn main() -> unit needs { native, fs, args, env, stdin, stdout, stderr } {
+    options();
+    let mode = env("OTAIL_TEST");
+    if equal(mode, "short-eof") { set(52, 1) };
+    if equal(mode, "error") { set(52, 2) };
+    if equal(mode, "extra") { set(52, 3) };
+    let handled = regular_input("stdin", cell(0), cell(1) == 1, false);
+    if handled != equal(mode, "hit") { let failed = fault("unexpected probe result", cell(51)); };
+    let expected = env("OTAIL_READ");
+    if cell(51) != decimal(expected, 0, len(expected)) {
+        let failed = fault("unexpected probe bytes", cell(51));
+    };
+    if !handled { suffix("stdin", cell(0)) };
+    process_exit(cell(9))
+}

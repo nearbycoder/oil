@@ -48,9 +48,16 @@ in 128 KiB blocks. Both paths respect the initial position of stdin and
 stream the result without a suffix size limit. From-start record mode
 always scans forward.
 
-Pipes and files with uncertain sizes use sequential reads. This includes
-cases where `/proc/self/fd/0` metadata is unavailable or reports a zero or
-small page-aligned size, as some virtual files do. In sequential byte
+When `/proc/self/fd/0` metadata is unavailable, as on macOS, record
+suffixes can still use a seek to EOF. For inputs larger than 64 KiB and
+counts below 65,536, otail tries one final window of at most 64 KiB.
+It completes short reads, checks for EOF with a one-byte read and emits
+only when it finds the entire suffix within the window. Otherwise it
+restores the inherited position for a sequential retry. A failed restore
+reports an error and skips that input.
+
+Pipes, files reporting zero or small page-aligned sizes and byte requests
+without descriptor metadata use sequential reads. In sequential byte
 mode, otail reads binary data directly into a circular buffer and writes
 the selected suffix in at most two spans. The byte ring rounds up to a
 multiple of 64 KiB. The record ring starts at 256 KiB. When its newest
@@ -89,6 +96,10 @@ locale. Header tests target coreutils 9.12. Live pipes force short reads
 and verify when output becomes available. Other checks cover buffer growth,
 wraps, size limits, sparse file offsets beyond 4 GiB, reverse searches
 across block boundaries, write failures and unsupported follow mode.
+The [probe tests](tests/probe.py) use a temporary build with a missing
+metadata path and [fragmented reverse reads](tests/probe.oil). They check
+the read budget, premature EOF, read errors, extra data after the reported
+end, inherited positions, delimiter boundaries and the streaming limit.
 
 Set `QEMU_AARCH64` on x64 or `QEMU_X86_64` on ARM64 to run both targets
 and compare both seeds' builds byte for byte. Test artifacts are temporary.
