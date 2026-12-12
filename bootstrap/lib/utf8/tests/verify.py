@@ -132,6 +132,34 @@ def stream_cases():
     return cases
 
 
+def label_cases():
+    cases = []
+    for groups in [[], ["x"], ["e\u0301", "👩🏽‍💻", "z"], ["🇺🇳", "🇩🇪", "🇨🇦"],
+                   ["家", "族", "👨‍👩‍👦"], ["👨‍👩‍👦"], ["a"] * 15 + ["e\u0301"], ["x"] * 4096]:
+        text = "".join(groups)
+        label = "\u3000 " + text + "\u00a0" if len(groups) < 4096 else text
+        shown = b""
+        for cluster in groups:
+            if len(shown + cluster.encode()) > 16:
+                break
+            shown += cluster.encode()
+        def unit(count, noun):
+            return f"{count} {noun}" + ("s" if count != 1 else "")
+        header = (f"{unit(len(groups), 'cluster')}, {unit(len(text.encode()), 'byte')}, "
+                  f"showing {unit(len(shown), 'byte')}\n")
+        cases.append(([label], header.encode() + shown + b"\n", b"", 0, b""))
+    cases.extend([
+        ([b"abc\x80"], b"", b"", 2, b"invalid UTF-8 at byte 3\n"),
+        (["x" * 4097], b"", b"", 2, b"label exceeds 4096 bytes 4097\n"),
+    ])
+    return cases
+
+
+LABEL = ["codec", "validate", "unicode/classify", "ranges", "unicode/grapheme_data", "grapheme", "caret"]
+ALL = LABEL + ["index", "word", "edit", "packed", "packed_scan", "repair", "utf16", "positions",
+               "unicode/fold_data", "unicode/full_data", "casefold", "transform", "compare"]
+
+
 def grapheme_cases(folder):
     data = bytearray()
     cases = (HERE / "unicode/grapheme.hex").read_text().splitlines()
@@ -297,6 +325,9 @@ def main():
             (["x" * 4097], b"", b"", 2, b"label exceeds 4096 bytes 4097\n"),
         ]
         check_program(folder, "cursor", ["codec", "validate"], cursors, "examples")
+        check_program(folder, "label", LABEL, label_cases(), "examples")
+        (folder / "all").mkdir()
+        check_program(folder / "all", "label", ALL, label_cases(), "examples")
         check_program(folder, "grapheme", ["codec", "unicode/grapheme_data", "grapheme", "caret"],
                       grapheme_cases(folder))
         fold = (HERE / "unicode/fold.sha256").read_text().strip()

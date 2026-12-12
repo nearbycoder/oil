@@ -1,0 +1,33 @@
+// A label field holds 16 bytes. Trim Unicode whitespace, count the
+// complete label and clip its preview without splitting a grapheme.
+fn label_value(r: result) -> u64 needs { native } {
+    match r {
+        ok(n) { n }
+        err(code) { fault("label error", code) }
+    }
+}
+
+fn main() -> unit needs { args, native, stdout } {
+    let text = arg(0);
+    let size = len(text);
+    if size > 4096 { let ignored = fault("label exceeds 4096 bytes", size); };
+    for i in range(size) { let saved = put_cell(i, byte_or(text, i, 0)); };
+    match utf8_validate(0, size) {
+        ok(scalars) {
+            let trimmed = label_value(utf8_trim(0, size));
+            let base = utf8_range_start(trimmed);
+            let n = wrap_sub(utf8_range_end(trimmed), base);
+            let count = label_value(utf8_grapheme_map(base, n, 4096, 4097));
+            let shown = label_value(utf8_map_prefix(4096, count, 16));
+            write(count);
+            if count == 1 { write(" cluster, ") } else { write(" clusters, ") };
+            write(n);
+            if n == 1 { write(" byte, showing ") } else { write(" bytes, showing ") };
+            write(shown);
+            if shown == 1 { print(" byte") } else { print(" bytes") };
+            let sent = write_cells(base, shown);
+            print("")
+        }
+        err(at) { let ignored = fault("invalid UTF-8 at byte", at); }
+    }
+}
