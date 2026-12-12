@@ -2,11 +2,14 @@
 // supplies opack's relative paths in order and a private working directory.
 // No name search inside bodies or string literals. Only function signatures
 // qualify. The same declaration order drives generation and reporting.
-fn test_case(d: u64) -> bool needs { native } {
-    let t = cell(d);
-    get(d, 10) == 0 && size(t) >= 5 && fold i in range(5) with yes = true {
+fn test_name(t: u64) -> bool needs { native } {
+    size(t) >= 5 && fold i in range(5) with yes = true {
         yes && src(wrap_add(start(t), i)) == byte_or("test_", i, 0)
     }
+}
+
+fn test_case(d: u64) -> bool needs { native } {
+    get(d, 10) == 0 && test_name(cell(d))
 }
 
 fn runnable(d: u64) -> bool needs { native } {
@@ -134,9 +137,12 @@ fn report() -> unit needs { native, fs, args, stdout } {
 fn main() -> unit needs { native, args, fs, stdin, stdout } {
     set(2, 1);
     set(3, 1);
-    set(6, 1);
-    if argc() < 2 || !(equal(arg(0), "plan") || equal(arg(0), "report")) { error("usage") };
+    let guard = argc() > 0 && equal(arg(0), "baseline");
+    set(6, if guard { 2 } else { 1 });
+    if argc() <= cell(6) || !(guard || equal(arg(0), "plan") || equal(arg(0), "report")) { error("usage") };
     inputs();
     parse();
-    if equal(arg(0), "plan") { plan() } else { report() }
+    if guard { compare_baseline() } else {
+        if equal(arg(0), "plan") { plan() } else { report() }
+    }
 }

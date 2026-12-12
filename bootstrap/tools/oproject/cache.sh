@@ -20,10 +20,8 @@ if [[ ! -d $cache_dir ]]; then
     (umask 077 && mkdir -p -- "$cache_dir") || finish 2 'cannot create cache directory'
 fi
 if [[ $host == macos-arm64 ]]; then
-    sha=(shasum -a 256)
     permissions=$(stat -f %Lp "$cache_dir")
 else
-    sha=(sha256sum)
     permissions=$(stat -c %a "$cache_dir")
 fi
 [[ ! -L $cache_dir && -O $cache_dir && $permissions == 700 ]] || finish 2 'expected a private cache directory'

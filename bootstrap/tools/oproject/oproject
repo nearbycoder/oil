@@ -10,14 +10,16 @@ usage() {
     cat <<'HELP'
 Usage: oproject check [DIRECTORY] [--json] [--locked|--unlocked] [--cache-dir DIR]
        oproject build [DIRECTORY] -o FILE [--target TARGET] [--json] [--locked|--unlocked] [--cache-dir DIR]
-       oproject test  [DIRECTORY] [--json] [--locked|--unlocked] [--cache-dir DIR] [--timeout SECONDS]
+       oproject test  [DIRECTORY] [--json] [--locked|--unlocked] [--cache-dir DIR] [--timeout SECONDS] [--baseline FILE]
        oproject lock  [DIRECTORY]
 Use the current directory by default. Check, build and test verify Oil.lock
 and print one JSON report. Use --unlocked while editing. Build requires a
 new output path. Test runs pure test_*() -> bool functions on the host.
 Use --cache-dir with a trusted private directory to reuse successful
-checks and compiled images. Test always runs the test executable.
+checks and compiled images. Test results are never cached.
 Use --timeout with 1 to 86400 whole seconds to limit the entire test run.
+Use --baseline with a successful test JSON report to require every previous
+test (file and name) to remain runnable before executing the suite.
 Lock prints a candidate Oil.lock to stdout and leaves the project unchanged.
 Targets default to the host. Linux supports linux-x64 and linux-arm64.
 Apple silicon supports macos-arm64.
@@ -34,6 +36,7 @@ case "$(uname -sm)" in
     *) echo 'Need Linux x64/ARM64 or Apple silicon' >&2; exit 2 ;;
 esac
 target=$host
+if [[ $host == macos-arm64 ]]; then sha=(shasum -a 256); else sha=(sha256sum); fi
 locked=true
 stage=usage
 tmp=
@@ -42,6 +45,8 @@ cache_dir=
 cache_hit=
 pending=
 timeout=
+baseline=
+comparison=
 timed_out=false
 runner=
 timer=
@@ -75,6 +80,10 @@ finish() {
     if [[ $timed_out == true ]]; then
         printf ',"timedOut":true,"timeoutSeconds":%s' "$timeout"
     fi
+    if [[ -n $comparison ]]; then printf ',"baseline":%s' "$comparison"; fi
+    if [[ $cmd == build && $ok == true ]]; then
+        printf ',"artifact":{"sha256":"%s","bytes":%d}' "$artifact_sha" "$artifact_bytes"
+    fi
     if [[ -n $message ]]; then
         # Bash versions disagree on backslashes in replacement strings.
         message=$(printf '%s\n' "$message" | sed 's/\\/\\\\/g; s/"/\\"/g')
@@ -101,6 +110,11 @@ while (( $# )); do
             [[ $cmd == test && -z $timeout && ${2:-} =~ ^[1-9][0-9]{0,4}$ && $2 -le 86400 ]] ||
                 finish 2 'expected one test timeout in whole seconds (1 to 86400)'
             timeout=$2
+            shift ;;
+        --baseline)
+            [[ $cmd == test && -z $baseline && -n ${2:-} && $2 != -* ]] || finish 2 'expected one test baseline file'
+            baseline=$2
+            if [[ $baseline != /* ]]; then baseline=$PWD/$baseline; fi
             shift ;;
         --cache-dir)
             [[ $cmd != lock && -z $cache_dir && -n ${2:-} && $2 != -* ]] || finish 2 'expected one cache directory'
@@ -185,7 +199,9 @@ fi
 
 if [[ $cmd == test ]]; then
     stage=discover
-    "$seed" build "$tools"/oindex/{scan,declarations,buffer}.oil "$tools/oproject/suite.oil" -o "$tmp/suite"
+    "$seed" build "$tools"/oindex/{scan,declarations,buffer}.oil \
+        "$tools"/../lib/json/{strings,parse,navigation,values}.oil \
+        "$tools"/oproject/{baseline,suite}.oil -o "$tmp/suite"
     if ! "$tmp/suite" plan "${sources[@]}" > "$tmp/entry"; then
         if [[ $(<"$tmp/entry") == '{"schema":"oil.index.v1",'* ]]; then
             finish 2 'cannot discover tests' index "$tmp/entry"
@@ -194,6 +210,19 @@ if [[ $cmd == test ]]; then
     fi
     entry=$(<"$tmp/entry")
     if [[ -n $cache_dir ]]; then cache_lookup suite entry project/.suite.oil; fi
+    # Guard the same snapshot on hits and misses, before any runner is built
+    # or started. The policy and its result never enter the compilation key.
+    if [[ -n $baseline ]]; then
+        stage=baseline
+        [[ -f $baseline ]] || finish 2 'expected a regular test baseline file'
+        status=0
+        "$tmp/suite" baseline "$baseline" "${sources[@]}" > "$tmp/comparison" || status=$?
+        if (( status > 1 )) || [[ ! -s $tmp/comparison ]]; then
+            finish 2 'expected a successful nonempty oproject test report'
+        fi
+        comparison=$(<"$tmp/comparison")
+        if (( status == 1 )); then finish 1 'required tests are missing or no longer runnable'; fi
+    fi
     # A library has no main until we add the test driver.
     if [[ $entry == - ]]; then sources+=(.suite.oil); fi
 fi
@@ -222,6 +251,11 @@ if [[ $cmd == build ]]; then
         "$seed" "${build[@]}" || finish 2 'compiler build failed'
         if [[ $cache_hit == false ]]; then cache_store "$publish/image"; fi
     fi
+    # Measure the exact inode to be published, including on cache hits and
+    # cross-builds. The compiler check describes the host image.
+    artifact_sha=$("${sha[@]}" < "$publish/image") || finish 2 'cannot hash build output'
+    artifact_sha=${artifact_sha%% *}
+    artifact_bytes=$(wc -c < "$publish/image") || finish 2 'cannot measure build output'
     # POSIX link takes two exact paths, including when the second is a directory.
     link "$publish/image" "$output" || finish 2 'cannot create new output file'
     finish 0 '' check "$tmp/check"

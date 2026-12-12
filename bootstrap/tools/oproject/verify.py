@@ -1,6 +1,7 @@
 """Exercise the public driver, source tools, seed and available test runners."""
 
 from pathlib import Path
+import hashlib
 import json
 import os
 import shlex
@@ -36,6 +37,12 @@ def project(cwd, command, *args, status=0, stage=None, stderr=False, driver=DRIV
     data = json.loads(raw)
     assert data["schema"] == "oil.project.v1" and data["command"] == command, data
     assert data["ok"] is (status == 0) and data["stage"] == (stage or command), data
+    if command == "build" and status == 0:
+        image = (cwd / args[args.index("-o") + 1]).read_bytes()
+        assert data["checkTarget"] == HOST
+        assert data["artifact"] == {"sha256": hashlib.sha256(image).hexdigest(), "bytes": len(image)}
+    else:
+        assert "artifact" not in data
     return data
 
 
@@ -45,7 +52,8 @@ def example(folder):
     check = project(TMP, "check", "--json", folder, "--locked")
     assert check["check"] == json.loads(run(folder, SEED, "check", "--json", *PATHS))
     assert check["locked"] and check["checkTarget"] == HOST
-    tests = project(folder, "test")["suite"]
+    before = project(folder, "test")
+    tests = before["suite"]
     assert tests["schema"] == "oil.test.v1" and tests["passed"] == 3 and tests["failed"] == 0
     assert [t["file"] for t in tests["tests"]] == PATHS
     for row in tests["tests"]:
@@ -64,21 +72,25 @@ def example(folder):
             run(folder, SEED, "build", *PATHS, "-o", direct, "--target", target)
             run(ROOT, sys.executable, "tests/targets/check_elf.py", target, output)
         assert direct.read_bytes() == output.read_bytes()
-        before = output.stat().st_ino
+        inode = output.stat().st_ino
         project(TMP, "build", folder, "-o", output.name, "--target", target, status=2, stderr=True)
-        assert output.stat().st_ino == before and output.read_bytes() == direct.read_bytes()
+        assert output.stat().st_ino == inode and output.read_bytes() == direct.read_bytes()
         if target == HOST or EMULATOR:
             runner = [] if target == HOST else [EMULATOR]
             assert run(TMP, *runner, output) == b"Remaining stock: 12\n"
-            verify_runner(folder, target, runner, tests)
+            verify_runner(folder, target, runner, before)
     for path, content in original.items():
         assert (folder / path).read_bytes() == content
 
 
-def verify_runner(folder, target, runner, tests):
+def verify_runner(folder, target, runner, before):
     work = TMP / f"runner-{target}"
     shutil.copytree(folder, work)
     helper = [*runner, TMP / target]
+    (work / "before").write_text(json.dumps(before))
+    assert json.loads(run(work, *helper, "baseline", "before", *PATHS))["ok"]
+    diff = json.loads(run(work, *helper, "baseline", "before", *PATHS[:-1], status=1))
+    assert diff["missing"] == [{"file": PATHS[-1], "name": "test_remaining"}]
     entry = run(work, *helper, "plan", *PATHS).decode().strip()
     assert entry == PATHS[-1]
     (work / ".suite.oil").replace(work / entry)
@@ -92,7 +104,7 @@ def verify_runner(folder, target, runner, tests):
         error = json.loads(run(work, *helper, "report", *PATHS, status=2))
         assert error["error"]["code"] == "test_output"
     (work / ".results").write_bytes(content)
-    assert json.loads(run(work, *helper, "report", *PATHS)) == tests
+    assert json.loads(run(work, *helper, "report", *PATHS)) == before["suite"]
 
 
 def rename(folder):
@@ -136,6 +148,9 @@ def errors(folder):
                  ("test", "--locked", "--unlocked"), ("check", "-o", "output"),
                  ("check", "--timeout", "1"), ("build", "-o", "new", "--timeout", "1"),
                  ("test", "--timeout"), ("test", "--timeout", "1", "--timeout", "2"),
+                 ("check", "--baseline", "a"), ("build", "-o", "new", "--baseline", "a"),
+                 ("test", "--baseline"), ("test", "--baseline", "--json"),
+                 ("test", "--baseline", "a", "--baseline", "b"),
                  ("check", "--cache-dir"), ("test", "--cache-dir", "--json"),
                  ("check", "--cache-dir", "a", "--cache-dir", "b")]:
         project(folder, *args, stage="usage", status=2)
@@ -143,6 +158,7 @@ def errors(folder):
         project(folder, "test", "--timeout", value, stage="usage", status=2)
     run(folder, DRIVER, "lock", "--cache-dir", "a", status=2, stderr=True)
     run(folder, DRIVER, "lock", "--timeout", "1", status=2, stderr=True)
+    run(folder, DRIVER, "lock", "--baseline", "a", status=2, stderr=True)
     dest = folder / "output"
     unsupported = ("linux-x64", "linux-arm64") if HOST == "macos-arm64" else ("macos-arm64",)
     for target in (*unsupported, f"invalid:{HOST}"):
@@ -222,9 +238,104 @@ def cases(folder):
     assert limit["index"]["error"]["code"] == "source_limit"
 
 
+def baselines(folder):
+    before = TMP / "before $(false).json"
+    before.write_bytes(run(TMP, DRIVER, "test", folder))
+    original = json.loads(before.read_bytes())
+    required = {"file": PATHS[-1], "name": "test_remaining"}
+    unchanged = {"ok": True, "required": 3, "discovered": 3, "missing": [], "added": []}
+    cache = TMP / "guarded cache"
+    options = ["--cache-dir", cache.name, "--timeout", "2"]
+    guard = ["--baseline", before.name]
+    cold = project(TMP, "test", folder, *guard, *options)
+    assert cold["baseline"] == unchanged and not cold["cache"]["hit"]
+    assert cold["suite"] == original["suite"]
+    # Guarded reports are themselves valid baselines, including escaped
+    # strings, reordered keys and formatting whitespace.
+    saved = json.dumps(cold, sort_keys=True, indent=2).replace("test_", r"test\u005f").replace("/", r"\/")
+    before.write_text(saved)
+    warm = project(TMP, "test", *options, *guard, folder)
+    assert warm["cache"] == {"hit": True, "key": cold["cache"]["key"]}
+    assert warm["baseline"] == unchanged and warm["suite"] == original["suite"]
+
+    # Reproduce docs/agent-review.md. A fresh lock and a green two-test run
+    # must not hide a lost test, even when the smaller runner is cached.
+    main = folder / required["file"]
+    source = main.read_text()
+    lost = source.replace("test_remaining(", "remaining(")
+    main.write_text(lost)
+    project(TMP, "test", folder, *guard, *options, status=2, stage="pack")
+    (folder / "Oil.lock").write_bytes(run(TMP, DRIVER, "lock", folder))
+    for hit in (False, True):
+        rejected = project(TMP, "test", folder, *guard, *options, status=1, stage="baseline")
+        assert "suite" not in rejected and rejected["cache"]["hit"] is hit
+        assert rejected["baseline"] == dict(unchanged, ok=False, discovered=2, missing=[required])
+        if not hit:
+            smaller = project(TMP, "test", folder, *options)
+            assert smaller["suite"]["passed"] == 2 and smaller["cache"] == rejected["cache"]
+            assert "baseline" not in smaller
+
+    def edited(text, status=1, stage="baseline"):
+        main.write_text(text)
+        return project(folder, "test", "--unlocked", "--baseline", before, "--timeout", "2",
+                       status=status, stage=stage)
+
+    # A skipped case, moved function or equal-count replacement cannot
+    # satisfy the guard. Changing only positions is harmless.
+    skipped = edited(source.replace("test_remaining()", "test_remaining(x:u64)"))
+    assert skipped["baseline"]["missing"] == [required] and "suite" not in skipped
+    renamed = edited(source.replace("test_remaining", "test_alternative"))
+    replacement = dict(required, name="test_alternative")
+    assert renamed["baseline"] == dict(unchanged, ok=False, missing=[required], added=[replacement])
+    receipt = folder / PATHS[1]
+    old = receipt.read_text()
+    receipt.write_text(old + "\nfn test_remaining()->bool{true}\n")
+    moved = edited(lost)
+    assert moved["baseline"] == dict(unchanged, ok=False, missing=[required], added=[dict(required, file=PATHS[1])])
+    receipt.write_text(old)
+    assert edited("// shifted\n" + source, 0, "test")["baseline"] == unchanged
+    extra = "\nfn test_alternative()->bool{true}\n"
+    more = edited(source + extra, 0, "test")
+    assert more["baseline"] == dict(unchanged, discovered=4, added=[replacement])
+    assert more["suite"]["passed"] == 4
+    (folder / "four").write_text(json.dumps(more))
+    next_run = project(folder, "test", "--unlocked", "--baseline", "four")
+    assert next_run["baseline"] == dict(unchanged, required=4, discovered=4)
+    failed = edited(source + extra.replace("true", "false"), 1, "test")
+    assert failed["baseline"] == more["baseline"] and failed["suite"]["failed"] == 1
+    assert before.read_text() == saved
+
+    # Invalid input never downgrades to an unguarded test or an empty set.
+    bad = folder / "bad.json"
+    for path in (bad, folder):
+        project(folder, "test", "--unlocked", "--baseline", path, stage="baseline", status=2)
+    suite = original["suite"]
+    rows = suite["tests"]
+    invalid = [failed, suite, {}, dict(original, ok=False), dict(original, command="build"),
+               dict(original, schema="other"), dict(original, stage="check"), dict(original, timedOut=True),
+               dict(cold, cache={}), dict(cold, baseline=dict(unchanged, ok=False)),
+               dict(more, baseline=dict(more["baseline"], added=[dict(replacement, file=PATHS[0])]))]
+    for change in [dict(schema="other"), dict(ok=False), dict(passed=2), dict(failed=1),
+                   dict(passed=0, tests=[]), dict(tests={}), dict(diagnostics=[{}]),
+                   dict(tests=[rows[0], rows[1], rows[1]])]:
+        invalid.append(dict(original, suite=dict(suite, **change)))
+    for change in [dict(ok=1), dict(ok=False), dict(name="remaining"), dict(name="test_!"),
+                   dict(file="../bad.oil"), dict(file=None), dict(line=0), dict(byte="1")]:
+        invalid.append(dict(original, suite=dict(suite, tests=[*rows[:2], dict(rows[2], **change)])))
+    raw = json.dumps(original).encode()
+    for content in [b"", b"{", raw + b"\0", raw + raw, raw + b" " * 8388608,
+                    raw.replace(b'"ok": true', br'"ok": false, "\u006fk": true', 1),
+                    *(json.dumps(value).encode() for value in invalid)]:
+        bad.write_bytes(content)
+        error = project(folder, "test", "--unlocked", "--baseline", bad, stage="baseline", status=2)
+        assert "suite" not in error and error["message"]
+
+
 def deadlines(folder):
     folder.mkdir()
     (folder / "Oil.pack").write_text("root demo\npackage demo\nsource demo.oil\n")
+    (folder / "demo.oil").write_text("fn test_first()->bool{true}\n")
+    (folder / "before").write_bytes(run(folder, DRIVER, "test", "--unlocked"))
     (folder / "demo.oil").write_text("fn test_first()->bool{true}\n"
                                     "fn test_loop()->bool{while true {}; true}\n")
     (folder / "Oil.lock").write_bytes(run(folder, DRIVER, "lock"))
@@ -233,7 +344,8 @@ def deadlines(folder):
         seconds = "60" if cancel else "1"
         start = time.monotonic()
         # Keep the infinite runner contained even if a regression kills only its parent.
-        proc = subprocess.Popen([DRIVER, "test", "--cache-dir", "cache", "--timeout", seconds],
+        proc = subprocess.Popen([DRIVER, "test", "--cache-dir", "cache", "--timeout", seconds,
+                                 "--baseline", "before"],
                                 cwd=folder, env={**os.environ, "TMPDIR": str(SCRATCH)},
                                 start_new_session=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
         try:
@@ -275,6 +387,7 @@ def deadlines(folder):
         data = json.loads(raw)
         assert data["schema"] == "oil.project.v1" and data["stage"] == "test" and not data["ok"]
         assert data["timedOut"] is True and data["timeoutSeconds"] == 1 and "suite" not in data
+        assert data["baseline"]["ok"] and data["baseline"]["added"] == [{"name": "test_loop", "file": "demo.oil"}]
         assert data["cache"]["hit"] is (attempt == "warm")
 
 
@@ -405,16 +518,19 @@ def compiler_identity(folder):
     root = TMP / "toolchain"
     tools = root / "tools"
     shutil.copytree(DRIVER.parent, tools / "oproject")
+    (root / "lib").symlink_to(ROOT / "lib")
     for tool in ("opack", "oindex"):
         (tools / tool).symlink_to(ROOT / "tools" / tool)
     wrapper = root / "seeds" / SEED.name
     wrapper.parent.mkdir()
     stream = folder / "stream"
+    marker = folder / "ran"
     wrapper.write_text(f'''#!/usr/bin/env bash
 set -eu
 if [[ $1 == build && ${{!#}} == */tests ]]; then
     cat > "${{!#}}" <<'RUNNER'
 #!/usr/bin/env bash
+: > {shlex.quote(str(marker))}
 cat {shlex.quote(str(stream))}
 RUNNER
     chmod +x "${{!#}}"
@@ -430,10 +546,19 @@ fi
 
     stream.write_bytes(b"111")
     first = test()
-    assert not first["cache"]["hit"] and first["suite"]["passed"] == 3
+    assert not first["cache"]["hit"] and first["suite"]["passed"] == 3 and marker.exists()
+    marker.unlink()
+    # A rejected candidate must never start even an already cached runner.
+    before = folder / "before"
+    for cache, hit in (("other", False), ("cache", True)):
+        for contents, status in (("", 2), (json.dumps(first).replace("test_remaining", "test_lost"), 1)):
+            before.write_text(contents)
+            data = project(folder, "test", "--cache-dir", cache, "--baseline", before,
+                           driver=tools / "oproject/oproject", stage="baseline", status=status)
+            assert data["cache"]["hit"] is hit and "suite" not in data and not marker.exists()
     stream.write_bytes(b"010")
     warm = test(status=1)
-    assert warm["cache"]["hit"] and warm["suite"]["failed"] == 2
+    assert warm["cache"]["hit"] and warm["suite"]["failed"] == 2 and marker.exists()
     stream.write_bytes(b"111")
     wrapper.write_text(wrapper.read_text() + "# new seed identity\n")
     second = test()
@@ -449,6 +574,8 @@ example(shutil.copytree(EXAMPLE, app))
 rename(app)
 errors(shutil.copytree(EXAMPLE, TMP / "errors"))
 cases(TMP / "cases")
+baselines(shutil.copytree(EXAMPLE, TMP / "baselines"))
+print("Verified successful test baselines, rejection of missing tests and invalid reports")
 deadlines(TMP / "deadlines")
 print("Verified cold and cached test deadlines, cancellation and child cleanup")
 for verify in (caching, concurrent, compiler_identity):

@@ -17,7 +17,8 @@ fi
 tmp=$(mktemp -d)
 trap 'rm -rf -- "$tmp"' EXIT
 seed=seeds/oil-$host
-sources=(tools/oindex/{scan,declarations,buffer}.oil tools/oproject/suite.oil)
+sources=(tools/oindex/{scan,declarations,buffer}.oil lib/json/{strings,parse,navigation,values}.oil
+         tools/oproject/{baseline,suite}.oil)
 "$seed" check "${sources[@]}"
 targets=("$host")
 if [[ -n $other ]]; then targets+=("$other"); fi

@@ -1,0 +1,243 @@
+// Once discovery finishes, keep only runnable identifiers. Their token
+// indices increase strictly, so copying down cannot touch a later name.
+// Tokens 0..16383 describe the candidate, 16384..32767 the baseline.
+// In both sets fields 0,1 are source offset and length, 2 the chain link,
+// 3 the match flag, and 4 the file index (candidate) or JSON ID (baseline).
+fn candidate_tests() -> u64 needs { native } {
+    fold i in range(cell(8)) with n = 0 {
+        let d = decl(i);
+        if test_case(d) && runnable(d) {
+            let t = cell(d);
+            set(token(n), start(t));
+            put(token(n), 1, size(t));
+            put(token(n), 3, 0);
+            put(token(n), 4, file_index(d));
+            wrap_add(n, 1)
+        } else { n }
+    }
+}
+
+// Reuse the rest of the scanner's token space. The JSON document needs
+// cells 470000..2270009, followed by 8 MiB of input at packed byte
+// 18200000 and one overflow byte. Keep the identifier buckets at cell
+// 3400000. Decoded names use 2 MiB at byte 28000000, paths 1024 bytes
+// at 31000000. No output is published for malformed reports.
+fn document() -> u64 { 470000 }
+fn checked(value: result) -> u64 needs { native } {
+    match value { ok(n) { n } err(code) { process_exit(2); 0 } }
+}
+fn require(valid: bool) -> unit needs { native } {
+    if !valid { process_exit(2) }
+}
+fn read_baseline() -> unit needs { native, fs, stdin, args } {
+    let opened = checked(redirect_input(arg(1)));
+    set(40, 0);
+    while true {
+        let n = checked(packed_read(wrap_add(18200000, cell(40)), wrap_sub(8388609, cell(40))));
+        if n == 0 { break };
+        set(40, wrap_add(cell(40), n));
+        require(cell(40) <= 8388608)
+    };
+    let parsed = checked(json_parse(document(), 300000, 16, 18200000, cell(40)));
+}
+
+fn member(id: u64, key: bytes) -> u64 needs { native } {
+    checked(json_member(document(), id, key))
+}
+fn optional(key: bytes) -> u64 needs { native } {
+    match json_member(document(), 1, key) {
+        ok(id) { id }
+        err(code) { require(code == 15); 0 }
+    }
+}
+fn count_items(id: u64) -> u64 needs { native } {
+    require(json_kind(document(), id) == 6);
+    checked(json_children(document(), id))
+}
+fn unsigned(id: u64, key: bytes) -> u64 needs { native } {
+    checked(json_uint(document(), member(id, key)))
+}
+fn successful(id: u64) -> bool needs { native } {
+    json_kind(document(), member(id, "ok")) == 3
+}
+fn decode(id: u64) -> u64 needs { native } {
+    checked(json_decode(document(), id, 31000000, 1024))
+}
+fn decoded(i: u64) -> u64 needs { native } { packed_get(wrap_add(31000000, i)) }
+fn matches_text(id: u64, expected: bytes) -> bool needs { native } {
+    let n = decode(id);
+    n == len(expected) && fold i in range(n) with same = true {
+        same && decoded(i) == byte_or(expected, i, 0)
+    }
+}
+
+// Only accept source paths that opack can supply. This also keeps the
+// comparison output independent of the baseline's JSON escape spelling.
+fn source_path(id: u64) -> bool needs { native } {
+    let n = decode(id);
+    let part = fold i in range(n) with length = 0 {
+        let c = decoded(i);
+        if length > 255 { 256 } else {
+            if length > 0 && c == 47 { 0 } else {
+                if alpha(c) || digit(c) || (length > 0 && (c == 45 || c == 46)) {
+                    wrap_add(length, 1)
+                } else { 256 }
+            }
+        }
+    };
+    part > 4 && part <= 255 && fold i in range(4) with yes = true {
+        yes && decoded(wrap_add(wrap_sub(n, 4), i)) == byte_or(".oil", i, 0)
+    }
+}
+
+// Oil declarations have unique names across the snapshot. Index the
+// baseline by decoded name, then require the exact file as well.
+fn previous(t: u64) -> u64 needs { native } {
+    set(41, cell(bucket(t)));
+    while cell(41) != 0 && !same_name(t, cell(41)) {
+        set(41, get(token(cell(41)), 2))
+    };
+    cell(41)
+}
+
+// Admit the successful v1 envelope, including a cached or previously
+// guarded run. Reject contradictory failure fields such as timedOut.
+fn baseline_rows() -> u64 needs { native } {
+    require(matches_text(member(1, "schema"), "oil.project.v1") && successful(1));
+    require(matches_text(member(1, "command"), "test") && matches_text(member(1, "stage"), "test"));
+    let locked = checked(json_bool(document(), member(1, "locked")));
+    let target = member(1, "target");
+    require(matches_text(target, "linux-x64") || matches_text(target, "linux-arm64") || matches_text(target, "macos-arm64"));
+    let suite = member(1, "suite");
+    require(checked(json_children(document(), suite)) == 6 && successful(suite));
+    require(matches_text(member(suite, "schema"), "oil.test.v1"));
+    let tests = member(suite, "tests");
+    let n = count_items(tests);
+    require(n > 0 && n <= 16384 && unsigned(suite, "passed") == n && unsigned(suite, "failed") == 0);
+    require(count_items(member(suite, "diagnostics")) == 0);
+    let cache = optional("cache");
+    let guard = optional("baseline");
+    let fields = 7 + (if cache != 0 { 1 } else { 0 }) + (if guard != 0 { 1 } else { 0 });
+    require(checked(json_children(document(), 1)) == fields);
+    if cache != 0 {
+        require(checked(json_children(document(), cache)) == 2);
+        let hit = checked(json_bool(document(), member(cache, "hit")));
+        require(decode(member(cache, "key")) == 64 && fold i in range(64) with valid = true {
+            let c = decoded(i);
+            valid && (digit(c) || (c >= 97 && c <= 102))
+        })
+    };
+    if guard != 0 {
+        require(checked(json_children(document(), guard)) == 5 && successful(guard));
+        let required = unsigned(guard, "required");
+        require(required > 0 && required <= n && unsigned(guard, "discovered") == n);
+        require(count_items(member(guard, "missing")) == 0 && count_items(member(guard, "added")) == wrap_sub(n, required))
+    };
+    tests
+}
+
+// A prior comparison's additions must be a subsequence of its passing
+// rows. Reuse one scratch token and 2 MiB at byte 30200000 for lookup.
+// After lookup that scratch space can hold the two paths instead.
+fn check_additions(added: u64) -> unit needs { native } {
+    set(43, 0);
+    let end = fold i in range(count_items(added)) with id = checked(json_first(document(), added)) {
+        require(checked(json_children(document(), id)) == 2);
+        let length = checked(json_decode(document(), member(id, "name"), 30200000, 2097152));
+        set(token(32768), wrap_sub(30200000, 8192));
+        put(token(32768), 1, length);
+        let t = previous(32768);
+        require(t > cell(43));
+        set(43, t);
+        let n = decode(get(token(t), 4));
+        require(checked(json_decode(document(), member(id, "file"), 30200000, 1024)) == n);
+        require(fold j in range(n) with same = true {
+            same && decoded(j) == packed_get(wrap_add(30200000, j))
+        });
+        checked(json_next(document(), id))
+    };
+}
+
+fn required_tests() -> u64 needs { native } {
+    let tests = baseline_rows();
+    let n = count_items(tests);
+    for i in range(65536) { set(3400000 + i, 0) };
+    set(42, 28000000);
+    let end = fold i in range(n) with row = checked(json_first(document(), tests)) {
+        require(successful(row) && checked(json_children(document(), row)) == 6);
+        require(unsigned(row, "byte") < 2097152 && unsigned(row, "line") > 0 && unsigned(row, "column") > 0);
+        let path_id = member(row, "file");
+        require(source_path(path_id));
+        let at = cell(42);
+        let length = checked(json_decode(document(), member(row, "name"), at, wrap_sub(30097152, at)));
+        set(42, wrap_add(at, length));
+        let t = wrap_add(16384, i);
+        set(token(t), wrap_sub(at, 8192));
+        put(token(t), 1, length);
+        require(test_name(t) && fold j in range(length) with valid = true {
+            let c = packed_get(wrap_add(at, j));
+            valid && (alpha(c) || digit(c))
+        });
+        require(previous(t) == 0);
+        let slot = bucket(t);
+        put(token(t), 2, cell(slot));
+        put(token(t), 3, 0);
+        put(token(t), 4, path_id);
+        set(slot, t);
+        checked(json_next(document(), row))
+    };
+    let guard = optional("baseline");
+    if guard != 0 { check_additions(member(guard, "added")) };
+    n
+}
+
+fn unmatched(first_id: u64, count: u64) -> unit needs { native, stdout, args } {
+    let emitted = fold i in range(count) with n = 0 {
+        let t = wrap_add(first_id, i);
+        if get(token(t), 3) == 0 {
+            if n != 0 { out(",") };
+            out("{\"name\":");
+            name(t);
+            out(",\"file\":");
+            let id = get(token(t), 4);
+            if first_id == 0 {
+                flush();
+                path(id)
+            } else {
+                out_byte(34);
+                for j in range(decode(id)) { out_byte(decoded(j)) };
+                out_byte(34)
+            };
+            out("}");
+            wrap_add(n, 1)
+        } else { n }
+    };
+}
+
+fn compare_baseline() -> unit needs { native, args, fs, stdin, stdout } {
+    let current = candidate_tests();
+    read_baseline();
+    let required = required_tests();
+    let matched = fold i in range(current) with n = 0 {
+        let old = previous(i);
+        let file_arg = wrap_add(cell(6), get(token(i), 4));
+        if old != 0 && matches_text(get(token(old), 4), arg(file_arg)) {
+            put(token(i), 3, 1);
+            put(token(old), 3, 1);
+            wrap_add(n, 1)
+        } else { n }
+    };
+    out("{\"ok\":");
+    out(if matched == required { "true" } else { "false" });
+    out(",\"required\":");
+    number(required);
+    out(",\"discovered\":");
+    number(current);
+    out(",\"missing\":[");
+    unmatched(16384, required);
+    out("],\"added\":[");
+    unmatched(0, current);
+    out("]}\n");
+    flush();
+    if matched != required { process_exit(1) }
+}

@@ -35,7 +35,7 @@ Use `./` before a path beginning with a dash.
 | --- | --- |
 | `check [DIRECTORY]` | Check the application and report the native seed's counts and first diagnostic. |
 | `build [DIRECTORY] -o FILE [--target TARGET]` | Check, then compile a new executable. The host platform is the default. |
-| `test [DIRECTORY] [--timeout SECONDS]` | Compile and execute pure tests from all reachable packages on the host. |
+| `test [DIRECTORY] [--timeout SECONDS] [--baseline FILE]` | Optionally compare test identities, then compile and execute pure tests from all reachable packages on the host. |
 | `lock [DIRECTORY]` | Print a candidate lock to stdout using the existing opack format. |
 
 The Linux seeds accept both `linux-x64` and `linux-arm64`. For example,
@@ -97,10 +97,10 @@ After lookup, the JSON report includes `cache.key` (SHA-256) and
 `cache.hit` (boolean). Each command gets a separate entry. A check hit
 reuses the successful compiler report. A build hit also copies the
 executable to a fresh inode before the usual exclusive publication.
-A test hit reuses the compiled runner. **Tests always run**, including
-after a previous failure. The driver generates the test module and reports
-fresh results on every invocation. It never caches test outcomes or
-compiler failures. The seed's own `check.reused` count stays unchanged.
+A test hit reuses the compiled runner. The driver repeats discovery and
+any baseline comparison on every invocation. If the guard passes, the
+tests run again even after a previous failure. The driver never caches test
+outcomes or compiler failures. The seed's own `check.reused` count stays unchanged.
 
 Every request rebuilds the Oil helpers it needs and obtains a fresh
 snapshot. Locked requests verify the full lock before lookup. Unlocked
@@ -139,8 +139,8 @@ The larger project declared [oil.oil](../../oil.oil) as its only source.
 | Compiler, build | 36.9 | 44.7 | 17.2 |
 
 Hashing and copying can cost more than recompiling a small project.
-The cache uses the system `sha256sum` on Linux and `shasum -a 256` on
-macOS. Times vary with machine, filesystem and tool versions.
+The cache and build reports use the system `sha256sum` on Linux and
+`shasum -a 256` on macOS. Times vary with machine, filesystem and tool versions.
 
 ## Tests
 
@@ -184,6 +184,57 @@ There is no `suite` field on timeout.
 
 Use the seed's separate `model` workflow for simulation drivers.
 
+### Keep previously passing tests
+
+Save a successful test report **before** editing. Keep it outside the
+candidate's control. Pass its path relative to the caller's working
+directory or use an absolute path. Run this example from the repository root.
+
+```bash
+set -euo pipefail
+oil=bootstrap/tools/oproject/oproject
+project=bootstrap/examples/project
+out=$(mktemp -d)
+"$oil" test "$project" --timeout 10 > "$out/before.json"
+# After editing the project, check the candidate against the saved suite.
+"$oil" test "$project" --unlocked --baseline "$out/before.json" --timeout 10
+```
+
+`--baseline FILE` requires every previous test to remain runnable in the
+same project-relative file under the same name. Moving a declaration within
+its file or reordering tests is fine. Renaming a test, moving it between
+files or giving it an invalid signature loses its old identity. New runnable
+tests are allowed and run with the rest. A successful guarded report can
+serve as the next baseline, making those additions required too. The guard
+compares identities only. It cannot detect a weakened test body or verify
+the provenance of the saved report.
+
+The [guard](baseline.oil) uses Oil's [JSON reader](../../lib/json/) and
+the same snapshot and discovery rules as the test generator. It accepts one
+successful `oil.project.v1` test report with a nonempty `oil.test.v1` suite,
+consistent counts, unique names and passing rows. It accepts reports from
+any supported host and either lock mode. The file must be regular and fit
+within 8 MiB, 300,000 JSON tokens and 16 nesting levels. A missing, empty,
+malformed, oversized or failed report stops the command at stage
+`baseline` with status 2. The guard never runs the test executable on
+rejection, including on a cache hit.
+
+After comparison, the report includes `baseline.ok`, the `required` and
+`discovered` counts of runnable tests, and `missing` and `added` arrays.
+Each array lists file and name pairs in its own suite's discovery order.
+For example, renaming `test_remaining` to `remaining` in the
+[review example](../../../docs/agent-review.md) and regenerating the lock
+produces this `baseline` object.
+
+```json
+{"ok":false,"required":3,"discovered":2,"missing":[{"name":"test_remaining","file":"src/main.oil"}],"added":[]}
+```
+
+Missing tests stop the command at stage `baseline` with status 1 and no
+`suite`. On success the normal check, execution and timeout rules apply.
+The comparison stays in the report even if a later stage fails.
+`--baseline` leaves the compilation cache key and timeout budget unchanged.
+
 ## Reading reports
 
 Every check, build or test request writes one `oil.project.v1` object to
@@ -194,7 +245,7 @@ envelope includes `command`, `locked` (requested policy), `target` and
 | Status | Meaning |
 | --- | --- |
 | 0 | Successful operation |
-| 1 | Failed tests, invalid signatures or an empty suite |
+| 1 | Missing required tests, failed tests, invalid signatures or an empty suite |
 | 2 | Usage, input, lock, discovery, compiler, execution or I/O failure |
 
 - A completed check or build includes `check`, the unchanged
@@ -202,6 +253,10 @@ envelope includes `command`, `locked` (requested policy), `target` and
   cross-build, `checkTarget` identifies the host used for its size budgets.
   `target` identifies the output platform. A rejected project includes the same
   diagnostic object at stage `check`.
+- A successful build also includes `artifact.bytes` and `artifact.sha256`
+  (lowercase hex). They describe the exact executable published at `-o FILE`,
+  including on a cache hit. For a cross-build, `check.imageBytes` still
+  describes the host image and can differ from `artifact.bytes`.
 - A completed test includes `suite` with schema `oil.test.v1`, counts
   `passed` and `failed`, `tests` and `diagnostics`. Each row carries
   `name`, project-relative `file`, zero-based identifier `byte`, one-based
@@ -209,7 +264,7 @@ envelope includes `command`, `locked` (requested policy), `target` and
   with code `E080` for invalid signatures or `E081` for false. An empty
   suite reports `E082` in `diagnostics`.
 - On infrastructure or input failures, inspect `stage` and `message`.
-  The stages are `usage`, `bootstrap`, `pack`, `cache`, `discover`, `check`, `build`,
+  The stages are `usage`, `bootstrap`, `pack`, `cache`, `discover`, `baseline`, `check`, `build`,
   `test-build` and `test`. A discovery error can include an `index`
   object with [oil.index.v1](../oindex/#reading-the-response) coordinates.
   Diagnostics at `test-build` can point into generated code.
@@ -225,10 +280,13 @@ Run [`bootstrap/tools/oproject/verify.sh`](verify.sh) from the repository
 root on Linux or an Apple silicon Mac. In a temporary directory the suite
 checks the example, regenerates its lock, runs the tests, builds and
 executes the application. It compares each supported image with a direct
-seed build and verifies ELF headers on Linux or signatures on macOS.
+seed build, checks reported lengths and SHA-256 digests against published
+bytes and verifies ELF headers on Linux or signatures on macOS.
 The tests also exercise stale locks, duplicate builds, dangling symlinks,
 directory targets, unsupported cross-builds, byte locations, invalid and
 effectful tests, corrupted result streams and the discovery limit.
+Baseline cases cover lost, renamed, moved, skipped and added tests,
+invalid reports and a runner that records whether it started.
 Timeout cases exercise a looping test on cold and warm runs, interruption
 and child cleanup. Cache cases cover cold and warm builds, invalidation across the package
 graph and toolchain, damaged or misplaced entries, concurrent builds and
