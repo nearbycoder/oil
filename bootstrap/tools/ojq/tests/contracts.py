@@ -93,6 +93,11 @@ def verify(executable, runner):
         compare(["-n", ".", "--argjson", "x", ""])
         compare(["--argjson", "x", "{}", "--argjson", "x", "[", "."], b"42\n")
         compare(["--argjson", "x", "[1,]", "-nc", "."])
+        compare(["--args", ".v", "part one", "--", "-n"], b'{"v":17}\n')
+        compare([".v", "end", "--args", "part one", "-r"], b'{"v":18}\n')
+        compare(["-n", "--args", ".", "no such file", "--jsonargs", "[3]", "--args", "x"])
+        compare(["--jsonargs", ".", "-2", "--", "true"], b"7")
+        compare(["-n", "--jsonargs", ".", "true", "not json"])
         compare(["--bad-option", "."], b"0")
         compare(["-rsz", "."], b"true")
 

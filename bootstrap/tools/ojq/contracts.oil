@@ -9,7 +9,8 @@ fn j_help() -> unit needs { stdout } {
     print("  -S sort keys, -a ASCII, -M monochrome, -b binary, --unbuffered");
     print("  --tab or --indent N for -1 through 7, -- ends options");
     print("  -f, --from-file FILTER");
-    print("  --arg NAME STRING or --argjson NAME JSON")
+    print("  --arg NAME STRING or --argjson NAME JSON");
+    print("  --args or --jsonargs after the filter populate $ARGS.positional")
 }
 
 fn j_opt_flag(bits: u64) -> unit needs { native } {
@@ -113,6 +114,10 @@ fn j_opt_letter(c: u64) -> unit needs { native, args, stdin, stdout } {
     if c == 258 { j_opt_format(1024, 0) };
     if c == 259 { j_opt_indent(j_opt_take()) };
     if c == 260 || c == 261 { j_opt_named(c == 261) };
+    if c == 262 || c == 263 {
+        j_opt_bindings();
+        j_set(12071, c)
+    };
     j_require(c == 114 || c == 99 || c == 106 || c == 101 || c == 77 || c == 98
         || c == 82 || c == 115 || c == 110 || c == 102 || c == 83 || c == 97 || c >= 256,
         "J602 unknown short option at byte")
@@ -139,6 +144,8 @@ fn j_opt_long(option: bytes) -> unit needs { native, args, stdin, stdout } {
     j_opt_alias(option, "--indent", 259);
     j_opt_alias(option, "--arg", 260);
     j_opt_alias(option, "--argjson", 261);
+    j_opt_alias(option, "--args", 262);
+    j_opt_alias(option, "--jsonargs", 263);
     j_require(cell(12086) != 0, "J601 unknown long option at byte");
     j_opt_letter(cell(12086))
 }
@@ -204,7 +211,14 @@ fn j_cli() -> bytes needs { args, native, fs, stdin, stdout } {
             if cell(12068) == argc() {
                 j_set(12068, index)
             } else {
-                j_opt_file(index)
+                // Positional mode is sticky across options, but the
+                // encoding may change between adjacent operands.
+                if cell(12071) == 0 {
+                    j_opt_file(index)
+                } else {
+                    let node = if cell(12071) == 263 { j_opt_json(word) } else { j_scalar(4, j_text(word)) };
+                    j_attach(cell(12077), 0, node)
+                }
             }
         }
     };
