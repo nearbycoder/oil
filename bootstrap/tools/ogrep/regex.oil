@@ -271,13 +271,30 @@ fn regex_expand(base: u64, size: u64, pos: u64, c: u64, thread: u64) -> unit nee
     }
 }
 
+// Only skip ahead when the queue is empty and all possible paths
+// require the same leading byte or pair. Offsets stay relative to base.
+fn regex_candidate(base: u64, size: u64, pos: u64) -> u64 needs { native } {
+    let hint = cell(109);
+    if hint == 0 || cell(112) != 0 || pos >= size { pos } else {
+        let left = wrap_sub(size, pos);
+        let start = wrap_add(base, pos);
+        if hint >= 65536 {
+            let count = wrap_sub(left, 1);
+            let at = packed_find_pair(start, count, hint & 65535);
+            if at == wrap_add(start, count) { size } else { wrap_sub(at, base) }
+        } else {
+            wrap_sub(packed_find(start, left, wrap_sub(hint, 1)), base)
+        }
+    }
+}
+
 fn regex_vm(base: u64, size: u64, from: u64) -> result needs { native } {
     regex_set(110, from);
     regex_set(111, 1249200);
     regex_set(112, 0);
     regex_set(116, 0);
     while cell(110) <= size && (cell(116) == 0 || cell(112) > 0) {
-        let pos = cell(110);
+        let pos = regex_candidate(base, size, cell(110));
         let unit_value = if pos < size {
             if cell(88) != 0 { 2097152 | packed_get(wrap_add(base, pos)) }
             else { regex_unit(false, base, size, pos) }
@@ -813,6 +830,24 @@ fn regex_parse(c: u64) -> unit needs { native } {
     }
 }
 
+// A single open jump chain has no alternatives. Do not infer a prefix
+// through a split, assertion, case-folded or non-ASCII instruction.
+fn regex_hint(entry: u64) -> u64 needs { native } {
+    regex_set(109, entry);
+    while cell(regex_pc(cell(109))) == 6 {
+        regex_set(109, cell(wrap_add(regex_pc(cell(109)), 2)))
+    };
+    let ins = regex_pc(cell(109));
+    let first = cell(wrap_add(ins, 1));
+    if cell(ins) != 1 || first > 127 { 0 } else {
+        let next = regex_pc(cell(wrap_add(ins, 2)));
+        let second = cell(wrap_add(next, 1));
+        if cell(next) == 1 && second <= 127 {
+            65536 | first | wrap_mul(second, 256)
+        } else { wrap_add(first, 1) }
+    }
+}
+
 fn regex_compile() -> unit needs { native } {
     regex_set(103, 0);
     regex_set(1298400, 0);
@@ -835,7 +870,8 @@ fn regex_compile() -> unit needs { native } {
         if cell(107) != 0 { regex_set(101, 2) };
         let program = regex_alternative(regex_frame());
         regex_set(104, program & 8191);
-        regex_link(program / 8192, regex_emit(0, 0, 0, 0))
+        regex_link(program / 8192, regex_emit(0, 0, 0, 0));
+        if cell(101) == 0 { regex_set(109, regex_hint(cell(104))) }
     }
 }
 
