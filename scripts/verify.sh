@@ -33,6 +33,8 @@ examples/pipelines/run.sh --oil --check
 bootstrap/examples/streams/run.sh --check
 python3 bench/report.py --cli
 bootstrap/verify.sh
+for suite in forward imports ranges try services optim; do bootstrap/tests/"$suite"/verify.sh; done
+python3 -m unittest bench.language.test_run
 python3 bootstrap/tests/input/verify.py
 python3 bootstrap/tests/components/verify.py
 python3 bootstrap/tests/capture/verify.py
@@ -54,9 +56,11 @@ bootstrap/models/lifecycle/verify.sh
 bootstrap/models/concurrency/verify.sh
 python3 -B bootstrap/examples/notes/storage/verify.py
 bootstrap/examples/notes/verify.sh
-for library in fixed utf8 codec collections csv raster time path arena inflate image http cli effect game json streams; do bootstrap/lib/"$library"/verify.sh; done
+bootstrap/examples/checked-config/verify.sh
+bootstrap/examples/workers/verify.sh
+for library in regions channel tasks fixed utf8 codec collections csv raster time path arena inflate image http cli effect game json streams; do bootstrap/lib/"$library"/verify.sh; done
 for target in wasm windows macos; do bootstrap/targets/"$target"/verify.sh; done
-for command in ogrep ofd odu ojq oawk ofmt oindex olint odoc owc ohead otail ocut ouniq opaste otr; do bootstrap/tools/"$command"/verify.sh; done
+for command in opack ogrep ofd odu ojq oawk ofmt oindex olint odoc owc ohead otail ocut ouniq opaste otr; do bootstrap/tools/"$command"/verify.sh; done
 bootstrap/reference/rebuild.sh
 dir=$(mktemp -d "$PWD/out/rebuild.XXXXXX")
 trap 'rm -rf "$dir"' EXIT
