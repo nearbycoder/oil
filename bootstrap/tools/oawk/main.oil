@@ -868,12 +868,19 @@ fn inputs() -> unit needs { args, native, fs, stdin, stdout } {
         for i in range(wrap_sub(argc(), first)) {
             let path = arg(wrap_add(first, i));
             if equal(path, "-") {
-                if i != 0 { fail("oawk stdin must be the first input at argument", wrap_add(wrap_add(first, i), 1)) };
                 scan()
             } else {
+                match stdin_save() {
+                    ok(saved) {}
+                    err(code) { fail("oawk cannot preserve stdin, errno", code) }
+                };
                 match redirect_input(path) {
                     ok(opened) { scan() }
                     err(code) { fail("oawk cannot open input, errno", code) }
+                };
+                match stdin_restore() {
+                    ok(restored) {}
+                    err(code) { fail("oawk cannot restore stdin, errno", code) }
                 }
             }
         }

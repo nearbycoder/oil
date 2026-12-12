@@ -29,8 +29,8 @@ byte semantics and accepts `-b` or `--characters-as-bytes`.
 Input defaults to stdin. To process multiple files, append `-- FILE ...`
 after the selectors, for example `./oawk -F, sum 2 -- a.txt b.txt`.
 With a quoted AWK program, append the paths directly after the program.
-Use `-` in first position to process stdin before named files. Selecting
-a file replaces stdin permanently. An input boundary ends an unterminated
+Use `-` anywhere among the filenames to read stdin. Processing a named
+file preserves the original stdin position. An input boundary ends an unterminated
 record, and column totals carry over across files.
 
 The default field separator collapses spaces and tabs and ignores leading

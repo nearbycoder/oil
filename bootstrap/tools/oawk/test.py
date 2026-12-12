@@ -362,7 +362,8 @@ def file_cases():
             path = root / name
             path.write_bytes(contents)
             files.append(str(path))
-        for order in [files, files[::-1], ["-", *files], [files[1]], files * 2]:
+        for order in [files, files[::-1], ["-", *files], [files[1]], files * 2,
+                      [files[0], "-", files[-1]], [*files, "-"], ["-", files[0], "-"]]:
             for script in ["{print NR, FNR, $2}", "{s+=$2}END{print s}",
                            "{s+=FNR}END{print s+0}", "{print $0}"]:
                 args = ["-F,", script, *order]
@@ -375,7 +376,6 @@ def file_cases():
             ]
         reject(["{print}", str(root / "missing")], b"cannot open input, errno 2")
         reject(["{print}", folder], b"input error, errno 21")
-        reject(["sum", "1", "--", files[1], "-"], b"stdin must be the first input")
         reject(["print", "--"], b"missing input file")
 
 
