@@ -63,21 +63,21 @@ field pairs and active loans can all be live at once.
 | Cells, inclusive | Contents |
 | --- | --- |
 | 549536–549663 | 64 pairs of field origins and facts, immediately after the field bounds |
-| 1718794 | Current expression's span, tagged fact or record row, according to type |
+| 1718794 | Current expression's span, position, byte length plus one, tagged fact or record row |
 | 1718795 | Number of active exact loans |
 | 1718796 | Most recent decoded literal length in strict mode |
 | 1719744–1719807 | One fact per local descriptor, immediately after the boolean exclusions |
 | 1719808–1719871 | Stack of live loan spans |
 
 The descriptor type determines how to read a local fact. Binding a slice
-or bytes clears the entry in both modes. Strict checking also clears it
-for unsigned words, booleans, options, results, enums and records before
+clears the entry in both modes. Strict checking also clears it for bytes,
+unsigned words, booleans, options, results, enums and records before
 storing a fact.
 
 - A slice span packs the byte start above a 32-bit length. Zero means
-  unknown or empty. For bytes, `byte_extent` stores the decoded length
+  unknown or empty. For bytes, `simple` saves the decoded length
   plus one, so a known empty literal is distinct from an unknown length.
-  An immutable alias can carry this length across later literals.
+  Immutable aliases and selected branches preserve this fact.
 - A selected unsigned position uses the value plus one through the
   one-past-end position. Larger values, including the largest unsigned
   word, use 33,554,434. Zero means unknown. A branch can keep a selected
@@ -147,21 +147,36 @@ The low byte of the first word selects the interpretation.
   then destination and source. All three operands can be symbolic.
   The maximum parameter index is 16, so even the count with a 32-bit
   addend fits above the kind. Both ranges must admit a nonempty copy.
+- Kinds 65–68 combine two fixed-width stores. Bit 6 marks the first
+  kind. Words 0 and 2 each hold a kind byte, five bits for the value
+  parameter, 26 bits for the slice length and 25 bits for its start.
+  A zero length can identify a symbolic slice, with the parameter number
+  in the start field. Word 1 packs the two destinations into 32-bit
+  halves, each with a 25-bit addend below the parameter number.
 - Kind 128 marks a pure function returning a known enum slice. Word 1
   holds the tagged fact and word 2 is zero. The length fits in 26 bits,
   leaving bits 26–30 for a one-based slice parameter. With a parameter,
   zero length means the entire argument. Otherwise the caller checks
   the relative view against the actual span. Relative spans cannot
   enter the local loan stack.
-- Kind 129 marks a helper committing a caller's capture. Word 1 gives
-  its output length before the first eager end. Word 2 is zero.
+- Kind 129 marks a helper committing a caller's capture. The low half
+  of word 1 counts bytes before the first eager end. The high half
+  can also hold a commit length for a caller entering with no capture.
+  Word 2 then holds the destination and capacity, each encoded as a
+  23-bit cell offset below a one-based parameter number or zero.
+- Kind 130 holds the known output length in word 1. A direct call or
+  a single-handler `run` can append that length to an active capture.
+  A possible capture begin prevents this summary.
+- Kind 131 records only the helper's own commit. It uses the same
+  high half and bounds as kind 129, leaving the low half zero.
 
 Root words 9–11 collect pairs and word 12 masks the formals. Words 13–15
-stage a fixed-width store. A terminating primitive can set word 13 to
-255 to suppress later stores. The first eligible copy has separate
+stage the first fixed-width store. A terminating primitive can set the
+next free store kind to 255 to suppress later stores. A second store
+and the first eligible copy have separate
 storage in the root operand row. When the body ends, parameter pairs
-take priority over a fixed-width store, which takes priority over a copy.
-A capture commit or returned slice can use only an otherwise empty row.
+take priority over fixed-width stores, which take priority over a copy.
+Capture, output and returned slice summaries require an otherwise empty row.
 The compiler publishes only words 9–11 of a successful body.
 
 ## Caller scratch
@@ -173,6 +188,7 @@ For paired writes, frame word 5 marks arguments with a single root
 or no root and an exact span. Their operand words use the low 57 bits
 for the span and the high seven for a one-based root or zero. Other
 origin masks retain all 64 bits. Frame word 8 holds the decoded write.
+For two fixed stores, words 8 and 5 keep their writer origins separately.
 Store helpers and tracked builtins save operands. A constructor, update or
 branch can use all 16 cells for eight field pairs in declaration order.
 A branch returning a scalar or tagged fact uses word zero. Its selector
@@ -189,32 +205,48 @@ input and operands one and two receive the services in order. Only the
 first handler can supply a store summary. Word 67 still holds the extra
 stack space for recovery.
 
-The root continuation never evaluates arguments. Its first three operand
-cells, 1942000–1942002, hold the pending copy. Nested calls write these
-cells by absolute address. The header and body completion code use
-`argument_origins()` with the root frame active. Each strict header clears
-cell 1942000 and root frame word 13, leaving both candidates inactive
-even if payload words remain from a previous attempt.
+The root continuation never evaluates arguments. Nested calls can use all
+16 of its operand cells by absolute address.
+
+| Cells, inclusive | Contents |
+| --- | --- |
+| 1942000–1942002 | Pending copy kind and count, destination, source |
+| 1942003–1942005 | Second fixed store kind, destination, slice view |
+| 1942006–1942007 | Candidate loop length and current expression |
+| 1942008–1942009 | Initialized byte interval and its value expression |
+| 1942010–1942012 | Three recent byte stores, newest first |
+| 1942013–1942014 | First owned commit length and packed bounds |
+| 1942015 | Incoming capture prefix or first committed length |
+
+Each strict header clears both store kinds, the copy kind, all seven byte
+fact cells and the owned commit length. Inactive payloads may remain.
+Even ordinary headers clear 1942006 because ordering can leave a stale
+loop length. A complete, unconditional fill can establish a byte interval
+if every value fits. A single overwrite inside the interval invalidates
+it. A recent store packs the address plus one above its eight-bit value.
 
 The root call-loan row at 1927200–1927202 tracks a local stdout capture.
 Its first cell holds zero for idle, one for an uncertain or overflowing
 capture, two after an unconditional exit, or the exact output length
 plus three. The next two cells hold the destination and capacity in
-cells. Each strict header resets the
-first cell, including after reordering or a rejected body. An eager
+cells. Each strict header resets the first cell, including after
+reordering or a rejected body. An eager
 `capture_end` checks the committed length against the loans live then.
+An `if` frame uses call-loan words 1 and 2 to save the entry and then-arm
+lengths. A counted loop uses words 0 and 1 for its lower bound and entry
+length. The upper bound is in frame word 9.
 
 The last root operand, 1942015, counts output assuming the caller already
 has a capture open. A strict header starts at three for functions with
-both native and stdout effects and zero otherwise. An eager end freezes
+the stdout effect and zero otherwise. An eager end freezes
 the length plus 2^32. A relay adds its prefix to the callee's count and
 checks the combined length against the caller's capacity.
 
 In a function descriptor, bits 0–7 of word 5 hold the argument count
-and bits 8–13 hold the extra stack words. Bit 14 marks a possible
-capture begin in strict mode. Bit 15 marks a callback dependency.
-Both flags propagate through callers. Direct calls and deferred
-recovery exclude both bits when computing stack space.
+and bits 8–12 hold the extra stack words. Strict mode uses bit 13 for a
+possible workspace write and bit 14 for a possible capture begin. Bit 15
+marks a callback dependency. All three flags propagate through callers.
+Direct calls and deferred recovery mask the extra word count with 31.
 
 These uses occupy distinct parser continuations. Nested expressions
 advance to a new row. An immutable binding copies temporary field pairs
@@ -225,7 +257,7 @@ can overwrite the rows. The next body starts at the root again.
 The [ocheck reset](../../tools/ocheck/checker.oil) stops just before
 549536, 1718788, 1718794 and 1719744. The stream and ordinary editor sessions
 use this selective reset. Even a [reused body](../../tools/ocheck/reuse.oil)
-runs the header. Fresh bodies clear each slice or bytes slot on binding.
+runs the header. Fresh bodies clear each slice slot on binding.
 With zero live loans the loan stack is unused. Cell 20006 (`OLD_FIRST`)
 keeps the first function token after a generic record prefix. Reuse checks
 the rebuilt prefix against the saved boundary and source bytes before
@@ -253,9 +285,13 @@ The Darwin driver runs on Linux and emits ARM64 code without executing it.
 The Linux probe fills the tables and neighboring cells with a marker.
 It reads the capture row and both guards after an exact fill, a nested
 begin, overflow, commit and header reset. A Linux executable keeps an
-operand live across a call with both dependency flags and a two-word
+operand live across a call with all three dependency flags and a two-word
 result argument. The test checks the sum and the last committed cell
-in ordinary and strict builds.
+in ordinary and strict builds. Other probes combine a copy, two stores,
+a periodic fill ending at the last workspace byte, three recent stores
+and a capture commit. They also check the last two parameters as symbolic
+capture bounds, both counts in kind 129 and the highest slice base in a
+double store.
 
 It checks all 64 loans, byte lengths, scalar slots and field pairs in
 ordinary and strict mode. It distinguishes zero, the last byte, the end

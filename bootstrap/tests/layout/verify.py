@@ -27,6 +27,16 @@ def copy_row(dest, source, count):
     return (count << 8) | 5, dest, source
 
 
+def byte_entry(at, value):
+    return ((at + 1) << 8) | value
+
+
+def root_words(copy=(0, 42, 42), *, second=(0, 42, 42), fill=(0, 0), recent=(), owned=(0, 42), incoming=0):
+    # Inactive store and capture payloads can outlive their tags. The
+    # loop count and expression are zero after a complete traversal.
+    return [*copy, *second, 0, 0, *fill, *recent, *([0] * (3 - len(recent))), *owned, incoming]
+
+
 def wrapper(view):
     params = ",".join(f"p{i}:slice" for i in range(16))
     return f"fn wrap({params})->Event{{Event.H({view})}}"
@@ -188,7 +198,7 @@ class LayoutTests(unittest.TestCase):
                 ("pair_write", "let view = getn(args, j)", "let view = getn(args, i)"),
                 ("conflicting_parameters", "pair_origin(getn(args, j), packed, j)", "getn(args, j)"),
                 ("helper_write", "(cell(row) & 512) != 0", "(cell(row) & 256) != 0"),
-                ("helper_write", "remember_pair(cell(1718786), f(8), dest)", "remember_pair(cell(1718786), f(5), dest)"),
+                ("fixed_write", "remember_pair(cell(1718786), roots, dest)", "remember_pair(cell(1718786), f(5), dest)"),
             ]:
                 mutate(oil, old, new, f"{fn}: expected", fn=fn)
             mutate(oil, "let earlier = (if (a & bit) != 0 { b } else { a }) & sub(bit, 1)",
@@ -206,7 +216,7 @@ class LayoutTests(unittest.TestCase):
             mutate(oil, "range(3) { save(add(9, i)", "range(4) { save(add(9, i)", "finish_body: expected")
             mutate(oil, "getn(argument_origins(), i)", "getn(argument_origins(), add(i, 1))", "finish_body: expected")
             mutate(oil, "(cell(pairs) & 255)", "(cell(pairs) & 1)", "conflicting_parameters: expected")
-            for fn in ("straight_store", "straight_capture"):
+            for fn in ("straight_store", "capture_path"):
                 mutate(oil, "cell(1721039) == 0", "cell(1721038) == 0", f"{fn}: expected", fn=fn)
                 mutate(oil, "add(1721048, mul(i, 16))", "add(1721048, mul(i, 17))", f"{fn}: expected", fn=fn)
             mutate(oil, "state == 50 || state == 51", "state == 50", "straight_store: expected")
@@ -219,7 +229,32 @@ class LayoutTests(unittest.TestCase):
                 ("let d = getn(base, 3)", "let d = getn(base, 5)"),
             ]:
                 mutate(oil, old, new, "effects_step: expected")
-            mutate(oil, "set(1721031, view)", "set(1721032, view)", "remember_store: expected")
+            for fn, old, new in [
+                ("header", "put(argument_origins(), 3, 0)", "put(argument_origins(), 2, 0)"),
+                ("store_slot", "cell(1721029) == 255", "cell(1721030) == 255"),
+                ("store_slot", "1942003", "1942004"),
+                ("remember_store", "let row = store_slot()", "let row = 1721029"),
+                ("remember_store", "put(row, 1, dest)", "put(row, 2, dest)"),
+                ("remember_store", "put(row, 2, view)", "put(row, 3, view)"),
+                ("double_store", "tag <= 68", "tag <= 69"),
+                ("store_header", "4294967295, 8192", "4294967295, 4096"),
+                ("store_header", "549755813888", "1099511627776"),
+                ("store_view", "67108863", "33554431"),
+                ("store_view", "549755813888", "1099511627776"),
+                ("store_lane", "33554432", "16777216"),
+                ("lane_address", "33554431", "16777215"),
+                ("finish_body", "let next = add(argument_origins(), 3)", "let next = add(argument_origins(), 4)"),
+                ("finish_body", "store_header(f(13) | 64", "store_header(f(13) | 128"),
+                ("finish_body", "store_lane(getn(next, 1))", "store_lane(getn(next, 2))"),
+                ("finish_body", "store_header(cell(next), getn(next, 2))", "store_header(cell(next), getn(next, 3))"),
+                ("fixed_write", "(header / 256) & 31", "(header / 256) & 63"),
+                ("fixed_write", "getn(args, sub(operand, 1))", "getn(args, operand)"),
+                ("fixed_write", "getn(args, sub(saved / 4294967296, 1))", "getn(args, saved / 4294967296)"),
+                ("argument", "store_view(cell(row)) == ref", "store_view(getn(row, 2)) == ref"),
+                ("argument", "save(5, cell(1718785))", "save(8, cell(1718785))"),
+                ("argument", "cell(store_slot()) == 0", "cell(1721029) == 0"),
+            ]:
+                mutate(oil, old, new, f"{fn}: expected", fn=fn)
             mutate(oil, "kind | mul(value / 4294967296, 256)", "kind | mul(value / 4294967296, 128)",
                    "remember_store: expected")
             mutate(oil, 'is_at(name, "packed_copy") { 5 }', 'is_at(name, "packed_copy") { 4 }', "store_kind: expected")
@@ -235,7 +270,7 @@ class LayoutTests(unittest.TestCase):
                 ("put(row, 1, dest)", "put(row, 2, dest)"),
                 ("put(row, 2, source)", "put(row, 3, source)"),
             ]:
-                mutate(oil, old, new, "remember_copy: expected")
+                mutate(oil, old, new, "remember_copy: expected", fn="remember_copy")
             mutate(oil, "variable(cell(1721021) & 255)", "variable(cell(1721021))", "store_operand: expected")
             for fn, old, new in [
                 ("bind", "put(q, 6, 0)", "put(q, 7, 0)"),
@@ -259,21 +294,23 @@ class LayoutTests(unittest.TestCase):
                 mutate(oil, "count != 0 && span_fits(start, count", "span_fits(start, count", f"{fn}: expected", fn=fn)
             mutate(oil, "&& helper_write(d)", "&& helper_write(f(14))", "invoke_known: expected")
             for old, new in [
-                ("set(1721029, 255)", "set(1721030, 255)"),
+                ("set(slot, 255)", "set(1721030, 255)"),
                 ("d < cell(1718788)", "d <= cell(1718788)"),
                 ("(cell(row) & 255) == 0", "(cell(row) & 255) != 0"),
                 ("remember_copy(cell(args), getn(args, 1), getn(args, 2))",
                  "remember_copy(cell(args), getn(args, 2), getn(args, 3))"),
-                ("let operand = cell(row) / 256", "let operand = cell(row) / 128"),
-                ("else { getn(args, sub(operand, 1)) }", "else { getn(args, operand) }"),
-                ("store_address(args, getn(row, 1))", "store_address(args, getn(row, 2))"),
-                ("let saved = getn(row, 2)", "let saved = getn(row, 3)"),
-                ("store_address(args, saved)", "store_address(args, operand)"),
-                ("store_address(args, operand)", "store_address(args, saved)"),
+                ("let address = getn(row, 1)", "let address = getn(row, 2)"),
+                ("let tail = getn(row, 2)", "let tail = getn(row, 3)"),
+                ("store_address(args, tail)", "store_address(args, address)"),
+                ("store_address(args, header / 256)", "store_address(args, header / 128)"),
+                ("lane_address(address & 4294967295)", "lane_address(address / 4294967296)"),
+                ("lane_address(address / 4294967296)", "lane_address(address & 4294967295)"),
+                ("store_view(header), f(8)", "store_view(header), f(5)"),
+                ("store_view(tail), f(5)", "store_view(tail), f(8)"),
+                ("first == 0 &&", "first != 1 &&"),
                 ("remember_copy(dest, source, count)", "remember_copy(source, dest, count)"),
                 ("span_fits(source, count, 33554432)", "span_fits(dest, count, 33554432)"),
                 ("store_overlap(d, args, dest, count)", "store_overlap(d, args, dest, 1)"),
-                ("getn(args, sub(saved / 4294967296, 1))", "getn(args, saved / 4294967296)"),
             ]:
                 mutate(oil, old, new, "helper_write: expected", fn="helper_write")
             mutate(oil, "range(3) { put(pairs,", "range(4) { put(pairs,", "finish_body: expected")
@@ -309,7 +346,8 @@ class LayoutTests(unittest.TestCase):
             mutate(oil, "set(argument_origins(), cell(1718794))", "put(argument_origins(), 16, cell(1718794))",
                    "save_bounds: expected")
             mutate(oil, "!= cell(argument_origins())", "!= cell(arm_path())", "merge_bounds: expected")
-            mutate(oil, "t == 1 || t == 2 || t == 16", "t == 2 || t == 16", "loan_product: expected")
+            mutate(oil, "t == 1 || t == 2 || t == 3 || t == 16", "t == 2 || t == 3 || t == 16",
+                   "loan_product: expected", fn="loan_product")
             mutate(oil, "let fact = put_cell(1718794, 0)", "let fact = put_cell(1718795, 0)",
                    "integer_literal: expected")
             mutate(oil, "cell(17) <= 33554432 { add(cell(17), 1)", "cell(17) < 33554432 { add(cell(17), 1)",
@@ -329,10 +367,49 @@ class LayoutTests(unittest.TestCase):
             mutate(oil, "n, span_operand(t)", "add(n, 1), span_operand(t)", "argument: expected")
             mutate(oil, "narrow_span(a, b, getn(args, 2))", "narrow_span(a, b, getn(args, 16))", "slice_span: expected")
             mutate(oil, "let c = getn(args, 2)", "let c = getn(args, 16)", "overlapping_write: expected")
-            mutate(oil, "cell(1718796)", "cell(1718797)", "byte_extent: expected")
-            mutate(oil, "set(1718796, sub(", "set(1718797, sub(", "byte_extent: expected")
-            mutate(oil, "slot, byte_extent(start)", "index, byte_extent(start)", "statements: expected")
-            mutate(oil, "wrap_sub(byte_extent(", "wrap_add(byte_extent(", "span_operand: expected")
+            for fn, old, new in [
+                ("loan_product", "t == 3 || t == 16", "t == 16"),
+                ("simple", "add(cell(1718796), 1)", "cell(1718796)"),
+                ("simple", "cell(1718796)", "cell(1718797)"),
+                ("span_operand", "wrap_sub(cell(1718794), 1)", "wrap_add(cell(1718794), 1)"),
+                ("header", "set(1942006, 0)", "set(1942007, 0)"),
+                ("header", "forget_bytes()", "set(1942006, 0)"),
+                ("forget_bytes", "range(7)", "range(8)"),
+                ("forget_bytes", "put(1942006, i", "put(1942005, i"),
+                ("loops", "cell(8) == 1721048", "cell(8) == 1721064"),
+                ("loops", "set(1942006, cell(18))", "set(1942007, cell(18))"),
+                ("loops", "(f(10) | f(11)) != 0", "f(10) != 0"),
+                ("read_name", "variable(cell(1721051))", "variable(cell(1721052))"),
+                ("infix", "save(9, fill_term())", "save(8, fill_term())"),
+                ("apply_operator", "set(1942007, term)", "set(1942008, term)"),
+                ("fill_term", "cell(1942007) != 0", "cell(1942006) != 0"),
+                ("fill_binary", "right <= 257", "right <= 258"),
+                ("fill_add", "281474976710656, n) <= 255", "281474976710656, n) <= 256"),
+                ("fill_fits", "filled_byte(term, sub(n, 1))", "filled_byte(term, 0)"),
+                ("fill_fits", "sub(scale, 1)) <= 256", "sub(scale, 1)) <= 257"),
+                ("filled_byte", "term / 4294967296) & 65535", "term / 4294967296) & 255"),
+                ("argument", "put(argument_origins(), 2, fill_term())", "put(argument_origins(), 1, fill_term())"),
+                ("remember_byte", "getn(argument_origins(), 2)", "getn(argument_origins(), 1)"),
+                ("remember_byte", "cell(8) == 1721080", "cell(8) == 1721096"),
+                ("remember_byte", "cell(1721064) == 11", "cell(1721065) == 11"),
+                ("remember_byte", "fill_fits(term, n)", "term != 0"),
+                ("remember_byte", "set(1942008, mul", "set(1942007, mul"),
+                ("remember_byte", "set(1942009, term)", "set(1942010, term)"),
+                ("remember_byte", "set(1942012, cell(1942011))", "set(1942013, cell(1942011))"),
+                ("remember_byte", "set(1942010, mul", "set(1942009, mul"),
+                ("known_byte", "cell(1942009)", "cell(1942008)"),
+                ("known_byte", "range(3)", "range(4)"),
+                ("known_byte", "getn(1942010, j)", "getn(1942011, j)"),
+                ("workspace_writer", "(getn(d, 5) & 8192)", "(getn(d, 5) & 16384)"),
+                ("workspace_value", "cell(125) | 8192", "cell(125) | 16384"),
+                ("workspace_value", "fill_add(getn(argument_origins(), 2)", "fill_add(getn(argument_origins(), 3)"),
+                ("effects_step", "cell(125) | 8192", "cell(125) | 16384"),
+                ("emit_known", "set(1942007, value)", "set(1942006, value)"),
+            ]:
+                mutate(oil, old, new, f"{fn}: expected", fn=fn)
+            for fn in ("unbounded_type", "merge_bounds", "integer_literal"):
+                mutate(oil, "set(1942007, 0)", "set(1942008, 0)", f"{fn}: expected", fn=fn)
+            mutate(oil, "set(1718796, sub(", "set(1718797, sub(", "simple: expected")
             mutate(oil, "549536", "549535", "field loan pairs.*overlaps field bounds")
             mutate(oil, "549536", "549874", "tokens.*overlaps field loan pairs")
             mutate(oil, "549536, mul(slot, 2)", "549536, mul(slot, 1)", "bind_fields: expected")
@@ -389,30 +466,59 @@ class LayoutTests(unittest.TestCase):
             mutate(oil, "loan_tag(fact) / 4", "loan_tag(fact) / 2", "payload_loan: expected")
             mutate(oil, "put(loans, 2, 0)", "put(loans, 3, 0)", "begin_call: expected")
             mutate(oil, "set(1927200, 0)", "set(1927201, 0)", "header: expected")
-            mutate(oil, "cell(1927200) >= 3", "cell(1927201) >= 3", "argument: expected")
-            mutate(oil, "s == 6 || s == 52", "s == 6 || s == 51", "straight_capture: expected")
-            mutate(oil, "save(8, byte_extent(", "save(5, byte_extent(", "argument: expected")
             for fn, old, new in [
+                ("apply_operator", "cell(1927200) >= 3", "cell(1927201) >= 3"),
+                ("argument", "save(8, cell(1718794))", "save(5, cell(1718794))"),
+                ("argument", "cell(1718794) <= 33554433", "cell(1718794) <= 33554434"),
+                ("straight_capture", "capture_path() == 1", "capture_path() != 0"),
+                ("capture_path", "s == 51 || s == 52", "s == 51"),
+                ("capture_path", "getn(p, 9) != getn(p, 4)", "getn(p, 9) == getn(p, 4)"),
+                ("conditional", "put(call_loans(), 1, cell(1927200))", "put(call_loans(), 2, cell(1927200))"),
+                ("conditional", "put(call_loans(), 2, cell(1927200))", "put(call_loans(), 3, cell(1927200))"),
+                ("conditional", "join_capture(getn(call_loans(), 2)", "join_capture(getn(call_loans(), 1)"),
+                ("join_capture", "let choice = cell(call_loans())", "let choice = getn(call_loans(), 1)"),
+                ("loop_start", "put(call_loans(), 1,", "put(call_loans(), 3,"),
+                ("repeat_capture", "getn(call_loans(), 1)", "getn(call_loans(), 2)"),
+                ("repeat_capture", "add(cell(1927202), 3)", "add(cell(1927201), 3)"),
+                ("header", "set(1942013, 0)", "set(1942014, 0)"),
                 ("header", "set(1942015,", "set(1942016,"),
                 ("incoming_capture", "cell(1942015) <= 4194307", "cell(1942015) <= 4194308"),
                 ("effects_step", "unknown_capture(true)", "unknown_capture(false)"),
                 ("unknown_capture", "cell(1927200) != 2", "cell(1927200) != 1"),
                 ("unknown_capture", "set(1942015, 0)", "set(1942014, 0)"),
                 ("capture_output", "inc(p)", "inc(1927200)"),
-                ("capture_overlap", "capture_output(1942015,", "capture_output(1942016,"),
-                ("capture_overlap", "capture_output(1927200,", "capture_output(1927203,"),
-                ("capture_overlap", "cell(loan_pairs(d)) == 129", "cell(loan_pairs(d)) == 128"),
-                ("capture_overlap", "getn(loan_pairs(d), 1)", "getn(loan_pairs(d), 2)"),
+                ("known_output", "cell(loan_pairs(d)) == 130", "cell(loan_pairs(d)) == 129"),
+                ("capture_count", "sub(position_fact(), 1)", "position_fact()"),
+                ("capture_output", "getn(loan_pairs(d), 1)", "getn(loan_pairs(d), 2)"),
+                ("append_output", "capture_output(1942015,", "capture_output(1942016,"),
+                ("append_output", "capture_output(1927200,", "capture_output(1927203,"),
+                ("append_output", "add(cell(1927202), 3)", "add(cell(1927202), 2)"),
+                ("pack_capture_bound", "8388608", "4194304"),
+                ("capture_bound", "8388607", "4194303"),
+                ("owned_capture", "set(1942013, n)", "set(1942012, n)"),
+                ("owned_capture", "set(1942014,", "set(1942015,"),
+                ("owned_capture", "mul(pack_capture_bound(cap), 4294967296)", "pack_capture_bound(cap)"),
+                ("owned_capture", "overlaps_cells(dest, n)", "overlaps_cells(cap, n)"),
+                ("owned_capture", "mul(dest, 8)", "dest"),
+                ("capture_overlap", "skipped_position()", "false"),
+                ("capture_overlap", "tag == 129 || tag == 131", "tag == 129"),
+                ("capture_overlap", "getn(row, 1) / 4294967296", "getn(row, 1)"),
+                ("capture_overlap", "getn(row, 1) & 4294967295", "getn(row, 1)"),
+                ("capture_overlap", "let bounds = getn(row, 2)", "let bounds = getn(row, 3)"),
+                ("capture_overlap", "bounds / 4294967296", "bounds & 4294967295"),
                 ("commit_capture", "sub(cell(1942015), 3)", "sub(cell(1942014), 3)"),
                 ("commit_capture", "n <= 4194304", "n <= 4194305"),
                 ("commit_capture", "set(1942015,", "set(1942016,"),
                 ("commit_capture", "let state = cell(1927200)", "let state = cell(1927199)"),
                 ("commit_capture", "(getn(d, 5) & 16384)", "(getn(d, 5) & 32768)"),
                 ("commit_capture", "set(1927200, if eager", "set(1927201, if eager"),
-                ("commit_capture", "overlaps_cells(cell(1927201), n)", "overlaps_cells(cell(1927202), n)"),
+                ("commit_capture", "cell(1927201), cell(1927202)", "cell(1927202), cell(1927201)"),
                 ("commit_capture", "sub(state, 3)", "sub(state, 2)"),
-                ("commit_capture", "mul(cell(1927201), 8)", "cell(1927201)"),
-                ("helper_write", "cell(row) == 129", "cell(row) == 128"),
+                ("helper_write", "(cell(row) & 255) >= 128", "(cell(row) & 255) > 128"),
+                ("finish_body", "save(9, 131)", "save(9, 129)"),
+                ("finish_body", "save(9, 130)", "save(9, 131)"),
+                ("finish_body", "f(10) | mul(cell(1942013),", "mul(cell(1942013),"),
+                ("finish_body", "save(11, cell(1942014))", "save(11, cell(1942015))"),
                 ("finish_body", "save(9, 129)", "save(9, 128)"),
                 ("finish_body", "sub(cell(1942015), 4294967296)", "cell(1942015)"),
             ]:
@@ -421,16 +527,16 @@ class LayoutTests(unittest.TestCase):
                 ("let state = cell(1927200)", "let state = cell(1927199)"),
                 ("(getn(d, 5) & 16384)", "(getn(d, 5) & 32768)"),
                 ("set(1927200, 3)", "set(1927200, 2)"),
-                ("set(1927201, f(8))", "set(1927200, f(8))"),
-                ("set(1927202, cell(17))", "set(1927203, cell(17))"),
-                ("add(cell(1927202), 3)", "add(cell(1927202), 2)"),
+                ("set(1927201, dest)", "set(1927200, dest)"),
+                ("set(1927202, cap)", "set(1927203, cap)"),
+                ("let cap = getn(argument_origins(), 1)", "let cap = getn(argument_origins(), 2)"),
             ]:
                 mutate(oil, old, new, "capture_overlap: expected", fn="capture_overlap")
-            mutate(oil, "getn(d, 5) & 49152", "getn(d, 5) & 32768", "note_dependency: expected")
+            mutate(oil, "getn(d, 5) & 57344", "getn(d, 5) & 49152", "note_dependency: expected")
             mutate(oil, "cell(125) | 16384", "16384", "note_dependency: expected")
             mutate(oil, "slots | cell(125)", "slots", "finish_body: expected")
-            mutate(oil, "(slots / 256) & 63", "(slots / 256) & 127", "emit_known: expected")
-            mutate(oil, "(getn(d, 5) / 256) & 63", "(getn(d, 5) / 256) & 127", "plan: expected")
+            mutate(oil, "(slots / 256) & 31", "(slots / 256) & 63", "emit_known: expected")
+            mutate(oil, "(getn(d, 5) / 256) & 31", "(getn(d, 5) / 256) & 63", "plan: expected")
             mutate(oil, "if n < cell(wrap_add(record_type, 1))", "if n <= cell(wrap_add(record_type, 1))",
                    "argument_expr: expected")
             mutate(oil, "f(10) & 7", "f(10) & 15", "constructor_argument: expected")
@@ -563,25 +669,26 @@ class LayoutTests(unittest.TestCase):
 @unittest.skipUnless(platform.system() == "Linux" and platform.machine() in ("x86_64", "aarch64"),
                      "runtime probes require a Linux seed host")
 class EmitterTests(unittest.TestCase):
-    def guarded_source(self, d, run, test, source, strict, root, incoming):
+    def guarded_source(self, d, run, test, source, strict, root):
         mode = ("strict-" if strict else "ordinary-") + test
         proc = run(d / "linux", mode, source=source.encode())
-        # The header clears only the tag. Inactive operands can retain
-        # previous values. The last word holds the incoming capture.
+        # Even an ordinary header must disable a stale loop candidate.
         *cells, data = proc.stdout.split(b"\n", 18)
-        expected = [*root, *([42] * 12), incoming] if strict else [42] * 16
+        expected = root if strict else [42] * 6 + [0] + [42] * 9
         self.assertEqual(list(map(int, cells)), [42, *expected, 42], (mode, source[-120:]))
         return data
 
     def check_capture(self, d, run):
+        writer = 1 << 13
         capture = 1 << 14
         callback = 1 << 15
 
-        def probe(source, state, arities, incoming):
+        def probe(source, state, arities, incoming, *, owned=(0, 42), **operands):
             for strict in (False, True):
-                data = self.guarded_source(d, run, "capture", source, strict, (0, 42, 42), incoming)
+                root = root_words(owned=owned, incoming=incoming, **operands)
+                data = self.guarded_source(d, run, "capture", source, strict, root)
                 row = state if strict else (42, 42, 42)
-                flags = arities if strict else [n & ~capture for n in arities]
+                flags = arities if strict else [n & ~(capture | writer) for n in arities]
                 self.assertEqual(list(map(int, data.split())), [42, *row, 42, *flags], (strict, source))
 
         main = "fn main()->unit needs{native,stdout}{"
@@ -590,27 +697,48 @@ class EmitterTests(unittest.TestCase):
         output = 'let msg="a\\n";print(msg);'
         active = main + begin + output
         committed = (1 << 32) + 3
+        owned = (3, (3 << 32) | 4194301)
         probe(main + "}", (0, 42, 42), [0], 3)
         probe(main + begin + "}", (3, 4194301, 3), [capture], 3)
         probe(active + "}", (6, 4194301, 3), [capture], 6)
         probe(active + "let _discard_n=capture_begin(0,1);}", (6, 4194301, 3), [capture], 6)
         probe(active + "write(0)}", (1, 4194301, 3), [capture], 7)
-        probe(active + end + "}", (0, 4194301, 3), [capture], committed)
-        probe(active + "process_exit(0);" + end + "}", (2, 4194301, 3), [capture], 6)
-        probe(active + "match (capture_end()){ok(n){}err(e){}}}", (0, 4194301, 3), [capture], committed)
-        # A new header clears the state and both dependency flags. A
+        probe(active + end + "}", (0, 4194301, 3), [writer | capture], committed, owned=owned)
+        probe(active + "process_exit(0);" + end + "}", (2, 4194301, 3), [writer | capture], 6)
+        probe(active + "match (capture_end()){ok(n){}err(e){}}}", (0, 4194301, 3),
+              [writer | capture], committed, owned=owned)
+        # A new header clears the state and all dependency flags. A
         # forward call also restarts with an idle row despite stale payload.
         idle = "fn idle()->unit{}"
         probe(active + "}" + idle, (0, 4194301, 3), [capture, 0], 0)
         probe(active + "idle()}" + idle, (6, 4194301, 3), [0, capture], 6)
+        probe(active + end + "}" + idle, (0, 4194301, 3), [writer | capture, 0], 0, owned=(0, owned[1]))
 
-        # One extra stack word, plus both flags in the same descriptor.
+        # A single traversal reaches the last byte. With a second visit
+        # the last store would overflow and must invalidate the entire fill.
+        for count, fill in [(1, ((WORKSPACE - 1) << 32 | 1, (1 << 32) | 255)), (2, (0, 0))]:
+            start = WORKSPACE - count
+            init = f"for i in range({count}){{let x=packed_set({start}+i,255+i);}};"
+            probe(main + init + "}", (0, 42, 42), [writer], 3, fill=fill)
+
+        # Populate all parts of the row together. A commit clears byte
+        # facts, so initialize the periodic range and recent stores last.
+        stores = "let c=packed_copy(10,20,3);let a=packed_set(5,1);let b=put_cell(6,2);"
+        init = f"for i in range(4){{let x=packed_set({WORKSPACE - 4}+i,252+i%4);}};"
+        recent = "".join(f"let k{i}=packed_set({i},{i});" for i in range(4))
+        probe(main + stores + begin + output + end + init + recent + "}", (0, 4194301, 3),
+              [writer | capture], committed, copy=copy_row(10, 20, 3), second=(3, 6, 0),
+              fill=(((WORKSPACE - 4) << 32) | 4, (252 << 48) | (5 << 32)),
+              recent=[byte_entry(i, i) for i in (3, 2, 1)], owned=owned)
+
+        # One extra stack word, plus all three flags in the same descriptor.
         # Keep a live operand across the call so a wrong discard is visible.
         program = ("fn id(n:u64)->u64{n}"
                    "fn both(f:fn(u64)->u64,x:result)->u64 needs{native,stdout}{" +
                    begin + output + end + "match x{ok(n){f(n)}err(e){e}}}" +
                    main + "print(wrap_add(100,both(id,ok(42))));print(cell(4194303))}")
-        probe(program, (1, 4194301, 3), [1, callback | capture | 258, callback | capture], committed)
+        flags = callback | capture | writer
+        probe(program, (1, 4194301, 3), [1, flags | 258, flags], committed, owned=owned)
         path = d / "capture.oil"
         path.write_text(program)
         for mode, flags in [("ordinary", ()), ("strict", ("--strict-borrows",))]:
@@ -641,10 +769,10 @@ class EmitterTests(unittest.TestCase):
         empty = (0, 0, 0)
         builtins = len(c.builtins)
 
-        def probe(program, strict, *, root=(0, 42, 42), incoming=0, source=None):
+        def probe(program, strict, *, root=(0, 42, 42), source=None, **operands):
             if source is None:
                 source = "".join(body for body, _ in program)
-            output = self.guarded_source(d, run, "rows", source, strict, root, incoming)
+            output = self.guarded_source(d, run, "rows", source, strict, root_words(root, **operands))
             count, order, first, guard, data = output.split(b"\n", 4)
             rows = [untouched] * c.functions
             start = 0
@@ -672,6 +800,32 @@ class EmitterTests(unittest.TestCase):
         close = 'fn close()->unit needs{native,stdout}{write("ab");let _discard_e=capture_end();write(1)}'
         relay = 'fn main()->unit needs{native,stdout}{write("x");close()}'
         probe([(close, (129, 2, 0)), (relay, (129, 3, 0))], True, incoming=(1 << 32) + 3)
+        # The low count includes the caller's prefix. The high count
+        # only includes output after the helper's own begin. Unknown
+        # earlier output leaves only the high count and selects tag 131.
+        emit = 'fn emit()->unit needs{stdout}{write("ab")}'
+        end = "let _discard_e=capture_end();"
+        params = ",".join(f"p{i}:u64" for i in range(16))
+        symbolic = (15 << 23) | (16 << 55)
+        concrete = ((WORKSPACE // CELL) - 2) | (2 << 32)
+        call = "fn main()->unit needs{native,stdout}{commit(" + "0," * 14 + "4194302,2)}"
+        for before, tag, low, incoming in [('write("x")', 129, 3, (1 << 32) + 3), ("write(cell(0))", 131, 0, 0)]:
+            commit = (f"fn commit({params})->unit needs{{native,stdout}}{{{before};"
+                      f"let _discard_b=capture_begin(p14,p15);emit();{end}}}")
+            lengths = (2 << 32) | low
+            probe([(emit, (130, 2, 0)), (commit, (tag, lengths, symbolic)), (call, (tag, lengths, concrete))],
+                  True, incoming=incoming, owned=(2, concrete))
+
+        # Pack the last formal as a byte value in both headers. After
+        # substitution the highest possible slice base sets bit 63.
+        params = ",".join(f"p{i}:u64" for i in range(14))
+        two = (f"fn two({params},s:slice,x:u64)->unit needs{{native}}{{"
+               "let _discard_a=slice_put(s,p13,x);let b=packed_set(wrap_add(p12,2),x);}")
+        pair = (68 | (16 << 8) | (15 << 39), (14 << 25) | (((13 << 25) | 2) << 32), 1 | (16 << 8))
+        probe([("fn main()->unit{}", empty), (two, pair)], True, second=(1 | (16 << 8), (13 << 32) | 2, 0))
+        call = "fn main()->unit needs{native}{two(" + "0," * 12 + "5,0,packed_slice(33554431,1),255)}"
+        resolved = (68 | (1 << 13) | ((WORKSPACE - 1) << 39), 7 << 32, 1)
+        probe([(two, pair), (call, resolved)], True, second=(1, 7, 0))
         # Slot 63 forwards the sixteenth parameter, not its own index.
         pad = "".join(f"let n{i}=0;" for i in range(47))
         args = ",".join(f"p{i}:u64" for i in range(16))
@@ -699,7 +853,7 @@ class EmitterTests(unittest.TestCase):
         marked = (f"fn marked({params})->unit needs{{native}}{{{calls}borrow v=p14;"
                   f"let _discard_x=slice_put(p15,{WORKSPACE - 1},1);let _discard_y=slice_put(p13,0,1);}}")
         probe([("fn main()->unit{}", empty), (compare, empty),
-               (marked, paired_row(ALL_PAIRS, 1 << 14, 1 << 15, WORKSPACE - 1))], True)
+               (marked, paired_row(ALL_PAIRS, 1 << 14, 1 << 15, WORKSPACE - 1))], True, second=(4, 0, 14 << 32))
         # Reverse the endpoints in a forwarding call. The pair stays
         # fixed but the reader and writer masks must trade places.
         flip = "fn flip(b:slice,a:slice,i:u64)->result needs{native}{edge(a,b,i)}"
@@ -749,14 +903,15 @@ class EmitterTests(unittest.TestCase):
         twice = prefix + invalid + direct + "let y=packed_copy(21,39,4);}"
         probe([(twice, copy)], True, root=copy)
         fixed = "let y=packed_set(17,1);"
-        for body, staged in [(direct + fixed, copy), (fixed + direct, (0, 42, 42))]:
-            probe([(prefix + body + "}", (1, 17, 0))], True, root=staged)
+        recent = [byte_entry(17, 1)]
+        probe([(prefix + direct + fixed + "}", (1, 17, 0))], True, root=copy, recent=recent)
+        probe([(prefix + fixed + direct + "}", (1, 17, 0))], True)
         # Only the third word has a pair. It wins even with both candidates
         # staged, and the root operand row still holds the original copy.
         for store in ("", fixed):
             paired = f"fn paired({params})->unit needs{{native}}{{{direct}{store}compare(p14,p15)}}"
             probe([("fn main()->unit{}", empty), (compare, empty), (paired, (0, 0, 1 << 62))],
-                  True, root=copy)
+                  True, root=copy, recent=recent if store else [])
 
         # The penultimate descriptor uses the last three formal positions.
         # Substitution in main puts nonzero values in all three final cells.
@@ -811,8 +966,8 @@ class EmitterTests(unittest.TestCase):
         # Mirror the guarded dumps in linux.oil. Untouched entries retain
         # the marker, including anonymous slots in a multiword binding.
         def probe(source, strict, local, *, length=42, loans=(), fields=(), last_call=(), caller=(), ordered=False,
-                  root=(0, 42, 42), incoming=3):
-            data = self.guarded_source(d, run, "spans", source, strict, root, incoming)
+                  root=(0, 42, 42), incoming=3, **operands):
+            data = self.guarded_source(d, run, "spans", source, strict, root_words(root, incoming=incoming, **operands))
             # Ordering clears pending initials 160..192. None is an ASCII name.
             tail = 0 if ordered else 42
             expected = [2 if ordered else 0, 0, length, 42, *local, *loans, *([42] * (64 - len(loans))), 42,
@@ -826,14 +981,14 @@ class EmitterTests(unittest.TestCase):
         source = main + full + 'print("a\\n")}'
         rows = [(i << 32) | 1 for i in range(64)]
         probe(source, False, [0] * 64)
-        probe(source, True, rows, length=2, loans=rows, incoming=6)
+        probe(source, True, rows, length=2, loans=rows, incoming=6, ordered=True)
 
         # Initialize every bytes slot before any loan. An empty literal has
         # encoded length one. The adjacent loan stack must remain untouched.
         aliases = 'let b0:bytes="";let b1="a\\n";' + "".join(
             f"let b{i}=((b{i-2}));" for i in range(2, 64))
-        probe(main + aliases + "}", False, [0] * 64)
-        probe(main + aliases + "}", True, [1, 3] * 32, length=2)
+        probe(main + aliases + "}", False, [42] * 64)
+        probe(main + aliases + "}", True, [1, 3] * 32, length=2, ordered=True)
 
         # A selected u64 keeps its position when the integer interval
         # widens. Unknown, zero, one-past-end and MAX must stay distinct.
@@ -846,7 +1001,8 @@ class EmitterTests(unittest.TestCase):
                      "let same=if flag(){last}else{last};"
                      "let fresh=7;" + "".join(f"let a{i}=same;" for i in range(57)) + "}")
         probe(positions, False, [42] * 64)
-        probe(positions, True, [1, WORKSPACE, WORKSPACE + 1, WORKSPACE + 2, 0, WORKSPACE, 0] + [WORKSPACE] * 57)
+        probe(positions, True, [1, WORKSPACE, WORKSPACE + 1, WORKSPACE + 2, 0, WORKSPACE, 0] + [WORKSPACE] * 57,
+              ordered=True)
 
         # Eight records fill all 128 cells. The final origin is bit 63
         # of an origin word, independent of alias bits in a temporary span.
@@ -861,13 +1017,14 @@ class EmitterTests(unittest.TestCase):
             for i in range(start, start + 8):
                 pairs.extend([1 << i, rows[i]])
         probe(row + main + wide + "}", False, [42] * 64)
-        probe(row + main + wide + "}", True, local, fields=pairs)
+        probe(row + main + wide + "}", True, local, fields=pairs, ordered=True)
 
         # Scalar fields also fill the entire table. A position has no
         # origins, even when the probe poisoned both words of its pair.
         numbers = "".join(f"let r{i}=Row(" + ",".join(map(str, range(i, i + 8))) + ");" for i in range(0, 64, 8))
         probe(row + main + numbers + "}", False, [42] * 64)
-        probe(row + main + numbers + "}", True, local, fields=[word for i in range(64) for word in (0, i + 1)])
+        probe(row + main + numbers + "}", True, local, fields=[word for i in range(64) for word in (0, i + 1)],
+              ordered=True)
 
         # Two expired origins stay distinct. Field h shares g, exercising
         # temporary bit 63 and the highest two local bits at the same time.
@@ -879,7 +1036,7 @@ class EmitterTests(unittest.TestCase):
         for mask in masks:
             grouped.extend([mask << 56, rows[1 if mask & 1 else 2]])
         probe(source, False, [42] * 56 + [0, 0] + [42] * 6)
-        probe(source, True, [0] * 56 + [549648, rows[2]] + [42] * 6, fields=[42] * 112 + grouped)
+        probe(source, True, [0] * 56 + [549648, rows[2]] + [42] * 6, fields=[42] * 112 + grouped, ordered=True)
 
         # With 508 groups the constructor runs in frame 511, its final
         # operand in 512. A separate nullary call can itself use frame 512.
@@ -887,13 +1044,15 @@ class EmitterTests(unittest.TestCase):
         labels = ",".join(f"{key}:s{i}" for i, key in reversed(list(enumerate("abcdefgh"))))
         deep = inputs + "let value=" + "(" * 508 + f"Row({labels})" + ")" * 508 + ";"
         idle = "fn idle()->unit{}"
-        source = row + idle + main + deep + "(" * 509 + "idle()" + ")" * 509 + "}"
+        # Omit stdout so a zero-length output summary cannot trigger ordering
+        # and erase the marker just past the last caller row.
+        source = row + idle + "fn main()->unit needs{native}{" + deep + "(" * 509 + "idle()" + ")" * 509 + "}"
         probe(source, False, [0] * 8 + [42] * 56)
         bound = pairs[:16]
         for i in range(8):
             bound[2 * i] |= 1 << (8 + i)
         probe(source, True, rows[:8] + [549552] + [42] * 55, fields=[42] * 16 + bound,
-              last_call=[0] * 3, caller=pairs[:16])
+              last_call=[0] * 3, caller=pairs[:16], incoming=0)
 
         # Also fill the same row with 16 store operands after ordering.
         # The final argument runs in the last frame and must leave its row clear.
@@ -960,7 +1119,7 @@ class EmitterTests(unittest.TestCase):
                  "match e{Event.G(i) if ")
         for test, last_fact in [("i==8", 8), ("7==i", 0), ("false||i<7", 8), ("i>=7&&true", 0)]:
             source = guard + test + " {} Event.G(j){} _{}}}"
-            probe(source, True, [7 * TAG | 8, 42] + [0] * 61 + [last_fact])
+            probe(source, True, [7 * TAG | 8, 42] + [0] * 61 + [last_fact], ordered=True)
 
         # An option nested in ok also carries its tag through a result match.
         # A later err binding reuses the same slot and clears its fact.
@@ -985,7 +1144,8 @@ class EmitterTests(unittest.TestCase):
         for program, ordered in [(conditional, False), (adjacent, True)]:
             probe(program, True, [549536, 42, 42, 42, 549544, 42, 42, 42, right, right] + [42] * 54,
                   fields=[0, 0, 2, left, 6, right, 42, 42, 0, 0, 32, rows[10], 70, right],
-                  loans=[right], ordered=ordered, incoming=1 if ordered else 0)
+                  loans=[right], ordered=ordered, incoming=1 if ordered else 0,
+                  recent=[byte_entry(24, 1)] if ordered else [])
 
         # A sibling can write the retired inner span while the outer
         # loan remains live. Nested calls must preserve the first arm.

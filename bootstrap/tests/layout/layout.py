@@ -310,7 +310,7 @@ class Compiler:
         span = s.number("unbounded_type", "let span = put_cell(#, 0)")
         count = s.number("block", "save(13, cell(#))")
         length = s.number("literal", "set(#, sub(add(pc(), 4194304), address))")
-        local = s.number("bind", "if t == 3 || t == 6 || t == 9 { put(#, index, 0) }")
+        local = s.number("bind", "if t == 6 || t == 9 { put(#, index, 0) }")
         loans = s.number("overlaps_loan", "let span = getn(#, i)")
         m.cells("current loan fact", span)
         m.cells("live loan count", count)
@@ -325,15 +325,12 @@ class Compiler:
                  f"if cell(1718784) != 0 && loan_product(t) {{ put({local}, index, 0) }}",
                  "put_cell(7, wrap_add(index, 1))")
         s.expect("bind_value", "bind(name, t, slot)")
-        s.expect("loan_product", "t == 1 || t == 2 || t == 16 || is_option(t) || is_result(t) || is_record(t)")
+        s.expect("loan_product", "t == 1 || t == 2 || t == 3 || t == 16 || is_option(t) || is_result(t) || is_record(t)")
         read = f"set({span}, getn({local}, sub(v, variable(0)) / 7))"
         s.expect("read_name", "let v = lookup(t)", "let ty = getn(v, 1)",
                  f"if ty == 6 || ty == 9 {{ {read} }}",
                  f"if cell(1718784) != 0 && loan_product(ty) {{ {read} }}")
         s.expect("statements", "let slot = cell(7); bind_value(f(2), cell(9), slot, cell(1718785));"
-                 "if cell(1718784) != 0 && cell(9) == 3 && f(6) == 0 {"
-                 "let start = add(f(2), if f(3) == 3 { 4 } else { 2 });"
-                 f"put({local}, slot, byte_extent(start)) }};"
                  f"if (cell(9) == 6 || cell(9) == 9) && cell({span}) != 0 {{"
                  f"put({local}, slot, cell({span})); if cell(9) == 9 {{"
                  f"put({loans}, cell({count}), cell({span})); inc({count}) }} }}",
@@ -358,9 +355,8 @@ class Compiler:
         s.expect("result_type", "unbounded_type(t)")
         s.expect("literal", "let address = add(pc(), 4194304)", "emit(c)",
                  f"if cell(1718784) != 0 {{ set({length}, sub(add(pc(), 4194304), address)) }}; emit(0)")
-        s.expect("byte_extent", f"if kind(token_id) == 3 {{ add(cell({length}), 1) }}",
-                 "let v = lookup(token_id)", "if v != 0 && getn(v, 1) == 3 {"
-                 f"getn({local}, sub(v, variable(0)) / 7) }}")
+        s.expect("simple", "if k == 3 { literal(t); result_type(3);"
+                 f"if cell(1718784) != 0 {{ set({span}, add(cell({length}), 1)) }}")
         # Positions use zero for unknown and a distinct sentinel above
         # one-past-end, even for a literal whose successor would wrap.
         s.expect("position_fact", "if cell(17) == cell(18) {"
@@ -369,7 +365,7 @@ class Compiler:
         s.expect("integer_literal", f"put_cell({span}, 0)", "put_cell(17, value)", "put_cell(18, value)")
         s.expect("span_operand", f"if t == 6 || t == 9 {{ cell({span}) }}",
                  "if t == 1 { sub(position_fact(), 1) }",
-                 "if t == 3 && f(4) == 0 { wrap_sub(byte_extent(add(f(2), 2)), 1) }")
+                 f"if t == 3 && f(4) == 0 {{ wrap_sub(cell({span}), 1) }}")
         self.field_facts(span, local)
         self.tagged_facts(span, local)
 
@@ -526,26 +522,106 @@ class Compiler:
                  f"set({span}, argument_origins())", f"let fact = {fact}",
                  f"set({span}, joined_span(cell(argument_origins()), fact))")
 
-    def capture_state(self, row):
+    def byte_facts(self, span):
         s = self.source
+        # A loop starting in the first expression frame can keep one
+        # initialized interval. Three more cells hold recent single writes.
+        n, term, area, value, recent = range(self.origins + 6, self.origins + 11)
+        loop = self.root + 32
+        s.expect("header", f"set({n}, 0); if cell(1718784) != 0 {{ forget_bytes()")
+        s.expect("forget_bytes", f"for i in range(7) {{ put({n}, i, 0) }}")
+        s.expect("prefix", 'save(14, if eat("") { if cell(1718784) != 0 { forget_bytes() }')
+        s.expect("loops", "set(call_loans(), cell(17)); forget_bytes()",
+                 f"if cell(8) == {loop} && f(4) == 0 && cell(17) == cell(18) && cell(18) <= {WORKSPACE}"
+                 f"{{ set({n}, cell(18)) }}", f"if cell({n}) != 0 {{"
+                 f"if (f(10) | f(11)) != 0 {{ forget_bytes() }} else {{ set({n}, 0) }}")
+        for fn in ("unbounded_type", "merge_bounds", "integer_literal"):
+            s.expect(fn, f"if cell({n}) != 0 {{ set({term}, 0) }}")
+        s.expect("read_name", f"if cell({n}) != 0 {{ set({term}, if v == variable(cell({loop + 3}))"
+                 "{ 4294967296 } else { 0 }) }")
+        s.expect("infix", f"if cell({n}) != 0 && priority > 4 {{ save(9, fill_term()) }}")
+        s.expect("apply_operator", f"let term = if cell({n}) != 0 {{ fill_binary(symbol) }} else {{ 0 }}",
+                 f"result_type(1); if term != 0 {{ set({term}, term) }}")
+        s.expect("fill_term", f"if cell({term}) != 0 {{ cell({term}) }} else {{"
+                 f"if cell(17) == cell(18) && cell(17) <= {WORKSPACE} {{ add(cell(17), 1) }} else {{ 0 }}")
+        s.expect("fill_binary", "let left = f(9); let right = fill_term()", "right >= 2 && right <= 257",
+                 "add(left, mul(sub(right, 1), 4294967296))")
+        s.expect("fill_add", "add(term / 281474976710656, n) <= 255 { add(term, mul(n, 281474976710656)) }")
+        s.expect("filled_byte", "let period = sub((term / 4294967296) & 65535, 1)",
+                 "let x = add(term & 4294967295, i)", "add(term / 281474976710656, x % period)")
+        s.expect("fill_fits", "let scale = (term / 4294967296) & 65535",
+                 "if scale <= 1 { filled_byte(term, sub(n, 1)) <= 255 } else {"
+                 "add(term / 281474976710656, sub(scale, 1)) <= 256")
+        s.expect("argument", "if n == 0 {", f"if cell({n}) != 0 && f(14) != 0 && f(14) < fnbase(cell(29))",
+                 "put(argument_origins(), 2, fill_term())")
+        s.expect("remember_byte", f"let n = cell({n})", "let dest = getn(argument_origins(), 2)",
+                 f"if cell(8) == {loop + 32} && cell({loop + 16}) == 11 && cell({area}) == 0",
+                 f"span_fits(sub(dest, 4294967296), n, {WORKSPACE}) && fill_fits(term, n)",
+                 f"set({area}, mul(sub(dest, 4294967296), 4294967296) | n); set({value}, term)",
+                 "else { forget_bytes() }", f"if f(5) == at && at < {WORKSPACE} && cell(17) == cell(18)",
+                 f"let span = cell({area})", f"if sub(at, span / 4294967296) < (span & 4294967295) {{ set({area}, 0) }}",
+                 f"set({recent + 2}, cell({recent + 1})); set({recent + 1}, cell({recent}));"
+                 f"set({recent}, mul(add(at, 1), 256) | cell(17))", "else { forget_bytes() }")
+        s.expect("known_byte", f"let span = cell({area})", "if i < (span & 4294967295)",
+                 f"add(filled_byte(cell({value}), i), 1)", "fold j in range(3)", f"let entry = getn({recent}, j)",
+                 "entry / 256 == add(at, 1) { add(entry & 255, 1) }")
+        s.expect("workspace_writer", "if d >= fnbase(cell(29)) { (getn(d, 5) & 8192) != 0 }")
+        s.expect("workspace_value", "if (getn(d, 4) & 1) != 0 && workspace_writer(d)",
+                 "set(125, cell(125) | 8192)", "remember_byte() } else { forget_bytes() }",
+                 f"if cell({n}) != 0", "fill_add(getn(argument_origins(), 2), fill_term())",
+                 f"f(8) < {WORKSPACE}", "known_byte(f(8))")
+        s.expect("effects_step", "if cell(1718784) != 0 && (caps & 1) != 0 {"
+                 "set(125, cell(125) | 8192); forget_bytes() }")
+        s.expect("emit_known", "let value = if cell(1718784) != 0 { workspace_value(d) } else { 0 }",
+                 f"if value != 0 {{ if cell({n}) != 0 {{ set({term}, value) }} else {{ set({span}, value) }} }}")
+
+    def capture_paths(self, row, span):
+        s = self.source
+        body = self.root + 16
+        s.expect("capture_path", f"fold i in range(sub(cell(8), {body + 16}) / 16) with path ="
+                 f"if cell({body + 7}) == 0 {{ 1 }} else {{ 0 }}", f"let p = add({body + 16}, mul(i, 16))",
+                 "let s = cell(p)", "s == 5 || s == 6 || s == 50 || s == 51 || s == 52",
+                 "s == 7 && getn(p, 14) == 0", "s == 3 && (getn(p, 4) >= 3 ||"
+                 "(getn(p, 9) != 0 && getn(p, 9) != getn(p, 4)))", "if s == 22 { 3 }",
+                 "(s == 11 || s == 12) && getn(p, 7) == 0")
+        s.expect("straight_capture", "capture_path() == 1")
+        s.expect("apply_operator", f"if cell({row}) >= 3 && integer_type(f(3)) && f(5) == f(6) && lo == hi",
+                 "comparison_tag(op, symbol, f(5), lo)", f"if cell({row}) >= 3 && f(3) == 2 && f(9) != 0",
+                 f"comparison_tag(op, symbol, f(9), cell({span}))")
+        s.expect("conditional", f"if s == 7 && f(14) == 0 {{ put(call_loans(), 1, cell({row})) }}",
+                 f"put(call_loans(), 2, cell({row})); set({row}, getn(call_loans(), 1))",
+                 f"join_capture(cell({row}), getn(call_loans(), 1))",
+                 f"join_capture(getn(call_loans(), 2), cell({row}))")
+        s.expect("join_capture", "let choice = cell(call_loans())", f"set({row}, yes)", f"set({row}, no)",
+                 f"set({row}, if yes < 3 || no < 3 || capture_path() == 3")
+        s.expect("loop_start", f"if cell(1718784) != 0 {{ put(call_loans(), 1, cell({row})) }}")
+        s.expect("loops", "save(9, cell(18))", "set(call_loans(), cell(17))", "repeat_capture()")
+        s.expect("repeat_capture", f"let entry = getn(call_loans(), 1); let after = cell({row}); let n = f(9)",
+                 f"set({row}, entry)", f"cell(call_loans()) != n || n > {WORKSPACE // CELL} || (f(10) | f(11)) != 0",
+                 f"set({row}, if total <= add(cell({row + 2}), 3) {{ total }} else {{ 1 }})")
+
+    def capture_state(self, row, span):
+        s = self.source
+        self.capture_paths(row, span)
         # The root never calls a function. Its three call-loan words hold
         # the capture state, destination and capacity across nested calls.
-        incoming = self.origins + 15
+        owned, bounds, incoming = range(self.origins + 13, self.origins + 16)
         capacity = WORKSPACE // CELL
         s.expect("header", "set(125, 0)", "while cell(7) < 16", "set(125, 32768)",
-                 "must(words <= add(16, cell(99))", f"if cell(1718784) != 0 {{ set({row}, 0);"
-                 f"set({incoming}, if (caps & 5) == 5 {{ 3 }} else {{ 0 }}) }}")
-        body = self.root + 16
-        s.expect("straight_capture", f"cell({body + 7}) == 0 && fold i in range(sub(cell(8), {body + 16}) / 16)",
-                 f"let s = cell(add({body + 16}, mul(i, 16)))", "eager && (s == 5 || s == 6 || s == 52)")
+                 "must(words <= add(16, cell(99))", "if cell(1718784) != 0 { forget_bytes();"
+                 f"set({row}, 0); set({owned}, 0); set({incoming}, if (caps & 4) != 0 {{ 3 }} else {{ 0 }}) }}")
         s.expect("argument", "if n == 0 {", "put_cell(wrap_add(p, 5), cell(18))",
                  "put_cell(wrap_add(p, 8), cell(17))",
-                 f"if t == 3 && cell(1718784) != 0 && (cell({row}) >= 3 || incoming_capture())"
-                 "{ save(8, byte_extent(add(f(2), 2))) }")
+                 "if cell(1718784) != 0 && (f(14) == 0 || (f(14) < fnbase(cell(29)) && (getn(f(14), 4) & 4) != 0)) {"
+                 f"if t == 3 {{ save(8, cell({span})) }};"
+                 f"if t == 1 && cell(17) != cell(18) && cell({span}) != 0 && cell({span}) <= {WORKSPACE + 1} {{"
+                 f"save(8, sub(cell({span}), 1)); save(5, f(8)) }}")
         s.expect("invoke_known", "if cell(1718784) != 0 && (caps & 4) != 0 && capture_overlap(d)",
                  "note_dependency(d)", "emit_known(d, slots, at)")
-        s.expect("emit_known", f"call_summary(d) == 16 && straight_capture() {{ set({row}, 2) }}")
-        s.expect("effects_step", "(caps & 4) != 0 { unknown_capture(true) }")
+        s.expect("emit_known", f"call_summary(d) == 16 && capture_path() != 0 {{ set({row}, 2) }}")
+        s.expect("effects_step", "(caps & 4) != 0 {"
+                 "if cell(base) == 1 && known_output(d) { append_output(d) } else { unknown_capture(true) }")
+        s.expect("known_output", "cell(1718788) != 0 && d >= cell(1718788) && cell(loan_pairs(d)) == 130")
         s.expect("incoming_capture", f"cell({incoming}) >= 3 && cell({incoming}) <= {capacity + 3}")
         s.expect("unknown_capture", f"if cell({row}) != 2 && (cell({row}) != 0 || may_begin) {{ set({row}, 1) }}",
                  f"if incoming_capture() {{ set({incoming}, 0) }}")
@@ -554,36 +630,56 @@ class Compiler:
                  f"set({incoming}, if eager && n <= {capacity} {{ add(4294967296, n) }} else {{ 0 }})",
                  f"let state = cell({row})",
                  f"set({row}, if eager && (local || (getn(d, 5) & 16384) == 0) {{ 0 }} else {{ 1 }})",
-                 "if eager && state >= 3 { let n = add(sub(state, 3), extra)",
-                 f"n <= cell({row + 2}) && (if local {{ overlaps_cells(cell({row + 1}), n) }} else {{"
-                 f"store_overlap(d, argument_origins(), mul(cell({row + 1}), 8), mul(n, 8))")
-        s.expect("capture_overlap", f"let state = cell({row})", "if state == 2 { false } else { if d >= fnbase(cell(29))",
-                 "if cell(1718788) != 0 && d >= cell(1718788) && cell(loan_pairs(d)) == 129 {"
-                 "commit_capture(d, getn(loan_pairs(d), 1), false)",
-                 "unknown_capture((getn(d, 5) & 16384) != 0)", "commit_capture(d, 0, true)",
-                 "if state == 0", "if !straight_capture() || f(8) != f(5) || cell(17) != cell(18)",
-                 f"span_fits(f(8), cell(17), {WORKSPACE // CELL}) {{"
-                 f"set({row}, 3); set({row + 1}, f(8)); set({row + 2}, cell(17)) }}",
-                 "if state >= 3 || incoming_capture()", "if straight_capture()",
-                 f"if incoming_capture() {{ capture_output({incoming}, name) }}",
-                 f"if state >= 3 {{ capture_output({row}, name)",
-                 f"if cell({row}) > add(cell({row + 2}), 3) {{ set({row}, 1) }}", "unknown_capture(false)")
-        s.expect("capture_output", "inc(p)", "set(p, add(cell(p), n))",
+                 f"if eager && state >= 3 {{ owned_capture(d, cell({row + 1}), cell({row + 2}), add(sub(state, 3), extra), local)")
+        s.expect("pack_capture_bound", f"(value & 4294967295) | mul(value / 4294967296, {1 << 23})")
+        s.expect("capture_bound", f"store_address(args, (bound & {(1 << 23) - 1}) | mul(bound / {1 << 23}, 4294967296))")
+        s.expect("owned_capture", f"if n == 0 || n > cap || n > {capacity} ||"
+                 f"!span_fits(dest & 4294967295, cap & 4294967295, {capacity})",
+                 f"if cell({owned}) == 0 {{ set({owned}, n);"
+                 f"set({bounds}, pack_capture_bound(dest) | mul(pack_capture_bound(cap), 4294967296)) }}",
+                 f"span_fits(dest, cap, {capacity}) && (if local {{ overlaps_cells(dest, n) }} else {{"
+                 "store_overlap(d, argument_origins(), mul(dest, 8), mul(n, 8))")
+        s.expect("capture_overlap", f"let state = cell({row})", "if state == 2 || skipped_position() { false }",
+                 "if d >= fnbase(cell(29))",
+                 "let row = loan_pairs(d); let tag = if cell(1718788) != 0 && d >= cell(1718788) { cell(row) } else { 0 }",
+                 "if state == 0 && (tag == 129 || tag == 131) && getn(row, 1) >= 4294967296 && straight_capture() {"
+                 "let bounds = getn(row, 2); let args = argument_origins();"
+                 "owned_capture(d, capture_bound(args, bounds & 4294967295), capture_bound(args, bounds / 4294967296),"
+                 "getn(row, 1) / 4294967296, false)",
+                 "if tag == 129 { commit_capture(d, getn(row, 1) & 4294967295, false) || hit",
+                 "if known_output(d) { append_output(d) } else { unknown_capture((getn(d, 5) & 16384) != 0) }",
+                 "commit_capture(d, 0, true)",
+                 "if state == 0 { let dest = cell(argument_origins()); let cap = getn(argument_origins(), 1)",
+                 "if !straight_capture() || dest == 18446744073709551615 || cap == 18446744073709551615",
+                 f"span_fits(dest & 4294967295, cap & 4294967295, {capacity}) {{"
+                 f"set({row}, 3); set({row + 1}, dest); set({row + 2}, cap) }}", "else { append_output(d) }")
+        s.expect("append_output", f"let state = cell({row})", "if state >= 3 || incoming_capture()",
+                 "let path = capture_path()", "if incoming_capture() {"
+                 f"if path == 1 {{ capture_output({incoming}, d) }} else {{ set({incoming}, 0) }}",
+                 f"if state >= 3 {{ if path == 0 {{ set({row}, 1) }} else {{ capture_output({row}, d)",
+                 f"if cell({row}) > add(cell({row + 2}), 3) {{ set({row}, 1) }}")
+        s.expect("capture_count", "if cell(17) == cell(18) { cell(17) } else { sub(position_fact(), 1) }")
+        s.expect("capture_output", "if d >= fnbase(cell(29)) { set(p, add(cell(p), getn(loan_pairs(d), 1)))",
+                 "inc(p)", "let n = capture_count()", "set(p, add(cell(p), n))",
                  "if line { inc(p) }", "set(p, add(cell(p), sub(f(8), 1)))",
                  "if negative { inc(p) }", "if i == 0 || n != 0 { inc(p) }")
-        s.expect("finish_body", "if cell(1718784) != 0 && (f(9) | f(10) | f(11)) == 0 &&"
-                 f"cell({incoming}) >= 4294967296 {{ save(9, 129); save(10, sub(cell({incoming}), 4294967296)) }}",
-                 "request_order()")
-        # Bits 14 and 15 are independent of the six extra-word bits.
+        empty = "if cell(1718784) != 0 && (f(9) | f(10) | f(11)) == 0"
+        s.expect("finish_body", empty + " {"
+                 f"if cell({incoming}) >= 4294967296 {{ save(9, 129); save(10, sub(cell({incoming}), 4294967296)) }};"
+                 f"if cell({owned}) != 0 {{ if f(9) == 0 {{ save(9, 131) }};"
+                 f"save(10, f(10) | mul(cell({owned}), 4294967296)); save(11, cell({bounds})) }} }}",
+                 empty + f" && incoming_capture() && (cell(125) & 16384) == 0 && cell({row}) != 2 {{"
+                 f"save(9, 130); save(10, sub(cell({incoming}), 3)) }}", "request_order()")
+        # Bits 13..15 are independent of the five extra-word bits.
         # Both direct calls and deferred recovery unpack the same arity.
-        s.expect("note_dependency", "let flags = getn(d, 5) & 49152",
+        s.expect("note_dependency", "let flags = getn(d, 5) & 57344",
                  "if flags != 0 { set(125, cell(125) | flags) }",
                  "if cell(1718784) != 0 && d < fnbase(cell(29))", "set(125, cell(125) | 16384)")
         s.expect("finish_body", "slots | cell(125) | wrap_mul(tag, 65536) | summary | returned")
         s.expect("register", "put_cell(wrap_add(p, 5), count)")
         s.expect("callback_error", "(getn(d, 5) & 32768) != 0")
-        s.expect("emit_known", "discard(add(f(4), (slots / 256) & 63))")
-        s.expect("plan", "put(base, 67, if on_error { (getn(d, 5) / 256) & 63 }")
+        s.expect("emit_known", "discard(add(f(4), (slots / 256) & 31))")
+        s.expect("plan", "put(base, 67, if on_error { (getn(d, 5) / 256) & 31 }")
         s.expect("perform", "let words = add(1, getn(base, 67))", "discard(add(services, words))")
 
     def store_summaries(self, origins):
@@ -611,10 +707,19 @@ class Compiler:
                  "let base = plan(0, f(3), false); put(base, 4, input); result_type(base)",
                  "save(3, ty)", "if cell(1718784) != 0 { set(argument_origins(), getn(ty, 4)) }",
                  "save(4, 1)", "save(5, getn(ty, 1))", "save(6, cursor())", "state(51)")
-        s.expect("remember_store", f"if cell({candidate}) == 0 && (dest & 4294967295) < {WORKSPACE}",
-                 "straight_store() {",
-                 f"set({candidate}, kind | mul(value / 4294967296, 256));"
-                 f"set({candidate + 1}, dest); set({candidate + 2}, view)")
+        s.expect("store_slot", f"if cell({candidate}) == 0 || cell({candidate}) == 255"
+                 f"{{ {candidate} }} else {{ {origins + 3} }}")
+        s.expect("remember_store", "let row = store_slot(); if cell(row) == 0 { if exits { set(row, 255) }",
+                 f"if straight_store() && (dest & 4294967295) < {WORKSPACE} && (kind != 4 || view != 0)",
+                 "(value <= 255 || (value & 4294967295) == 0)",
+                 "set(row, kind | mul(value / 4294967296, 256)); put(row, 1, dest); put(row, 2, view)")
+        # In a double store each header has 8 kind bits, 5 parameter
+        # bits, 26 length bits and 25 base bits. Addresses use two lanes.
+        s.expect("double_store", "let tag = cell(row) & 255; tag >= 65 && tag <= 68")
+        s.expect("store_header", f"kind | mul(view & 4294967295, {1 << 13}) | mul(view / 4294967296, {1 << 39})")
+        s.expect("store_view", f"((header / {1 << 13}) & {(1 << 26) - 1}) | mul(header / {1 << 39}, 4294967296)")
+        s.expect("store_lane", f"(dest & 4294967295) | mul(dest / 4294967296, {WORKSPACE})")
+        s.expect("lane_address", f"(lane & {WORKSPACE - 1}) | mul(lane / {WORKSPACE}, 4294967296)")
 
         # The root never parses arguments. Nested calls stage a copy at
         # the absolute address that argument_origins() returns at the root.
@@ -664,24 +769,32 @@ class Compiler:
         # Only the user branch dereferences a published row. Its low byte
         # must be nonzero before interpreting the remaining cells as operands.
         s.expect("helper_write", "let args = argument_origins()", "if d < fnbase(cell(29)) {",
-                 f"if cell({candidate}) == 0", "let kind = store_kind(f(2))",
+                 "let slot = store_slot(); if cell(slot) == 0", "let kind = store_kind(f(2))",
                  "if kind == 5 { remember_copy(cell(args), getn(args, 1), getn(args, 2)) } else { if kind != 0",
                  "let index = if kind == 4 { 1 } else { 0 }",
                  "remember_store(kind, getn(args, index), if kind == 4 { cell(args) } else { 0 },"
                  "if byte { getn(args, add(index, 1)) } else { 0 })",
-                 f"if call_summary(d) == 16 {{ set({candidate}, 255) }}",
+                 "if call_summary(d) == 16 { set(slot, 255) }",
                  "false } else { let row = loan_pairs(d);"
-                 "if cell(1718788) == 0 || d < cell(1718788) || cell(row) == 129 { false } else { if (cell(row) & 255) == 0 {"
+                 "if cell(1718788) == 0 || d < cell(1718788) || (cell(row) & 255) >= 128 { false } else {"
+                 "if (cell(row) & 255) == 0 {"
                  "(cell(row) & 512) != 0 && pair_write(row, args) } else {"
-                 "let kind = cell(row) & 255; let dest = store_address(args, getn(row, 1));"
-                 "let saved = getn(row, 2); let operand = cell(row) / 256;"
-                 "if kind == 5 { let source = store_address(args, saved); let count = store_address(args, operand);"
+                 "let header = cell(row); let address = getn(row, 1); let tail = getn(row, 2); let tag = header & 255;"
+                 "if tag == 5 { let dest = store_address(args, address);"
+                 "let source = store_address(args, tail); let count = store_address(args, header / 256);"
                  "remember_copy(dest, source, count);"
-                 f"span_fits(source, count, {WORKSPACE}) && store_overlap(d, args, dest, count) }} else {{"
+                 f"span_fits(source, count, {WORKSPACE}) && store_overlap(d, args, dest, count) }} else {{",
+                 "if double_store(row) {"
+                 "let first = fixed_write(d, args, header, lane_address(address & 4294967295), store_view(header), f(8));"
+                 "first == 1 || (first == 0 &&"
+                 "fixed_write(d, args, tail, lane_address(address / 4294967296), store_view(tail), f(5)) == 1)",
+                 "if tag >= 1 && tag <= 4 { fixed_write(d, args, header, address, tail, f(8)) == 1")
+        s.expect("fixed_write", "let kind = header & 7; let operand = (header / 256) & 31",
+                 "let dest = store_address(args, address)",
                  "let value = if operand == 0 { 0 } else { getn(args, sub(operand, 1)) }",
-                 "let view = if saved != 0 && (saved & 4294967295) == 0 {"
-                 "getn(args, sub(saved / 4294967296, 1)) } else { saved }",
-                 "remember_store(kind, dest, view, value)", "store_overlap(d, args,", "store_overlap(d, args,")
+                 "let formal = saved != 0 && (saved & 4294967295) == 0",
+                 "let view = if formal { getn(args, sub(saved / 4294967296, 1)) } else { saved }",
+                 "if remember_store(kind, dest, view, value) { 2 }", "store_overlap(d, args,", "store_overlap(d, args,")
 
     def paired_stores(self, span):
         s = self.source
@@ -702,11 +815,14 @@ class Compiler:
                  f"pair_facts({pairs}, key | mul(readers, 4294967296) | mul(writers, 281474976710656))")
         s.expect("argument", "if cell(1718788) != 0 && f(14) >= cell(1718788) { let row = loan_pairs(f(14))",
                  "if (cell(row) & 767) == 512 { pair_argument(row, n, t) }",
-                 "if (cell(row) & 255) == 4 && getn(row, 2) == mul(add(n, 1), 4294967296)",
+                 "let ref = mul(add(n, 1), 4294967296)", "if double_store(row) {"
+                 "if store_view(cell(row)) == ref { save(8, cell(1718785)) };"
+                 "if store_view(getn(row, 2)) == ref { save(5, cell(1718785)) }",
+                 "if (cell(row) & 255) == 4 && getn(row, 2) == ref",
                  "save(8, cell(1718785))", f"if n == 1 && (cell(1718786) & cell({formals})) != 0",
                  "save(8, store_operand(t))")
-        s.expect("helper_write", "remember_pair(cell(1718786), cell(call_loans()), f(8))",
-                 "remember_pair(cell(1718786), f(8), dest)")
+        s.expect("helper_write", "remember_pair(cell(1718786), cell(call_loans()), f(8))")
+        s.expect("fixed_write", "remember_pair(cell(1718786), roots, dest)")
         # A marked argument can pack a one-based local root (1..64)
         # above a 57-bit span. Other arguments keep their full masks.
         s.expect("pair_argument", "if n == 0 { save(5, 0); save(8, pair_facts(row, 0)) }",
@@ -733,7 +849,11 @@ class Compiler:
         s.expect("order_functions", "let prefix = cell(6)", "index_functions(first, limit)",
                  "visit_functions(prefix, n, false)", "set(6, prefix)")
         s.expect("finish_body", "if cell(1718784) != 0 && (f(9) | f(10) | f(11)) == 0 && f(13) != 0 && f(13) != 255 {"
-                 "save(9, f(13)); save(10, f(14)); save(11, f(15)) };"
+                 "let next = add(argument_origins(), 3); if cell(next) == 0 || cell(next) == 255 {"
+                 "save(9, f(13)); save(10, f(14)); save(11, f(15)) } else {"
+                 "save(9, store_header(f(13) | 64, f(15)));"
+                 "save(10, store_lane(f(14)) | mul(store_lane(getn(next, 1)), 4294967296));"
+                 "save(11, store_header(cell(next), getn(next, 2))) } };"
                  "if cell(1718784) != 0 && (f(9) | f(10) | f(11)) == 0 && cell(argument_origins()) != 0 {"
                  "for i in range(3) { save(add(9, i), getn(argument_origins(), i)) } }",
                  "if cell(9) != ret { reject_body(", "if integer_type(ret) && !fits_bounds(",
@@ -750,7 +870,8 @@ class Compiler:
                  "let n = cell(7)", "put_cell(8, root)", "put_cell(root, 40)",
                  "if cell(1718784) != 0 { put(root, 9, 0); put(root, 10, 0); put(root, 11, 0);"
                  "put(root, 12, sub(origin_bit(n), 1)); put(root, 13, 0) }",
-                 "if cell(1718784) != 0 { set(argument_origins(), 0) }", "prologue()", "block(ret)")
+                 "if cell(1718784) != 0 { set(argument_origins(), 0); put(argument_origins(), 3, 0) }",
+                 "prologue()", "block(ret)")
         s.expect("loan_conflict", f"let formals = cell({self.root + 12})",
                  "let earlier = (if (a & bit) != 0 { b } else { a }) & sub(bit, 1)",
                  "if (bit & formals) != 0", f"let row = add({self.root + 9}, pair_row(i))",
@@ -773,7 +894,8 @@ class Compiler:
                  "let store = (cell(loan_pairs(f(14))) & 255) != 0;"
                  "put(argument_origins(), n, if store { store_operand(t) } else { cell(1718785) }) }",
                  "if cell(1718784) != 0 && f(14) != 0 && f(14) < fnbase(cell(29)) {"
-                 f"if cell({self.root + 13}) == 0 && (getn(f(14), 4) & 1) != 0 && store_kind(f(2)) != 0 {{"
+                 "if (getn(f(14), 4) & 1) != 0 && ((cell(store_slot()) == 0 && store_kind(f(2)) != 0) ||"
+                 'is_at(f(2), "")) {'
                  "put(argument_origins(), n, store_operand(t))"
                  f"}} else {{ if cell({count}) != 0 || getn(f(14), 3) == 6 {{"
                  "put(argument_origins(), n, span_operand(t)) } } }",
@@ -801,17 +923,18 @@ class Compiler:
                  "let args = argument_origins()", "let packed = if (cell(pairs) & 512) != 0 { f(5) } else { 0 }",
                  "fold i in range(f(4))", "getn(pairs, pair_row(i)) & mul(sub(origin_bit(i), 1), scale)",
                  "fold j in range(i)", "pair_origin(getn(args, j), packed, j)", "pair_origin(getn(args, i), packed, i)")
-        # Root words 0..2 hold a copy candidate and 15 an incoming capture.
+        # The root holds store candidates, byte facts and capture summaries.
         # Other continuations own 16 operands or eight temporary field pairs.
-        self.store_summaries(self.origins)
-        self.paired_stores(span)
-        self.field_scratch(span)
         s.expect("compile", "sim_hooks()", "sim_bindings(cursor())", "set(1718788, 0)", "declarations(false)")
         pairs = s.number("loan_pairs", "add(#, mul(sub(d, fnbase(0)) / 7, 3))")
         m.cells("strict template decoder", self.scratch, self.strict_capacity, "strict")
         m.cells("argument origins", self.origins, frames * 16, "strict")
         m.cells("loan pairs", pairs, self.functions * 3, "strict")
-        self.capture_state(m.regions["call loans"].start // CELL)
+        self.store_summaries(self.origins)
+        self.paired_stores(span)
+        self.field_scratch(span)
+        self.byte_facts(span)
+        self.capture_state(m.regions["call loans"].start // CELL, span)
 
     def scratch_tables(self, m, single, frames):
         s = self.source
