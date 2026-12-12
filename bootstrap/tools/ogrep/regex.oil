@@ -335,6 +335,33 @@ fn regex_accepts(code: u64, value: u64, c: u64) -> bool needs { native } {
     }
 }
 
+// A fixed-width lookaround references immutable instructions that are
+// not otherwise linked into the consuming path. For lookbehind, walk
+// backwards by complete scalars and visit the predicates in reverse.
+fn regex_look_test(value: u64, base: u64, size: u64, pos: u64) -> bool needs { native } {
+    let first = value & 8191;
+    let count = (value / 8192) & 8191;
+    let behind = (value & 134217728) != 0;
+    let negative = (value & 67108864) != 0;
+    let invalid = wrap_add(size, 1);
+    let cursor = fold i in range(count) with at = pos {
+        if at > size || (behind && at == 0) || (!behind && at == size) { invalid } else {
+            let c = if behind { regex_left(base, at) } else { regex_right(base, size, at) };
+            let index = if behind { wrap_sub(wrap_sub(count, i), 1) } else { i };
+            let ins = regex_pc(wrap_add(first, index));
+            if c >= 1114112 || !regex_accepts(cell(ins), cell(wrap_add(ins, 1)), c) {
+                invalid
+            } else {
+                let n = if cell(88) != 0 || c < 128 { 1 } else {
+                    if c < 2048 { 2 } else { if c < 65536 { 3 } else { 4 } }
+                };
+                if behind { wrap_sub(at, n) } else { wrap_add(at, n) }
+            }
+        }
+    };
+    (cursor <= size) != negative
+}
+
 fn regex_assert(op: u64, value: u64, base: u64, size: u64, pos: u64) -> bool needs { native } {
     if op == 9 {
         let previous = regex_left(base, pos);
@@ -346,7 +373,7 @@ fn regex_assert(op: u64, value: u64, base: u64, size: u64, pos: u64) -> bool nee
         (value == 2 && !left && right) || (value == 3 && left && !right) ||
         (value == 4 && !left) || (value == 5 && !right)
     } else {
-        op == 6 || (op == 3 && (pos == 0 || (value != 0 && regex_line_start(base, size, pos)))) ||
+        op == 6 || (op == 14 && regex_look_test(value, base, size, pos)) || (op == 3 && (pos == 0 || (value != 0 && regex_line_start(base, size, pos)))) ||
             (op == 4 && (pos == size || (value != 0 && regex_line_end(base, size, pos))))
     }
 }
@@ -1203,6 +1230,34 @@ fn regex_literal_part(atom: u64) -> u64 needs { native } {
     }
 }
 
+fn regex_look() -> unit needs { native } {
+    let question = regex_take();
+    let behind = regex_consume("<");
+    let negative = regex_take() == 33;
+    let first = wrap_add(cell(103), 1);
+    regex_skip_layout();
+    while cell(101) == 0 && regex_peek() != 41 {
+        let c = regex_take_scalar();
+        let id = if c == 91 { regex_class() } else { regex_atom(c) };
+        let op = cell(regex_pc(id)) & 15;
+        if op != 1 && op != 2 && op != 7 && op != 8 && op != 10 && op != 11 {
+            regex_set(101, 2)
+        };
+        regex_skip_layout()
+    };
+    let closer = regex_take();
+    let count = wrap_sub(wrap_add(cell(103), 1), first);
+    let flags = (if behind { 134217728 } else { 0 }) | (if negative { 67108864 } else { 0 });
+    let id = regex_emit(14, flags | wrap_mul(count, 8192) | first, 0, 0);
+    regex_concat(regex_quantify(regex_fragment(id, id), id))
+}
+
+fn regex_is_look() -> bool needs { native } {
+    let at = cell(105);
+    cell(188) != 0 && (regex_at(at, "?=") || regex_at(at, "?!") ||
+                        regex_at(at, "?<=") || regex_at(at, "?<!"))
+}
+
 fn regex_parse(c: u64) -> unit needs { native } {
     if c == 40 {
         if cell(188) != 0 && regex_consume("?#") {
@@ -1210,7 +1265,7 @@ fn regex_parse(c: u64) -> unit needs { native } {
                 let ignored = regex_take();
             };
             let close = regex_take();
-        } else { regex_group() }
+        } else { if regex_is_look() { regex_look() } else { regex_group() } }
     } else {
         if c == 41 { regex_close() } else {
             if c == 124 { regex_bar() } else {
