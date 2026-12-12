@@ -29,7 +29,11 @@ fn utf8_validate(base: u64, size: u64) -> result needs { native } {
                     if (state & 3) != 0 {
                         ok(wrap_sub(state, 1) & 9223372036854775807)
                     } else {
-                        utf8_count_step(state, i, utf8_decode(base, size, i))
+                        // An ASCII cell completes a scalar without decoding.
+                        // The largest count is 4194304, shifted left twice.
+                        if cell(wrap_add(base, i)) < 128 {
+                            ok(wrap_add(state, 4) & 33554431)
+                        } else { utf8_count_step(state, i, utf8_decode(base, size, i)) }
                     }
                 }
                 err(at) { previous }

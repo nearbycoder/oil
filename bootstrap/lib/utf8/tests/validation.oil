@@ -25,6 +25,12 @@ fn main() -> unit needs { native, args, fs, stdout } {
     if record_result(utf8_validate(4194304, 0)) != 0 {
         let ignored = fault("empty boundary", 0);
     };
+    match utf8_validate(0, 4194304) {
+        ok(n) { if n != 4194304 { let ignored = fault("full workspace count", n); } }
+        err(at) { let ignored = fault("full workspace error", at); }
+    };
+    let damaged = put_cell(4194303, 255);
+    check_offset(utf8_validate(0, 4194304), 4194303);
     let lead = put_cell(4194302, 194);
     let tail = put_cell(4194303, 384);
     check_offset(utf8_validate(4194302, 2), 0);
