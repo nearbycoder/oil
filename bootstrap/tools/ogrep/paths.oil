@@ -169,20 +169,29 @@ fn path_type(kind: u64) -> u64 needs { native, fs } {
     } else { kind }
 }
 
+// Cells 2610200..2610999 hold 6400 packed bytes. Flush on complete
+// filename boundaries, including the end of every command-line root.
+fn path_flush() -> unit needs { native, stdout } {
+    if cell(2600062) != 0 {
+        match packed_write(20881600, cell(2600062)) {
+            ok(written) {}
+            err(code) { path_status(2) }
+        };
+        path_set(2600062, 0)
+    }
+}
+
 fn path_list(n: u64) -> unit needs { native, stdout } {
     if cell(9) == 0 {
-        // Format a copy so the next child still sees the filesystem path.
-        if cell(187) == 0 {
-            let written = write_cells(2601000, n);
-        } else {
-            let sep = wrap_sub(cell(187), 1);
-            for i in range(n) {
-                let c = cell(wrap_add(2601000, i));
-                path_set(wrap_add(2611000, i), if c == 47 { sep } else { c })
-            };
-            let written = write_cells(2611000, n);
+        if wrap_add(cell(2600062), n) >= 6400 { path_flush() };
+        let start = wrap_add(20881600, cell(2600062));
+        let separator = if cell(187) == 0 { 47 } else { wrap_sub(cell(187), 1) };
+        for i in range(n) {
+            let c = cell(wrap_add(2601000, i));
+            let stored = packed_set(wrap_add(start, i), if c == 47 { separator } else { c });
         };
-        let end = emit_byte(if cell(12) == 1 { 0 } else { 10 });
+        let end = packed_set(wrap_add(start, n), if cell(12) == 1 { 0 } else { 10 });
+        path_set(2600062, wrap_add(cell(2600062), wrap_add(n, 1)))
     };
     path_status(0)
 }
@@ -1325,5 +1334,6 @@ fn walk_paths(path: bytes) -> unit needs { native, stdin, stdout, fs } {
                 path_visit(frame, cell(current))
             }
         }
-    }
+    };
+    if cell(126) == 1 { path_flush() }
 }

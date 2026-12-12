@@ -271,6 +271,10 @@ def verify(tmp):
     check("first", "second", files={"first/one": b"X", "second/two": b"X"})
     check("deep", files={"deep/" + "x/" * 120 + "leaf": b"X"})
     check("wide", files={f"wide/{k * 713 % 1024:04d}": b"X" for k in range(1024)})
+    batches = {f"batch/{k:04d}-" + "A" * (k % 90): b"" for k in range(512)}
+    batches["other/next"] = b""
+    check("--files", "--path-separator", "|", "-0", "batch", "other", files=batches)
+    check("--files", "--sortr=path", "batch", "missing", files=batches)
     # Freestanding limits are local policy. Oversized work must report
     # status 2 instead of silently treating the traversal as complete.
     guarded = tmp / "bounds"
