@@ -35,7 +35,14 @@ fn main() -> unit needs { native, args, stdin, stdout } {
     if equal(arg(0), "span") {
         print(value(png_probe(18446744073709551615, 64)))
     } else {
-        let shape = value(png_probe(13, n));
+        let shape = if equal(arg(0), "header") {
+            value(png_probe(13, n))
+        } else {
+            let work = if equal(arg(0), "overlap") { 16 } else {
+                if equal(arg(0), "misaligned") { 5000001 } else { 5000000 }
+            };
+            value(png_validate(13, n, work))
+        };
         print(raster_width(shape));
         print(raster_height(shape))
     }

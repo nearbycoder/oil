@@ -1,0 +1,107 @@
+// Parsing owns 256 bytes of aligned metadata plus a 2048-byte CRC table.
+// The frame contains cursor, error, phase, total compressed bytes,
+// palette address and count, transparency address and length, bit depth,
+// color type, interlace method, layout, first IDAT body and IDAT count.
+fn png_meta(frame: u64, slot: u64) -> u64 needs { native } {
+    cell(wrap_add(frame, slot))
+}
+
+fn png_note(frame: u64, slot: u64, value: u64) -> unit needs { native } {
+    let stored = put_cell(wrap_add(frame, slot), value);
+}
+
+fn png_letter(b: u64) -> bool {
+    (b >= 65 && b <= 90) || (b >= 97 && b <= 122)
+}
+
+fn png_name(tag: u64) -> bool {
+    let third = (tag / 256) & 255;
+    png_letter(tag / 16777216) && png_letter((tag / 65536) & 255) && third >= 65 && third <= 90 && png_letter(tag & 255)
+}
+
+// Phase 0 is before IDAT, 1 is the contiguous run of IDAT chunks,
+// 2 is after the run, 3 is a complete IEND.
+fn png_chunk_rule(frame: u64, tag: u64, data: u64, bytes_in: u64) -> u64 needs { native } {
+    let phase = png_meta(frame, 2);
+    if tag == 1229209940 {
+        if phase > 1 { 7 } else {
+            if phase == 0 { png_note(frame, 12, data) };
+            png_note(frame, 13, wrap_add(png_meta(frame, 13), 1));
+            png_note(frame, 3, wrap_add(png_meta(frame, 3), bytes_in));
+            png_note(frame, 2, 1);
+            0
+        }
+    } else {
+        if tag == 1229278788 {
+            if phase == 0 || bytes_in != 0 || png_meta(frame, 3) == 0 { 7 } else {
+                png_note(frame, 2, 3);
+                0
+            }
+        } else {
+            if phase == 1 { png_note(frame, 2, 2) };
+            if tag == 1229472850 { 7 } else {
+                // Single-image PNG only. Unknown ancillary chunks are
+                // skipped after CRC validation, without interpreting them.
+                let animated = tag == 1633899596 || tag == 1717785676 || tag == 1717846356;
+                if animated || (tag & 536870912) == 0 { 16 } else { 0 }
+            }
+        }
+    }
+}
+
+fn png_scan_next(frame: u64, limit: u64, table: u64) -> u64 needs { native } {
+    let p = png_meta(frame, 0);
+    let remaining = wrap_sub(limit, p);
+    if remaining < 12 { 6 } else {
+        let size = png_be32(p);
+        let name = wrap_add(p, 4);
+        let tag = png_be32(name);
+        if size > wrap_sub(remaining, 12) { 6 } else {
+            if !png_name(tag) { 7 } else {
+                let data = wrap_add(p, 8);
+                let crc_at = wrap_add(data, size);
+                match codec_crc32_fast(name, wrap_add(size, 4), 0, table) {
+                    ok(crc) {
+                        if crc != png_be32(crc_at) { 8 } else {
+                            png_note(frame, 0, wrap_add(crc_at, 4));
+                            png_chunk_rule(frame, tag, data, size)
+                        }
+                    }
+                    err(code) { code }
+                }
+            }
+        }
+    }
+}
+
+fn png_scan(src: u64, n: u64, shape: u64, work: u64) -> result needs { native } {
+    let frame = work / 8;
+    let limit = wrap_add(src, n);
+    let table = wrap_add(work, 256);
+    for i in range(32) { png_note(frame, i, 0) };
+    png_note(frame, 0, wrap_add(src, 33));
+    png_note(frame, 8, packed_get(wrap_add(src, 24)));
+    png_note(frame, 9, packed_get(wrap_add(src, 25)));
+    png_note(frame, 10, packed_get(wrap_add(src, 28)));
+    png_note(frame, 11, shape);
+    while png_meta(frame, 1) == 0 && png_meta(frame, 2) < 3 {
+        png_note(frame, 1, png_scan_next(frame, limit, table))
+    };
+    let status = png_meta(frame, 1);
+    if status != 0 { err(status & 255) } else {
+        if png_meta(frame, 0) != limit { err(7) } else { ok(shape & 9223372036854775807) }
+    }
+}
+
+// Structural validation includes CRCs, without expanding image data.
+fn png_validate(src: u64, n: u64, work: u64) -> result needs { native } {
+    let status = codec_buffers(src, n, work, 2304);
+    if status != 0 { err(status & 7) } else {
+        if work % 8 != 0 { err(1) } else {
+            match png_probe(src, n) {
+                ok(shape) { png_scan(src, n, shape, work) }
+                err(code) { err(code) }
+            }
+        }
+    }
+}

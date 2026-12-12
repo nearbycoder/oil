@@ -52,8 +52,46 @@ def headers():
         check(bad, code)
 
 
+END = chunk(b"IEND")
+
+
+def validate(data, code=0):
+    run(["validate"], data, code, b"3\n2\n" if not code else b"")
+
+
+def chunks():
+    body = chunk(b"IDAT", b"compressed bytes")
+    note = chunk(b"otEs", b"skipped")
+    good = header() + body + END
+    validate(good)
+    validate(header() + note + body + body + note + END)
+    validate(header() + chunk(b"IDAT") + body + chunk(b"IDAT") + END)
+    validate(header() + chunk(b"IDAT", b"z" * 524288) + END)
+    run(["overlap"], good, 3)
+    run(["misaligned"], good, 1)
+    for i in range(33, len(good)):
+        validate(good[:i], 6)
+    for c in [b"f1Us", b"abcd", b"abcD", b"Ab@D", b"abC!"]:
+        validate(header() + chunk(c) + body + END, 7)
+    for c in [b"acTL", b"fcTL", b"fdAT", b"AbCD"]:
+        validate(header() + chunk(c) + body + END, 16)
+    for bad in [END, chunk(b"IDAT") + END, body + note + body + END,
+                body + END + note, body + END + END, body + chunk(b"IEND", b"1"),
+                header()[8:] + body + END]:
+        validate(header() + bad, 7)
+    for size in [0x7FFFFFFF, 0x80000000, 0xFFFFFFFF]:
+        validate(header() + struct.pack(">I", size) + body[4:] + END, 6)
+    for off in [41, 55, -1]:
+        bad = bytearray(good)
+        bad[off] ^= 1
+        validate(bad, 8)
+    corrupt = note[:-1] + bytes([note[-1] ^ 1])
+    validate(header() + corrupt + body + END, 8)
+
+
 def main():
     headers()
+    chunks()
     print(f"{Path(sys.argv[-1]).name} passed {COUNT} PNG comparisons")
 
 
