@@ -19,7 +19,7 @@
 // constant initials 1719400..1719527, known local outcomes 1719528..1719591,
 // reachable build flag, retained count and forward edge flag 1719601..1719603,
 // boolean fold assumptions excluded by local outcomes 1719616..1719743,
-// local slice spans, byte lengths + 1, field rows or tagged facts 1719744..1719807,
+// local slice spans, byte lengths or positions + 1, field rows or tagged facts 1719744..1719807,
 // loan spans 1719808..1719871,
 // locals 1720000..1720447, pending enum guard branches 1720448..1720959,
 // frames 1721000..1729999, plans 1730000..1927199,
@@ -1741,7 +1741,16 @@ fn slice_field(t: u64, i: u64) -> bool needs { native } {
 }
 
 fn loan_product(t: u64) -> bool needs { native } {
-    t == 2 || t == 16 || is_option(t) || is_result(t) || is_record(t)
+    t == 1 || t == 2 || t == 16 || is_option(t) || is_result(t) || is_record(t)
+}
+
+// A u64 loan fact holds a workspace position plus one. Zero is unknown,
+// including on entry to a changing fold. Keep known out-of-bounds values
+// distinct from unknown without narrowing the ordinary integer proof.
+fn position_fact() -> u64 needs { native } {
+    if cell(17) == cell(18) {
+        if cell(17) <= 33554432 { add(cell(17), 1) } else { 33554434 }
+    } else { cell(1718794) }
 }
 
 // Exact nonempty spans occupy at most 57 bits (start < 2^25).
@@ -3109,7 +3118,7 @@ fn save_bounds() -> unit needs { native } {
         if slice_record(cell(9)) {
             let saved = copy_field_loans(argument_origins(), 0, false);
             set(1718794, argument_origins())
-        } else { set(argument_origins(), cell(1718794)) }
+        } else { set(argument_origins(), if cell(9) == 1 { position_fact() } else { cell(1718794) }) }
     };
     save(10, cell(17));
     save(11, cell(18));
@@ -3123,7 +3132,8 @@ fn merge_bounds() -> unit needs { native } {
             let saved = copy_field_loans(argument_origins(), 0, true);
             set(1718794, argument_origins())
         } else { if loan_product(cell(9)) || (cell(9) == 6 && cell(call_loans()) != 0) {
-            set(1718794, joined_span(cell(argument_origins()), cell(1718794)))
+            let fact = if cell(9) == 1 { position_fact() } else { cell(1718794) };
+            set(1718794, joined_span(cell(argument_origins()), fact))
         } else {
             if cell(9) == 6 && cell(1718794) != 0 && cell(1718794) != cell(argument_origins()) { set(1718794, 0) }
         } }
@@ -4947,9 +4957,7 @@ fn byte_extent(first: u64) -> u64 needs { native } {
 // address distinct even when the source literal itself is MAX.
 fn span_operand(t: u64) -> u64 needs { native } {
     if t == 6 || t == 9 { cell(1718794) } else {
-        if t == 1 && cell(17) == cell(18) {
-            if cell(17) <= 33554432 { cell(17) } else { 33554433 }
-        } else {
+        if t == 1 { sub(position_fact(), 1) } else {
             if t == 3 && f(4) == 0 {
                 wrap_sub(byte_extent(add(f(2), 2)), 1)
             } else { 18446744073709551615 }
@@ -5715,6 +5723,7 @@ fn integer_literal(t: u64, value: u64, ty: u64) -> unit needs { native, args, st
     let number_value = put_cell(1718791, value);
     immediate(value);
     let origins = put_cell(1718785, 0);
+    let fact = put_cell(1718794, 0);
     let actual = put_cell(9, ty);
     let low = put_cell(17, value);
     let high = put_cell(18, value);
