@@ -9,7 +9,7 @@ import sys
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
-from run import SUITE_SHA256, TRIALS, checked, decode, digest, prepared, read, validate
+from run import COUNTS, SUITE_SHA256, TRIALS, checked, decode, digest, prepared, read, validate
 
 PILOT_SHA256 = "57dc2ece759b40e5c7743a346006925982d00b8f6fabb02f89d99a98df769eb0"
 PINS = ("runnerSha256", "modelSnapshotSha256", "trialSha256", "checksumsSha256")
@@ -171,7 +171,7 @@ def check_collection(args, trial, prompts, review):
             "expected every attempt")
     replies = validate(args, trial, prompts)
     known = known_answers()
-    matches, outcomes = {}, {}
+    matches, outcomes, measurements = {}, {}, {}
     logs = args.collection / "logs"
     for i, task in enumerate(trial["order"]):
         event = archive["attempts"][i]
@@ -189,10 +189,13 @@ def check_collection(args, trial, prompts, review):
                 f"event mismatch for {task}")
         check_outcome(event, row, trial, logs)
         outcomes[task] = row["status"]
+        # Only expose counts after checking the event and any usage sidecar.
+        measurements[task] = {key: row.get(key) for key in COUNTS}
         if row["replySha256"] in known:
             matches[task] = known[row["replySha256"]]
     return {"decision": "quarantine" if matches else "reviewable", "fixtureMatches": matches,
-            "outcomes": outcomes, "attempts": len(outcomes), "runId": args.run_id,
+            "outcomes": outcomes, "measurements": measurements,
+            "attempts": len(outcomes), "runId": args.run_id,
             "replyHashes": {k: row["replySha256"] for k, (row, _) in replies.items()},
             "collectorSha256": archive["collectorSha256"], "prepareSha256": trial["prepareSha256"],
             "reviewSha256": args.review_sha256, **{k: review[k] for k in PINS},

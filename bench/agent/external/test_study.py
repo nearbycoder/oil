@@ -3,6 +3,7 @@ import argparse
 from contextlib import redirect_stdout
 from copy import deepcopy
 import io
+from itertools import count
 import json
 from pathlib import Path
 import shutil
@@ -20,6 +21,10 @@ from test_private import PackageFixture, save, sha
 
 class Study(PackageFixture, unittest.TestCase):
     def setUp(self):
+        # Reproducible placeholders and distinct package salts for these tests only.
+        tokens = patch("secrets.token_bytes", side_effect=(i.to_bytes(32, "big") for i in count(1)))
+        tokens.start()
+        self.addCleanup(tokens.stop)
         super().setUp()
         self.packages = self.root / "packages"
         self.evidence = self.root / "evidence"
@@ -49,7 +54,7 @@ class Study(PackageFixture, unittest.TestCase):
         if status == 2:
             self.assertEqual(result["decision"], "rejected")
         if not result["scored"]:
-            for field in ("totals", "agentTotals", "runResults"):
+            for field in ("totals", "agentTotals", "runResults", "costs", "agentCosts"):
                 self.assertNotIn(field, result)
         return result
 
@@ -62,7 +67,7 @@ class Study(PackageFixture, unittest.TestCase):
         self.index = dict(schema="oil.private.evidence.v1", reviewer="fixture",
                           studySha256=self.pin, runs=self.rows)
 
-    def archive(self, run, failures=None):
+    def archive(self, run, failures=None, usage=None):
         plan = self.roster[run]
         draft = self.packages / plan["agentId"] / run / "draft"
         trial = json.loads((draft / "trial.json").read_bytes())
@@ -75,7 +80,9 @@ class Study(PackageFixture, unittest.TestCase):
 
         def invoke(runner, prompt, trial, cwd):
             task = next(order)
-            save(cwd / "usage.json", dict(inputTokens=5, outputTokens=2))
+            counts = (usage or {}).get(task, dict(inputTokens=5, outputTokens=2))
+            if counts is not None:
+                save(cwd / "usage.json", counts)
             if failures and task in failures:
                 return failures[task]
             raw = f"fixture {run} {task}".encode()
@@ -85,7 +92,9 @@ class Study(PackageFixture, unittest.TestCase):
             return raw, b"", "answer", None, 0, 1
 
         summary = io.StringIO()
-        with patch.object(collect, "invoke", side_effect=invoke), redirect_stdout(summary):
+        with patch.object(collect, "invoke", side_effect=invoke), redirect_stdout(summary), \
+                patch.object(collect, "datetime") as clock:
+            clock.now.return_value.isoformat.return_value = "2026-01-01T00:00:00+00:00"
             collect.collect(args)
         checks = json.loads(summary.getvalue())["checksumsSha256"]
         review = dict(schema="oil.external.review.v1", origin="independent", reviewer="fixture",
@@ -126,6 +135,56 @@ class Study(PackageFixture, unittest.TestCase):
         self.assertNotIn(self.marker, json.dumps(result))
         self.assertNotIn("fixture one", json.dumps(result))
 
+    def test_costs_include_failures_and_pool_repetitions_by_behavior(self):
+        self.add("alpha", "three")
+        self.freeze()
+        self.archive("one")
+        self.archive("three", {"id-b": (b"declined", b"", "refusal", None, 3, 4)},
+                     usage={"id-b": dict(inputTokens=7, outputTokens=0)})
+        log = self.archive("two", {"id-b": (b"partial", b"", "timeout", "deadline", -9, 2000)},
+                           usage={"id-b": dict(inputTokens=9, outputTokens=3)})
+        log["tasks"][0]["cases"][0]["status"] = 1  # Checked, but failed behavior.
+        self.rows["two"]["observationsSha256"] = save(self.evidence / "two/observations.json", log)
+        result = self.score(1)
+        self.assertEqual(result, self.score(1))
+        self.assertEqual(result["totals"]["firstCheck"], 4)
+        self.assertEqual(result["totals"]["firstBehavior"], 3)
+        self.assertEqual(result["runResults"]["three"]["measurements"]["id-b"],
+                         dict(elapsedMs=4, inputTokens=7, outputTokens=0))
+        for scope, measured, successes, values in (
+                (result["runResults"]["three"]["costs"], 2, 1, (5, 12, 2)),
+                (result["agentCosts"]["alpha"], 4, 3, (7, 22, 6)),
+                (result["costs"], 6, 3, (2008, 36, 11))):
+            for key, total in zip(("elapsedMs", "inputTokens", "outputTokens"), values):
+                self.assertEqual(scope[key], dict(measuredAttempts=measured, missingAttempts=0,
+                                 observedTotal=total, status="complete",
+                                 perSuccess=dict(numerator=total, denominator=successes)))
+        beta = result["agentCosts"]["beta"]
+        self.assertEqual(beta, result["runResults"]["two"]["costs"])
+        for key, value in dict(elapsedMs=2001, inputTokens=14, outputTokens=5).items():
+            self.assertEqual(beta[key], dict(measuredAttempts=2, missingAttempts=0,
+                             observedTotal=value, status="noSuccesses", perSuccess=None))
+
+    def test_cost_coverage_distinguishes_zero_partial_and_absent_usage(self):
+        self.freeze()
+        self.archive("one", {"id-b": (b"declined", b"", "refusal", None, 3, 0)},
+                     usage={"id-a": dict(inputTokens=0, outputTokens=0), "id-b": dict(outputTokens=0)})
+        self.archive("two", {"id-a": (b"", b"", "missing", None, 4, 1),
+                             "id-b": (b" ", b"", "answer", None, 0, 2)},
+                     usage={"id-a": None, "id-b": None})
+        result = self.score(1)
+        alpha = result["agentCosts"]["alpha"]
+        self.assertEqual(alpha["inputTokens"], dict(measuredAttempts=1, missingAttempts=1,
+                         observedTotal=0, status="incomplete", perSuccess=None))
+        self.assertEqual(alpha["outputTokens"], dict(measuredAttempts=2, missingAttempts=0,
+                         observedTotal=0, status="complete", perSuccess=dict(numerator=0, denominator=1)))
+        self.assertEqual(result["costs"]["elapsedMs"]["perSuccess"], dict(numerator=4, denominator=1))
+        for key, measured in (("inputTokens", 1), ("outputTokens", 2)):
+            self.assertEqual(result["agentCosts"]["beta"][key], dict(measuredAttempts=0, missingAttempts=2,
+                             observedTotal=None, status="incomplete", perSuccess=None))
+            self.assertEqual(result["costs"][key], dict(measuredAttempts=measured, missingAttempts=4 - measured,
+                             observedTotal=0, status="incomplete", perSuccess=None))
+
     def test_failed_skipped_refused_and_partial_runs_keep_all_denominators(self):
         for run in ("three", "four", "five"):
             self.add("beta", run)
@@ -138,6 +197,11 @@ class Study(PackageFixture, unittest.TestCase):
                          attempts=10, firstBehavior=2, firstCheck=2, falsePositives=0,
                          failedTasks=8, totalCases=10, observedCases=2, passedCases=2, failedCases=8))
         self.assertEqual(result["agentTotals"]["beta"]["failedTasks"], 8)
+        for key, total in dict(elapsedMs=2, inputTokens=10, outputTokens=4).items():
+            self.assertEqual(result["costs"][key], dict(measuredAttempts=2, missingAttempts=8,
+                             observedTotal=total, status="incomplete", perSuccess=None))
+            self.assertEqual(result["agentCosts"]["beta"][key], dict(measuredAttempts=0, missingAttempts=8,
+                             observedTotal=None, status="incomplete", perSuccess=None))
         for run, row in self.rows.items():
             if run != "one":
                 entry = result["runResults"][run]
@@ -145,6 +209,8 @@ class Study(PackageFixture, unittest.TestCase):
                 self.assertEqual(entry["reason"], "interrupted")
                 for task in ("id-a", "id-b"):
                     self.assertEqual(entry["taskResults"][task]["failure"], "run." + row["status"])
+                    self.assertEqual(entry["measurements"][task],
+                                     dict(elapsedMs=None, inputTokens=None, outputTokens=None))
 
     def test_incomplete_observations_and_nonanswers_cannot_pass(self):
         self.freeze()
@@ -175,6 +241,7 @@ class Study(PackageFixture, unittest.TestCase):
         self.assertEqual(result["totals"]["attempts"], 4)
         self.assertEqual(result["totals"]["passedRuns"], 0)
         self.assertTrue(all(not row["passed"] for row in result["runResults"].values()))
+        self.assertEqual(result["costs"]["inputTokens"]["perSuccess"], dict(numerator=20, denominator=2))
 
     def test_incomplete_or_linked_inputs(self):
         self.freeze()
@@ -202,6 +269,7 @@ class Study(PackageFixture, unittest.TestCase):
                        dict(runs=dict(self.rows, extra=self.rows["two"]))):
             self.score(2, dict(self.index, **change))
         for change in (dict(reason=""), dict(status="passed"), dict(firstBehavior=2),
+                       dict(measurements={"id-a": dict(elapsedMs=0, inputTokens=0, outputTokens=0)}),
                        dict(trialSha256=self.pins["one"]), dict(status="collected")):
             index = deepcopy(self.index)
             index["runs"]["two"].update(change)

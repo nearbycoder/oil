@@ -1,6 +1,7 @@
 """Freeze a multi-agent roster and recheck private trial evidence without executing submissions."""
 import argparse
 from collections import Counter
+from itertools import chain
 import json
 from pathlib import Path
 import sys
@@ -8,7 +9,7 @@ import sys
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 from private import directory, encode, inputs, require, valid_id, verify
-from run import checked, decode, digest, read
+from run import COUNTS, checked, decode, digest, read
 
 CONDITIONS = ("suiteId", "guideSha256", "seconds", "maxOutputTokens", "seedSha256", "scorerSha256")
 IDENTITY = ("model", "modelSnapshotSha256", "runnerSha256")
@@ -95,7 +96,35 @@ def unavailable(status, sizes):
     totals = dict(attempts=len(tasks), firstCheck=0, firstBehavior=0, falsePositives=0,
                   failedTasks=len(tasks), totalCases=sum(sizes.values()), observedCases=0,
                   passedCases=0, failedCases=sum(sizes.values()))
-    return dict(taskResults=tasks, totals=totals)
+    measurements = {task: dict.fromkeys(COUNTS) for task in tasks}
+    return dict(taskResults=tasks, measurements=measurements, totals=totals)
+
+
+def costs(rows, totals):
+    # Charge every measured attempt, even when it failed or has no observation.
+    measured, sums = Counter(), Counter()
+    for row in rows:
+        for key in COUNTS:
+            if row[key] is not None:
+                measured[key] += 1
+                sums[key] += row[key]
+    result = {}
+    successes = totals["firstBehavior"]
+    for key in COUNTS:
+        missing = totals["attempts"] - measured[key]
+        ratio = None
+        if missing:
+            status = "incomplete"
+        elif not successes:
+            status = "noSuccesses"
+        else:
+            status = "complete"
+            # Keep the exact ratio, including for large integer counts.
+            ratio = dict(numerator=sums[key], denominator=successes)
+        result[key] = dict(measuredAttempts=measured[key], missingAttempts=missing,
+                           observedTotal=sums[key] if measured[key] else None,
+                           status=status, perSuccess=ratio)
+    return result
 
 
 def score_run(args, run, plan, row):
@@ -112,6 +141,7 @@ def score(args, study):
     rows = evidence(args, study)
     results, matches = {}, {}
     agents = {agent: Counter() for agent in study["agents"]}
+    measurements = {agent: [] for agent in agents}
     totals = Counter()
     for run, plan in study["runs"].items():
         row = rows[run]
@@ -125,18 +155,23 @@ def score(args, study):
                 continue
             require(report["decision"] == "scored", f"unscored run {run}")
             result = {k: report[k] for k in ("checksumsSha256", "outcomes", "replyHashes",
-                                              "taskResults", "totals")}
+                                              "measurements", "taskResults", "totals")}
         else:
             result = unavailable(row["status"], study["taskCases"])
         counts = result["totals"]
         passed = counts["firstBehavior"] == counts["attempts"]
-        results[run] = {**row, **result, "passed": passed}
-        for summary in (agents[plan["agentId"]], totals):
+        agent = plan["agentId"]
+        attempts = result["measurements"].values()
+        measurements[agent].extend(attempts)
+        results[run] = {**row, **result, "passed": passed, "costs": costs(attempts, counts)}
+        for summary in (agents[agent], totals):
             summary.update(counts)
             summary.update(plannedRuns=1, passedRuns=int(passed), failedRuns=int(not passed))
     if matches:
         return dict(decision="quarantine", fixtureMatches=matches)
-    return dict(decision="scored", runResults=results, agentTotals=agents, totals=totals)
+    return dict(decision="scored", runResults=results, agentTotals=agents, totals=totals,
+                agentCosts={agent: costs(measurements[agent], agents[agent]) for agent in agents},
+                costs=costs(chain.from_iterable(measurements.values()), totals))
 
 
 def main():

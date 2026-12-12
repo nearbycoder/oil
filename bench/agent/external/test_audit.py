@@ -84,6 +84,8 @@ class Intake(unittest.TestCase):
         self.assertEqual(p.returncode, status, (p.stdout, p.stderr))
         result = json.loads(p.stdout)
         self.assertIs(result["heldOut"], False)
+        if status == 2:
+            self.assertNotIn("measurements", result)
         return result
 
     def test_complete_review_keeps_failures(self):
@@ -92,7 +94,23 @@ class Intake(unittest.TestCase):
         self.assertEqual(report["attempts"], 5)
         self.assertEqual(report["outcomes"], dict(frames="timeout", batches="answer", slug="error",
                                                   parcel="refusal", stamp="missing"))
+        self.assertEqual(report["measurements"].keys(), report["outcomes"].keys())
+        self.assertEqual(report["measurements"]["batches"], dict(elapsedMs=12, inputTokens=77, outputTokens=5))
         self.assertFalse((self.plan / "first").exists())
+
+    def test_zero_partial_and_interrupted_measurements(self):
+        parcel = next(e for e in self.record["attempts"] if e["task"] == "parcel")
+        parcel.update(elapsedMs=0, inputTokens=0)
+        path = self.replies / "parcel.json"
+        save(path, dict(json.loads(path.read_bytes()), elapsedMs=0, inputTokens=0))
+        save(self.logs / "parcel.usage", dict(inputTokens=0))
+        (self.logs / "frames.usage").write_bytes(b'{"inputTokens":')
+        self.seal()
+        rows = self.check(0)["measurements"]
+        self.assertEqual(rows["parcel"], dict(elapsedMs=0, inputTokens=0, outputTokens=None))
+        self.assertEqual(rows["frames"], dict(elapsedMs=10000, inputTokens=None, outputTokens=None))
+        for task in ("slug", "stamp"):
+            self.assertEqual(rows[task], dict(elapsedMs=12, inputTokens=None, outputTokens=None))
 
     def test_unverified(self):
         for field in ("isolatedContexts", "automaticFirstReplies", "toolsDisabled",
@@ -192,6 +210,26 @@ class Intake(unittest.TestCase):
         (self.logs / "batches.usage").unlink()
         self.seal()
         self.assertIn("batches.usage", self.check()["reason"])
+        # Even matching metadata, event and sidecar need both counts on a nonempty answer.
+        event = next(e for e in self.record["attempts"] if e["task"] == "batches")
+        del event["outputTokens"]
+        path = self.replies / "batches.json"
+        meta = json.loads(path.read_bytes())
+        del meta["outputTokens"]
+        save(path, meta)
+        save(self.logs / "batches.usage", dict(inputTokens=77))
+        self.seal()
+        self.assertIn("incomplete batches.usage", self.check()["reason"])
+
+    def test_failed_attempt_still_requires_duration(self):
+        event = next(e for e in self.record["attempts"] if e["task"] == "parcel")
+        path = self.replies / "parcel.json"
+        meta = json.loads(path.read_bytes())
+        for value in (None, False, -1, 0.0):
+            event["elapsedMs"] = value
+            save(path, dict(meta, elapsedMs=value))
+            self.seal()
+            self.check()
 
 
 if __name__ == "__main__":
