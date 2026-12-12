@@ -237,6 +237,8 @@ def main():
         check_program(folder, "utf16", ["codec", "validate", "utf16"], utf16_cases(folder))
         check_program(folder, "packed", packed, [([], b"", b"", 0, b"")])
         check_program(folder, "positions", ["codec", "validate", "utf16", "positions"], position_cases(folder))
+        check_program(folder, "edit", ["codec", "validate", "unicode/grapheme_data", "grapheme", "edit"],
+                      grapheme_cases(folder))
         digest = (HERE / "unicode/grapheme.sha256").read_text().strip()
         check_program(folder, "properties", ["unicode/grapheme_data"], [([], digest, b"", 0, b"")])
 

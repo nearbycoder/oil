@@ -1,0 +1,76 @@
+fn put_text(base: u64, text: bytes) -> unit needs { native } {
+    for i in range(len(text)) {
+        let saved = put_cell(wrap_add(base, i), byte_or(text, i, 0));
+    }
+}
+
+fn expect(r: result, expected: u64) -> unit needs { native } {
+    match r {
+        ok(n) { if n != expected { let ignored = fault("wrong edit", n); } }
+        err(code) { let ignored = fault("unexpected error", code); }
+    }
+}
+
+fn reject(r: result, expected: u64) -> unit needs { native } {
+    match r {
+        ok(n) { let ignored = fault("unexpected edit", n); }
+        err(code) { if code != expected { let ignored = fault("wrong code", code); } }
+    }
+}
+
+fn check(text: bytes) -> unit needs { native } {
+    if !equal(text, bytes_from_cells(32, len(text))) {
+        let ignored = fault("wrong text", len(text));
+    }
+}
+
+fn main() -> unit needs { native, args, fs } {
+    let before = "a👩‍💻éz";
+    let size = len(before);
+    put_text(32, before);
+    put_text(96, "Ω");
+    let bad = put_cell(99, 255);
+    let guard = put_cell(31, 539);
+    let end = put_cell(64, 741);
+    reject(utf8_splice(32, size, 32, 1, 5, 96, 2), 2);
+    reject(utf8_splice(32, size, 32, 2, 12, 96, 2), 2);
+    reject(utf8_splice(32, size, 32, 13, 15, 96, 2), 2);
+    reject(utf8_splice(32, size, 32, 12, 1, 96, 2), 1);
+    reject(utf8_splice(32, size, 32, 1, 12, 39, 2), 1);
+    reject(utf8_splice(32, size, 32, 1, 12, 99, 1), 2);
+    reject(utf8_splice(32, size, size, 0, 0, 96, 2), 1);
+    reject(utf8_splice(32, size, 32, 0, 0, 4194303, 2), 1);
+    reject(utf8_splice(32, size, 32, 0, 0, 96, 18446744073709551615), 1);
+    check(before);
+    expect(utf8_splice(32, size, 32, 1, 12, 96, 2), 7);
+    check("aΩéz");
+    expect(utf8_splice(32, 7, 32, 3, 6, 4194304, 0), 4);
+    check("aΩz");
+    expect(utf8_splice(32, 4, 32, 0, 0, 96, 2), 6);
+    check("ΩaΩz");
+    put_text(96, "́");
+    expect(utf8_splice(32, 6, 32, 6, 6, 96, 2), 8);
+    check("ΩaΩź");
+    expect(utf8_grapheme_count(32, 8), 4);
+    reject(utf8_splice(32, 8, 32, 6, 8, 0, 0), 2);
+    expect(utf8_splice(32, 8, 32, 0, 8, 0, 0), 0);
+    expect(utf8_splice(32, 0, 32, 0, 0, 0, 1), 1);
+    if cell(32) != 0 || cell(31) != 539 || cell(64) != 741 {
+        let ignored = fault("corrupt guard", 0);
+    };
+    let limit = match file_read(arg(0), 128, 4194176) {
+        ok(n) { wrap_add(128, n) }
+        err(code) { fault("missing boundary tests", code) }
+    };
+    let init = put_cell(0, 128);
+    while cell(0) < limit {
+        let n = cell(cell(0));
+        let base = wrap_add(cell(0), 2);
+        let table = wrap_add(base, n);
+        for i in range(n) {
+            expect(utf8_grapheme_boundary(base, n, i), cell(wrap_add(table, i)))
+        };
+        expect(utf8_grapheme_boundary(base, n, n), 1);
+        let advance = put_cell(0, wrap_add(table, n));
+    }
+}

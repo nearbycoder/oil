@@ -1,0 +1,57 @@
+// Test a byte position against the entire prefix, including the context
+// needed for paired flags and ZWJ sequences. No caret map is required.
+fn utf8_grapheme_boundary(base: u64, size: u64, offset: u64) -> result needs { native } {
+    if !utf8_span(base, size) || offset > size { err(1) } else {
+        match utf8_validate(base, size) {
+            ok(count) {
+                if offset == size { ok(1) } else {
+                    if utf8_continuation(cell(wrap_add(base, offset))) { ok(0) } else {
+                        let state = fold i in range(wrap_add(offset, 1)) with prior = 0 {
+                            if utf8_continuation(cell(wrap_add(base, i))) { prior } else {
+                                match utf8_decode(base, size, i) {
+                                    ok(c) { utf8_gadvance(prior, c) }
+                                    err(code) { prior }
+                                }
+                            }
+                        };
+                        if utf8_grapheme_start(state) { ok(1) } else { ok(0) }
+                    }
+                }
+            }
+            err(at) { err(2) }
+        }
+    }
+}
+
+fn utf8_edit_edge(base: u64, size: u64, offset: u64) -> bool needs { native } {
+    match utf8_grapheme_boundary(base, size, offset) {
+        ok(valid) { valid == 1 }
+        err(code) { false }
+    }
+}
+
+// Replace [first,last) at grapheme boundaries in a cell string. Source
+// and destination capacities must be disjoint. No write precedes validation.
+// A joining mark can change the surrounding clusters. Rebuild caret maps.
+fn utf8_splice(base: u64, size: u64, capacity: u64, first: u64, last: u64, source: u64, length: u64) -> result needs { native } {
+    let overlap = length != 0 && base < wrap_add(source, length) && source < wrap_add(base, capacity);
+    if size > capacity || first > last || last > size || overlap
+        || !utf8_span(base, capacity) || !utf8_span(source, length) { err(1) } else {
+        let kept = wrap_sub(size, wrap_sub(last, first));
+        if length > wrap_sub(capacity, kept) { err(1) } else {
+            if !utf8_edit_edge(base, size, first) || !utf8_edit_edge(base, size, last) { err(2) } else {
+                match utf8_validate(source, length) {
+                    ok(count) {
+                        let start = wrap_add(base, first);
+                        let tail = wrap_add(start, length);
+                        // The byte view aliases each whole cell with eight bytes.
+                        let moved = packed_copy(wrap_mul(tail, 8), wrap_mul(wrap_add(base, last), 8), wrap_mul(wrap_sub(size, last), 8));
+                        let copied = packed_copy(wrap_mul(start, 8), wrap_mul(source, 8), wrap_mul(length, 8));
+                        ok(wrap_add(kept, length) & 8388607)
+                    }
+                    err(at) { err(2) }
+                }
+            }
+        }
+    }
+}
