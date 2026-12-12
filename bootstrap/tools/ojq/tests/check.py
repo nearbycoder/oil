@@ -340,6 +340,21 @@ def test_expressions():
     compare(b'{}', "-c", "[.missing?, .missing // 2, (.missing | .nested)]")
     compare(b'{"n":3}', "-nc", "[input, (try input catch {reason:.})]")
     compare(b'null', "-ne", "false, halt, true")
+    tree = b'{"name":"r","subs":[{"name":"a","subs":[{"name":"aa"}]},{"name":"b"}]}'
+    for query in (
+        "[.. | objects | .name]", "[recurse(.subs[]?) | .name]", "[paths]",
+        "[paths(strings)]", "[path(.. | strings)]", "[path(.subs[].name)]",
+        "def names: .. | objects | .name; [names]",
+        "def collect(f): [.. | objects | f]; collect(.name)",
+        'def branches($p): ($p + [.name]) as $q | ($q | join("/")), (.subs[]? | branches($q)); branches([])',
+    ):
+        compare(tree, "-c", query)
+    compare(b'[[1,2],["a","b"],[false,null]]', "-c", "[combinations]")
+    compare(b'[1,2,3]', "-c", "[combinations(3)]")
+    compare(b'[2,9,10]', "-c", "def mark($before): . + 1 | [$before,.]; map(mark(. * 10))")
+    compare(b'1 2 3', "-c", "def scale($v;f): $v * f; scale(2; .+1)")
+    compare(b'[{"a":0},{"a":1}]', "-c", "def f(g): map(g); f(.a)")
+    compare(b'[["x","x"], ["x","x"]]', "-c", "[path(.[][])]")
     for invalid in (". +", "(.missing", "{a:1, b = 2}", "[1,2}", "map("):
         run = subprocess.run([*RUNNER, OUT / f"ojq-{ARCH}", "-n", invalid], capture_output=True, timeout=5)
         assert run.returncode == 3 and not run.stdout, (invalid, run)
