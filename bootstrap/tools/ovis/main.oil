@@ -31,6 +31,7 @@ fn main() -> unit needs { native, stdout, fs, args } {
     if argc() == 1 && equal(arg(0), "--help") {
         print("usage: ovis check [--direct-imports] [--public-needs pure|CAP[,CAP...]] [DIRECTORY]");
         print("Check Oil.lock and module visibility. Use // ovis export NAME in a source header.");
+        print("A private fn is local to its file and cannot be exported.");
         print("--direct-imports requires a direct use for references to sibling files.");
         process_exit(0)
     };

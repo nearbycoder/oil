@@ -1,10 +1,10 @@
 # Check module privacy with ovis
 
 `ovis check [DIRECTORY]` is an opt-in gate for a locked [opack](../opack/)
-project. It treats each listed source as a module. **A declaration is private
-to its file until the file exports it.** The gate inspects every declaration,
-including unused helpers and tests. The compiler's shared namespace and the
-behavior of existing projects are unchanged.
+project. It treats each listed source as a module. **Cross-file references
+require an export.** The compiler shares ordinary function names across
+files. The gate checks their exports, including references in unused helpers
+and tests. Oil's `private fn` stays local to its file even without the gate.
 
 Use `ovis check --direct-imports [DIRECTORY]` to require every reference
 to a sibling file to have a direct `use` in the referring file.
@@ -51,6 +51,32 @@ The diagnostic names `extra`, the call in `src/main.oil` and the private
 definition in `vendor/fare.oil`. Calling `day_fare` keeps pricing decisions
 inside the fare module. In a real project, review intentional changes to
 both the sources and the lock before accepting them.
+
+## Keep a function local to its file
+
+Declare `private fn` when the compiler should enforce the boundary too.
+Two files may each declare their own `private fn adjust`. Calls and named
+callbacks resolve to the helper in the referring file, even when it is
+declared later. A third file cannot access either helper by importing one
+or both files. See the [two-callback example](../../tests/private-functions/).
+
+In the ticket example, changing `fn single_fare` to `private fn single_fare`
+keeps the call inside `day_fare` valid. A header directive
+`// ovis export single_fare` would then fail with `private_export`.
+Refresh the copy's lock after editing. Keep the files separate when
+compiling, since [opack](../opack/#file-local-functions) refuses to flatten
+multiple files containing a private function.
+
+```bash
+cp -R "$project" "$tmp/local"
+sed -i 's/^fn single_fare/private fn single_fare/' "$tmp/local/vendor/fare.oil"
+"$tmp/opack" lock "$tmp/local" > "$tmp/local/Oil.lock"
+"$tmp/ovis" check --direct-imports "$tmp/local"
+"bootstrap/seeds/oil-$target" check "$tmp/local"/{vendor/fare,src/receipt,src/main}.oil
+```
+
+The compiler command reads the files again. For a build from a verified
+snapshot, use the [project driver](../oproject/).
 
 ## Require direct sibling imports
 
@@ -157,11 +183,11 @@ fn day_fare(rides: u64) -> Fare {
   `price` can coexist with a function named `price`. A bare `price`
   reads the local and `price()` still calls the function. A record
   local can shadow an enum qualifier. Match patterns name the enum.
-* Names of top-level functions, constants, records and enums must be unique across
-  the project, including private declarations. There is no aliasing,
-  mangling or selection by file order. Reusing a live local name is
-  rejected. Package cycles, import cycles and recursive declaration
-  cycles are rejected independently.
+* A name can repeat only for `private fn` declarations in distinct files.
+  Plain `fn` names must remain unique even when unexported. A private
+  function cannot be `main` or share a name with a shared declaration.
+  Reusing a live local name is rejected. Package cycles, import cycles
+  and recursive declaration cycles are rejected independently.
 
 ## Read the report
 
@@ -173,7 +199,7 @@ defaults to `.`. All paths in the report are relative to the project.
 | --- | --- | --- |
 | 0 | All checks passed | Empty array |
 | 1 | Complete analysis with violations | `private_reference`, `private_signature`, `undeclared_dependency`, `missing_import`, `reference_cycle`, `unresolved_reference`, `unresolved_type`, `unresolved_member`, `invalid_callback`, `disallowed_capability` |
-| 2 | No complete analysis | `usage`, `invalid_public_needs`, `project_error`, `lock_mismatch`, `dependency_cycle`, `import_cycle`, `source_limit`, `duplicate_declaration`, `invalid_export`, `unknown_export`, `duplicate_export`, `misplaced_export`, `unresolved_binding`, `shadowed_binding`, scanner and parser errors |
+| 2 | No complete analysis | `usage`, `invalid_public_needs`, `project_error`, `lock_mismatch`, `dependency_cycle`, `import_cycle`, `source_limit`, `duplicate_declaration`, `private_main`, `private_export`, `invalid_export`, `unknown_export`, `duplicate_export`, `misplaced_export`, `unresolved_binding`, `shadowed_binding`, scanner and parser errors |
 
 Complete reports include `manifestSha256` and `modules` in
 [locked graph order](../opack/#inspect-a-locked-graph). Each module gives
@@ -181,6 +207,11 @@ its `path`, `package`, original `sha256` and `exports` in declaration order.
 `declarations` counts all declarations. `references` counts resolved
 user-declaration sites, including local calls and field projections.
 A constructor label or variant shares its explicit owner's site.
+An attempted call or callback to another file's `private fn` gives
+`private_reference` and adds no resolved reference or cycle edge. With
+one matching definition, the diagnostic points to it and the gate also
+checks package and import edges. With several, `target` is null because
+there is no unique owner to check.
 With `--direct-imports`, complete reports include `"directImports":true`.
 Each `missing_import` row identifies the reference in `file` and the
 declaration in `target.file`.
@@ -237,7 +268,8 @@ visibility against a generated graph with shuffled module order. It also
 checks compiler-accepted negative controls, stale locks, shadowing,
 signature leaks, callback forwarding, signed annotations, constant bounds,
 generic records, option and guarded scopes, direct and transitive imports,
-capability changes, cycles and input boundaries. Set
+capability changes, cycles and input boundaries. It builds and runs the
+private callback example with separate source paths in both graph orders. Set
 `QEMU_AARCH64` on x64 or `QEMU_X86_64` on ARM64 to the absolute path of
 a user-mode emulator to compare both seeds' executable bytes and both
 targets' output bytes.

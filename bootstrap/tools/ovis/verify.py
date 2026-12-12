@@ -11,8 +11,10 @@ from tempfile import TemporaryDirectory
 
 pack, native, emulator, other, seed = sys.argv[1:]
 commands = [[native]]
+compilers = [[seed]]
 if emulator:
     commands.append([emulator, other])
+    compilers.append([emulator, Path(seed).with_name("oil-" + Path(other).name)])
 checks = 0
 
 
@@ -87,14 +89,24 @@ def make(project, files, manifest=None, *, locked=True):
         lock(project)
 
 
-def compiled(project):
-    # Negative controls are valid under the compiler's shared namespace.
-    bundle = project.parent / "bundle.oil"
-    bundle.write_bytes(run([pack, "locked", project]))
-    run([seed, "check", bundle])
-    if emulator:
-        other_seed = Path(seed).with_name("oil-" + Path(other).name)
-        run([emulator, other_seed, "check", bundle])
+def compiled(project, *, separate=False, valid=True, output=None):
+    if separate:
+        # Never flatten private functions. Give both seeds the same files
+        # and order that the locked gate saw, including explicit inputs.
+        graph = json.loads(run([pack, "graph-locked", project]))
+        sources = [project / module["path"] for module in graph["modules"]]
+    else:
+        bundle = project.parent / "bundle.oil"
+        bundle.write_bytes(run([pack, "locked", project]))
+        sources = [bundle]
+    for compiler in compilers:
+        report = json.loads(run([*compiler, "check", "--json", *sources], 0 if valid else 2))
+        assert report["ok"] is valid, report
+        if output is not None:
+            exe = project.parent / "app"
+            run([*compiler, "build", *sources, "-o", exe])
+            assert run([*compiler[:-1], exe]) == output
+            exe.unlink()
 
 
 def stability(root):
@@ -270,6 +282,109 @@ fn main()->unit needs{stdout}{
     check(p, 1, ["private_reference", "undeclared_dependency", "missing_import"], direct=True)
     make(p, {"app.oil": "use lib;" + app}, manifest)
     check(p, 1, ["private_reference", "undeclared_dependency"], direct=True)
+
+
+def private_functions(p):
+    # Each side passes its own adjust to a shared callback receiver. Each
+    # adjust calls its own generic pick. The ordinary fn private is public.
+    fixture = Path("tests/private-functions")
+    files = {name: (fixture / name).read_text() for name in ("main.oil", "right.oil", "left.oil")}
+    files["left.oil"] = "// ovis export private\n// ovis export apply\n// ovis export left\n" + files["left.oil"]
+    files["right.oil"] = "// ovis export right\n" + files["right.oil"]
+    make(p, files)
+    report = check(p, direct=True, public="pure")
+    assert [m["exports"] for m in report["modules"]] == [["private", "apply", "left"], ["right"], []]
+    assert (report["declarations"], report["references"]) == (10, 10)
+    compiled(p, separate=True, output=b"22\n42\n")
+
+    # Reversing graph order must not switch private targets. Only the
+    # references to shared functions need the four missing use edges.
+    explicit = {name: "".join(line for line in text.splitlines(True) if not line.startswith("use "))
+                for name, text in files.items()}
+    make(p, explicit)
+    assert check(p)["references"] == 10
+    compiled(p, separate=True, output=b"22\n42\n")
+    rows = check(p, 1, ["missing_import"] * 4, direct=True)["diagnostics"]
+    assert [r["name"] for r in rows] == ["private", "left", "right", "apply"]
+
+    # Even importing both files cannot select a private callback. No
+    # arbitrary target, synthetic edge or additional cycle enters the graph.
+    for sources, direct in ((files, True), (explicit, False)):
+        bad = dict(sources)
+        bad["main.oil"] += "fn unused()->u64{apply(adjust,1)}"
+        make(p, bad)
+        compiled(p, separate=True, valid=False)
+        report = check(p, 1, ["private_reference"], direct=direct)
+        row, = report["diagnostics"]
+        assert (row["kind"], row["name"], row["target"]) == ("callback", "adjust", None)
+        assert report["references"] == 11
+
+    # A directive cannot expose a local helper, including a later file's
+    # copy of a name already seen. Check the lock before the directive.
+    make(p, files)
+    right = p / "right.oil"
+    right.write_text("use left;\r\n// ovis export adjust\r\n" + files["right.oil"])
+    check(p, 2, ["lock_mismatch"], direct=True)
+    lock(p)
+    compiled(p, separate=True)
+    err, = check(p, 2, ["private_export"], direct=True)["diagnostics"]
+    assert (err["file"], err["line"], err["column"]) == ("right.oil", 2, 16)
+    make(p, {**files, "main.oil": "// ovis export adjust\n" + files["main.oil"]})
+    check(p, 2, ["unknown_export"])
+
+    # A shared wrapper stays unexported until listed. Its private callee
+    # never enters the surface, even when the wrapper is exported.
+    lib = ("private fn log()->unit needs{stdout}{print(42)}"
+           "fn show()->unit needs{stdout}{log()}")
+    app = "use lib; fn main()->unit needs{stdout}{show()}"
+    make(p, {"app.oil": app, "lib.oil": lib})
+    compiled(p, separate=True)
+    row, = check(p, 1, ["private_reference"], direct=True, public="pure")["diagnostics"]
+    assert row["name"] == "show"
+    make(p, {"app.oil": app, "lib.oil": "// ovis export show\n" + lib})
+    assert check(p, direct=True, public="stdout")["modules"][0]["exports"] == ["show"]
+    row, = check(p, 1, ["disallowed_capability"], public="pure")["diagnostics"]
+    assert row["caller"] == "show"
+
+    # A unique inaccessible declaration provides diagnostic context only.
+    # Keep the direct-import and package policies independent of privacy.
+    helper = "private // local\nfn hidden()->u64{42}"
+    caller = "fn main()->unit{let n=hidden();}"
+    manifest = ("root a\npackage a\ndep b\nsource app.oil\npackage b\ndep c\nsource mid.oil\n"
+                "package c\nsource lib.oil\n")
+    for header in ("", "use lib;"):
+        make(p, {"app.oil": header + caller, "lib.oil": helper, "mid.oil": ""}, manifest)
+        compiled(p, separate=True, valid=False)
+        codes = ["private_reference", "undeclared_dependency"] + ([] if header else ["missing_import"])
+        report = check(p, 1, codes, direct=True)
+        assert report["references"] == 0
+        assert all(r["target"]["file"] == "lib.oil" for r in report["diagnostics"])
+    make(p, {"lib.oil": "private fn cb(n:u64,s:bool)->result{ok(n)}",
+             "app.oil": "use lib;fn f()->result{run(recover(and_then(defer(cb,3),cb),cb),true)}"
+                        "model Demo{step cb;}"})
+    rows = check(p, 1, ["private_reference"] * 4, direct=True)["diagnostics"]
+    assert [r["kind"] for r in rows] == ["defer", "and_then", "recover", "model"]
+
+    make(p, {"a.oil": "private fn hidden()->u64{hidden()}", "b.oil": helper})
+    row, = check(p, 1, ["reference_cycle"], direct=True)["diagnostics"]
+    assert row["file"] == row["target"]["file"] == "a.oil"
+    for prefix in ("", "export "):
+        shared = prefix + "fn hidden()->u64{0}"
+        for a, b in ((helper, shared), (shared, helper)):
+            make(p, {"a.oil": a, "b.oil": b})
+            check(p, 2, ["duplicate_declaration"])
+    make(p, {"a.oil": helper, "b.oil": "model hidden{initial 0;}"})
+    check(p, 2, ["duplicate_declaration"])
+    for source, code in [
+        (helper + helper, "duplicate_declaration"),
+        ("private fn main()->unit{}", "private_main"),
+        ("export " + helper, "expected_declaration"),
+        ("private export fn f()->unit{}", "expected_declaration"),
+    ]:
+        make(p, {"a.oil": source})
+        check(p, 2, [code])
+    make(p, {"a.oil": "private fn f()->unit{", "b.oil": "}"})
+    check(p, 2, ["unclosed_body"])
 
 
 def scopes(p):
@@ -588,6 +703,7 @@ with TemporaryDirectory() as tmp:
     stability(root)
     policies(project)
     direct_imports(project)
+    private_functions(project)
     scopes(project)
     public_needs(project)
     modern_surfaces(project)

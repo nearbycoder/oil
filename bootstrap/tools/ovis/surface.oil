@@ -66,8 +66,12 @@ fn directive_comment(at: u64, end: u64, header: bool) -> unit needs { native, st
             !alpha(src(begin)) || skip_space(finish, end) != end {
             header_error("invalid_export", key)
         };
-        let d = resolve(header_word(begin, finish));
+        // A synthetic header token has no input file. Inspect the most
+        // recent declaration before the next file is parsed, then require
+        // ownership explicitly. A directive cannot widen native visibility.
+        let d = lookup_declaration(header_word(begin, finish), true);
         if d == 0 || module_of(cell(d)) != cell(5) { header_error("unknown_export", begin) };
+        if private_function(d) { header_error("private_export", begin) };
         if get(d, 8) != 0 { header_error("duplicate_export", begin) };
         put(d, 8, 1)
     }
@@ -99,7 +103,7 @@ fn exports(index: u64, first_token: u64, first_decl: u64) -> unit needs { native
         if j != 0 && get(d, 10) >= 2 && get(decl(wrap_sub(n, 1)), 10) == 0 {
             syntax(get(d, 1), "misplaced_type")
         };
-        if get(d, 10) == 1 && resolve(cell(d)) != 0 { syntax(cell(d), "duplicate_declaration") };
+        if get(d, 10) == 1 && lookup_declaration(cell(d), true) != 0 { syntax(cell(d), "duplicate_declaration") };
         wrap_add(get(d, 3), 1)
     };
     if last != cell(1) { syntax(last, "misplaced_import") };

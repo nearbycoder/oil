@@ -61,6 +61,36 @@ fn public_signature(d: u64, i: u64) -> bool needs { native } {
     get(d, 8) != 0 && (get(d, 10) >= 2 || i < get(d, 2))
 }
 
+fn check_module_edges(d: u64, i: u64, to: u64) -> unit needs { native, stdout } {
+    let from = module_of(i);
+    let dest = module_of(cell(to));
+    if owner(from) != owner(dest) && cell(dependency_slot(owner(from), owner(dest))) == 0 {
+        problem("undeclared_dependency", d, i, to)
+    };
+    if cell(814) != 0 && missing_import(from, dest) {
+        problem("missing_import", d, i, to)
+    }
+}
+
+// oindex leaves foreign private functions unlinked. A unique definition
+// can explain the violation and the missing edges without adding a call
+// to the graph. Never pick between two files by declaration or use order.
+fn unresolved_site(d: u64, i: u64) -> unit needs { native, stdout } {
+    let hidden = lookup_declaration(i, true);
+    if hidden == 0 || !private_function(hidden) {
+        problem("unresolved_reference", d, i, 0)
+    } else {
+        set(815, get(hidden, 9));
+        while cell(815) != 0 && !same_name(i, cell(cell(815))) {
+            set(815, get(cell(815), 9))
+        };
+        if cell(815) != 0 { problem("private_reference", d, i, 0) } else {
+            problem("private_reference", d, i, hidden);
+            check_module_edges(d, i, hidden)
+        }
+    }
+}
+
 fn check_site(d: u64, i: u64) -> unit needs { native, stdout } {
     let k = role(i);
     let to = target(i);
@@ -75,7 +105,7 @@ fn check_site(d: u64, i: u64) -> unit needs { native, stdout } {
             // The compiler also accepts result-returning builtins as
             // deferred handlers. Leave their service types to oil check.
             let b = builtin(i);
-            if b == unknown_flag() { problem("unresolved_reference", d, i, 0) } else {
+            if b == unknown_flag() { unresolved_site(d, i) } else {
                 if callback_reference(i) || (k >= 2 && k <= 4 && (b & result_flag()) == 0) {
                     problem("invalid_callback", d, i, 0)
                 }
@@ -96,21 +126,14 @@ fn check_site(d: u64, i: u64) -> unit needs { native, stdout } {
         // Report the explicit type once. A projection is its own use.
         if k != 7 || (get(to, 10) == 2 && projection_member(i)) {
             inc(809);
-            let from = module_of(i);
-            let dest = module_of(cell(to));
             if k >= 2 && k <= 5 && get(to, 10) != 0 { problem("invalid_callback", d, i, to) };
             if callback_reference(i) && get(to, 7) != 0 { problem("invalid_callback", d, i, to) };
             if get(to, 8) == 0 {
                 if public_signature(d, i) { problem("private_signature", d, i, to) } else {
-                    if from != dest { problem("private_reference", d, i, to) }
+                    if module_of(i) != module_of(cell(to)) { problem("private_reference", d, i, to) }
                 }
             };
-            if owner(from) != owner(dest) && cell(dependency_slot(owner(from), owner(dest))) == 0 {
-                problem("undeclared_dependency", d, i, to)
-            };
-            if cell(814) != 0 && missing_import(from, dest) {
-                problem("missing_import", d, i, to)
-            };
+            check_module_edges(d, i, to);
             if get(d, 12) != 0 && get(d, 12) == get(to, 12) {
                 problem("reference_cycle", d, i, to)
             }
