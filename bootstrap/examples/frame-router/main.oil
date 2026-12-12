@@ -1,0 +1,72 @@
+use protocol;
+
+record Message<T>(room: u8[1..=LAST_ROOM], value: T, alert: bool);
+
+fn escalate<T>(message: Message<T>) -> Message<T> {
+    Message(alert: true, ..message)
+}
+
+fn prefix<T>(message: Message<T>) -> unit needs { stdout } {
+    write(if message.alert { "alert/" } else { "log/" });
+    write(message.room)
+}
+
+fn humidity(message: Message<u64>) -> unit needs { stdout } {
+    prefix(message);
+    write("/humidity ");
+    print(message.value)
+}
+
+fn door(message: Message<bool>) -> unit needs { stdout } {
+    prefix(message);
+    write("/door ");
+    print(if message.value { "open" } else { "closed" })
+}
+
+fn route(id: u8, kind: u8, value: u8, check: u8) -> result<u64, Problem> needs { stdout } {
+    let frame = try validate(id, kind, value, check);
+    let reading = try decode(frame);
+    let room = frame.room;
+    match reading {
+        Reading.Humidity(n) if n >= ALERT_AT { humidity(escalate(Message(room, n, false))) }
+        Reading.Humidity(n) { humidity(Message(room, n, false)) }
+        Reading.Door(open) if open { door(escalate(Message(room, open, false))) }
+        Reading.Door(open) { door(Message(room, open, false)) }
+    };
+    ok(0)
+}
+
+fn reject(problem: Problem) -> unit needs { native } {
+    let stopped = match problem {
+        Problem.BadCheck(n) { fault_status("bad check byte", n, 1) }
+        Problem.BadRoom(n) { fault_status("invalid room", n, 1) }
+        Problem.BadKind(n) { fault_status("unknown reading", n, 1) }
+        Problem.BadHumidity(n) { fault_status("invalid humidity", n, 1) }
+        Problem.BadDoor(n) { fault_status("invalid door state", n, 1) }
+    };
+}
+
+// read_cells stores one octet per cell. Cell FRAME_BYTES holds the count
+// across short reads and is outside the region available to the reader.
+fn main() -> unit needs { native, stdin, stdout } {
+    while true {
+        let used = cell(FRAME_BYTES);
+        if used < FRAME_BYTES {
+            match read_cells(used, FRAME_BYTES - used) {
+                err(code) { let stopped = fault_status("stdin error", code, 2); }
+                ok(count) {
+                    if count == 0 {
+                        if used != 0 { let stopped = fault_status("incomplete frame, bytes received", used, 1); };
+                        break
+                    };
+                    let saved = put_cell(FRAME_BYTES, sat_add(used, count));
+                }
+            }
+        } else {
+            match route(cell(0) & 255, cell(1) & 255, cell(2) & 255, cell(DATA_BYTES) & 255) {
+                ok(next) { let reset = put_cell(FRAME_BYTES, next); }
+                err(problem) { reject(problem) }
+            }
+        }
+    }
+}

@@ -1,0 +1,33 @@
+const DATA_BYTES: u64 = 3;
+const FRAME_BYTES: u64 = DATA_BYTES + 1;
+const LAST_ROOM: u64[1..=255] = 15;
+const HUMIDITY: u64 = 1;
+const DOOR: u64 = 2;
+const ALERT_AT: u64[1..=100] = 80;
+
+record Frame(room: u8[1..=LAST_ROOM], kind: u8, value: u8);
+enum Reading { Humidity(u64), Door(bool) }
+enum Problem { BadCheck(u64), BadRoom(u64), BadKind(u64), BadHumidity(u64), BadDoor(u64) }
+
+fn validate(room: u8, kind: u8, value: u8, check: u8) -> result<Frame, Problem> {
+    if (room ^ kind ^ value) != check {
+        err(Problem.BadCheck(check))
+    } else {
+        if room == 0 {
+            err(Problem.BadRoom(room))
+        } else {
+            if room > LAST_ROOM { err(Problem.BadRoom(room)) } else { ok(Frame(room, kind, value)) }
+        }
+    }
+}
+
+fn decode(frame: Frame) -> result<Reading, Problem> {
+    let value = frame.value;
+    if frame.kind == HUMIDITY {
+        if value <= 100 { ok(Reading.Humidity(value)) } else { err(Problem.BadHumidity(value)) }
+    } else {
+        if frame.kind == DOOR {
+            if value <= 1 { ok(Reading.Door(value == 1)) } else { err(Problem.BadDoor(value)) }
+        } else { err(Problem.BadKind(frame.kind)) }
+    }
+}

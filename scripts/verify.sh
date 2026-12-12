@@ -54,6 +54,7 @@ python3 -B -m unittest bench.agent.regression.test_compare bench.agent.commands.
 python3 -B -m bench.agent.regression.compare bench/updates/{compiler,applications}.json >/dev/null
 python3 -IB bootstrap/tests/portable/verify.py
 python3 -IB bootstrap/examples/frames/verify.py
+bootstrap/examples/frame-router/verify.sh
 python3 -m unittest bench.language.test_run
 python3 bootstrap/tests/input/verify.py
 python3 bootstrap/tests/components/verify.py
