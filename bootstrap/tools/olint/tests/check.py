@@ -4,6 +4,8 @@ import subprocess
 import sys
 from pathlib import Path
 
+from catalogue import synchronize
+
 
 def check(source, expected, args=()):
     records = []
@@ -202,7 +204,7 @@ def deficits():
     assert result["diagnostics"][2]["missing"] == ["stdout"]
     result = check(b"fn f()->unit needs{native}{let _r=packed_read(0,0);}", [("missing-effect", b"packed_read")])
     assert result["diagnostics"][0]["missing"] == ["stdin"]
-    all_caps = ["native", "stdin", "stdout", "args", "fs", "local", "clock", "stderr", "env", "network"]
+    all_caps = list(synchronize()[0].values())
     source = "fn h()->unit needs{" + ",".join(all_caps) + "}{} fn f()->unit{h()}"
     result = check(source.encode(), [("missing-effect", b"h")])
     assert result["diagnostics"][0]["missing"] == all_caps

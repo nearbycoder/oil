@@ -1,27 +1,5 @@
 // The capability bits follow the bootstrap compiler. Unknown declarations
 // and calls set a separate flag, which disables overdeclaration guesses.
-fn capability(i: u64) -> u64 needs { native } {
-    if is_name(i, "native") { 1 } else {
-        if is_name(i, "stdin") { 2 } else {
-            if is_name(i, "stdout") { 4 } else {
-                if is_name(i, "args") { 8 } else {
-                    if is_name(i, "fs") { 16 } else {
-                        if is_name(i, "local") { 32 } else {
-                            if is_name(i, "clock") { 64 } else {
-                                if is_name(i, "stderr") { 128 } else {
-                                    if is_name(i, "env") { 256 } else {
-                                        if is_name(i, "network") { 512 } else { unknown_flag() }
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
-
 fn effect_token(d: u64, j: u64) -> u64 needs { native } {
     wrap_add(get(d, 6), wrap_mul(j, 2))
 }

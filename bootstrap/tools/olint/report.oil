@@ -86,6 +86,7 @@ fn need(mask: u64, bit: u64, key: bytes) -> unit needs { native, stdout } {
 fn deficit(i: u64) -> unit needs { native, stdout } {
     let missing = get(token(i), 2) / 4194304;
     out(",\"missing\":[");
+    // Begin generated capability labels.
     need(missing, 1, "native");
     need(missing, 2, "stdin");
     need(missing, 4, "stdout");
@@ -96,6 +97,7 @@ fn deficit(i: u64) -> unit needs { native, stdout } {
     need(missing, 128, "stderr");
     need(missing, 256, "env");
     need(missing, 512, "network");
+    // End generated capability labels.
     out("]")
 }
 

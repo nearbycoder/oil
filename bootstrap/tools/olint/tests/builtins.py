@@ -1,47 +1,35 @@
 """Check the lint table against the actual compiler using a bundle of call sites."""
 import json
 from pathlib import Path
-import re
 import subprocess
 import sys
 
-EFFECTS = ["native", "stdin", "stdout", "args", "fs", "local", "clock", "stderr", "env", "network"]
+from catalogue import synchronize
+
+RETURNS = {1: "u64", 2: "bool", 3: "bytes", 5: "result"}
 SAMPLE = {"1": "0", "2": "false", "3": '"text"'}
 
 
 def verify(temp, native, emulator, other):
     folder = Path(temp)
-    entries = re.findall(r'\bbuiltin\("(\w+)", (\d+), (\d+), (\d+),|'
-                         r'\binline_builtin\("(\w+)", (\d+), (\d+), (\d+)\)',
-                         Path("oil.oil").read_text())
-    table = Path("tools/olint/builtins.oil").read_text()
-    known = set(re.findall(r'is_name\(i, "(\w+)"\)', table))
+    capabilities, entries = synchronize()
     expected = []
     typed = []
     untyped = []
-    unknown = set()
-    tested = set()
-    for fields in entries:
-        name, args, ret, caps = fields[:4] if fields[0] else fields[4:]
-        if name not in known:
-            # New primitives are unknown to this linter until reviewed.
-            unknown.add(name)
-            continue
-        tested.add(name)
-        effects = [key for index, key in enumerate(EFFECTS) if int(caps) & (1 << index)]
+    for name, args, ret, caps in entries.values():
+        effects = [key for bit, key in capabilities.items() if caps & bit]
         params = "" if args == "0" else ",".join(SAMPLE[c] for c in args)
         function = f"fn probe_{name}()->unit"
         call = f"{name}({params})"
-        body = "{" + (call if ret == "4" else "let v=" + call + ";") + "}"
+        body = "{" + (call if ret == 4 else "let v=" + call + ";") + "}"
+        declared = body if ret == 4 else body.replace("let v=", f"let v:{RETURNS[ret]}=")
         clause = " needs{" + ",".join(effects) + "}" if effects else ""
-        typed.append(function + clause + body)
+        typed.append(function + clause + declared)
         untyped.append(function + body)
-        if ret == "5":
+        if ret == 5:
             expected.append(("unused-result", "v", []))
         if effects:
             expected.append(("missing-effect", name, effects))
-    assert tested == known - {"print", "write"}
-    assert len(typed) >= 60
     path = folder / "typed.oil"
     path.write_text("\n".join(typed + ["fn main()->unit{}"]))
     subprocess.run([folder / "compiler", "check", path], check=True, timeout=15)
@@ -60,8 +48,6 @@ def verify(temp, native, emulator, other):
         for found, wanted in zip(actual, expected):
             assert found == wanted, (found, wanted)
     print(f"Verified {len(typed)} compiler primitive signatures, effects and result dispositions")
-    if unknown:
-        print("Unrecognized primitives, treated conservatively", sorted(unknown))
 
 
 if __name__ == "__main__":
