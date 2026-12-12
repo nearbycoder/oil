@@ -124,6 +124,11 @@ public API. Helpers may assume already validated inputs.
 | Task | Additional sources in order |
 | --- | --- |
 | Scalar classification | `unicode/classify.oil` |
+| Technical predicates and identifiers | `unicode/technical.oil identifier.oil` |
+| Category tags and aliases | `alias.oil unicode/category_names.oil unicode/category.oil` |
+| Script tags and aliases | `alias.oil unicode/script_names.oil unicode/script.oil` |
+| Script extensions | Script tags, then `unicode/extensions.oil` |
+| Named query lookup | See [property search](#named-property-search) for compile order |
 | Trim and word selection | `unicode/classify.oil ranges.oil word.oil` |
 | Grapheme counting | `unicode/grapheme_data.oil grapheme.oil` |
 | Caret maps or editing | Grapheme counting, then `caret.oil` or `edit.oil` |
@@ -232,6 +237,73 @@ Their [Unicode definitions and input files](unicode/README.md) are pinned.
   and `ok(0)` otherwise. Full default folding equates `Straße` with
   `STRASSE`. No locale tailoring or normalization is applied.
 
+### Named property search
+
+The [search example](examples/find.oil) prints one zero-based byte offset
+per matching scalar. The file must fit in 4 MiB. It accepts NULs, checks
+the full file before printing, and exits 0 on matches, 1 on no matches or
+2 on invalid usage, a file error or malformed text. Try it with the
+variables from the first example.
+
+```sh
+"$oil" build codec.oil validate.oil unicode/classify.oil alias.oil \
+    unicode/category_names.oil unicode/script_names.oil unicode/technical.oil \
+    unicode/category.oil unicode/script.oil unicode/extensions.oil \
+    unicode/query_names.oil property.oil examples/find.oil -o "$d/find"
+printf 'Aπ雪アー' > "$d/text"
+"$d/find" scx Kana "$d/text"
+```
+
+```text
+6
+9
+```
+
+`Script_Extensions=Kana` includes both the Katakana letter and the prolonged
+sound mark. `Script=Kana` would match only the letter, at byte 6.
+
+Compile a reusable predicate with `utf8_property(name, value)` using Oil
+`bytes` arguments. On `ok(query)`, call `utf8_property_matches(c, query)`
+for each decoded scalar. Queries are opaque and local to this library
+version. `err(1)` means an unsupported property name and `err(2)` an
+unknown value. A single argument can contain at most 128 bytes. The
+parser ignores ASCII case differences, spaces, tabs, line breaks,
+form feeds, vertical tabs, hyphens and underscores. Parsing is bounded
+and checks the complete spelling even after a hash match.
+
+| Name | Accepted values |
+| --- | --- |
+| `gc` or `General_Category` | [Category aliases](unicode/category.aliases), including `L`, `LC`, `Lu` and `Mark` |
+| `sc` or `Script` | [Script aliases](unicode/script.aliases) such as `Grek` or `Greek` |
+| `scx` or `Script_Extensions` | The same aliases tested against the complete script set |
+| Supported binary property | `Y`, `Yes`, `T`, `True`, `N`, `No`, `F`, `False` |
+| Empty name | Infers a category, a primary script or a positive binary property, in that order |
+
+The 13 supported binary properties are Alphabetic, Uppercase, Lowercase,
+White_Space, XID_Start, XID_Continue, Default_Ignorable_Code_Point, Math,
+Pattern_Syntax, Pattern_White_Space, Join_Control, Emoji and
+Extended_Pictographic. Other Unicode properties are outside this query API.
+
+For smaller binaries, include only the category or script source and its
+matching names file after `alias.oil`. `utf8_category_id(name)` and
+`utf8_script_id(name)` return the ASCII short tag packed in a `u64`,
+high byte first, or zero for unknown input. `utf8_general_category(c)`
+and `utf8_script(c)` return the corresponding two- or four-letter tag
+for a code point, or zero above U+10FFFF. The surrogate range has
+category Cs. Use `utf8_category_matches(c, tag)`,
+`utf8_script_matches(c, tag)` or `utf8_script_extension_matches(c, tag)`
+to test a tag. The extension predicate also needs `unicode/extensions.oil`.
+
+### Identifier checks
+
+`utf8_xid_prefix(base, size)` returns the byte length of the longest prefix
+matching `XID_Start XID_Continue*`, including zero when no identifier starts
+there. `utf8_xid_identifier(base, size)` returns `ok(1)` for a complete
+nonempty match or `ok(0)` for other well-formed input. Both check the entire
+span. A leading underscore requires a separate language rule. These helpers
+apply no normalization, mixed-script restrictions or language-specific
+keyword checks.
+
 ### Packed bytes and recovery
 
 `utf8_packed_span`, `utf8_packed_decode`, `utf8_packed_encode` and
@@ -257,7 +329,8 @@ encodings with Python's strict UTF-8 codec and decodes each scalar back
 to its original value. It checks first errors and replacement on 109,761
 inputs, editor positions, buffer boundaries, examples and the combined
 library. It also checks every Unicode table over all 1,114,112 code point
-slots and all 853 [grapheme test cases](unicode/README.md).
+slots, all 179 script tags at the 741 explicit extension code points,
+and all 853 [grapheme test cases](unicode/README.md).
 
 Set `QEMU_AARCH64` on x64 or `QEMU_X86_64` on ARM64 to run the other
 architecture through its user-mode emulator. With both seeds running,
