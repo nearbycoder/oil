@@ -579,7 +579,7 @@ class Compiler:
                  "let radix = origin_bit(sub(if i < 8 { 8 } else { 16 }, i))", "let mask = sub(radix, 1)",
                  "mul(bits, radix) | ((cell(p) / scale) & mask)", "set(p, cell(p) | mul(bits & mask, scale))",
                  "bits / radix")
-        s.expect("remember_pair", f"let readers = read & cell({formals})", f"let writers = write & cell({formals})",
+        s.expect("remember_pair", f"let readers = read_roots & cell({formals})", f"let writers = write_roots & cell({formals})",
                  "let delta = index & 4294967295", f"delta < {WORKSPACE}",
                  "let key = 1 | mul(delta, 2) | mul(index / 4294967296, 67108864)",
                  f"if (cell({pairs}) & 512) == 0 || (pair_facts({pairs}, 0) & 4294967295) == key",

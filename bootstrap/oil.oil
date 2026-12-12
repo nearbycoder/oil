@@ -4803,9 +4803,9 @@ fn pair_facts(base: u64, append: u64) -> u64 needs { native } {
 // encode a workspace index plus an optional one-based scalar parameter.
 // Keep both direction masks for the first such index. The ordinary
 // pair matrix still decides which endpoints can conflict.
-fn remember_pair(read: u64, write: u64, index: u64) -> unit needs { native } {
-    let readers = read & cell(1721028);
-    let writers = write & cell(1721028);
+fn remember_pair(read_roots: u64, write_roots: u64, index: u64) -> unit needs { native } {
+    let readers = read_roots & cell(1721028);
+    let writers = write_roots & cell(1721028);
     let delta = index & 4294967295;
     if readers != 0 && writers != 0 && delta < 33554432 {
         let key = 1 | mul(delta, 2) | mul(index / 4294967296, 67108864);
