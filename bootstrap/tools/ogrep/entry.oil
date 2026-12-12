@@ -64,13 +64,26 @@ fn input_path(path: bytes) -> unit needs { native, fs, stdin, stdout } {
     }
 }
 
+fn prepare_patterns() -> unit needs { native, args } {
+    if cell(204) == 1 {
+        prepare(arg(wrap_sub(cell(17), 1)), cell(21))
+    } else {
+        for i in range(cell(204)) {
+            let base = wrap_add(51000, wrap_mul(i, 3));
+            pattern_alternative(arg(cell(base)), cell(wrap_add(base, 1)), cell(75) == 1)
+        };
+        set(77, 1);
+        prepare(bytes_from_cells(70000, cell(202)), 0)
+    }
+}
+
 fn main() -> unit needs { native, fs, args, stdin, stdout, stderr } {
     options();
     if cell(25) == 1 {
         usage()
     } else {
         if cell(126) == 0 && cell(205) == 0 {
-            prepare(arg(wrap_sub(cell(17), 1)), cell(21));
+            prepare_patterns();
             if cell(8) == 0 { process_exit(1) }
         };
         let paths = wrap_sub(cell(90), cell(18));

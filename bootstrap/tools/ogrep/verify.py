@@ -241,6 +241,9 @@ def command_cases(modern):
         yield [*mode.split(), "x+"], "xxx\nxxxx\nno match\nééééx\nxxx".encode()
     for engine in ("--engine=default", "--engine=auto", "--engine=bogus"):
         yield [engine, "-o", "foo:[0-9]+"], sample
+    for mode in ("-Fo", "-o", "-n", "-c", "-S", "-v", "--count-matches"):
+        yield [mode, "-ecat", "--regexp=catalog", "-e", "dog"], sample
+    yield ["-F", "-e", "a.c", "-e", "[a-z]"], sample
     for flag in ("", "--binary", "-uuu", "-a"):
         for mode in ("-n", "-c", "-q", "-l", "--files-without-match", "--count-matches"):
             yield [*flag.split(), mode, "foo", "binary"], sample
@@ -333,7 +336,7 @@ def verify(command):
 
     for args, data, error in (
         (["a" * 8193], b"", b"literal exceeds"),
-        (["-e", "a", "-e", "b"], b"a\n", b"expected one literal"),
+        (["-e", "a"] * 1025, b"a\n", b"more than 1024 patterns"),
         (["--files", "-g", "a" * 4096], b"", b"glob too long"),
         (["q"], b"q" * 4000001, b"record exceeds"),
         (["needle"], b"x" * 4000001 + b"\nneedle\n", b"record exceeds"),

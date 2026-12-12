@@ -31,7 +31,11 @@ fn starts(s: bytes, prefix: bytes) -> bool {
 }
 
 fn literal(index: u64, skip: u64) -> unit needs { native } {
-    check(cell(17) == 0, "ogrep: expected one literal at argument", index);
+    check(cell(204) < 1024, "ogrep: more than 1024 patterns at argument", index);
+    let base = wrap_add(51000, wrap_mul(cell(204), 3));
+    set(base, index);
+    set(wrap_add(base, 1), skip);
+    set(204, wrap_add(cell(204), 1));
     set(17, wrap_add(index, 1));
     set(21, skip)
 }
