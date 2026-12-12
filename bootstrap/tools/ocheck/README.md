@@ -130,6 +130,11 @@ byte-identical and have no string literals.
   The compiler still evaluates each changed index and checks the bounds.
   Resizing a direct length in `[u64;2]`, adding an element or changing
   a delimiter triggers a full check. Module constants still prevent caching.
+- A body that matches the result of `array_get(a, i)` can be reused.
+  Any `u64` index is legal. A miss returns `err(i)` at runtime. A
+  `result` parameter or return type still prevents caching. A visible
+  function named `array_get` takes precedence even if declared after its caller.
+  Adding, removing or renaming that declaration forces a full check.
 - Each skipped declaration matches the stored source byte for byte. The
   compiler still checks its header and registers the current address, bounds,
   effects and any arithmetic forwarding tag. An unchanged caller can reuse
@@ -221,11 +226,16 @@ QEMU_AARCH64=/path/to/qemu-aarch64 bootstrap/tools/ocheck/verify.sh
 
 The first command builds both targets and tests the host. On x64, the
 second also runs the ARM64 compiler and checker under user-mode QEMU.
-On ARM64 set `QEMU_X86_64` to the x64 emulator instead. With an emulator,
-the test compares both seeds' output bytes for each target and exercises
-both executables. It compares default and statistics responses against
-fresh seed checks, including edits that change instruction sizes, effects,
-declaration order, dependencies, constants and generic record updates.
+On ARM64 set `QEMU_X86_64` to the x64 emulator instead. The verifier builds
+temporary Linux compilers from [the same source](../../oil.oil) as the
+checker. The host seed and rebuilt host compiler must produce identical
+checkers for each target. With an emulator, the other seed must also
+produce both checkers byte for byte.
+
+The verifier compares responses byte for byte with fresh checks by the
+rebuilt target compiler. In statistics mode it adjusts only the expected
+`reused` count. Edits change instruction sizes, effects, declaration order,
+dependencies, constants and generic record updates.
 It grows and shrinks arithmetic expressions across forward calls, moved
 arithmetic wrappers and constrained signatures. It covers multiple edits
 whose byte and token counts cancel, failures after earlier matches and
@@ -236,6 +246,9 @@ sequence fills both signature tables, edits the last argument after 512
 skipped bodies and checks recovery from each table's overflow.
 It checks all 36 valid array positions, edits to literals and constant
 indices, mixed signed and array signatures and rejected length changes.
+For `array_get` it checks indices at the array length and the maximum
+`u64`, changes to both arguments and match arms, and switches between
+the native operation and a user function among colliding names.
 It fills 16 argument words and 64 live slots, then grows an index
 expression to reach the frame limit.
 It checks that callbacks, options, slices and field guards get fresh
@@ -243,7 +256,8 @@ results across retries and edits to otherwise eligible programs.
 It switches between ordinary, private and exported helpers, reuses
 unchanged private signatures and checks the first error after a retry.
 An [embedded client](tests/embedded.oil) checks one source with 2,049
-host arguments and compares the failing helper's diagnostic with the seed.
+host arguments and compares the failing helper's diagnostic with the
+rebuilt compiler.
 It requires fresh diagnostics after removing colliding names, changing
 guard conditions or breaking a previously successful ineligible program.
 It verifies error recovery, reuse counts and private builtin isolation,

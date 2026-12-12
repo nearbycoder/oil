@@ -1,4 +1,4 @@
-"""Exercise the framed protocol against independent, fresh seed checks."""
+"""Compare framed checks with fresh invocations of the current compiler."""
 import json
 import random
 import select
@@ -33,6 +33,7 @@ SIGNED_RETURN = b"fn f()->i64{-7}fn main()->unit{let x=f();}"
 SIGNED_LOCAL = b"fn f()->bool{let x:i64=-4;x/2<0}fn main()->unit{let x=f();}"
 ARRAY = (b"fn main()->unit{let v=last([1,2,3]);}"
          b"private fn last(a:[u64;3])->u64{a[3-1]}")
+ARRAY_GET = b"fn main()->unit{let x=match array_get([4,5],1){ok(v){v}err(e){e}};}"
 FIELD = b"record R(n:u64);fn f(r:R)->u64{if r.n>0{6/r.n}else{0}}fn main()->unit{let n=f(R(2));}"
 VALID = [
     TINY,
@@ -57,6 +58,7 @@ VALID = [
     SIGNED_RETURN,
     SIGNED_LOCAL,
     ARRAY,
+    ARRAY_GET,
     FIELD,
     FORWARD,
     PRIVATE,
@@ -81,6 +83,7 @@ INVALID = [
     SIGNED_ARG.replace(b"f(-2)", b"f(-3)"),
     SIGNED_LOCAL.replace(b"x/2", b"x/0"),
     ARRAY.replace(b"3-1", b"3-0"),
+    ARRAY_GET.replace(b"],1)", b"],true)"),
     FIELD.replace(b"r.n>0", b"r.n<1"),
     b"fn main()->unit{let a=A(1);}",
     b"fn f(x:u8)->u16{x}fn main()->unit{let a=f(256);}",
@@ -107,16 +110,16 @@ def execute(argv, data=b"", status=0):
     return proc
 
 
-def verify_embedding(folder, seed, label, oracle):
+def verify_embedding(folder, compiler, label, oracle):
     # A single input is still one file when the embedding process has
     # more arguments than the compiler's 2048-file visibility table.
     here = Path(__file__).resolve().parent
     prepare, shared, client = (folder / name for name in ("prepare", "shared.oil", "client"))
-    execute([*seed, "build", here / "prepare.oil", "-o", prepare])
-    shared.write_bytes(execute([*seed[:-1], prepare], (here / "../../oil.oil").read_bytes()).stdout)
-    execute([*seed, "build", shared, here / "single.oil", here / "oneshot.oil",
+    execute([*compiler, "build", here / "prepare.oil", "-o", prepare])
+    shared.write_bytes(execute([*compiler[:-1], prepare], (here / "../../oil.oil").read_bytes()).stdout)
+    execute([*compiler, "build", shared, here / "single.oil", here / "oneshot.oil",
              here / "tests/embedded.oil", "-o", client])
-    command = [*seed[:-1], client, label] + ["arg"] * 2048
+    command = [*compiler[:-1], client, label] + ["arg"] * 2048
     passed = execute(command, PRIVATE)
     assert not passed.stdout and not passed.stderr
     failed = execute(command, BROKEN_PRIVATE, status=2)
@@ -232,6 +235,7 @@ def edit_cases(x64):
     yield from private_edits()
     yield from signed_edits()
     yield from array_edits(x64)
+    yield from array_get_edits()
     # The final callback receiver leaves cell 124 set. A subsequent
     # diagnostic must not restart the previous frame as a pending retry.
     last_receiver = b"fn main()->unit{}fn apply(f:fn()->unit)->unit{f()}"
@@ -494,8 +498,87 @@ def array_edits(x64):
                 (wide.replace(b"c5}", b"let extra=0;c5}"), None), (padded, 0)]
 
 
+def array_get_edits():
+    # A miss still produces a result. Reuse the reader for every caller
+    # edit and recheck the reader itself when the index expression grows.
+    for n in range(1, 9):
+        values = ",".join(map(str, range(n)))
+        base = (f"fn read(a:[u64;{n}],i:u64)->u64"
+                "{match array_get(a,i/1){ok(v){v}err(e){e}}}"
+                f"fn main()->unit{{let x=read([{values}],0);}}").encode()
+        yield from [(base, 0), (base, 2)]
+        for i in range(1, n + 1):
+            yield base.replace(b"],0)", f"],{i})".encode()), 1
+        large = base.replace(b"],0)", b"],0+18446744073709551615)")
+        yield from [(large, 1), (large.replace(b"i/1", b"i/1%2"), 1),
+                    (large.replace(b"i/1", b"i/1%0"), None), (base, 0)]
+
+    # Resize both operands across forward calls. A cached header still
+    # constrains each argument. Errors in either match arm must also retry.
+    make = b"fn make(n:u8)->[u64;2]{[7,n]}"
+    index = b"fn index(i:u8)->u64{i/2}"
+    main = (b"fn main()->unit{let r=array_get(make(255),index(4),);"
+            b"let x=match r{ok(v){v/3}err(e){e%5}};}")
+    for base in (make + index + main, main + make + index):
+        grown = base.replace(b"[7,n]", b"[7+1,n]").replace(b"i/2", b"i/2+1")
+        yield from [(base, 0), (grown, 1), (grown, 3),
+                    (grown.replace(b"255", b"254").replace(b"(4)", b"(2)"), 2),
+                    (grown, 2), (base, 1)]
+        for old, new in [
+            (b"255", b"256"), (b"index(4)", b"index(4+252)"), (b"i/2", b"i/0"),
+            (b"v/3", b"v/0"), (b"e%5", b"e%0"), (b"make(255)", b"index(4)"),
+            (b"index(4)", b"make(5)"), (b"index(4)", b"-1"),
+            (b",index(4),", b""), (b"index(4),", b"index(4),0"),
+        ]:
+            yield from [(base, 3), (base.replace(old, new), None), (base, 0)]
+
+    # Fresh checking reaches the division before the first array_get.
+    # Speculative dependency order encounters the index helper's error first.
+    order = main.replace(b"let r=", b"let n=9/2;let r=") + make + index
+    yield from [(order, 0), (order, 3), (order.replace(b"/2", b"/0"), None), (order, 0)]
+
+    # These nine-byte names share array_get's bucket (949). Renaming only
+    # the declaration switches a call between a constrained scalar helper
+    # and the native result operation without moving a single token.
+    helper = b"private fn array_get(a:[u64;2],i:u64[0..=1])->u64{arry02165(a,i)}"
+    other = b"fn arry02165(a:[u64;2],i:u64)->u64{a[0]}"
+    call = b"fn main()->unit{let x=array_get([4,5],1);}"
+    for user in (other + helper + call, call + helper + other):
+        native = user.replace(b"fn array_get", b"fn arry03562")
+        matched = native.replace(call, ARRAY_GET)
+        scalar = user.replace(b"let x=", b"let x:u64=")
+        yield from [
+            (user, 0), (user, 3), (user.replace(b"],1)", b"],0)"), 2),
+            (user.replace(b"],1)", b"],2)"), None), (native, 0), (native, 3),
+            (native.replace(b"],1)", b"],2)"), 2), (user, 0), (user, 3),
+            (user.replace(b"=array_get", b"=arry03562"), None),
+            (matched, 0), (matched, 3), (user.replace(call, ARRAY_GET), None),
+            (scalar, 0), (scalar, 3), (native.replace(b"let x=", b"let x:u64="), None),
+            (user, 0), (user, 3), (user.replace(b"a[0]", b"a[2]"), None),
+            (user, 0), (user, 3), (user + helper, None),
+        ]
+
+    # Adding a function with the same return type can still turn a legal
+    # miss into a range error. Removing it restores the native operation.
+    miss = ARRAY_GET.replace(b"],1)", b"],2)")
+    limited = b"fn array_get(a:[u64;2],i:u8[0..=1])->result{ok(a[0])}"
+    yield from [(miss, 0), (miss, 1), (miss + limited, None),
+                (ARRAY_GET + limited, 0), (ARRAY_GET + limited, 0),
+                (miss + limited, None), (miss, 0), (miss, 1), (ARRAY_GET, 0)]
+
+    # Results crossing a signature and callbacks named array_get are
+    # ineligible, even when all other signatures could be reused.
+    for cold in [
+        b"fn get()->result{array_get([1],0)}fn main()->unit{let r=get();}",
+        b"fn take(r:result)->unit{}fn main()->unit{take(array_get([1],0))}",
+        b"fn apply(array_get:fn(u64)->u64)->u64{array_get(0)}" + TINY,
+    ]:
+        yield from [(ARRAY_GET, 1), (cold, 0), (cold, 0), (cold.replace(b"0)", b"1)"), 0),
+                    (ARRAY_GET, 0)]
+
+
 def token_count_edits(x64):
-    """Change one arithmetic run. Count real skips and check every reply against a fresh seed."""
+    """Change one arithmetic run. Count real skips and check every reply against the compiler."""
     main = b"fn main()->unit{let n=left(side(7));}"
     left = b"fn left(x:u64)->u64{x/2}"
     side = b"fn side(x:u64)->u64{x/9}"
@@ -656,14 +739,14 @@ def multiple_resizes(x64):
     yield padding + small, 501
 
 
-def verify_edits(label, app, seed):
+def verify_edits(label, app, compiler):
     x64 = struct.unpack_from("<H", Path(app[-1]).read_bytes(), 18)[0] == 62  # ELF e_machine
     cases = list(edit_cases(x64))
     expected = {}
     for source, reused in cases:
         if source not in expected or reused is None:
             label.write_bytes(source)
-            proc = execute([*seed, "check", "--json", label], status=2 if reused is None else 0)
+            proc = execute([*compiler, "check", "--json", label], status=2 if reused is None else 0)
             assert not proc.stderr
             if reused is None:
                 report = json.loads(proc.stdout)
@@ -685,18 +768,18 @@ def verify_edits(label, app, seed):
     return len(cases)
 
 
-def verify(folder, app, seed):
+def verify(folder, app, compiler):
     label = folder / 'unit "λ".oil'
     oracle = {}
     for source in VALID + INVALID:
         label.write_bytes(source)
         expected = source in VALID
-        proc = execute([*seed, "check", "--json", label], status=0 if expected else 2)
+        proc = execute([*compiler, "check", "--json", label], status=0 if expected else 2)
         assert not proc.stderr and json.loads(proc.stdout)["ok"] == expected, proc
         oracle[source] = proc.stdout
     label.unlink()
 
-    verify_embedding(folder, seed, label, oracle)
+    verify_embedding(folder, compiler, label, oracle)
 
     # Exercise both successful resets and full restarts, including repeated
     # names with different parameter constraints, layouts and dependencies.
@@ -776,8 +859,8 @@ def verify(folder, app, seed):
         assert proc.stdout == replies and proc.stderr == error + b"\n", proc
     assert execute([*app, "build", "x"], status=2).stderr.startswith(b"usage:")
     assert execute([*stats, "a", "b"], status=2).stderr.startswith(b"usage:")
-    edits = verify_edits(label, app, seed)
-    print(f"{Path(app[-1]).name} passed {len(requests)} consecutive seed comparisons, "
+    edits = verify_edits(label, app, compiler)
+    print(f"{Path(app[-1]).name} passed {len(requests)} consecutive fresh comparisons, "
           f"{edits} edits in both modes and protocol checks")
 
 

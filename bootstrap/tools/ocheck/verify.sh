@@ -8,9 +8,14 @@ case "$(uname -sm)" in
 esac
 tmp=$(mktemp -d)
 trap 'rm -rf -- "$tmp"' EXIT
+seed="../../seeds/oil-$host"
 for target in "$host" "$other"; do
+    # ocheck embeds the compiler source, which can be ahead of the seeds.
+    "$seed" build ../../oil.oil -o "$tmp/oil-$target" --target "$target"
     image="$tmp/ocheck-$target"
-    OIL_SEED="../../seeds/oil-$host" OIL_RUNNER= ./build.sh "$image" "$target"
+    OIL_SEED="$seed" OIL_RUNNER= ./build.sh "$image" "$target"
+    OIL_SEED="$tmp/oil-$host" OIL_RUNNER= ./build.sh "$image.stage" "$target"
+    cmp "$image" "$image.stage"
     if [[ -n $emulator ]]; then
         OIL_SEED="../../seeds/oil-$other" OIL_RUNNER="$emulator" ./build.sh "$image.cross" "$target"
         cmp "$image" "$image.cross"
@@ -21,5 +26,5 @@ for target in "$host" "$other"; do
         if [[ -z $emulator ]]; then echo "Built $target. Skipping execution without QEMU."; continue; fi
         runner=("$emulator")
     fi
-    python3 -IB verify.py "$image" "../../seeds/oil-$target" "${runner[@]}"
+    python3 -IB verify.py "$image" "$tmp/oil-$target" "${runner[@]}"
 done
