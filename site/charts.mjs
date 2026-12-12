@@ -307,6 +307,41 @@ export function compiler(data) {
     .join("");
 }
 
+// Each segment shows the share of paired wins in an individual run.
+export function series(report) {
+  const { batches, rounds_per_batch: rounds, comparisons } = report;
+  const tasks = new Map();
+  const total = rounds * batches;
+  if (!Number.isInteger(total) || total < 1) throw Error("Missing rounds");
+  for (const row of comparisons) {
+    const key = row.task;
+    const group = tasks.get(key) ?? {};
+    const side = row.rival.startsWith("b") ? "blood" : "native";
+    if (group[side] || program[key] !== row.oil || row.batches.length !== batches)
+      throw Error("Invalid comparison for " + key);
+    let wins = 0;
+    const bars = row.batches.map(({ paired }, i) => {
+      const n = paired.wins;
+      if (!Number.isInteger(n) || n < 0 || n + paired.ties + paired.losses !== rounds || n > rounds)
+        throw Error("Invalid paired rounds for " + key);
+      wins += n;
+      const label = `Run ${i + 1} · ${n}/${rounds}`;
+      return `<i style="--wins:${(100 * n) / rounds}%" title="${label}"><span>${label}</span></i>`;
+    });
+    const peer = row.rival === "awk" ? "gawk" : row.rival;
+    group[side] = `<div class="${side}"><span>${escape(peer)}</span><b>${wins}/${total}</b>
+      <div class="segments">${bars.join("")}</div></div>`;
+    tasks.set(key, group);
+  }
+  return Object.keys(labels)
+    .map((key) => {
+      const group = tasks.get(key);
+      if (!group?.blood || !group.native) throw Error("Missing comparison for " + key);
+      return `<li><strong><code>${program[key]}</code>${labels[key]}</strong>${group.blood}${group.native}</li>`;
+    })
+    .join("");
+}
+
 export function selfhost(study) {
   const titles = {
     smoke: "Small program",

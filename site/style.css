@@ -826,6 +826,106 @@ textarea::selection {
 #benchmarks .jump {
   margin-top: 18px;
 }
+#rounds {
+  margin-top: 28px;
+  padding-inline: var(--pad);
+  background: linear-gradient(112deg, #201b15, var(--surface) 42%);
+}
+#rounds summary {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding-block: 20px;
+  cursor: pointer;
+  list-style: none;
+  font-weight: 560;
+  line-height: 1.35;
+}
+#rounds summary::-webkit-details-marker {
+  display: none;
+}
+#rounds summary:focus-visible {
+  outline: 2px solid var(--gold);
+  outline-offset: -2px;
+}
+#rounds summary svg {
+  flex: 0 0 20px;
+  width: 20px;
+  height: 20px;
+  color: var(--gold);
+}
+#rounds summary svg:last-child {
+  margin-left: auto;
+  transform: rotate(90deg);
+}
+#rounds[open] summary svg:last-child {
+  transform: rotate(-90deg);
+}
+#rounds ol {
+  list-style: none;
+  margin: 22px 0 0;
+  padding: 0;
+}
+#rounds li {
+  display: grid;
+  grid-template-columns: 1.15fr 1fr 1fr;
+  gap: 14px 5%;
+  align-items: center;
+  border-block-start: 1px solid var(--line);
+  padding: 19px 0;
+}
+#rounds strong {
+  font-size: 15px;
+  font-weight: 550;
+}
+#rounds code {
+  display: inline-block;
+  width: 7ch;
+  color: var(--gold);
+  font: 500 13px var(--mono);
+}
+#rounds li > div {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 7px 4px;
+  font: 450 13px var(--mono);
+}
+#rounds li span {
+  color: var(--ink);
+}
+#rounds .segments {
+  display: flex;
+  gap: 4px;
+  flex-basis: 100%;
+}
+#rounds i {
+  flex: 1;
+  height: 7px;
+  border-radius: 4px;
+  background: linear-gradient(to right, var(--mid), var(--bright) var(--wins), #ffffff17 var(--wins));
+}
+#rounds i span {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+#rounds .link {
+  margin: 12px 0 22px;
+}
+@media (max-width: 760px) {
+  #rounds li {
+    grid-template-columns: 1fr 1fr;
+  }
+  #rounds strong {
+    grid-column: 1 / -1;
+  }
+  #rounds li > div {
+    font-size: 12px;
+  }
+}
 
 /* The conformance ring allocates an arc per test suite. */
 #compatibility,

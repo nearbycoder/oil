@@ -19,6 +19,7 @@ import {
   laboratory,
   compiler,
   selfhost,
+  series,
   metrics,
   compatibility,
   standaloneChecks,
@@ -65,6 +66,7 @@ const slots = [
   ['id="chart" aria-live="polite">', first],
   ['id="latency">', compiler(timings)],
   ["<!-- self-hosted compiler -->", selfhost(JSON.parse(read("selfhost.json")))],
+  ["<!-- paired rounds -->", series(JSON.parse(read("series.json")))],
 ];
 
 for (const name of ["ogrep", "ofd", "odu", "ojq", "oawk"])
@@ -113,6 +115,7 @@ for (const [from, to] of [
   ["index.html", "levenshtein.json"],
   ["index.html", "levenshtein-kernel.json"],
   ["index.html", "selfhost.json"],
+  ["index.html", "series.json"],
   ["app.mjs", "replay.mjs"],
   ["replay.mjs", "race.mjs"],
   ["index.html", "app.mjs"],

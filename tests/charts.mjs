@@ -45,6 +45,29 @@ for (const [key, row] of Object.entries(results)) {
   );
 }
 import { execFileSync } from "node:child_process";
+import { series } from "../site/charts.mjs";
+const paired = JSON.parse(
+  execFileSync("python3", ["bench/series.py", "--json"], { encoding: "utf8" }),
+);
+const rounds = series(paired);
+assert.equal(rounds.split("<li>").length - 1, 11);
+assert.equal(rounds.split("--wins:").length - 1, 66);
+assert.doesNotMatch(rounds, /NaN|undefined|Infinity/);
+for (const { oil, rival, batches } of paired.comparisons) {
+  const wins = batches.reduce((sum, { paired }) => sum + paired.wins, 0);
+  assert.ok(rounds.includes("<code>" + oil + "</code>"));
+  const name = rival === "awk" ? "gawk" : rival;
+  assert.ok(rounds.includes(`<span>${name}</span><b>${wins}/93</b>`));
+}
+const incomplete = structuredClone(paired);
+incomplete.comparisons.pop();
+assert.throws(() => series(incomplete), /Missing comparison/);
+const tied = structuredClone(paired);
+tied.comparisons[0].batches[0].paired = { wins: 0, ties: 31, losses: 0 };
+assert.match(series(tied), /--wins:0%" title="Run 1 · 0\/31"/);
+const corrupt = structuredClone(paired);
+corrupt.comparisons[0].batches[0].paired.losses++;
+assert.throws(() => series(corrupt), /Invalid paired rounds/);
 const ledger = JSON.parse(
   execFileSync("python3", ["bench/archive.py"], { encoding: "utf8" }),
 );
