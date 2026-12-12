@@ -10,7 +10,8 @@ esac
 sha256sum -c SHA256SUMS
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
-sources=(tools/ogrep/options.oil tools/ogrep/search.oil tools/ogrep/main.oil)
+sources=(tools/ogrep/options.oil tools/ogrep/regex.oil tools/ogrep/search.oil
+         tools/ogrep/main.oil tools/ogrep/paths.oil tools/ogrep/entry.oil)
 compiler=./seeds/oil-$host
 "$compiler" check "${sources[@]}"
 for target in "$host" "$other"; do
@@ -24,6 +25,8 @@ done
 python3 tools/ogrep/verify.py "$tmp/$host"
 if [[ -n $emulator ]]; then
     python3 tools/ogrep/verify.py "$emulator" "$tmp/$other"
+    python3 tools/ogrep/regex/verify.py
 else
     echo "Skipped $other execution and second-seed comparison (no emulator configured)"
 fi
+python3 tools/ogrep/paths/verify.py

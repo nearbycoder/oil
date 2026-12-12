@@ -31,6 +31,11 @@ fn fallback(matched: u64, c: u64) -> u64 needs { native } {
     if cell(wrap_add(256, cell(40))) == c { wrap_add(cell(40), 1) } else { 0 }
 }
 
+fn metacharacter(c: u64) -> bool {
+    c == 46 || c == 94 || c == 36 || c == 92 || c == 42 || c == 43 || c == 63 ||
+        c == 40 || c == 41 || c == 123 || c == 91 || c == 124
+}
+
 fn prepare(s: bytes, skip: u64) -> unit needs { native } {
     let n = wrap_sub(len(s), skip);
     check(n <= 8192, "ogrep: literal exceeds 8192 bytes, received", n);
@@ -38,6 +43,7 @@ fn prepare(s: bytes, skip: u64) -> unit needs { native } {
     let smart = fold i in range(n) with insensitive = true {
         let c = byte_or(s, wrap_add(skip, i), 0);
         check((c != 10 || cell(13) == 2) && (c != 13 || cell(13) != 1), "ogrep: record separator in literal at byte", i);
+        if cell(75) == 0 && metacharacter(c) { set(77, 1) };
         set(wrap_add(256, i), c);
         insensitive && !upper(c)
     };
@@ -48,10 +54,15 @@ fn prepare(s: bytes, skip: u64) -> unit needs { native } {
             set(pos, lower(cell(pos)))
         }
     };
-    for i in range(sat_sub(n, 1)) {
-        let previous = cell(wrap_add(8448, i));
-        let c = cell(wrap_add(257, i));
-        set(wrap_add(8449, i), fallback(previous, c))
+    if cell(77) == 1 {
+        regex_prepare(s, skip);
+        check(cell(101) == 0, "ogrep: invalid or unsupported regular expression at argument", cell(17))
+    } else {
+        for i in range(sat_sub(n, 1)) {
+            let previous = cell(wrap_add(8448, i));
+            let c = cell(wrap_add(257, i));
+            set(wrap_add(8449, i), fallback(previous, c))
+        }
     }
 }
 
@@ -145,12 +156,12 @@ fn passthru() -> bool needs { native } {
 }
 
 // Render 0 counts only, 1 emits a selected span, 2 emits a context span.
-fn hit(path: bytes, start: u64, pos: u64, render: u64) -> unit needs { native, stdout } {
+fn hit(path: bytes, start: u64, pos: u64, length: u64, render: u64) -> unit needs { native, stdout } {
     if cell(36) == 0 { set(37, pos) };
     set(36, wrap_add(cell(36), 1));
     if render != 0 {
         prefix(path, render == 1, true, pos, pos);
-        output(wrap_add(start, pos), cell(16), false)
+        output(wrap_add(start, pos), length, false)
     }
 }
 
@@ -163,7 +174,7 @@ fn find_matches(path: bytes, start: u64, size: u64, terminated: bool, render: u6
         for i in range(wrap_add(size, 1)) {
             if (every || cell(36) == 0) && bounded(start, size, i, n) {
                 if terminated || i < size {
-                    hit(path, start, i, render)
+                    hit(path, start, i, n, render)
                 } else {
                     // At EOF the record can be selected without an output span.
                     set(44, 1)
@@ -187,7 +198,7 @@ fn find_matches(path: bytes, start: u64, size: u64, terminated: bool, render: u6
                     if next == n {
                         let pos = wrap_sub(wrap_add(i, 1), n);
                         if cell(10) == 0 || bounded(start, size, pos, n) {
-                            hit(path, start, pos, render);
+                            hit(path, start, pos, n, render);
                             if every { 0 } else { n }
                         } else {
                             // A rejected word boundary is not a consumed match.
@@ -214,11 +225,48 @@ fn stop_after_gap() -> bool needs { native } {
     }
 }
 
+// Enumerate non-overlapping byte spans. An empty span immediately after
+// a nonempty span ending at the same byte is suppressed. Every iteration
+// advances at least one byte or moves past the end of the record.
+fn regular_matches(path: bytes, start: u64, size: u64, terminated: bool, render: u64) -> unit needs { native, stdout } {
+    let every = render != 0 || ((cell(0) == 2 || (cell(6) == 1 && cell(0) == 1)) && cell(2) == 0);
+    let done = wrap_add(size, 1);
+    set(92, 0);
+    set(93, 0);
+    while cell(92) < done && (every || cell(36) == 0) {
+        match regex_find(start, size, cell(92)) {
+            ok(pos) {
+                let n = cell(100);
+                let end = wrap_add(pos, n);
+                check(pos >= cell(92) && pos <= size && n <= wrap_sub(size, pos), "ogrep: invalid regex span at byte", pos);
+                if n != 0 || cell(93) != wrap_add(pos, 1) {
+                    if terminated || pos < size {
+                        hit(path, start, pos, n, render)
+                    } else {
+                        set(44, 1)
+                    }
+                };
+                set(93, wrap_add(end, 1));
+                set(92, if n == 0 { wrap_add(pos, 1) } else { end })
+            }
+            err(code) {
+                check(code == 1, "ogrep: regex search failed at offset", cell(33));
+                set(92, done)
+            }
+        }
+    }
+}
+
 fn inspect(path: bytes, start: u64, size: u64, terminated: bool, render: u64) -> unit needs { native, stdout } {
     set(36, 0);
     set(44, 0);
     let cr = terminated && cell(13) == 1 && size > 0 && packed_get(wrap_sub(wrap_add(start, size), 1)) == 13;
-    find_matches(path, start, if cr { wrap_sub(size, 1) } else { size }, terminated, render)
+    let width = if cr { wrap_sub(size, 1) } else { size };
+    if cell(77) == 1 {
+        regular_matches(path, start, width, terminated, render)
+    } else {
+        find_matches(path, start, width, terminated, render)
+    }
 }
 
 // A deferred record stores its absolute byte offset, length and one-based
@@ -239,7 +287,7 @@ fn remembered() -> u64 needs { native } {
 
 fn context_row(path: bytes, start: u64, size: u64, terminated: bool, selected: bool, col: u64) -> unit needs { native, stdout } {
     // 54 tracks the last printed row to merge touching or overlapping groups.
-    if cell(54) != 0 && cell(32) > wrap_add(cell(54), 1) && cell(30) == 0 {
+    if cell(96) == 1 && cell(30) == 0 && (cell(54) == 0 || cell(32) > wrap_add(cell(54), 1)) {
         write("--");
         ending()
     };
@@ -250,6 +298,7 @@ fn context_row(path: bytes, start: u64, size: u64, terminated: bool, selected: b
         prefix(path, selected, col != 0, sat_sub(col, 1), 0);
         output(start, size, terminated)
     };
+    set(96, 1);
     set(54, cell(32))
 }
 

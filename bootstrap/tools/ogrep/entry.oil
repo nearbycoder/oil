@@ -1,0 +1,97 @@
+// Attached glob values need a string without their option prefix.
+fn glob_value(s: bytes, skip: u64) -> bytes needs { native } {
+    check(wrap_sub(len(s), skip) <= 4095, "ogrep: glob too long, received", wrap_sub(len(s), skip));
+    if skip == 0 {
+        s
+    } else {
+        let n = wrap_sub(len(s), skip);
+        check(n < bytes_remaining(), "ogrep: exhausted glob storage at length", n);
+        for i in range(n) {
+            set(wrap_add(44000, i), byte_or(s, wrap_add(skip, i), 0))
+        };
+        bytes_from_cells(44000, n)
+    }
+}
+
+fn explicit_file(path: bytes, stream: bool) -> unit needs { native, fs, stdin, stdout } {
+    if cell(126) == 1 {
+        if cell(9) == 0 {
+            write(path);
+            if cell(12) == 1 { nul() } else { write("\n") }
+        };
+        path_status(0)
+    } else {
+        path_status(if stream { search_stream(path) } else { search_file(path) })
+    }
+}
+
+fn search_path(path: bytes) -> unit needs { native, fs, stdin, stdout } {
+    match file_info(path, 160, true) {
+        ok(status) {
+            if (cell(160) & 61440) == 16384 {
+                if cell(76) == 0 { set(11, 1) };
+                set(97, 1);
+                walk_paths(path);
+                set(97, 0)
+            } else {
+                explicit_file(path, false)
+            }
+        }
+        err(code) { path_status(2) }
+    }
+}
+
+// One saved descriptor covers an entire directory walk. The restored
+// stream resumes at its original position when reaching the "-" operand.
+fn input_path(path: bytes) -> unit needs { native, fs, stdin, stdout } {
+    if equal(path, "-") {
+        explicit_file("<stdin>", true)
+    } else {
+        if cell(95) == 1 && cell(126) == 0 {
+            match stdin_save() {
+                ok(saved) {
+                    search_path(path);
+                    match stdin_restore() {
+                        ok(restored) {}
+                        err(code) { let failed = fault("ogrep: could not restore stdin", code); }
+                    }
+                }
+                err(code) { path_status(2) }
+            }
+        } else {
+            search_path(path)
+        }
+    }
+}
+
+fn main() -> unit needs { native, fs, args, stdin, stdout, stderr } {
+    options();
+    if cell(25) == 1 {
+        usage()
+    } else {
+        if cell(126) == 0 {
+            prepare(arg(wrap_sub(cell(17), 1)), cell(21));
+            if cell(8) == 0 { process_exit(1) }
+        };
+        let paths = wrap_sub(cell(90), cell(18));
+        if paths > 1 && cell(76) == 0 { set(11, 1) };
+        for i in range(cell(89)) {
+            let base = wrap_add(40000, wrap_mul(i, 3));
+            path_glob(glob_value(arg(cell(base)), cell(wrap_add(base, 1))), cell(wrap_add(base, 2)) == 1)
+        };
+        set(120, 1);
+        if paths == 0 {
+            if cell(126) == 1 { walk_paths("") } else { explicit_file("<stdin>", true) }
+        } else {
+            for i in range(paths) {
+                if cell(9) == 0 || cell(120) != 0 {
+                    input_path(arg(cell(wrap_add(35000, wrap_add(cell(18), i)))))
+                }
+            }
+        };
+        if cell(120) == 2 {
+            let error = write_error("ogrep: could not search one or more inputs\n");
+        };
+        process_exit(cell(120))
+    }
+}

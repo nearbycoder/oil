@@ -430,7 +430,17 @@ fn receive(at: u64, count: u64) -> u64 needs { native, stdin } {
     set(45, 33554433);
     while cell(45) == 33554433 {
         match packed_read(at, count) {
-            ok(n) { set(45, n) }
+            ok(n) {
+                // Recursively discovered binary files are skipped unless
+                // the caller requested binary matching or text treatment.
+                if cell(97) == 1 && cell(98) == 0 && cell(14) == 0 && cell(13) != 2 &&
+                    packed_find(at, n, 0) < wrap_add(at, n) {
+                    set(99, 1);
+                    set(45, 0)
+                } else {
+                    set(45, n)
+                }
+            }
             err(code) {
                 if code != 4 {
                     let stopped = fault("ogrep: read failed with errno", code);
@@ -444,7 +454,7 @@ fn receive(at: u64, count: u64) -> u64 needs { native, stdin } {
 fn initial_read() -> u64 needs { native, stdin } {
     // A UTF-8 mark can arrive split across short reads. Only wait for
     // another byte if the bytes already buffered are a possible prefix.
-    let n = receive(5242880, 3);
+    let n = receive(5242880, if cell(97) == 1 { 4096 } else { 3 });
     if n == 0 || packed_get(5242880) != 239 {
         n
     } else {
@@ -454,8 +464,12 @@ fn initial_read() -> u64 needs { native, stdin } {
         } else {
             after
         };
-        if size == 3 && packed_get(5242881) == 187 && packed_get(5242882) == 191 {
-            receive(5242880, 4096)
+        if size >= 3 && packed_get(5242881) == 187 && packed_get(5242882) == 191 {
+            if size == 3 {
+                receive(5242880, 4096)
+            } else {
+                packed_copy(5242880, 5242883, wrap_sub(size, 3))
+            }
         } else {
             size
         }
@@ -518,7 +532,7 @@ fn count_lines() -> unit needs { native, stdin } {
 
 fn scan(path: bytes) -> unit needs { native, stdin, stdout } {
     let count_only = (cell(0) == 1 && cell(6) == 0) || cell(0) >= 3 || cell(9) == 1;
-    let simple = cell(16) > 0 && cell(10) == 0 && cell(15) == 0;
+    let simple = cell(77) == 0 && cell(16) > 0 && cell(10) == 0 && cell(15) == 0;
     // Four little-endian words hold the literal. The adjacent four masks
     // discard any bytes beyond its end in an unaligned candidate load.
     if simple && cell(16) > 2 && cell(16) <= 32 {
@@ -554,7 +568,7 @@ fn scan(path: bytes) -> unit needs { native, stdin, stdout } {
     }
 }
 
-fn finish(path: bytes) -> unit needs { native, stdout } {
+fn finish(path: bytes) -> u64 needs { native, stdout } {
     let mode = cell(0);
     let success = (cell(34) != 0) != (mode == 4);
     if cell(9) == 0 {
@@ -574,29 +588,26 @@ fn finish(path: bytes) -> unit needs { native, stdout } {
             if cell(12) == 1 { nul() } else { ending() }
         }
     };
-    if !success { process_exit(1) }
+    if success { 0 } else { 1 }
 }
 
-fn main() -> unit needs { native, fs, args, stdin, stdout } {
-    options();
-    if cell(25) == 1 {
-        usage()
+// Counters, stop flags, carry and context are per input. The parsed
+// options and prepared pattern live outside this range.
+fn search_stream(label_text: bytes) -> u64 needs { native, stdin, stdout } {
+    for i in range(43) { set(wrap_add(32, i), 0) };
+    set(8, cell(78));
+    set(99, 0);
+    scan(label_text);
+    if cell(99) == 1 {
+        if cell(0) == 4 { 0 } else { 1 }
     } else {
-        prepare(arg(wrap_sub(cell(17), 1)), cell(21));
-        if cell(8) == 0 { process_exit(1) };
-        let path = if cell(18) == 0 { "-" } else { arg(wrap_sub(cell(18), 1)) };
-        let label_text = if equal(path, "-") {
-            "<stdin>"
-        } else {
-            match redirect_input(path) {
-                ok(opened) { path }
-                err(code) {
-                    let stopped = fault("ogrep: open failed with errno", code);
-                    path
-                }
-            }
-        };
-        scan(label_text);
         finish(label_text)
+    }
+}
+
+fn search_file(path: bytes) -> u64 needs { native, fs, stdin, stdout } {
+    match redirect_input(path) {
+        ok(opened) { search_stream(path) }
+        err(code) { 2 }
     }
 }

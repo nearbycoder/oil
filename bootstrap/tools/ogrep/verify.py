@@ -1,4 +1,4 @@
-"""Compare freestanding literal search with ripgrep on bytes and exit status."""
+"""Compare freestanding search with ripgrep on bytes and exit status."""
 
 import os
 import random
@@ -186,6 +186,63 @@ def cases(modern):
         yield [*args, "-e", pattern], data
 
 
+def command_cases(modern):
+    """Check the public CLI with rg's normal regex mode and explicit path order."""
+    sample = (b"cat\ncatalog\nCAt food\ncat 42\nfoo:1\ncar 5\nDog\n\tcat!\n\n"
+              b"foox\nababc\nabcab\n10 22 333\na.c\nfoo:59\n42:cat")
+    for pattern in ("cat", "^cat", "cat$", "c.t", "[0-9]+", "foo:[0-9]", "cat|Dog",
+                    "(ab)+c", "a{1,2}", r"\d+", "[^a-z]+", r"\w+", r"\.", "^$", "$",
+                    "a*", "[a-z]?", "[", "(", "a{3,2}"):
+        for mode in ("", "-n", "-c", "-o", "-Hbon --column", "--count-matches",
+                     "-i", "-w", "-x", "-nC1", "-vm2", "-q"):
+            yield [*mode.split(), "-e", pattern], sample
+    for flags in ("-F", "--fixed-strings", "--no-fixed-strings",
+                  "-F --no-fixed-strings", "--no-fixed-strings -F"):
+        yield [*flags.split(), "a.c"], sample
+
+    # Check per-file reset of numbers, byte offsets, context, limits and
+    # status with repeated paths, stdin and a missing file between hits.
+    for paths in (["repo"], ["repo/a.txt", "repo/b.txt"],
+                  ["repo/a.txt", "missing", "repo/b.txt"],
+                  ["repo/a.txt", "repo/b.txt", "repo/a.txt"], ["-", "repo/b.txt"],
+                  ["repo/b.txt", "-"], ["repo", "-"]):
+        for mode in ("-n", "-c", "-vc", "-H0l", "-q", "-o --column", "-I", "-nC1",
+                     "-nH --passthru", "-vnb", "-c --include-zero", "--files-without-match",
+                     "-m1n", "-cm1"):
+            yield ["-j1", "--sort", "path", *mode.split(), "foo", *paths], sample
+    if modern:
+        yield ["foo", "-", "repo/a.txt", "-"], sample
+    for flags in ("", "--hidden", "--max-depth=1", "-d2", "-d0", "--max-filesize 10",
+                  "--max-filesize 1K", "-g *.txt", "-g !b.txt", "-g*.rs", "--iglob=*.TXT",
+                  "-g *.txt -g !a.txt", "--no-ignore", "-u", "-uu"):
+        for mode in ("--files", "--files -0", "-cn foo", "-n foo", "-n f.o", "-q foo"):
+            yield ["--sort", "path", *flags.split(), *mode.split(), "repo"], sample
+    for flags in ("--no-ignore-parent", "--no-ignore-vcs", "--no-ignore-dot",
+                  "--no-ignore-exclude", "--no-require-git", "--ignore-file-case-insensitive",
+                  "--one-file-system", "--sortr path"):
+        yield ["--files", "--sort", "path", *flags.split(), "repo"], sample
+    for flag in ("", "--binary", "-uuu", "-a"):
+        for mode in ("-n", "-c", "-q", "-l", "--files-without-match", "--count-matches"):
+            yield [*flag.split(), mode, "foo", "binary"], sample
+    for args in ("--files repo/a.txt", "--files -", "--files -q repo", "--files -d0 repo",
+                 "--files -g", "--max-depth -1 x", "--max-filesize 0x10 x",
+                 "--max-filesize 18446744073709551615G x", "--max-filesize 1T x",
+                 "--sort 1 x", "--files --sort path repo repo/a.txt"):
+        yield args.split(), sample
+
+
+def command_fixtures():
+    for name, data in (
+        ("repo/a.txt", b"foo foo\nfoo2\nx\n"), ("repo/b.txt", b"food\nabc\nfoo\nfoo!\n"),
+        ("repo/.hid", b"foo\n"), ("repo/s/nested.rs", b"foo\n"),
+        ("repo/s/inner/q.TXT", b"bar foo\n"), ("repo/empty", b""),
+        ("binary/input", b"foo\nfoo\x00bb\n"),
+    ):
+        file = Path(name)
+        file.parent.mkdir(parents=True, exist_ok=True)
+        file.write_bytes(data)
+
+
 def invoke(command, args, data):
     result = subprocess.run([*command, *args], input=data, capture_output=True, timeout=30)
     return result.returncode, result.stdout, result.stderr
@@ -241,15 +298,23 @@ def verify(command):
     modern = int(version.split(".")[0]) >= 16
     for i, (args, data) in enumerate(cases(modern), 1):
         expected = invoke(reference, args, data)
-        actual = invoke(command, args, data)
+        actual = invoke([*command, "-F"], args, data)
         if actual[:2] != expected[:2] or (actual[0] == 2 and not actual[2]):
             raise AssertionError((i, args, data[:100], expected[0], expected[1][:100],
+                                  actual[0], actual[1][:100], actual[2][:200]))
+
+    command_fixtures()
+    for j, (args, data) in enumerate(command_cases(modern), 1):
+        expected = invoke(reference[:2], args, data)
+        actual = invoke(command, args, data)
+        if actual[:2] != expected[:2] or (actual[0] == 2 and not actual[2]):
+            raise AssertionError((j, args, expected[0], expected[1][:100],
                                   actual[0], actual[1][:100], actual[2][:200]))
 
     for args, data, error in (
         (["a" * 8193], b"", b"literal exceeds"),
         (["-e", "a", "-e", "b"], b"a\n", b"expected one literal"),
-        (["a", "records.txt", "records.txt"], b"", b"expected at most one path"),
+        (["--files", "-g", "a" * 4096], b"", b"glob too long"),
         (["q"], b"q" * 4000001, b"record exceeds"),
         (["needle"], b"x" * 4000001 + b"\nneedle\n", b"record exceeds"),
         (["-B4097", "x"], b"x", b"before-context exceeds"),
@@ -259,7 +324,7 @@ def verify(command):
         if status != 2 or out or error not in err:
             raise AssertionError((args[:1], status, out[:100], err[:100]))
     live(command)
-    print(f"ogrep {Path(command[-1]).name}: {i} rg {version} comparisons, 7 limit and 7 live pipe checks passed")
+    print(f"ogrep {Path(command[-1]).name}: {i} literal and {j} CLI comparisons against rg {version}, 7 limit and 7 live pipe checks passed")
 
 
 if __name__ == "__main__":

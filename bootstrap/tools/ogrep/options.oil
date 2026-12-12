@@ -4,10 +4,16 @@
 // 4 byte offsets, 5 columns, 6 only matches, 7 include zero, 8 max selected rows
 // 9 quiet, 10 boundary (none, word, line), 11 filename, 12 NUL after name
 // 13 record ending (LF, CRLF, NUL), 14 text, 15 resolved ignore case
-// 16 literal length, 17 literal argument + 1, 18 path argument + 1
+// 16 literal length, 17 literal argument + 1, 18 first path index
 // 19 end of options, 20 next argument, 21 literal offset, 22 passthru, 23 trim
 // 24 recognized flag, 25 usage request, 26 stop on first gap
 // 27 before, 28 after, 29 explicit A/B mask, 30 no context separator, 31 context active.
+// 75 literal override, 76 filename override, 77 regex active, 78 saved max count,
+// 88 no Unicode, 89 glob count, 90 positional count, 91 unrestricted level,
+// 92..93 regex iteration, 95 preserve stdin, 96 prior context, 97 recursive,
+// 98 search binary, 99 skipped binary, 100..119 regex engine,
+// 120 aggregate status, 121 hidden, 122 follow, 123 no-ignore, 124 depth + 1,
+// 125 file size + 1, 126 list files. Paths at 35000, glob triples at 40000.
 fn set(index: u64, value: u64) -> unit needs { native } {
     let saved = put_cell(index, value);
 }
@@ -30,10 +36,10 @@ fn literal(index: u64, skip: u64) -> unit needs { native } {
     set(21, skip)
 }
 
-fn number_option(s: bytes, skip: u64) -> u64 needs { native } {
+fn number_option(s: bytes, skip: u64, end: u64) -> u64 needs { native } {
     let begin = if byte_or(s, skip, 0) == 43 { wrap_add(skip, 1) } else { skip };
-    check(begin < len(s), "ogrep: empty count at byte", begin);
-    fold i in range(wrap_sub(len(s), begin)) with value = 0 {
+    check(begin < end, "ogrep: empty count at byte", begin);
+    fold i in range(wrap_sub(end, begin)) with value = 0 {
         let at = wrap_add(begin, i);
         let d = wrap_sub(byte_or(s, at, 0), 48);
         check(d < 10 && (value < 1844674407370955161 || (value == 1844674407370955161 && d <= 5)), "ogrep: invalid count at byte", at);
@@ -51,14 +57,49 @@ fn configure_context(key: u64, count: u64) -> unit needs { native } {
     if key == 65 { set(29, cell(29) | 2) }
 }
 
+fn size_option(s: bytes, skip: u64) -> u64 needs { native } {
+    let n = len(s);
+    let last = byte_or(s, sat_sub(n, 1), 0);
+    let scale = if last == 75 { 1024 } else { if last == 77 { 1048576 } else { if last == 71 { 1073741824 } else { 1 } } };
+    let end = if scale == 1 { n } else { wrap_sub(n, 1) };
+    let count = number_option(s, skip, end);
+    check(count <= 18446744073709551615 / scale, "ogrep: file size overflow at byte", skip);
+    wrap_mul(count, scale)
+}
+
+// Retain each index and its attached-value offset. Glob order matters.
+fn save_glob(key: u64, index: u64, skip: u64) -> unit needs { native } {
+    check(cell(89) < 1024, "ogrep: more than 1024 globs at argument", index);
+    let base = wrap_add(40000, wrap_mul(cell(89), 3));
+    set(base, index);
+    set(wrap_add(base, 1), skip);
+    set(wrap_add(base, 2), if key == 256 { 1 } else { 0 });
+    set(89, wrap_add(cell(89), 1))
+}
+
+fn option_suffix(s: bytes, skip: u64, value: bytes) -> bool {
+    wrap_add(skip, len(value)) == len(s) && fold i in range(len(value)) with same = true {
+        same && byte_or(s, wrap_add(skip, i), 256) == byte_or(value, i, 256)
+    }
+}
+
 fn operand(key: u64, index: u64, skip: u64) -> unit needs { native, args } {
     check(index < argc(), "ogrep: missing operand at argument", index);
     set(20, wrap_add(index, 1));
-    if key == 101 {
-        literal(index, skip)
-    } else {
-        let n = number_option(arg(index), skip);
-        if key == 109 { set(8, n) } else { configure_context(key, n) }
+    let s = arg(index);
+    if key == 101 { literal(index, skip) };
+    if key == 103 || key == 256 { save_glob(key, index, skip) };
+    if key == 257 { set(125, wrap_add(size_option(s, skip), 1)) };
+    if key == 258 || key == 259 {
+        check(option_suffix(s, skip, "path"), "ogrep: only path sorting is supported at argument", index);
+        set(182, if key == 259 { 1 } else { 0 })
+    };
+    if key == 109 || key == 65 || key == 66 || key == 67 || key == 100 || key == 106 {
+        let n = number_option(s, skip, len(s));
+        if key == 109 { set(8, n) };
+        if key == 100 { set(124, wrap_add(n, 1)) };
+        if key == 106 { check(n <= 1, "ogrep: only single-threaded search is supported at argument", index) };
+        if key == 65 || key == 66 || key == 67 { configure_context(key, n) }
     }
 }
 
@@ -84,7 +125,38 @@ fn flag(index: u64, value: u64) -> unit needs { native } {
 // A short option supplies its ASCII code. Long options supply the whole word.
 fn switch(c: u64, word: bytes, index: u64) -> unit needs { native } {
     set(24, 0);
-    if c == 70 || equal(word, "--fixed-strings") || equal(word, "--no-config") || equal(word, "--no-unicode") || equal(word, "--color=never") || equal(word, "--color=auto") {
+    if c == 70 || equal(word, "--fixed-strings") { flag(75, 1) };
+    if equal(word, "--no-fixed-strings") { flag(75, 0) };
+    if equal(word, "--no-unicode") { flag(88, 1) };
+    if equal(word, "--unicode") { flag(88, 0) };
+    if c == 46 || equal(word, "--hidden") { flag(121, 1) };
+    if equal(word, "--no-hidden") { flag(121, 0) };
+    if c == 76 || equal(word, "--follow") { flag(122, 1) };
+    if equal(word, "--no-follow") { flag(122, 0) };
+    if equal(word, "--no-ignore") { flag(123, 1) };
+    if equal(word, "--ignore") { flag(123, 0) };
+    if equal(word, "--no-ignore-parent") { flag(176, 1) };
+    if equal(word, "--ignore-parent") { flag(176, 0) };
+    if equal(word, "--no-ignore-vcs") { flag(177, 1) };
+    if equal(word, "--ignore-vcs") { flag(177, 0) };
+    if equal(word, "--no-ignore-dot") { flag(178, 1) };
+    if equal(word, "--ignore-dot") { flag(178, 0) };
+    if equal(word, "--no-ignore-exclude") { flag(179, 1) };
+    if equal(word, "--ignore-exclude") { flag(179, 0) };
+    if equal(word, "--no-require-git") { flag(180, 1) };
+    if equal(word, "--require-git") { flag(180, 0) };
+    if equal(word, "--ignore-file-case-insensitive") { flag(181, 1) };
+    if equal(word, "--no-ignore-file-case-insensitive") { flag(181, 0) };
+    if equal(word, "--one-file-system") { flag(183, 1) };
+    if equal(word, "--no-one-file-system") { flag(183, 0) };
+    if c == 117 || equal(word, "--unrestricted") {
+        flag(91, wrap_add(cell(91), 1));
+        set(123, 1);
+        if cell(91) >= 2 { set(121, 1) };
+        if cell(91) >= 3 { set(14, 0); set(98, 1) }
+    };
+    if equal(word, "--files") { flag(126, 1) };
+    if equal(word, "--no-config") || equal(word, "--color=never") || equal(word, "--color=auto") {
         set(24, 1)
     };
     if c == 99 || equal(word, "--count") { flag(0, 1) };
@@ -108,14 +180,15 @@ fn switch(c: u64, word: bytes, index: u64) -> unit needs { native } {
     if c == 113 || equal(word, "--quiet") { flag(9, 1) };
     if c == 119 || equal(word, "--word-regexp") { flag(10, 1) };
     if c == 120 || equal(word, "--line-regexp") { flag(10, 2) };
-    if c == 72 || equal(word, "--with-filename") { flag(11, 1) };
-    if c == 73 || equal(word, "--no-filename") { flag(11, 0) };
+    if c == 72 || equal(word, "--with-filename") { flag(11, 1); set(76, 1) };
+    if c == 73 || equal(word, "--no-filename") { flag(11, 0); set(76, 1) };
     if c == 48 || equal(word, "--null") { flag(12, 1) };
     if equal(word, "--crlf") { flag(13, 1) };
     if equal(word, "--null-data") { flag(13, 2) };
     if equal(word, "--no-crlf") { flag(13, 0) };
     if c == 97 || equal(word, "--text") { flag(14, 1) };
-    if equal(word, "--no-text") || equal(word, "--binary") { flag(14, 0) };
+    if equal(word, "--no-text") || equal(word, "--no-binary") { flag(14, 0); set(98, 0) };
+    if equal(word, "--binary") { flag(14, 0); set(98, 1) };
     if equal(word, "--passthru") || equal(word, "--passthrough") {
         flag(22, 1);
         set(27, 0);
@@ -138,7 +211,7 @@ fn cluster(word: bytes, index: u64) -> unit needs { native, args } {
             true
         } else {
             let c = byte_or(word, i + 1, 0);
-            if c == 109 || c == 101 || c == 65 || c == 66 || c == 67 {
+            if c == 109 || c == 101 || c == 65 || c == 66 || c == 67 || c == 100 || c == 103 || c == 106 {
                 let after = wrap_add(i, 2);
                 if after == n {
                     operand(c, wrap_add(index, 1), 0)
@@ -161,12 +234,9 @@ fn options() -> unit needs { native, args } {
         if i >= cell(20) {
             let word = arg(i);
             if cell(19) == 1 || byte_or(word, 0, 0) != 45 || equal(word, "-") {
-                if cell(17) == 0 {
-                    literal(i, 0)
-                } else {
-                    check(cell(18) == 0, "ogrep: expected at most one path at argument", i);
-                    set(18, i + 1)
-                }
+                check(cell(90) < 4096, "ogrep: more than 4096 positional arguments at", i);
+                set(wrap_add(35000, cell(90)), i);
+                set(90, wrap_add(cell(90), 1))
             } else {
                 if equal(word, "--") {
                     set(19, 1)
@@ -176,7 +246,10 @@ fn options() -> unit needs { native, args } {
                     } else {
                         if !named(word, i, "--regexp", 101) && !named(word, i, "--max-count", 109) &&
                             !named(word, i, "--after-context", 65) && !named(word, i, "--before-context", 66) &&
-                            !named(word, i, "--context", 67) {
+                            !named(word, i, "--context", 67) && !named(word, i, "--max-depth", 100) &&
+                            !named(word, i, "--max-filesize", 257) && !named(word, i, "--glob", 103) &&
+                            !named(word, i, "--iglob", 256) && !named(word, i, "--sort", 258) &&
+                            !named(word, i, "--sortr", 259) && !named(word, i, "--threads", 106) {
                             switch(0, word, i)
                         }
                     }
@@ -186,12 +259,25 @@ fn options() -> unit needs { native, args } {
     };
     check(cell(27) <= 4096, "ogrep: before-context exceeds 4096 records, received", cell(27));
     if cell(27) != 0 || cell(28) != 0 { set(31, 1) };
-    check(cell(17) > 0 || cell(25) > 0, "ogrep: missing literal after argument", argc())
+    if cell(126) == 0 && cell(17) == 0 && cell(25) == 0 {
+        check(cell(90) != 0, "ogrep: missing pattern after argument", argc());
+        literal(cell(35000), 0);
+        set(18, 1)
+    };
+    if wrap_sub(cell(90), cell(18)) > 1 {
+        for i in range(wrap_sub(cell(90), cell(18))) {
+            if equal(arg(cell(wrap_add(35000, wrap_add(cell(18), i)))), "-") {
+                check(cell(95) == 0, "ogrep: stdin requested twice at path", wrap_add(i, 1));
+                set(95, 1)
+            }
+        }
+    };
+    set(78, cell(8))
 }
 
 fn usage() -> unit needs { stdout } {
-    print("Usage: ogrep [OPTIONS] [--] LITERAL [FILE|-]");
-    print("Search stdin or one file for a fixed byte string.");
+    print("Usage: ogrep [OPTIONS] [--] PATTERN [PATH|-]...");
+    print("Search stdin, files or directory trees. Use -F for fixed strings.");
     print("  -F  literal   -e PATTERN   -i  ignore ASCII case   -s  sensitive   -S  smart");
     print("  -w  ASCII word   -x  whole line   -v  invert   -m N  limit selected lines");
     print("  -n  numbered   -b  byte offsets   --column   -o  only matches   --trim");
@@ -199,5 +285,8 @@ fn usage() -> unit needs { stdout } {
     print("  -H  filename   -I  hide name   -0  NUL after name   -l  list matching file");
     print("  --files-without-match   -a  text   --null-data   --crlf");
     print("  -A N  after   -B N  before   -C N  both   --no-context-separator");
-    print("  --stop-on-nonmatch  stop after the first run of selected records")
+    print("  --stop-on-nonmatch  stop after the first run of selected records");
+    print("  --files   --hidden   -L  follow links   --no-ignore   -g GLOB   --iglob GLOB");
+    print("  -d N  maximum depth   --max-filesize N[K|M|G]   --sort path   --sortr path   -j1");
+    print("  -u  include ignored files   -uu  also hidden   -uuu  also binary   --one-file-system")
 }
