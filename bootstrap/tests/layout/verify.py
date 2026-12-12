@@ -285,6 +285,25 @@ class LayoutTests(unittest.TestCase):
             mutate(oil, "288230376151711743", "288230376151711744", "tagged_loan: expected")
             mutate(oil, "loan_tag(fact) / 4", "loan_tag(fact) / 2", "payload_loan: expected")
             mutate(oil, "put(loans, 2, 0)", "put(loans, 3, 0)", "begin_call: expected")
+            mutate(oil, "set(1927200, 0)", "set(1927201, 0)", "header: expected")
+            mutate(oil, "cell(1927200) >= 2", "cell(1927201) >= 2", "argument: expected")
+            mutate(oil, "save(8, byte_extent(", "save(5, byte_extent(", "argument: expected")
+            mutate(oil, "inc(1927200)", "inc(1927203)", "capture_output: expected")
+            for old, new in [
+                ("let state = cell(1927200)", "let state = cell(1927199)"),
+                ("(getn(d, 5) & 16384)", "(getn(d, 5) & 32768)"),
+                ("set(1927200, if eager", "set(1927201, if eager"),
+                ("overlaps_cells(cell(1927201), sub(state, 2))", "overlaps_cells(cell(1927202), state)"),
+                ("set(1927201, f(8))", "set(1927200, f(8))"),
+                ("set(1927202, cell(17))", "set(1927203, cell(17))"),
+                ("add(cell(1927202), 2)", "add(cell(1927202), 1)"),
+            ]:
+                mutate(oil, old, new, "capture_overlap: expected")
+            mutate(oil, "getn(d, 5) & 49152", "getn(d, 5) & 32768", "note_dependency: expected")
+            mutate(oil, "cell(125) | 16384", "16384", "note_dependency: expected")
+            mutate(oil, "slots | cell(125)", "slots", "finish_body: expected")
+            mutate(oil, "(slots / 256) & 63", "(slots / 256) & 127", "emit_known: expected")
+            mutate(oil, "(getn(d, 5) / 256) & 63", "(getn(d, 5) / 256) & 127", "plan: expected")
             mutate(oil, "if n < cell(wrap_add(record_type, 1))", "if n <= cell(wrap_add(record_type, 1))",
                    "argument_expr: expected")
             mutate(oil, "f(10) & 7", "f(10) & 15", "constructor_argument: expected")
@@ -404,6 +423,63 @@ class EmitterTests(unittest.TestCase):
         expected = root if strict else (42, 42, 42)
         self.assertEqual(list(map(int, cells)), [42, *expected, *([42] * 13), 42], (mode, source[-120:]))
         return data
+
+    def check_capture(self, d, run):
+        capture = 1 << 14
+        callback = 1 << 15
+
+        def probe(source, state, arities):
+            for strict in (False, True):
+                data = self.guarded_source(d, run, "capture", source, strict, (0, 42, 42))
+                row = state if strict else (42, 42, 42)
+                flags = arities if strict else [n & ~capture for n in arities]
+                self.assertEqual(list(map(int, data.split())), [42, *row, 42, *flags], (strict, source))
+
+        main = "fn main()->unit needs{native,stdout}{"
+        begin = "let _discard_b=capture_begin(4194301,3);"
+        end = "let _discard_e=capture_end();"
+        output = 'let msg="a\\n";print(msg);'
+        active = main + begin + output
+        probe(main + "}", (0, 42, 42), [0])
+        probe(active + "}", (5, 4194301, 3), [capture])
+        probe(active + "let _discard_n=capture_begin(0,1);}", (5, 4194301, 3), [capture])
+        probe(active + "write(0)}", (1, 4194301, 3), [capture])
+        probe(active + end + "}", (0, 4194301, 3), [capture])
+        # A new header clears the state and both dependency flags. A
+        # forward call also restarts with an idle row despite stale payload.
+        idle = "fn idle()->unit{}"
+        probe(active + "}" + idle, (0, 4194301, 3), [capture, 0])
+        probe(active + "idle()}" + idle, (5, 4194301, 3), [0, capture])
+
+        # One extra stack word, plus both flags in the same descriptor.
+        # Keep a live operand across the call so a wrong discard is visible.
+        program = ("fn id(n:u64)->u64{n}"
+                   "fn both(f:fn(u64)->u64,x:result)->u64 needs{native,stdout}{" +
+                   begin + output + end + "match x{ok(n){f(n)}err(e){e}}}" +
+                   main + "print(wrap_add(100,both(id,ok(42))));print(cell(4194303))}")
+        probe(program, (1, 4194301, 3), [1, callback | capture | 258, callback | capture])
+        path = d / "capture.oil"
+        path.write_text(program)
+        for mode, flags in [("ordinary", ()), ("strict", ("--strict-borrows",))]:
+            app = d / f"capture-{mode}"
+            run(d / "stage", "check", "--json", "--must-use", *flags, path)
+            run(d / "stage", "build", "--must-use", *flags, path, "-o", app)
+            self.assertEqual(run(app).stdout, b"142\n10\n")
+
+        # A rejected body with a pending commit must not poison the
+        # next function. Only the later, complete capture overlaps.
+        recovery = ("fn bad()->bool needs{native,stdout}{" + begin + output + "0}"
+                    "fn idle()->unit needs{native,stdout}{borrow v=packed_slice(33554431,1);" + end + "}" +
+                    active + "borrow v=packed_slice(33554431,1);" + end + "}")
+        path.write_text(recovery)
+        for compiler in ("stage", "darwin"):
+            proc = run(d / compiler, "check", "--json", "--all", "--must-use", "--strict-borrows", path, status=2)
+            issues = json.loads(proc.stdout)["diagnostics"]
+            self.assertEqual([(issue["message"], issue["byte"]) for issue in issues], [
+                ("return type mismatch", recovery.index("bad")),
+                ("write overlaps borrowed slice", recovery.rindex("capture_end")),
+            ])
+        print("Verified capture row, header reset, arity flags and executable stack cleanup")
 
     def check_summaries(self, c, d, run):
         # Use descriptor order, independently of loan_pairs() in the compiler.
@@ -785,6 +861,7 @@ class EmitterTests(unittest.TestCase):
             parts = [mac / f"{name}.oil" for name in ("sha256", "image", "stat", "redirect", "runtime")]
             run(stage, "build", before, mac / "literals.oil", after, *parts, driver,
                 HERE / "darwin.oil", "-o", d / "darwin")
+            self.check_capture(d, run)
             self.check_spans(d, run)
             self.check_summaries(c, d, run)
             tiny = run(d / "darwin", source=b"fn main()->unit{}")

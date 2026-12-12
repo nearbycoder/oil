@@ -154,6 +154,19 @@ cells by absolute address. The header and body completion code use
 cell 1942000 and root frame word 13, leaving both candidates inactive
 even if payload words remain from a previous attempt.
 
+The root call-loan row at 1927200–1927202 tracks a local stdout capture.
+Its first cell holds zero for idle, one for an uncertain or overflowing
+capture, or the exact output length plus two. The next two cells hold
+the destination and capacity in cells. Each strict header resets the
+first cell, including after reordering or a rejected body. An eager
+`capture_end` checks the committed length against the loans live then.
+
+In a function descriptor, bits 0–7 of word 5 hold the argument count
+and bits 8–13 hold the extra stack words. Bit 14 marks a possible
+capture begin in strict mode. Bit 15 marks a callback dependency.
+Both flags propagate through callers. Direct calls and deferred
+recovery exclude both bits when computing stack space.
+
 These uses occupy distinct parser continuations. Nested expressions
 advance to a new row. An immutable binding copies temporary field pairs
 to the local table before the next expression can overwrite them.
@@ -189,6 +202,12 @@ probes under emulation as well. Other hosts skip the emitter probes.
 The Darwin driver runs on Linux and emits ARM64 code without executing it.
 
 The Linux probe fills the tables and neighboring cells with a marker.
+It reads the capture row and both guards after an exact fill, a nested
+begin, overflow, commit and header reset. A Linux executable keeps an
+operand live across a call with both dependency flags and a two-word
+result argument. The test checks the sum and the last committed cell
+in ordinary and strict builds.
+
 It checks all 64 loans, byte lengths, scalar slots and field pairs in
 ordinary and strict mode. It distinguishes zero, the last byte, the end
 of the workspace, an out-of-range value and an unknown position. It

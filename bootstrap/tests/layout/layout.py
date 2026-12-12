@@ -248,7 +248,9 @@ class Compiler:
         m.cells("effect plans", 1730000, plans * 68)
         s.expect("is_plan", f"t >= 1730000 && t < {1730000 + plans * 68}")
         index = f"sub(cell(8), {self.root}) / 16"
-        m.cells("call loans", s.number("call_loans", f"add(#, mul({index}, 3))"), frames * 3)
+        calls = s.number("call_loans", f"add(#, mul({index}, 3))")
+        m.cells("call loans", calls, frames * 3)
+        self.capture_state(calls)
         arm = s.number("arm_path", f"add(#, {index})")
         m.cells("arm paths", arm, frames)
         s.expect("argument", f"put(arm_path(), {frames}, cell(1718802))")
@@ -435,6 +437,41 @@ class Compiler:
         s.expect("merge_bounds", "if cell(1718784) != 0", "copy_field_loans(argument_origins(), 0, true)",
                  f"set({span}, argument_origins())", f"let fact = {fact}",
                  f"set({span}, joined_span(cell(argument_origins()), fact))")
+
+    def capture_state(self, row):
+        s = self.source
+        # The root never calls a function. Its three call-loan words hold
+        # the capture state, destination and capacity across nested calls.
+        s.expect("header", f"if cell(1718784) != 0 {{ set({row}, 0) }}", "set(125, 0)",
+                 "while cell(7) < 16", "set(125, 32768)", "must(words <= add(16, cell(99))")
+        s.expect("argument", "if n == 0 {", "put_cell(wrap_add(p, 5), cell(18))",
+                 "put_cell(wrap_add(p, 8), cell(17))",
+                 f"if t == 3 && cell(1718784) != 0 && cell({row}) >= 2 {{ save(8, byte_extent(add(f(2), 2))) }}")
+        s.expect("invoke_known", "if cell(1718784) != 0 && (caps & 4) != 0 && capture_overlap(d)",
+                 "note_dependency(d)", "emit_known(d, slots, at)")
+        s.expect("capture_overlap", f"let state = cell({row})", "if d >= fnbase(cell(29))",
+                 f"if state != 0 || (getn(d, 5) & 16384) != 0 {{ set({row}, 1) }}",
+                 f"set({row}, if eager {{ 0 }} else {{ 1 }})",
+                 f"eager && state > 2 && overlaps_cells(cell({row + 1}), sub(state, 2))",
+                 "if state == 0", "if !straight_store() || f(8) != f(5) || cell(17) != cell(18)",
+                 f"span_fits(f(8), cell(17), {WORKSPACE // CELL}) {{"
+                 f"set({row}, 2); set({row + 1}, f(8)); set({row + 2}, cell(17)) }}",
+                 "if state >= 2", "capture_output(name)",
+                 f"if cell({row}) > add(cell({row + 2}), 2) {{ set({row}, 1) }}")
+        s.expect("capture_output", f"inc({row})", f"set({row}, add(cell({row}), n))",
+                 f"if line {{ inc({row}) }}", f"set({row}, add(cell({row}), sub(f(8), 1)))",
+                 f"if negative {{ inc({row}) }}", f"if i == 0 || n != 0 {{ inc({row}) }}")
+        # Bits 14 and 15 are independent of the six extra-word bits.
+        # Both direct calls and deferred recovery unpack the same arity.
+        s.expect("note_dependency", "let flags = getn(d, 5) & 49152",
+                 "if flags != 0 { set(125, cell(125) | flags) }",
+                 "if cell(1718784) != 0 && d < fnbase(cell(29))", "set(125, cell(125) | 16384)")
+        s.expect("finish_body", "slots | cell(125) | wrap_mul(tag, 65536) | summary | returned")
+        s.expect("register", "put_cell(wrap_add(p, 5), count)")
+        s.expect("callback_error", "(getn(d, 5) & 32768) != 0")
+        s.expect("emit_known", "discard(add(f(4), (slots / 256) & 63))")
+        s.expect("plan", "put(base, 67, if on_error { (getn(d, 5) / 256) & 63 }")
+        s.expect("perform", "let words = add(1, getn(base, 67))", "discard(add(services, words))")
 
     def store_summaries(self, origins):
         s = self.source
