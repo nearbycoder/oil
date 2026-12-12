@@ -1,0 +1,28 @@
+fn main() -> unit needs { native } {
+    let req = 128;
+    let size = value(http_request_init(req, 2, 256, 8));
+    let out = 33554416;
+    reject(http_query_value(req, "a", out, 16, false), 2);
+    let raw = "GET /path?na%6De=a+b%2Bc&empty&bin=%00%ff&x%26y=1%3D2&c=1&%63=2&x+y=z HTTP/1.1\r\nHost: local\r\n\r\n";
+    let request = fixture(0, raw);
+    expect(value(http_feed(req, 0, http_size(request), true)), len(raw));
+    require_true(http_is(value(http_query_value(req, "name", out, 16, false)), "a+b+c"));
+    require_true(http_is(value(http_query_value(req, "name", out, 16, true)), "a b+c"));
+    require_true(http_is(value(http_query_value(req, "empty", out, 0, false)), ""));
+    require_true(http_is(value(http_query_value(req, "x&y", out, 16, false)), "1=2"));
+    require_true(http_is(value(http_query_value(req, "x y", out, 16, true)), "z"));
+    let binary = value(http_query_value(req, "bin", 33554430, 2, false));
+    expect(value(http_at(binary, 0)), 0);
+    expect(value(http_at(binary, 1)), 255);
+    reject(http_query_value(req, "name", 1024, 16, false), 1);
+    reject(http_query_value(req, "name", out, 17, false), 1);
+    reject(http_query_value(req, "name", out, 2, false), 19);
+    reject(http_query_value(req, "x y", out, 16, false), 12);
+    reject(http_query_value(req, "c", out, 16, false), 13);
+    reject(http_query_value(req, "absent", out, 16, false), 12);
+    reject(http_decode(fixture(0, "abc%"), out, 16, false), 18);
+    reject(http_decode(fixture(0, "%4"), out, 16, false), 18);
+    reject(http_decode(fixture(0, "%8x"), out, 16, false), 18);
+    reject(http_decode(fixture(0, "%00"), 2, 1, false), 1);
+    expect(packed_get(out), 122)
+}
