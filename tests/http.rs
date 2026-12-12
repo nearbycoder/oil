@@ -1,0 +1,245 @@
+use oil_lang::{check::Cache, report};
+use std::{
+    io::{BufRead, BufReader, Read, Write},
+    net::{SocketAddr, TcpStream},
+    process::{Child, Command, Stdio},
+    sync::mpsc,
+    time::Duration,
+};
+use tempfile::tempdir;
+
+const SERVER: &str = include_str!("../examples/http.oil");
+const WAIT: Duration = Duration::from_secs(4);
+
+#[test]
+fn check_http_signatures_effects_ranges_and_cache() {
+    let mut cache = Cache::new();
+    let ok = report(SERVER, &mut cache, false);
+    assert_eq!(ok["ok"], true, "{ok}");
+    let main = ok["definitions"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|f| f["name"] == "main")
+        .unwrap();
+    assert!(
+        main["calls"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|c| c == "handle")
+    );
+    assert_eq!(
+        report(SERVER, &mut cache, false)["reused"],
+        ok["definitions"].as_array().unwrap().len()
+    );
+    for (source, code) in [
+        (
+            SERVER.replace("args, network, stdout", "args, stdout"),
+            "E030",
+        ),
+        (
+            SERVER.replace("http_serve(port,", "http_serve(65536,"),
+            "E020",
+        ),
+        (SERVER.replace("http_json(200,", "http_json(199,"), "E020"),
+        (
+            SERVER.replace("http_serve(port, handle)", "http_serve(port, get_page)"),
+            "E092",
+        ),
+        (
+            SERVER.replace(
+                "fn handle(req: request) -> response {",
+                "fn handle(req: request) -> response needs { stdout } {",
+            ),
+            "E092",
+        ),
+        (
+            SERVER.replace("http_serve(port, handle)", "http_serve(port, unknown)"),
+            "E092",
+        ),
+    ] {
+        let r = report(&source, &mut cache, false);
+        assert_eq!(r["diagnostics"][0]["code"], code, "{r}");
+    }
+}
+
+#[test]
+fn handlers_run_without_a_socket_in_the_evaluator_and_wasm() {
+    let dir = tempdir().unwrap();
+    let src = dir.path().join("main.oil");
+    let wasm = dir.path().join("tests.wasm");
+    std::fs::write(
+        &src,
+        format!(
+            r#"{SERVER}
+        export fn test_query() -> bool {{
+            let req = http_request("GET", "/health?x=1?2", "");
+            equal(http_query(req), "x=1?2") && response_status(handle(req)) == 200
+        }}
+    "#
+        ),
+    )
+    .unwrap();
+    let oil = env!("CARGO_BIN_EXE_oil");
+    assert!(
+        Command::new(oil)
+            .arg("test")
+            .arg(&src)
+            .status()
+            .unwrap()
+            .success()
+    );
+    assert!(
+        Command::new(oil)
+            .arg("build")
+            .arg(&src)
+            .args(["--target", "wasm", "-o"])
+            .arg(&wasm)
+            .status()
+            .unwrap()
+            .success()
+    );
+    let js = r#"const m = new WebAssembly.Module(require("fs").readFileSync(process.argv[1]));
+        if (WebAssembly.Module.imports(m).length || !new WebAssembly.Instance(m).exports.test_query()) process.exit(1);"#;
+    assert!(
+        Command::new("node")
+            .args(["-e", js])
+            .arg(&wasm)
+            .status()
+            .unwrap()
+            .success()
+    );
+}
+
+struct Server(Child);
+impl Drop for Server {
+    fn drop(&mut self) {
+        let _ = self.0.kill();
+        let _ = self.0.wait();
+    }
+}
+
+fn connect(addr: SocketAddr) -> TcpStream {
+    let s = TcpStream::connect_timeout(&addr, WAIT).unwrap();
+    s.set_read_timeout(Some(WAIT)).unwrap();
+    s.set_write_timeout(Some(WAIT)).unwrap();
+    s
+}
+
+fn finish(mut stream: TcpStream, request: &[u8]) -> (String, Vec<u8>) {
+    stream.write_all(request).unwrap();
+    let mut bytes = vec![];
+    stream.read_to_end(&mut bytes).unwrap();
+    let split = bytes.windows(4).position(|p| p == b"\r\n\r\n").unwrap() + 4;
+    (
+        String::from_utf8(bytes[..split].to_vec()).unwrap(),
+        bytes[split..].to_vec(),
+    )
+}
+
+#[test]
+fn native_requests_are_isolated_and_bounded() {
+    let dir = tempdir().unwrap();
+    let bin = dir.path().join("server");
+    assert!(
+        Command::new(env!("CARGO_BIN_EXE_oil"))
+            .args(["build", "examples/http.oil", "-o"])
+            .arg(&bin)
+            .status()
+            .unwrap()
+            .success()
+    );
+    let mut server = Server(
+        Command::new(&bin)
+            .arg("0")
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap(),
+    );
+    let mut log = BufReader::new(server.0.stderr.take().unwrap());
+    let (tx, rx) = mpsc::channel();
+    std::thread::spawn(move || {
+        let mut ready = String::new();
+        log.read_line(&mut ready).unwrap();
+        let _ = tx.send(ready);
+    });
+    let ready = rx.recv_timeout(WAIT).unwrap();
+    let addr: SocketAddr = ready
+        .trim()
+        .strip_prefix("Oil listening on http://")
+        .unwrap()
+        .parse()
+        .unwrap();
+    assert!(addr.ip().is_loopback());
+    let occupied = Command::new(&bin)
+        .arg(addr.port().to_string())
+        .output()
+        .unwrap();
+    assert_eq!(occupied.status.code(), Some(1));
+    assert_eq!(occupied.stdout, b"HTTP listener error 9\n");
+
+    // Hold a partial request over the boundary of the final CRLF.
+    let mut partial = connect(addr);
+    partial
+        .write_all(b"GET /health?probe=1 HTTP/1.1\r\nHost: local\r\n\r")
+        .unwrap();
+    let (headers, body) = finish(connect(addr), b"GET / HTTP/1.1\r\nHost: local\r\n\r\n");
+    assert!(headers.starts_with("HTTP/1.1 200 OK\r\n"));
+    assert!(headers.contains("Content-Type: application/json\r\n"));
+    assert_eq!(body, br#"{"message":"Hello from Oil!"}"#);
+    assert_eq!(finish(partial, b"\n").1, b"ok");
+
+    let (headers, body) = finish(
+        connect(addr),
+        b"HEAD /health HTTP/1.1\r\nHost: local\r\n\r\n",
+    );
+    assert!(headers.contains("Content-Length: 2\r\n"));
+    assert!(body.is_empty());
+    let mut echo = connect(addr);
+    echo.write_all(b"POST /echo HTTP/1.1\r\nhOst: local\r\ncontent-length: 65536\r\n\r\n")
+        .unwrap();
+    let bytes: Vec<_> = (0..=255u8).cycle().take(65536).collect();
+    assert_eq!(finish(echo, &bytes).1, bytes);
+
+    for (message, status) in [
+        ("GET /missing HTTP/1.1\r\nHost: local\r\n\r\n", 404),
+        ("GET / HTTP/1.1\r\n\r\n", 400),
+        ("GET / HTTP/1.1\r\nHost: a\r\nHost: b\r\n\r\n", 400),
+        (
+            "POST /echo HTTP/1.1\r\nHost: a\r\nContent-Length: -1\r\n\r\n",
+            400,
+        ),
+        (
+            "POST /echo HTTP/1.1\r\nHost: a\r\nContent-Length: 0\r\nContent-Length: 0\r\n\r\n",
+            400,
+        ),
+        (
+            "POST /echo HTTP/1.1\r\nHost: a\r\nContent-Length: 65537\r\n\r\n",
+            413,
+        ),
+        (
+            "POST /echo HTTP/1.1\r\nHost: a\r\nTransfer-Encoding: chunked\r\n\r\n",
+            400,
+        ),
+        (
+            "POST /echo HTTP/1.1\r\nHost: a\r\nExpect: 100-continue\r\n\r\n",
+            417,
+        ),
+    ] {
+        let (headers, _) = finish(connect(addr), message.as_bytes());
+        assert!(
+            headers.starts_with(&format!("HTTP/1.1 {status} ")),
+            "{headers}"
+        );
+    }
+    assert!(
+        finish(connect(addr), &[b'x'; 8192])
+            .0
+            .starts_with("HTTP/1.1 431 ")
+    );
+    assert_eq!(
+        finish(connect(addr), b"GET /health HTTP/1.0\r\n\r\n").1,
+        b"ok"
+    );
+}

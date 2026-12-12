@@ -1,0 +1,62 @@
+fn get_page(path: bytes) -> response {
+    if equal(path, "/") {
+        http_json(200, "{\"message\":\"Hello from Oil!\"}")
+    } else {
+        if equal(path, "/health") {
+            http_text(200, "ok")
+        } else {
+            http_json(404, "{\"error\":\"not found\"}")
+        }
+    }
+}
+
+fn handle(req: request) -> response {
+    let method = http_method(req);
+    let path = http_path(req);
+    if equal(method, "GET") || equal(method, "HEAD") {
+        get_page(path)
+    } else {
+        if equal(method, "POST") && equal(path, "/echo") {
+            http_text(200, http_body(req))
+        } else {
+            http_json(404, "{\"error\":\"not found\"}")
+        }
+    }
+}
+
+fn main() -> u64[0..=2] needs { args, network, stdout } {
+    let port = if argc() == 0 {
+        3000
+    } else {
+        decimal_or(arg(0), 65536)
+    };
+    if argc() > 1 || port > 65535 {
+        print("Expected one port between 0 and 65535");
+        2
+    } else {
+        match http_serve(port, handle) {
+            ok(count) {
+                0
+            }
+            err(code) {
+                write("HTTP listener error ");
+                print(code);
+                1
+            }
+        }
+    }
+}
+
+fn test_health() -> bool {
+    let reply = handle(http_request("GET", "/health?probe=1", ""));
+    response_status(reply) == 200 && equal(response_body(reply), "ok")
+}
+
+fn test_echo() -> bool {
+    let reply = handle(http_request("POST", "/echo", "hello"));
+    equal(response_body(reply), "hello")
+}
+
+fn test_missing() -> bool {
+    response_status(handle(http_request("GET", "/missing", ""))) == 404
+}

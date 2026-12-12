@@ -46,6 +46,15 @@ pub const BUILTINS: &[Builtin] = &{
         op("blocks512", &[Entry], U64),
         op("get", &[Json, Bytes], Json),
         op("string_or", &[Json, Bytes], Bytes),
+        op("http_request", &[Bytes, Bytes, Bytes], Request),
+        op("http_method", &[Request], Bytes),
+        op("http_path", &[Request], Bytes),
+        op("http_query", &[Request], Bytes),
+        op("http_body", &[Request], Bytes),
+        op("http_json", &[Num(200, 599), Bytes], Response),
+        op("http_text", &[Num(200, 599), Bytes], Response),
+        op("response_status", &[Response], Num(200, 599)),
+        op("response_body", &[Response], Bytes),
     ]
 };
 impl Builtin {
@@ -60,7 +69,14 @@ impl Builtin {
 fn builtin(s: &str) -> bool {
     matches!(
         s,
-        "at" | "print" | "write" | "lines" | "json_lines" | "walk" | "range" | "bytes"
+        "at" | "print"
+            | "write"
+            | "lines"
+            | "json_lines"
+            | "walk"
+            | "range"
+            | "bytes"
+            | "http_serve"
     ) || BUILTINS.iter().any(|b| s == b.name)
 }
 pub type Cache = std::collections::HashSet<blake3::Hash>;
@@ -519,6 +535,30 @@ impl Context<'_> {
                 ))
             }
         };
+        if name == "http_serve" {
+            arity(2)?;
+            self.require("network", at, env)?;
+            expect(self.infer(&args[0], env)?, Num(0, 65535), args[0].at)?;
+            let invalid = || {
+                Error::new(
+                    args[1].at,
+                    "E092",
+                    "expected the name of a pure fn(request) -> response handler",
+                )
+            };
+            let Kind::Var(key) = &args[1].kind else {
+                return Err(invalid());
+            };
+            let handler = self.defs.get(key.as_str()).ok_or_else(invalid)?;
+            if env.vars.contains_key(key)
+                || !handler.needs.is_empty()
+                || !matches!(handler.params.as_slice(), [(_, Request)])
+                || handler.ret != Response
+            {
+                return Err(invalid());
+            }
+            return Ok(Outcome);
+        }
         if matches!(name, "print" | "write") {
             arity(1)?;
             self.require("stdout", at, env)?;

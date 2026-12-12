@@ -9,6 +9,8 @@ pub enum Type {
     Unit,
     Entry,
     Json,
+    Request,
+    Response,
     Outcome,
     Record(usize),
 }
@@ -23,6 +25,8 @@ impl fmt::Display for Type {
             Type::Unit => "unit",
             Type::Entry => "entry",
             Type::Json => "json",
+            Type::Request => "request",
+            Type::Response => "response",
             Type::Outcome => "result",
             Type::Record(i) => return write!(f, "record#{i}"),
         })
@@ -354,6 +358,8 @@ impl<'a> Parser<'a> {
             "unit" => Type::Unit,
             "entry" => Type::Entry,
             "json" => Type::Json,
+            "request" => Type::Request,
+            "response" => Type::Response,
             "result" => Type::Outcome,
             name => Type::Record(
                 self.records
@@ -389,8 +395,11 @@ impl<'a> Parser<'a> {
         if self.eat("needs") {
             self.need("{")?;
             while !self.eat("}") {
-                if !matches!(self.t(), "stdin" | "stdout" | "fs" | "args" | "native") {
-                    return Err(self.err("expected args, stdin, stdout, fs or native"));
+                if !matches!(
+                    self.t(),
+                    "stdin" | "stdout" | "fs" | "args" | "native" | "network"
+                ) {
+                    return Err(self.err("expected args, stdin, stdout, fs, native or network"));
                 }
                 if !needs.insert(self.name()?) {
                     return Err(self.err("duplicate effect"));
@@ -641,6 +650,19 @@ impl<'a> Parser<'a> {
                             self.need(")")?;
                             break;
                         }
+                    }
+                    // A named HTTP callback is a real dependency for cycle
+                    // detection and invalidation of the caller's cached check.
+                    if name == "http_serve"
+                        && let [
+                            _,
+                            Expr {
+                                kind: Kind::Var(handler),
+                                ..
+                            },
+                        ] = args.as_slice()
+                    {
+                        self.calls.insert(handler.clone());
                     }
                     Kind::Call(name, args)
                 }

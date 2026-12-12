@@ -27,9 +27,10 @@ function = [ "export" | "extern" ], "fn", name, "(", [ params ], ")", "->", type
            [ "needs", "{", [ effects ], "}" ], ( block | ";" ) ;
 params   = name, ":", type, { ",", name, ":", type }, [ "," ] ;
 effects  = effect, { ",", effect }, [ "," ] ;
-effect   = "args" | "stdin" | "stdout" | "fs" | "native" ;
+effect   = "args" | "stdin" | "stdout" | "fs" | "native" | "network" ;
 type     = "u64", [ "[", number, "..=", number, "]" ]
-         | "bool" | "bytes" | "unit" | "json" | "entry" | "result" | name ;
+         | "bool" | "bytes" | "unit" | "json" | "entry" | "result"
+         | "request" | "response" | name ;
 block    = "{", { [ binding ], expr, ";" }, [ expr ], "}" ;
 binding  = "let", name, ( [ ":", type ], "=" | "=", "try" ) ;
 expr     = atom, [ ".", name ] | "!", expr | expr, op, expr ;
@@ -86,7 +87,10 @@ fn test_total() -> bool {
 | 4 | Out-of-bounds index in `checked_at` |
 | 5 | File I/O failure, invalid path or non-regular file |
 | 6 | File too large for the limit or host view |
-| 7 | File buffer allocation failed |
+| 7 | File or HTTP buffer allocation failed |
+| 8 | HTTP socket creation failed |
+| 9 | HTTP listener setup failed, including a port already in use |
+| 10 | HTTP event loop or signal setup failed |
 
 The checked arithmetic operations are `checked_add`, `checked_sub`, `checked_mul` and `checked_div`. Functions may also define their own error numbers. Use `take` and `skip` for length-clamped subviews, and `equal`, `starts_with` or `ends_with` to compare bytes.
 
@@ -97,6 +101,7 @@ A function without `needs` is pure. The caller's declared set must include each 
 | Operation | Requires | Semantics |
 |---|---|---|
 | `argc()`, `arg(i)` | args | Zero-based arguments exclude the executable name. Missing indices read as empty bytes. Use argc to distinguish an empty value. |
+| `http_serve(port, handle)` | network | Bind IPv4 loopback and call a named, pure `fn(request) -> response`. Returns a result. See the [HTTP guide](http.md). |
 | `with data = read(path, limit) { ok(len(data)) }` | fs | Read a regular file up to a byte limit. The body runs on success. It must return a numeric result, so its byte view cannot escape. Storage is freed on either result. |
 | `file_size(entry)` | fs | Read the apparent byte size, including a directory’s own size when called on directories. |
 | `lines()` | stdin | Split on LF, retain CR, preserve empty lines and an unterminated last record. Final LF does not create a phantom record. |

@@ -11,6 +11,8 @@ fn ty(t: Type) -> String {
         Type::Entry => "o_entry",
         Type::Outcome => "o_result",
         Type::Json => "o_json",
+        Type::Request => "o_http_request_t",
+        Type::Response => "o_http_response_t",
     }
     .into()
 }
@@ -128,11 +130,15 @@ pub fn generate_with_host(fs: &Module, wasm: bool, host: Option<&str>) -> Result
         source.push_str("#define _GNU_SOURCE\n#include <dirent.h>\n#include <errno.h>\n#include <fcntl.h>\n#include <stdint.h>\n#include <stdio.h>\n#include <stdlib.h>\n#include <string.h>\n#include <sys/stat.h>\n#include <unistd.h>\n");
     }
     source.push_str(include_str!("../runtime/core.h"));
+    source.push_str(include_str!("../runtime/http_types.h"));
     if !wasm {
         if c.json {
             source.push_str("#define O_JSON\n")
         }
         source.push_str(include_str!("../runtime/host.h"));
+        if fs.iter().any(|f| f.calls.contains("http_serve")) {
+            source.push_str(include_str!("../runtime/http.h"));
+        }
         if let Some(code) = host {
             writeln!(source, "\n{code}\n").unwrap();
         }
@@ -243,6 +249,12 @@ impl Emitter<'_> {
                 out
             }
             Kind::Call(name, args) => {
+                if name == "http_serve" {
+                    let Kind::Var(handler) = &args[1].kind else {
+                        unreachable!()
+                    };
+                    return format!("o_http_serve({}, f_{handler})", self.expr(&args[0]));
+                }
                 if name == "get" || name == "string_or" {
                     self.json = true
                 }

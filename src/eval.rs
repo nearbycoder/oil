@@ -8,6 +8,8 @@ enum Value<'a> {
     N(u64),
     B(bool),
     S(&'a [u8]),
+    Request(&'a [u8], &'a [u8], &'a [u8]),
+    Response(u64, &'static str, &'a [u8]),
     Tagged(bool, u64),
     Row(Scope<'a>),
     Unit,
@@ -50,6 +52,16 @@ pub fn run(module: &Module, name: &str, args: &[String]) -> Result<Vec<u8>> {
         N(n) => n.to_string().into_bytes(),
         B(b) => b.to_string().into_bytes(),
         S(s) => s.to_vec(),
+        Request(method, target, body) => serde_json::to_vec(&serde_json::json!({
+            "method":String::from_utf8_lossy(method),
+            "target":String::from_utf8_lossy(target),
+            "body":String::from_utf8_lossy(body)
+        }))
+        .unwrap(),
+        Response(status, content_type, body) => serde_json::to_vec(&serde_json::json!({
+            "status":status,"contentType":content_type,"body":String::from_utf8_lossy(body)
+        }))
+        .unwrap(),
         Tagged(ok, n) => format!("{}({n})", if ok { "ok" } else { "err" }).into_bytes(),
         Row(fields) => serde_json::to_vec(
             &fields
@@ -210,6 +222,23 @@ impl<'a> Machine<'a> {
                         .collect()));
                 }
                 match (name.as_str(), args.as_slice()) {
+                    ("http_request", [S(method), S(target), S(body)]) => {
+                        Request(method, target, body)
+                    }
+                    ("http_method", [Request(method, _, _)]) => S(method),
+                    ("http_path", [Request(_, target, _)]) => {
+                        S(target.split(|b| *b == b'?').next().unwrap())
+                    }
+                    ("http_query", [Request(_, target, _)]) => {
+                        S(target.splitn(2, |b| *b == b'?').nth(1).unwrap_or_default())
+                    }
+                    ("http_body", [Request(_, _, body)]) => S(body),
+                    ("http_json", [N(code), S(body)]) => Response(*code, "application/json", body),
+                    ("http_text", [N(code), S(body)]) => {
+                        Response(*code, "text/plain; charset=utf-8", body)
+                    }
+                    ("response_status", [Response(code, _, _)]) => N(*code),
+                    ("response_body", [Response(_, _, body)]) => S(body),
                     ("ok", [N(n)]) => Tagged(true, *n),
                     ("err", [N(n)]) => Tagged(false, *n),
                     (

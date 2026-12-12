@@ -72,6 +72,7 @@ The pure call prints `128`. The native simulation prints `96`. The host assertio
 | Start here | What it demonstrates |
 |---|---|
 | [Game update](examples/flight.oil) | Refined coordinates, bounded speed, modular arithmetic and a 60-frame simulation |
+| [Native HTTP server](examples/http.oil) | Run `target/release/oil run examples/http.oil` and open [localhost](http://127.0.0.1:3000/). See the [HTTP guide](docs/http.md). |
 | [Server policy](examples/server.oil) | A guarded average and a concurrency limit |
 | [Browser and worker host](examples/host.mjs) | Loading Wasm, updating state and returning a Fetch response |
 | [Byte hashing](examples/bytes.oil) | FNV-1a with an index proof and explicit wrapping multiplication |
@@ -100,7 +101,7 @@ The [interactive benchmark graphs](https://nearbycoder.github.io/oil/#benchmarks
 
 The reference compiler supports sibling file imports. The Rust frontend checks integer ranges, branches, calls, effects and byte access. A Rust interpreter runs pure functions. Clang compiles generated GNU C for native or freestanding Wasm. The native runtime handles I/O and traversal. The [safety boundary](docs/language.md#safety-boundary) includes that runtime and the toolchain. Bad input, I/O failures, resource exhaustion and logic mistakes remain possible.
 
-Oil supports numeric results, records and scoped file reads. General owned collections and typed error variants remain open work. Networking, rendering and browser APIs currently belong to the host.
+Oil supports numeric results, records, scoped file reads and a native loopback HTTP listener. General owned collections and typed error variants remain open work. Rendering, browser APIs and Wasm networking belong to the host.
 
 ## Development
 

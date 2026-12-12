@@ -23,6 +23,7 @@ pub fn describe() -> Value {
         "special":[
             "print(bytes|u64|bool) -> unit needs { stdout }",
             "write(bytes|u64|bool) -> unit needs { stdout }",
+            "http_serve(port: u64[0..=65535], handler: pure fn(request) -> response) -> result needs { network }",
             "with data = read(path, limit) { result } -> result needs { fs }",
             "at(bytes, proven_index) -> u64[0..=255]"
         ],
