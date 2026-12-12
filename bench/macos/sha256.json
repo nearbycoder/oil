@@ -1,0 +1,914 @@
+{
+  "schema": "oil.macos.sha256.v1",
+  "environment": {
+    "host": "macos-arm64",
+    "macos": "27.3",
+    "cpu": "Apple M6",
+    "python": "3.9.6",
+    "timer": "perf_counter_ns"
+  },
+  "rounds": 51,
+  "warmups": 3,
+  "seed": 20261212,
+  "order": [
+    [
+      "self-before",
+      "hello-after",
+      "hello-before",
+      "fixed-before",
+      "self-after",
+      "fixed-after"
+    ],
+    [
+      "hello-after",
+      "hello-before",
+      "fixed-before",
+      "self-after",
+      "self-before",
+      "fixed-after"
+    ],
+    [
+      "hello-after",
+      "self-after",
+      "fixed-after",
+      "self-before",
+      "hello-before",
+      "fixed-before"
+    ],
+    [
+      "self-before",
+      "hello-before",
+      "fixed-before",
+      "hello-after",
+      "fixed-after",
+      "self-after"
+    ],
+    [
+      "self-after",
+      "self-before",
+      "hello-before",
+      "fixed-after",
+      "fixed-before",
+      "hello-after"
+    ],
+    [
+      "hello-after",
+      "hello-before",
+      "fixed-after",
+      "fixed-before",
+      "self-after",
+      "self-before"
+    ],
+    [
+      "hello-after",
+      "fixed-after",
+      "hello-before",
+      "self-before",
+      "fixed-before",
+      "self-after"
+    ],
+    [
+      "fixed-before",
+      "hello-after",
+      "hello-before",
+      "fixed-after",
+      "self-after",
+      "self-before"
+    ],
+    [
+      "self-after",
+      "hello-after",
+      "self-before",
+      "hello-before",
+      "fixed-before",
+      "fixed-after"
+    ],
+    [
+      "fixed-after",
+      "self-before",
+      "hello-after",
+      "self-after",
+      "hello-before",
+      "fixed-before"
+    ],
+    [
+      "self-after",
+      "fixed-after",
+      "hello-before",
+      "hello-after",
+      "fixed-before",
+      "self-before"
+    ],
+    [
+      "self-before",
+      "hello-after",
+      "hello-before",
+      "fixed-after",
+      "self-after",
+      "fixed-before"
+    ],
+    [
+      "self-after",
+      "self-before",
+      "fixed-after",
+      "hello-after",
+      "fixed-before",
+      "hello-before"
+    ],
+    [
+      "hello-before",
+      "self-before",
+      "fixed-before",
+      "hello-after",
+      "fixed-after",
+      "self-after"
+    ],
+    [
+      "self-before",
+      "self-after",
+      "hello-after",
+      "fixed-after",
+      "hello-before",
+      "fixed-before"
+    ],
+    [
+      "hello-before",
+      "fixed-before",
+      "self-before",
+      "hello-after",
+      "self-after",
+      "fixed-after"
+    ],
+    [
+      "hello-after",
+      "fixed-after",
+      "self-after",
+      "self-before",
+      "hello-before",
+      "fixed-before"
+    ],
+    [
+      "self-before",
+      "hello-after",
+      "hello-before",
+      "fixed-before",
+      "fixed-after",
+      "self-after"
+    ],
+    [
+      "self-before",
+      "fixed-after",
+      "hello-after",
+      "self-after",
+      "hello-before",
+      "fixed-before"
+    ],
+    [
+      "fixed-before",
+      "self-before",
+      "fixed-after",
+      "hello-before",
+      "hello-after",
+      "self-after"
+    ],
+    [
+      "hello-before",
+      "fixed-after",
+      "hello-after",
+      "fixed-before",
+      "self-after",
+      "self-before"
+    ],
+    [
+      "hello-before",
+      "hello-after",
+      "fixed-after",
+      "self-after",
+      "fixed-before",
+      "self-before"
+    ],
+    [
+      "fixed-before",
+      "hello-before",
+      "self-before",
+      "self-after",
+      "fixed-after",
+      "hello-after"
+    ],
+    [
+      "fixed-after",
+      "hello-after",
+      "self-before",
+      "hello-before",
+      "fixed-before",
+      "self-after"
+    ],
+    [
+      "fixed-after",
+      "self-after",
+      "hello-before",
+      "self-before",
+      "fixed-before",
+      "hello-after"
+    ],
+    [
+      "self-before",
+      "self-after",
+      "hello-after",
+      "fixed-after",
+      "hello-before",
+      "fixed-before"
+    ],
+    [
+      "self-after",
+      "hello-after",
+      "fixed-after",
+      "self-before",
+      "fixed-before",
+      "hello-before"
+    ],
+    [
+      "self-after",
+      "hello-before",
+      "fixed-after",
+      "fixed-before",
+      "self-before",
+      "hello-after"
+    ],
+    [
+      "self-before",
+      "fixed-before",
+      "hello-after",
+      "fixed-after",
+      "self-after",
+      "hello-before"
+    ],
+    [
+      "fixed-before",
+      "hello-before",
+      "self-after",
+      "self-before",
+      "hello-after",
+      "fixed-after"
+    ],
+    [
+      "self-after",
+      "hello-before",
+      "self-before",
+      "fixed-after",
+      "fixed-before",
+      "hello-after"
+    ],
+    [
+      "hello-before",
+      "self-before",
+      "fixed-before",
+      "fixed-after",
+      "self-after",
+      "hello-after"
+    ],
+    [
+      "hello-before",
+      "self-before",
+      "hello-after",
+      "fixed-before",
+      "fixed-after",
+      "self-after"
+    ],
+    [
+      "hello-before",
+      "self-after",
+      "fixed-after",
+      "self-before",
+      "fixed-before",
+      "hello-after"
+    ],
+    [
+      "fixed-after",
+      "hello-after",
+      "fixed-before",
+      "self-after",
+      "hello-before",
+      "self-before"
+    ],
+    [
+      "fixed-before",
+      "hello-before",
+      "self-before",
+      "self-after",
+      "hello-after",
+      "fixed-after"
+    ],
+    [
+      "self-after",
+      "self-before",
+      "hello-after",
+      "hello-before",
+      "fixed-after",
+      "fixed-before"
+    ],
+    [
+      "self-before",
+      "fixed-after",
+      "fixed-before",
+      "self-after",
+      "hello-before",
+      "hello-after"
+    ],
+    [
+      "fixed-before",
+      "fixed-after",
+      "self-before",
+      "hello-after",
+      "self-after",
+      "hello-before"
+    ],
+    [
+      "hello-after",
+      "fixed-before",
+      "self-before",
+      "hello-before",
+      "fixed-after",
+      "self-after"
+    ],
+    [
+      "hello-after",
+      "hello-before",
+      "fixed-before",
+      "self-after",
+      "fixed-after",
+      "self-before"
+    ],
+    [
+      "self-after",
+      "hello-after",
+      "hello-before",
+      "fixed-after",
+      "fixed-before",
+      "self-before"
+    ],
+    [
+      "self-after",
+      "self-before",
+      "fixed-after",
+      "fixed-before",
+      "hello-after",
+      "hello-before"
+    ],
+    [
+      "hello-before",
+      "self-after",
+      "fixed-before",
+      "hello-after",
+      "fixed-after",
+      "self-before"
+    ],
+    [
+      "self-before",
+      "hello-before",
+      "hello-after",
+      "fixed-before",
+      "fixed-after",
+      "self-after"
+    ],
+    [
+      "self-after",
+      "self-before",
+      "hello-after",
+      "fixed-before",
+      "hello-before",
+      "fixed-after"
+    ],
+    [
+      "self-before",
+      "hello-after",
+      "hello-before",
+      "self-after",
+      "fixed-after",
+      "fixed-before"
+    ],
+    [
+      "hello-after",
+      "hello-before",
+      "fixed-after",
+      "self-before",
+      "self-after",
+      "fixed-before"
+    ],
+    [
+      "fixed-before",
+      "hello-after",
+      "fixed-after",
+      "self-before",
+      "self-after",
+      "hello-before"
+    ],
+    [
+      "hello-before",
+      "fixed-after",
+      "hello-after",
+      "self-after",
+      "self-before",
+      "fixed-before"
+    ],
+    [
+      "fixed-before",
+      "self-after",
+      "hello-before",
+      "hello-after",
+      "fixed-after",
+      "self-before"
+    ],
+    [
+      "hello-before",
+      "hello-after",
+      "self-after",
+      "fixed-after",
+      "fixed-before",
+      "self-before"
+    ],
+    [
+      "hello-after",
+      "self-after",
+      "fixed-before",
+      "self-before",
+      "hello-before",
+      "fixed-after"
+    ],
+    [
+      "hello-before",
+      "self-after",
+      "self-before",
+      "fixed-before",
+      "fixed-after",
+      "hello-after"
+    ]
+  ],
+  "before_sha256_revision": "db2f13750b03798876921b92aa66f62b54d4b23d",
+  "before_sha256_source": {
+    "bytes": 4941,
+    "sha256": "c4468c54562d5a5beb2489b44484466e5915c5f23c911a88534959394a28ff7a"
+  },
+  "after_inputs": {
+    "src/before.oil": {
+      "bytes": 25366,
+      "sha256": "9ef1380af783db9abe7b6a9e017de0dfb977cfbe15f49770c4f2a08ee9bee55f"
+    },
+    "src/literals.oil": {
+      "bytes": 2709,
+      "sha256": "8812988f757e01601ff068d5cd6aab9df8200f6fb6fdcd9374b7223fcfefeb90"
+    },
+    "src/after.oil": {
+      "bytes": 92135,
+      "sha256": "7f88076f1325b87c89fb98f90736fb4e74c4074ffd807bd9a66b85c99ed848b5"
+    },
+    "src/sha256.oil": {
+      "bytes": 7354,
+      "sha256": "ab98270ecd082f74153b8d64d513b7dbdf405ced43941f8a7ffa11eb1be0c5f3"
+    },
+    "src/image.oil": {
+      "bytes": 8732,
+      "sha256": "6ba2359897a78860b1ed2ef9a67e014dc2ee9b5ad5163a4ddee7b88df1004c5e"
+    },
+    "src/stat.oil": {
+      "bytes": 2547,
+      "sha256": "634f0728a9d28bcb610bd888c669b97c8872384ad16b720f51b5cebc60f24b94"
+    },
+    "src/redirect.oil": {
+      "bytes": 1487,
+      "sha256": "5810513ddedf8df0860454e195d864182411a0903ca8795bf61fa424ae59e4dd"
+    },
+    "src/runtime.oil": {
+      "bytes": 22452,
+      "sha256": "4c5126795114848277ed70aa790bcb6b47d6f32b9e9820a9ae5b884f75e4eb3a"
+    },
+    "src/macho.oil": {
+      "bytes": 3816,
+      "sha256": "bbb0ddf6836faa6a73d311c69a9b4046843f3fdd2765e545648f84bd759dbaed"
+    },
+    "hello.oil": {
+      "bytes": 112,
+      "sha256": "043e28af42cb76b8bd8f093800394993b29a5690bb0393107340db0a3e46f85c"
+    }
+  },
+  "compilers": {
+    "before": {
+      "bytes": 132368,
+      "sha256": "98b36d4f9529faa452b7535a3db3edfd8d57db29562c1f33fe0a8bec02011027"
+    },
+    "after": {
+      "bytes": 132368,
+      "sha256": "eb133ba3960fa9eef7243638c371585f04ab078c94c2d8e690c4f0fd512b3afb"
+    }
+  },
+  "sample_images": {
+    "hello": {
+      "bytes": 16784,
+      "sha256": "5446898103e63cc563267364254bb81edab68a041d590c34f431fa0eabce2c4c"
+    },
+    "args": {
+      "bytes": 16784,
+      "sha256": "1846d181c55eac3d6d8aecfb3a11e73d2478badd56521fc81000d6173dda0058"
+    },
+    "mirror": {
+      "bytes": 16784,
+      "sha256": "bd961541557388db34169c297ca8ec6cd13bb209a712a714b19e1957211f4ca4"
+    },
+    "stream": {
+      "bytes": 16784,
+      "sha256": "65e119c4f85af4ea76c76e38ab489dd23dd042b1cb4ac4659e4583989f58073b"
+    },
+    "packed-stream": {
+      "bytes": 16784,
+      "sha256": "7d3fb874e8930ba14872078e15dcc4fd7b0195aa9d88c61cfb9791438c3a113e"
+    },
+    "prepare": {
+      "bytes": 16784,
+      "sha256": "dcfb836ebd1fbdde2c993b8314c02b0530983d69383e3ad62ecd07289718adb7"
+    },
+    "wc": {
+      "bytes": 16784,
+      "sha256": "11217a7960f5cb09308933a85ea3bc85510f06c363ec8da22036f438953bb137"
+    }
+  },
+  "workloads": {
+    "fixed": {
+      "before": {
+        "median_ms": 15.710291,
+        "warmup_ms": [
+          21.738167,
+          19.482833,
+          15.869417
+        ],
+        "samples_ms": [
+          16.207041,
+          15.023125,
+          18.599875,
+          15.174084,
+          14.412208,
+          17.608875,
+          17.479584,
+          19.10225,
+          14.885708,
+          16.168,
+          18.045875,
+          19.219167,
+          20.261666,
+          15.710291,
+          19.7245,
+          17.253458,
+          14.632917,
+          23.978584,
+          14.49175,
+          14.265625,
+          17.26625,
+          14.376208,
+          17.527375,
+          14.150375,
+          15.31575,
+          14.381916,
+          16.219625,
+          13.966791,
+          15.264458,
+          18.311083,
+          14.126208,
+          16.508458,
+          14.254625,
+          15.719125,
+          13.984291,
+          20.11825,
+          19.700208,
+          20.841708,
+          16.2365,
+          14.146584,
+          19.02825,
+          19.35975,
+          16.331584,
+          14.508208,
+          14.203125,
+          14.41325,
+          14.672708,
+          14.538333,
+          14.830125,
+          14.447125,
+          15.500125
+        ]
+      },
+      "after": {
+        "median_ms": 14.13725,
+        "warmup_ms": [
+          12.477833,
+          12.236792,
+          12.22025
+        ],
+        "samples_ms": [
+          15.04925,
+          14.742875,
+          21.075375,
+          14.13725,
+          18.093083,
+          12.723958,
+          12.227166,
+          12.146833,
+          17.765542,
+          12.304042,
+          19.439042,
+          14.079459,
+          12.402458,
+          15.989042,
+          13.957042,
+          12.182875,
+          12.036208,
+          18.094916,
+          16.332083,
+          12.165458,
+          13.781375,
+          11.994167,
+          13.959167,
+          13.658083,
+          17.523458,
+          14.445375,
+          13.891958,
+          12.00075,
+          12.046917,
+          13.206375,
+          12.218709,
+          13.755542,
+          13.89225,
+          16.480708,
+          12.44175,
+          14.433042,
+          14.683667,
+          12.660917,
+          17.049334,
+          11.977375,
+          16.918667,
+          14.167,
+          15.184541,
+          14.138458,
+          16.784708,
+          14.224625,
+          16.896917,
+          17.191541,
+          15.316459,
+          14.33075,
+          13.222292
+        ]
+      },
+      "median_reduction_pct": 10.012806255466556,
+      "faster_rounds": 37
+    },
+    "self": {
+      "before": {
+        "median_ms": 14.327,
+        "warmup_ms": [
+          14.033792,
+          14.387083,
+          13.899209
+        ],
+        "samples_ms": [
+          13.988416,
+          14.10125,
+          14.123208,
+          17.496292,
+          14.690542,
+          15.990041,
+          13.878083,
+          15.593291,
+          14.070166,
+          14.045833,
+          23.693584,
+          14.948791,
+          16.189542,
+          13.822792,
+          14.287042,
+          14.070875,
+          14.108708,
+          15.552916,
+          13.954,
+          18.519042,
+          16.544583,
+          16.0925,
+          16.293917,
+          13.936084,
+          13.85925,
+          15.795333,
+          14.327,
+          15.55625,
+          17.502541,
+          18.515833,
+          14.041625,
+          15.572291,
+          15.748625,
+          13.885584,
+          14.173875,
+          14.238125,
+          15.94,
+          13.990833,
+          14.277291,
+          14.088666,
+          16.2465,
+          14.198166,
+          14.00175,
+          14.425292,
+          15.864084,
+          14.315875,
+          16.490875,
+          16.099125,
+          14.038958,
+          14.145667,
+          15.162417
+        ]
+      },
+      "after": {
+        "median_ms": 12.786709,
+        "warmup_ms": [
+          14.783417,
+          13.845084,
+          13.979
+        ],
+        "samples_ms": [
+          13.178833,
+          12.191916,
+          13.72625,
+          12.16075,
+          14.744792,
+          12.158416,
+          13.959958,
+          12.830583,
+          15.026875,
+          12.162333,
+          14.884958,
+          12.387125,
+          14.611166,
+          12.841166,
+          12.188834,
+          14.015,
+          17.780833,
+          15.817709,
+          14.736292,
+          12.90625,
+          12.786709,
+          12.01675,
+          12.316084,
+          12.652292,
+          14.147625,
+          12.473375,
+          13.963125,
+          12.039167,
+          12.044083,
+          11.9845,
+          13.60125,
+          12.498125,
+          12.317583,
+          12.352792,
+          12.176792,
+          13.679708,
+          12.468291,
+          14.727167,
+          12.02225,
+          12.212291,
+          22.433083,
+          12.193958,
+          12.395083,
+          16.9005,
+          12.457958,
+          12.374125,
+          17.250375,
+          12.471209,
+          18.522458,
+          14.528417,
+          15.480791
+        ]
+      },
+      "median_reduction_pct": 10.750966706219023,
+      "faster_rounds": 37
+    },
+    "hello": {
+      "before": {
+        "median_ms": 2.604666,
+        "warmup_ms": [
+          4.190583,
+          3.200166,
+          2.733875
+        ],
+        "samples_ms": [
+          2.725917,
+          2.582708,
+          3.424958,
+          2.604666,
+          2.861708,
+          4.464458,
+          2.897292,
+          2.6415,
+          3.241542,
+          2.565375,
+          3.273291,
+          2.672917,
+          2.791166,
+          2.504542,
+          2.902416,
+          2.527458,
+          2.370417,
+          2.907875,
+          2.714333,
+          2.750083,
+          2.354416,
+          2.32975,
+          2.266916,
+          2.259792,
+          2.449042,
+          2.323291,
+          2.841375,
+          2.288458,
+          2.664333,
+          2.387334,
+          2.321625,
+          2.198791,
+          2.229792,
+          2.608041,
+          2.421083,
+          2.556917,
+          2.412375,
+          2.846542,
+          2.883583,
+          2.905666,
+          3.464542,
+          2.438875,
+          2.409334,
+          2.916375,
+          2.659292,
+          2.466333,
+          2.834459,
+          2.703542,
+          2.466291,
+          2.321834,
+          2.411708
+        ]
+      },
+      "after": {
+        "median_ms": 2.217584,
+        "warmup_ms": [
+          2.512791,
+          2.380375,
+          2.492458
+        ],
+        "samples_ms": [
+          2.487666,
+          2.141542,
+          2.455416,
+          2.081833,
+          2.19075,
+          2.334167,
+          2.346208,
+          2.260125,
+          2.442916,
+          1.903959,
+          2.532125,
+          2.027292,
+          2.128208,
+          2.349916,
+          2.271083,
+          2.014417,
+          2.723125,
+          2.849667,
+          2.808167,
+          2.256583,
+          2.089875,
+          2.101833,
+          1.80275,
+          1.958125,
+          1.933792,
+          1.834292,
+          2.244583,
+          1.859625,
+          2.052625,
+          2.360292,
+          1.9655,
+          2.049417,
+          2.237833,
+          2.261667,
+          2.450959,
+          2.091833,
+          2.395041,
+          2.10425,
+          2.14375,
+          2.1025,
+          2.325875,
+          2.572417,
+          2.217584,
+          1.962042,
+          2.061833,
+          2.140791,
+          2.635083,
+          2.348792,
+          2.736291,
+          1.864041,
+          2.392084
+        ]
+      },
+      "median_reduction_pct": 14.861099273380917,
+      "faster_rounds": 45
+    }
+  }
+}

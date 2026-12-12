@@ -1,0 +1,22 @@
+fn main() -> unit needs { stdout } {
+    report(next(false));
+    report(next(true))
+}
+
+fn next(fail: bool) -> result needs { stdout } {
+    let n = try read_value(fail);
+    write("step ");
+    ok((n & 255) + 1)
+}
+
+fn read_value(fail: bool) -> result needs { stdout } {
+    write("read ");
+    if fail { err(41) } else { ok(41) }
+}
+
+fn report(value: result) -> unit needs { stdout } {
+    match value {
+        ok(n) { write("ok "); print(n) }
+        err(e) { write("err "); print(e) }
+    }
+}

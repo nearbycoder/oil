@@ -1,0 +1,144 @@
+#!/usr/bin/env python3
+"""Run identical Oil fixtures against independent, fixed byte and diagnostic expectations."""
+
+import argparse
+import os
+from pathlib import Path
+import platform
+import shutil
+import subprocess
+import tempfile
+
+HERE = Path(__file__).resolve().parent
+ROOT = HERE.parents[1]
+GOOD = {
+    "numbers": b"18446744073709551615\n0\n6148914691236517205\n0\n0\n1\n2\n3\n2\n1\n0\n",
+    "flow": b"read step ok 42\nread err 41\n",
+    "wide": (b"ok 9223372036854775808\nerr 9223372036854775808\n"
+             b"ok 18446744073709551615\nerr 18446744073709551615\n"),
+}
+BAD = {
+    "division by zero": "fn f(x:u64)->u64{7/x}",
+    "addition overflow": "fn f(x:u64)->u64{x+1}",
+    "argument outside declared range": "fn f()->u64{g(7)} fn g(x:u64[0..=6])->u64{x}",
+    "try expects result": "fn f()->result{let x=try 42;ok(x)}",
+    "binding type mismatch": "fn f()->unit{let x:u64=false;}",
+    "recursive call cycle": "fn f()->u64{g()} fn g()->u64{f()}",
+    "effect": "fn f()->unit{print(42)}",
+}
+# These checks share the self-hosted compiler's type and borrow rules.
+SEED_GOOD = {"packet": b"255 42\ntruncated at 1\nbad kind 42\n"}
+SEED_BAD = {
+    "result payload type mismatch":
+        "fn leak(borrow data:slice)->result<slice,bytes>{ok(subslice(data,0,1))}",
+    "cannot write through borrowed slice":
+        "fn change(borrow data:slice)->result<u64,bytes> needs{native}{"
+        "let alias=subslice(data,0,1);let stored=slice_put(alias,0,1);ok(1)}",
+    "try error type mismatch":
+        "fn load(borrow data:slice)->result<u64,bytes> needs{native}{"
+        "let n=try slice_get(data,0);ok(n)}",
+}
+
+
+def exercise(tmp, label, builder, runner, *, wide=True, env=None, suffix=()):
+    folder = tmp / label
+    folder.mkdir()
+    programs = {name: expected for name, expected in GOOD.items() if wide or name != "wide"}
+    failures = BAD.copy()
+    if label.startswith(("linux-", "macos-")):
+        programs.update(SEED_GOOD)
+        failures.update(SEED_BAD)
+    for name, expected in programs.items():
+        image = folder / (name + (".exe" if label == "windows-x64" else ""))
+        subprocess.run([*builder, HERE / f"{name}.oil", "-o", image, *suffix],
+                       check=True, timeout=30)
+        if not image.stat().st_size:
+            raise ValueError(f"{label} produced an empty {name} image")
+        if runner is not None:
+            result = subprocess.run([*runner, image], env=env, input=b"", capture_output=True,
+                                    timeout=60)
+            if result.returncode or result.stdout != expected:
+                raise RuntimeError(f"{label} {name} expected {expected!r}, got {result}")
+    for i, (reason, source) in enumerate(failures.items()):
+        bad, dest = folder / f"bad{i}.oil", folder / "invalid"
+        bad.write_text(source + " fn main()->unit{}")
+        result = subprocess.run([*builder, bad, "-o", dest, *suffix], capture_output=True,
+                                timeout=30)
+        if (result.returncode != 2 or result.stdout or reason.encode() not in result.stderr
+                or dest.exists()):
+            raise RuntimeError(f"{label} should reject {source} for {reason}, got {result}")
+    outcome = "executed" if runner is not None else "built (SKIP execution, no runner)"
+    print(f"{label}: {len(programs)} {outcome}, {len(failures)} rejected", flush=True)
+
+
+def linux(tmp, wide):
+    host = {"x86_64": "x64", "aarch64": "arm64"}[platform.machine()]
+    other, emulator = ("arm64", "aarch64") if host == "x64" else ("x64", "x86_64")
+    seed = ROOT / "seeds" / f"oil-linux-{host}"
+    exercise(tmp, f"linux-{host}", [seed, "build"], [])
+    qemu = os.getenv(f"QEMU_{emulator.upper()}") or shutil.which(f"qemu-{emulator}")
+    if qemu:
+        other_seed = ROOT / "seeds" / f"oil-linux-{other}"
+        exercise(tmp, f"linux-{other}", [qemu, other_seed, "build"], [qemu])
+    else:
+        exercise(tmp, f"linux-{other}", [seed, "build"], None, suffix=["--target", f"linux-{other}"])
+
+    def generator(name, files):
+        sources = [ROOT / "targets" / name / f"{file}.oil" for file in files.split()]
+        binary = tmp / f"oil-{name}"
+        subprocess.run([seed, "build", *sources, "-o", binary], check=True, timeout=30)
+        return binary
+
+    wasm = generator("wasm", "source binary compile")
+    node = ["node", HERE / "run.mjs"] if shutil.which("node") else None
+    exercise(tmp, "wasm", [wasm], node, wide=wide)
+    exercise(tmp, "wasm-runtime", [wasm, "--runtime"], node, wide=wide)
+
+    windows = generator("windows", "source expressions statements pe x64 main")
+    wine = os.getenv("WINE") or shutil.which("wine")
+    env = dict(os.environ, WINEPREFIX=str(tmp / "wine"), WINEDEBUG="-all",
+               WINEDLLOVERRIDES="winemenubuilder.exe=d")
+    env.pop("DISPLAY", None)
+    env.pop("WAYLAND_DISPLAY", None)
+    try:
+        exercise(tmp, "windows-x64", [windows, "build"], [wine] if wine else None,
+                 wide=wide, env=env)
+    finally:
+        if wine and shutil.which(wine):
+            server = Path(shutil.which(wine)).with_name("wineserver")
+            if server.exists():
+                subprocess.run([server, "-w"], env=env, check=True, timeout=30)
+
+
+def remote_mac(host):
+    if not host or host.startswith("-"):
+        raise ValueError("Expected an SSH host or alias")
+    files = ["seeds/oil-macos-arm64", "tests/portable/verify.py",
+             *(f"tests/portable/{name}.oil" for name in (*GOOD, *SEED_GOOD))]
+    bundle = subprocess.check_output(["tar", "-C", ROOT, "-czf", "-", *files])
+    subprocess.run(["ssh", "-T", "-oBatchMode=yes", "-oConnectTimeout=10", host, """
+        set -eu
+        test "$(uname -sm)" = "Darwin arm64"
+        work=$(mktemp -d)
+        cleanup() { rm -rf "$work"; }
+        trap cleanup EXIT
+        tar -xzf - -C "$work"
+        python3 -IB "$work/tests/portable/verify.py"
+    """], input=bundle, check=True, timeout=180)
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--mac", metavar="HOST", help="also build and run on this Apple silicon Mac")
+    parser.add_argument("--wide", action=argparse.BooleanOptionalAction, default=True,
+                        help="require full-width results on Wasm and PE (default)")
+    args = parser.parse_args()
+    with tempfile.TemporaryDirectory() as folder:
+        if platform.system() == "Linux":
+            linux(Path(folder), args.wide)
+            if args.mac:
+                remote_mac(args.mac)
+        elif platform.system() == "Darwin" and platform.machine() == "arm64":
+            exercise(Path(folder), "macos-arm64", [ROOT / "seeds/oil-macos-arm64", "build"], [])
+        else:
+            parser.error("Run from Linux x64, Linux ARM64 or macOS ARM64")

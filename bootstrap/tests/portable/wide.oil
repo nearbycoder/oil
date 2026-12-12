@@ -1,0 +1,21 @@
+// Keep bit 63 independent of the tag, including across calls and try.
+fn main() -> unit needs { stdout } {
+    let top = 9223372036854775808;
+    let last = 18446744073709551615;
+    show(pass(ok(top)));
+    show(pass(err(top)));
+    show(pass(ok(last)));
+    show(pass(err(last)))
+}
+
+fn pass(input: result) -> result {
+    let n = try input;
+    ok(n)
+}
+
+fn show(value: result) -> unit needs { stdout } {
+    match value {
+        ok(n) { write("ok "); print(n) }
+        err(e) { write("err "); print(e) }
+    }
+}

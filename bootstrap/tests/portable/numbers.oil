@@ -1,0 +1,16 @@
+fn main() -> unit needs { stdout } {
+    let last = 18446744073709551615;
+    print(last);
+    print(wrap_add(last, 1));
+    print(divide(last, 3));
+    print(divide(21, 0));
+    for i in range(7) { print(height(i)) }
+}
+
+fn divide(n: u64, step: u64) -> u64 {
+    if step > 0 { n / step } else { 0 }
+}
+
+fn height(x: u64[0..=6]) -> u64[0..=3] {
+    if x < 3 { x } else { 6 - x }
+}

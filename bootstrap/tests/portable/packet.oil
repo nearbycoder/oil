@@ -1,0 +1,39 @@
+// Read a two-byte header without allowing the decoder to write the packet.
+record Header(kind: u64, length: u64);
+enum DecodeError { Truncated(u64), BadKind(u64) }
+
+fn read_at(borrow input: slice, index: u64) -> result<u64, DecodeError> needs { native } {
+    match slice_get(input, index) {
+        ok(value) { ok(value) }
+        err(code) { err(DecodeError.Truncated(index)) }
+    }
+}
+
+fn decode(borrow input: slice) -> result<Header, DecodeError> needs { native } {
+    let kind = try read_at(input, 0);
+    if kind != 255 { err(DecodeError.BadKind(kind)) } else {
+        let size = try read_at(input, 1);
+        ok(Header(kind, size))
+    }
+}
+
+fn report(outcome: result<Header, DecodeError>) -> unit needs { stdout } {
+    match outcome {
+        ok(header) { write(header.kind); write(" "); print(header.length) }
+        err(problem) {
+            match problem {
+                DecodeError.Truncated(index) { write("truncated at "); print(index) }
+                DecodeError.BadKind(value) { write("bad kind "); print(value) }
+            }
+        }
+    }
+}
+
+fn main() -> unit needs { native, stdout } {
+    let first = packed_set(8, 255);
+    let second = packed_set(9, 42);
+    borrow packet = packed_slice(8, 2);
+    report(decode(packet));
+    report(decode(subslice(packet, 0, 1)));
+    report(decode(subslice(packet, 1, 1)))
+}
