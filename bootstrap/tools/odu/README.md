@@ -71,9 +71,11 @@ are the Unix epoch, following GNU du. Use `--time-style=iso`, `long-iso`,
 `full-iso` or a custom format such as `--time-style=+%F=%T.%3N`.
 `TIME_STYLE` supplies a default when no explicit style is selected.
 The current formatter uses UTC and accepts up to 4,095 format bytes.
-Numeric date and time fields, Unix seconds and fractional seconds are
-supported. Other locales and arbitrary GNU date extensions remain outside
-this subset.
+It supports numeric date and time fields, C-locale day and month names,
+12-hour and 24-hour clocks, ISO and Sunday/Monday week numbers, Unix
+seconds and fractional seconds. Numeric formatting includes space or
+zero padding and padding suppression. Fields are limited to 4,096 columns.
+Other locales and arbitrary GNU date extensions remain outside this subset.
 
 ## Streaming metadata
 

@@ -1,4 +1,5 @@
 """Compare the standalone Oil filesystem walker against GNU du in isolated trees."""
+import datetime
 import json
 import os
 import subprocess
@@ -223,6 +224,29 @@ def timestamps(root):
     compare(root, "-bc", "--time", "--time-style=+%s.%N", "--files0-from=-", stdin=b"")
 
 
+def calendar_fields(root):
+    path = root / "calendar"
+    path.write_bytes(b"x")
+    def set_time(ns):
+        os.utime(path, ns=(ns, ns))
+
+    full = ("%a %A %b %B %c %C %D %e %F %g %G %h %H %I %j %k %l %m %M %n %N %p %P %q %r "
+            "%R %s %S %t %T %u %U %V %w %W %x %X %y %Y %z %Z %%")
+    for year, month, day in [*((2024, m, 12) for m in range(1, 13)),
+                             *((2021, 1, d) for d in range(1, 9)), (2024, 2, 29),
+                             (1970, 1, 1), (2038, 1, 19), (1902, 12, 31), (1999, 12, 31)]:
+        date = datetime.datetime(year, month, day, (month + day) % 24, 34, 56,
+                                 tzinfo=datetime.timezone.utc)
+        set_time(int(date.timestamp()) * 10**9 + 123456789)
+        compare(root, "-b", "--time", "--time-style=+" + full, "calendar")
+    for ns in (0, 1, 100, 1_000_000, 123456000, 999999999):
+        set_time(ns)
+        for style in ("%N %3N %6N %12N |%_N|%-N| %03N %_3N %-3N",
+                      "%e=%_d=%0e %5e %10Y %-6d %_3d %03d %0d %-d %-H %_H %s %5s",
+                      "%a %^a %#a %^b %#b %^A %^p %#p"):
+            compare(root, "-b", "--time", "--time-style=+" + style, "calendar")
+
+
 def output(root):
     # Each row consumes 16 bytes. Hit the final byte of the buffer,
     # then cross it in the middle of a path and a formatted value.
@@ -293,5 +317,6 @@ if __name__ == "__main__":
         limits(Path(tmp))
         output(Path(tmp))
         timestamps(Path(tmp))
+        calendar_fields(Path(tmp))
     lab_cases()
     print(f"Verified {CHECKS} comparisons with GNU du")

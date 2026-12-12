@@ -704,14 +704,68 @@ fn du_clock(seconds: u64, full: bool) -> unit needs { native, stdout, stderr } {
     }
 }
 
+// '-', '_' and '0' select no padding, spaces or zeroes. GNU treats a
+// precision on %N as a truncation and pads longer fractions on the right.
+fn du_number_field(value: u64, width: u64, padding: u64) -> unit needs { native, stdout, stderr } {
+    let size = if cell(94) == 45 { 0 } else { if cell(93) != 0 { cell(93) } else { width } };
+    let fill = if cell(94) == 95 { 32 } else { if cell(94) == 48 { 48 } else { padding } };
+    du_digits(value, size, fill)
+}
+
 fn du_fraction(nanos: u64, width: u64) -> unit needs { native, stdout, stderr } {
     let digits = if width == 0 { 9 } else { width };
-    if digits < 9 {
-        let value = fold i in range(wrap_sub(9, digits)) with n = nanos { n / 10 };
-        du_digits(value, digits, 48)
+    let precision = if digits < 9 { digits } else { 9 };
+    let value = fold i in range(wrap_sub(9, precision)) with n = nanos { n / 10 };
+    let trim = cell(94) == 45 || cell(94) == 95;
+    odu_store(95, precision);
+    let trimmed = fold i in range(precision) with n = value {
+        if trim && cell(95) > 1 && n % 10 == 0 {
+            odu_store(95, wrap_sub(cell(95), 1));
+            n / 10
+        } else { n }
+    };
+    du_digits(trimmed, cell(95), 48);
+    if cell(94) != 45 {
+        for i in range(wrap_sub(digits, cell(95))) { du_byte(if cell(94) == 95 { 32 } else { 48 }) }
+    }
+}
+
+fn du_name(labels: bytes, index: u64, full: bool) -> unit needs { native, stdout, stderr } {
+    let start = wrap_mul(wrap_sub(index, 1), 9);
+    for i in range(if full { 9 } else { 3 }) {
+        let c = byte_or(labels, wrap_add(start, i), 32);
+        if c != 32 {
+            let upper = cell(94) == 94 || cell(94) == 35;
+            du_byte(if upper { c & 223 } else { c })
+        }
+    }
+}
+
+fn du_month_name(month: u64, full: bool) -> unit needs { native, stdout, stderr } {
+    du_name("January  February March    April    May      June     July     August   SeptemberOctober  November December ", month, full)
+}
+
+fn du_day_name(day: u64, full: bool) -> unit needs { native, stdout, stderr } {
+    du_name("Monday   Tuesday  WednesdayThursday Friday   Saturday Sunday   ", day, full)
+}
+
+fn du_local_date(year: u64, month: u64, date: u64) -> unit needs { native, stdout, stderr } {
+    du_digits(month, 2, 48);
+    du_byte(47);
+    du_digits(date, 2, 48);
+    du_byte(47);
+    du_digits(year % 100, 2, 48)
+}
+
+fn du_twelve(seconds: u64) -> u64 {
+    wrap_add(seconds / 3600, 11) % 12 + 1
+}
+
+fn du_meridiem(seconds: u64, lower: bool) -> unit needs { native, stdout, stderr } {
+    if lower {
+        du_text(if seconds < 43200 { "am" } else { "pm" })
     } else {
-        du_digits(nanos, 9, 48);
-        for i in range(wrap_sub(digits, 9)) { du_byte(48) }
+        du_text(if seconds < 43200 { "AM" } else { "PM" })
     }
 }
 
@@ -751,25 +805,55 @@ fn du_field(k: u64, width: u64, colons: u64, source: u64, stamp: u64, fields: u6
     if k == 90 { du_text("UTC") };
     if k == 115 {
         let raw = cell(source);
-        if raw >= 9223372036854775808 { du_byte(45); du_number(wrap_sub(0, raw)) } else { du_number(raw) }
+        if raw >= 9223372036854775808 { du_byte(45); du_number(wrap_sub(0, raw)) } else { du_number_field(raw, 1, 48) }
     };
-    if k == 89 { du_digits(year, 4, 48) };
-    if k == 121 { du_digits(year % 100, 2, 48) };
-    if k == 67 { du_digits(year / 100, 2, 48) };
-    if k == 109 { du_digits(month, 2, 48) };
-    if k == 113 { du_number(wrap_add(month, 2) / 3) };
-    if k == 100 || k == 101 { du_digits(date, 2, if k == 101 { 32 } else { 48 }) };
-    if k == 72 || k == 107 { du_digits(seconds / 3600, 2, if k == 107 { 32 } else { 48 }) };
-    if k == 77 { du_digits(seconds / 60 % 60, 2, 48) };
-    if k == 83 { du_digits(seconds % 60, 2, 48) };
-    if k == 106 { du_digits(du_calendar(time_ordinal(day)), 3, 48) };
-    if k == 117 { du_number(du_calendar(time_weekday(day))) };
-    if k == 119 { du_number(du_calendar(time_weekday(day)) % 7) };
+    if k == 89 { du_number_field(year, 4, 48) };
+    if k == 121 { du_number_field(year % 100, 2, 48) };
+    if k == 67 { du_number_field(year / 100, 2, 48) };
+    if k == 109 { du_number_field(month, 2, 48) };
+    if k == 113 { du_number_field(wrap_add(month, 2) / 3, 1, 48) };
+    if k == 100 || k == 101 { du_number_field(date, 2, if k == 101 { 32 } else { 48 }) };
+    if k == 72 || k == 107 { du_number_field(seconds / 3600, 2, if k == 107 { 32 } else { 48 }) };
+    if k == 77 { du_number_field(seconds / 60 % 60, 2, 48) };
+    if k == 83 { du_number_field(seconds % 60, 2, 48) };
+    if k == 106 { du_number_field(du_calendar(time_ordinal(day)), 3, 48) };
+    if k == 117 { du_number_field(du_calendar(time_weekday(day)), 1, 48) };
+    if k == 119 { du_number_field(du_calendar(time_weekday(day)) % 7, 1, 48) };
     if k == 86 || k == 71 || k == 103 {
         let iso = du_calendar(time_iso_week(day));
-        if k == 86 { du_digits(iso / 10 % 100, 2, 48) };
-        if k == 71 { du_digits(iso / 1000, 4, 48) };
-        if k == 103 { du_digits(iso / 1000 % 100, 2, 48) }
+        if k == 86 { du_number_field(iso / 10 % 100, 2, 48) };
+        if k == 71 { du_number_field(iso / 1000, 4, 48) };
+        if k == 103 { du_number_field(iso / 1000 % 100, 2, 48) }
+    };
+    // %a, %A, %b, %B, %h, %c, %D, %x in the C locale.
+    if k == 97 || k == 65 { du_day_name(du_calendar(time_weekday(day)), k == 65) };
+    if k == 98 || k == 66 || k == 104 { du_month_name(month, k == 66) };
+    if k == 99 {
+        du_day_name(du_calendar(time_weekday(day)), false);
+        du_byte(32);
+        du_month_name(month, false);
+        du_byte(32);
+        du_digits(date, 2, 32);
+        du_byte(32);
+        du_clock(seconds, true);
+        du_byte(32);
+        du_digits(year, 4, 48)
+    };
+    if k == 68 || k == 120 { du_local_date(year, month, date) };
+    // %I, %l, %p, %P and %r use the 12-hour clock.
+    if k == 73 || k == 108 { du_number_field(du_twelve(seconds), 2, if k == 108 { 32 } else { 48 }) };
+    if k == 112 || k == 80 { du_meridiem(seconds, k == 80 || cell(94) == 35) };
+    if k == 114 {
+        du_clock(wrap_add(wrap_mul(du_twelve(seconds), 3600), seconds % 3600), true);
+        du_byte(32);
+        du_meridiem(seconds, false)
+    };
+    // %U starts weeks on Sunday and %W on Monday. Both have a week 00.
+    if k == 85 || k == 87 {
+        let weekday = du_calendar(time_weekday(day));
+        let first = if k == 85 { weekday % 7 } else { wrap_sub(weekday, 1) };
+        let ordinal = du_calendar(time_ordinal(day));
+        du_number_field(wrap_sub(wrap_add(ordinal, 6), first) / 7, 2, 48)
     }
 }
 
@@ -777,7 +861,7 @@ fn du_timestamp(source: u64) -> unit needs { native, stdout, stderr } {
     let stamp = du_calendar(time_from_unix(cell(source)));
     let fields = du_calendar(time_fields(stamp / 86400));
     let end = cell(67);
-    let supported = "%ntFRTXNzZsYyCmqdeHkMSjuwVGg";
+    let supported = "%ntFRTXNzZsYyCmqdeHkMSjuwVGgaAbBhcDxIlpPrUW";
     odu_store(92, 128);
     while cell(92) < end {
         let first = cell(92);
@@ -787,6 +871,10 @@ fn du_timestamp(source: u64) -> unit needs { native, stdout, stderr } {
             du_byte(code)
         } else {
             odu_store(93, 0);
+            let flag = if cell(92) < end { cell(cell(92)) } else { 0 };
+            let modified = flag == 45 || flag == 95 || flag == 48 || flag == 94 || flag == 35;
+            odu_store(94, if modified { flag } else { 0 });
+            if modified { odu_store(92, wrap_add(cell(92), 1)) };
             while cell(92) < end && du_digit(cell(cell(92))) < 10 {
                 let next = wrap_add(wrap_mul(cell(93), 10), du_digit(cell(cell(92))));
                 if next > 4096 {
