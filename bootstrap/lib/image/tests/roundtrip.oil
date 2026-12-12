@@ -1,0 +1,39 @@
+// The same 512 x 256 asset makes a repeatable round-trip workload.
+// Cover nonzero RGB in transparent pixels, native row padding, multiple
+// stored blocks and a nonzero target offset.
+fn required(op: result) -> u64 needs { native } {
+    match op {
+        ok(n) { n }
+        err(code) { let ignored = fault("unexpected failure", code); 0 }
+    }
+}
+
+fn sample(i: u64) -> u64 {
+    wrap_mul(wrap_add(i, 775), 2654435769) & 4294967295
+}
+
+fn main() -> unit needs { native, stdout } {
+    let s = required(raster_surface(0, 512, 256, 515));
+    let d = required(raster_surface(300000, 512, 256, 519));
+    for y in range(256) {
+        for x in range(512) {
+            let wrote = pixel_store(y * 515 + x, sample(y * 512 + x));
+        }
+    };
+    let n = required(png_encode_size(s, 6));
+    let needed = required(png_encode_work(s, 6));
+    let work = 1048576;
+    for i in range(6) {
+        let size = required(png_encode(s, 6, 0, 7, n, work, needed));
+        let count = required(png_decode(7, size, d, work, 1048576));
+        if n != size || count != 131072 { process_exit(1) }
+    };
+    for y in range(256) {
+        for x in range(512) {
+            let i = y * 512 + x;
+            if pixel_load(300000 + y * 519 + x) != sample(i) { let ignored = fault("pixel", i); }
+        }
+    };
+    print(n);
+    print(required(codec_crc32_fast(7, n, 0, work)))
+}

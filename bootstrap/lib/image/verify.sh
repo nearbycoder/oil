@@ -25,12 +25,15 @@ build() {
 }
 build probe tests/probe.oil
 build bounds tests/bounds.oil
+build roundtrip tests/roundtrip.oil
 build courier examples/courier.oil
 build sheet examples/sheet.oil
 verify_output() {
     local arch=$1
     shift
     "$@" "$d/bounds-$arch"
+    "$@" "$d/roundtrip-$arch" >"$d/stats-$arch"
+    printf "524652\n1518087960\n" | cmp - "$d/stats-$arch"
     "$@" "$d/courier-$arch" >"$d/courier-$arch.png"
     echo "8b01a6cd413a1aa4e0eaf646881319b299591e9bf82b121e993566804b372815  $d/courier-$arch.png" | sha256sum -c -
     "$@" "$d/probe-$arch" decode <"$d/courier-$arch.png" >"$d/pixels-$arch"
