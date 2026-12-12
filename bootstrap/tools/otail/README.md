@@ -1,44 +1,74 @@
 # Freestanding otail
 
-Build from the repository root using a new output path. The script picks
-the checked-in Oil seed for the Linux host. Use `linux-arm64` as the second
-argument to produce an ARM64 executable.
+Build from the repository root using a new output path. The script uses the
+checked-in Oil seed for the Linux host. Use `linux-arm64` as the second
+argument to produce an ARM64 executable. The executable uses Oil and Linux
+system calls only.
 
 ```sh
 bootstrap/tools/otail/build.sh /tmp/otail linux-x64
+seq 100000 | /tmp/otail -n 1000
 printf 'abcdef' | /tmp/otail -c 3
-bootstrap/tools/otail/verify.sh
+printf 'a\0b\0c' | /tmp/otail -zn+2
+/tmp/otail -n1 README.md bootstrap/README.md
 ```
 
-The executable uses Oil and Linux system calls only. Byte mode reads
-binary stdin directly into a circular buffer and writes the last requested
-bytes in at most two spans. The retained suffix must fit in 16 MiB. A
-larger request works when the actual input fits. An oversized result
-produces a diagnostic and status 1.
+## Usage
 
-Verification needs Bash, Python 3 and GNU coreutils. It validates the seeds
-and both ELF images and compares native output and status with GNU tail.
+`otail [OPTION]... [FILE]...` reads stdin when there are no files. Each
+`-` reads stdin at its current position. Use `--` before names beginning
+with a dash. Multiple operands get headers by default.
+
+| Option | Behavior |
+| --- | --- |
+| `-n NUM`, `--lines=NUM` | Print the last NUM lines, default 10 |
+| `-c NUM`, `--bytes=NUM` | Print the last NUM bytes, including any NULs |
+| `-z`, `--zero-terminated` | Split records at NUL |
+| `-q`, `--quiet`, `--silent` | Suppress headers |
+| `-v`, `--verbose` | Always print headers |
+| `--help`, `--version` | Describe this executable |
+
+Counts can be attached or separate, including `-n1000`, `-c 65536`,
+`-n-2` and `--bytes +3`. A leading plus selects from the given one-based
+position. Both +0 and +1 select all input. A plain zero suffix exits
+without opening files. The final count and unit win. Once a leading
+plus selects from the start, that direction persists across later counts.
+
+Multipliers include `b` (512), `kB` (1000), `K` or `KiB` (1024) and their
+higher powers through Q. Counts saturate at the largest unsigned 64-bit
+integer. Traditional forms such as `-5`, `+5`, `-5c` and `-5b` apply as
+the first option with at most one input. Short flags can be clustered.
+Use `--` to disambiguate traditional counts from filenames.
+
+## Streaming and limits
+
+Byte mode reads binary data directly into a circular buffer and writes
+the selected suffix in at most two spans. Record mode searches backwards
+in 64-byte blocks. It counts an unterminated final record and preserves
+each delimiter, without adding a newline. Both modes handle short reads.
+
+* The final suffix of each input must fit in 16 MiB. A larger count works
+  when the actual result fits. A guard byte detects an incomplete first
+  record at the boundary. An oversized result gives a diagnostic and
+  status 1 without printing partial data for that input.
+* From-start mode skips the prefix and streams the rest through a 64 KiB
+  buffer without a result size limit. All inputs are read sequentially.
+* Up to 4096 file operands are accepted. Headers use GNU coreutils 9.12
+  shell-style quoting, including `'standard input'`. The C locale escapes
+  non-ASCII bytes. Other locales assume printable non-ASCII filenames.
+* Follow mode and its related options are unsupported. Invalid options
+  and counts return status 1. An open failure sets status 1 and processing
+  continues with later files. A read error in byte mode or while streaming
+  after a prefix skip stops processing, as does a write error. Diagnostics
+  use otail's own wording.
+
+## Verification
+
+Run `bootstrap/tools/otail/verify.sh` with Bash, Python 3 and GNU coreutils.
+It validates both seeds and ELF layouts and compares exact stdout, status
+and the presence of diagnostics with the installed GNU tail in the C
+locale. Header tests target coreutils 9.12. Live pipes check output before
+EOF. Additional checks cover the size limit and unsupported follow mode.
+
 Set `QEMU_AARCH64` on x64 or `QEMU_X86_64` on ARM64 to run both targets
-and compare both seeds' builds. All test artifacts are temporary.
-
-The default is the last ten lines. Use `-n 1000` or `-n1000` to change
-the count, `-z` for NUL-delimited records, or `-c 65536` for raw bytes.
-An unterminated final record counts as one. A trailing delimiter belongs
-to the record it closes. Record mode reserves one extra byte to verify
-that the first selected record fits at the 16 MiB boundary.
-
-A leading plus starts at the given one-based position, for example
-`-n +2`, `-zn+3` or `-c+65537`. Positions +0 and +1 both select all input.
-This mode skips the prefix and streams the rest through a 64 KiB buffer
-without a result size limit. A plain zero suffix exits without reading.
-
-Supply up to 4096 files in command-line order. With no file, or for each
-`-`, the command reads stdin at its current position. Use `--` before names
-that begin with a dash. The command shows headers for multiple operands,
-`-q` suppresses them and `-v` forces them. Headers use GNU coreutils 9.12
-shell-style quoting, including `'standard input'`. The C locale escapes
-non-ASCII bytes. Other locales assume printable non-ASCII filenames.
-
-An open failure sets status 1 and processing continues with later files.
-Diagnostics use otail's own wording. A read error in byte mode or while
-streaming after a prefix skip stops processing, as does a write error.
+and compare both seeds' builds byte for byte. Test artifacts are temporary.

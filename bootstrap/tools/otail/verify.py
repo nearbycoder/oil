@@ -148,6 +148,42 @@ def file_cases():
             check(args, pipe, 1, cwd=root)
 
 
+def option_cases():
+    data = bytes(range(256)) * 25 + b"trailer\0end\n"
+    for args in (
+        ["--lines", "2"], ["--lines=-3"], ["--bytes=+10"], ["--bytes", "-5"],
+        ["--zero-terminated", "--lines=+6"], ["--verbose"], ["--quiet", "-", "-"],
+        ["--silent", "--verbose", "-"], ["-v", "--silent", "-", "-"],
+        ["--l=1"], ["--by", "10"], ["--zero", "--lin=2"], ["--verb", "--q"],
+        ["-5"], ["+5"], ["-1b"], ["-3l"], ["+2c"], ["-3c", "-"], ["-5", "--", "-"],
+        ["-n", "  2"], ["-n", "-+2"], ["-n", "0K"], ["-n", "18446744073709551616"],
+        ["--bytes=18446744073709551615"], ["--bytes=+18446744073709551615K"],
+    ):
+        check(args, data)
+    for size in ("b", "2b", "K", "2k", "1KB", "1kB", "2KiB", "1kiB", "1MB", "1m",
+                 "1mB", "1MiB", "1G", "4TB", "2PiB", "1EB", "0YiB", "3Z", "9R", "1Q"):
+        check(["-c", size], data)
+        check(["--bytes=+" + size], data, 0 if size[0].isdigit() else 1)
+    for count in ("2K", "-1kB", "+2KiB", "1b"):
+        check(["--lines", count], b"\n" * 2500 + b"end")
+    for args in (
+        ["--lines="], ["--bytes"], ["--lines", "2.0"], ["--bytes=xyz"],
+        ["--bytes=+K"], ["--lines=2 "], ["-c", "1g"], ["-c--1"], ["-c", "+ 2"],
+        ["-n2Ki"], ["-n0x2"], ["-c1B"], ["-n", "9999999999999999999999bad"],
+        ["--verbose=0"], ["--silent=x"], ["--z=0"], ["--v"], ["--s"], ["--unknown"],
+        ["-5", "-v"], ["-z", "-3"], ["-1k"], ["-vzn"],
+    ):
+        check(args, data, 1)
+    for flag in ("-f", "-F", "--follow", "--follow=name", "--retry"):
+        result = run(COMMAND, [flag], data)
+        if result.returncode != 1 or result.stdout or not result.stderr:
+            raise AssertionError(f"unexpected follow support for {flag}")
+    for flag in ("--help", "--version"):
+        result = run(COMMAND, [flag], data)
+        if result.returncode or b"otail" not in result.stdout or result.stderr:
+            raise AssertionError(f"bad {flag} response")
+
+
 def capacity_cases():
     limit = 16 * 1024 * 1024
     prefix = b"x" * (limit - 4)
@@ -166,5 +202,6 @@ if __name__ == "__main__":
     capacity_cases()
     start_cases()
     file_cases()
+    option_cases()
     live_pipe_cases()
     print(f"otail passed {cases} GNU tail comparisons on {COMMAND[-1]}")

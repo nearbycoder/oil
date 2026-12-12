@@ -1,7 +1,7 @@
 // 0 count, 1 byte mode, 2 delimiter, 3 next argument, 4 from start.
 // 5 file count, 6 headers (auto, quiet, verbose), 7 end of options,
 // 8 prior header, 9 exit status, 10..15 stream, 16 last stdin index,
-// 17 header cursor, 64..4159 file argument indices.
+// 17 header cursor, 18 option cursor, 64..4159 file argument indices.
 fn set(index: u64, value: u64) -> unit needs { native } {
     let saved = put_cell(index, value);
 }
@@ -18,38 +18,88 @@ fn invalid(message: bytes, value: bytes) -> unit needs { native, stderr } {
     process_exit(1)
 }
 
+fn digit(c: u64) -> bool { c >= 48 && c <= 57 }
+
+fn digits_end(s: bytes, start: u64) -> u64 needs { native } {
+    set(18, start);
+    while digit(byte_or(s, cell(18), 0)) { set(18, wrap_add(cell(18), 1)) };
+    cell(18)
+}
+
+// Saturate out-of-range counts, including multiplication by suffixes.
+fn decimal(s: bytes, start: u64, end: u64) -> u64 {
+    fold i in range(wrap_sub(end, start)) with value = 0 {
+        let d = wrap_sub(byte_or(s, wrap_add(start, i), 0), 48);
+        if value > 1844674407370955161 { 18446744073709551615 }
+        else { sat_add(wrap_mul(value, 10), d) }
+    }
+}
+
+fn scale(value: u64, multiplier: u64) -> u64 {
+    if multiplier == 0 { 0 } else {
+        if value > 18446744073709551615 / multiplier { 18446744073709551615 }
+        else { wrap_mul(value, multiplier) }
+    }
+}
+
+fn scaled_count(s: bytes, at: u64, value: u64) -> u64 needs { native, stderr } {
+    let size = wrap_sub(len(s), at);
+    let c = byte_or(s, at, 0);
+    if size == 0 { value } else {
+        if size == 1 && c == 98 { scale(value, 512) } else {
+            let unit = if c == 107 || c == 109 { wrap_sub(c, 32) } else { c };
+            let power = fold i in range(10) with n = 0 {
+                if byte_or("KMGTPEZYRQ", i, 0) == unit { i + 1 } else { n }
+            };
+            let next = byte_or(s, wrap_add(at, 1), 0);
+            let si = size == 2 && next == 66;
+            let binary = size == 3 && next == 105 && byte_or(s, wrap_add(at, 2), 0) == 66;
+            if power == 0 || (size != 1 && !si && !binary) { invalid("invalid count ", s) };
+            fold i in range(power) with total = value {
+                scale(total, if si { 1000 } else { 1024 })
+            }
+        }
+    }
+}
+
+fn whitespace(c: u64) -> bool { c == 32 || (c >= 9 && c <= 13) }
+
 fn number(s: bytes, offset: u64) -> u64 needs { native, stderr } {
     let sign = byte_or(s, offset, 0);
     // GNU tail keeps the from-start flag once a count begins with "+".
     if sign == 43 { set(4, 1) };
-    let first = if sign == 45 || sign == 43 { wrap_add(offset, 1) } else { offset };
-    let end = len(s);
-    if end <= first { invalid("invalid count ", s) };
-    fold i in range(wrap_sub(end, first)) with value = 0 {
-        let digit = wrap_sub(byte_or(s, wrap_add(first, i), 0), 48);
-        if digit > 9 { invalid("invalid count ", s) };
-        if value > 1844674407370955161 { 18446744073709551615 }
-        else { sat_add(wrap_mul(value, 10), digit) }
-    }
+    let start = if sign == 45 { wrap_add(offset, 1) } else { offset };
+    set(18, start);
+    while whitespace(byte_or(s, cell(18), 0)) { set(18, wrap_add(cell(18), 1)) };
+    let prefix = byte_or(s, cell(18), 0);
+    let first = if prefix == 43 || prefix == 45 { wrap_add(cell(18), 1) } else { cell(18) };
+    let end = digits_end(s, first);
+    // A bare multiplier like K has an implied count of one.
+    if first == end && (first != start || end == len(s)) { invalid("invalid count ", s) };
+    let value = if end == first { 1 } else { decimal(s, first, end) };
+    if prefix == 45 && value != 0 { invalid("invalid count ", s) };
+    scaled_count(s, end, value)
+}
+
+fn count_option(word: bytes, index: u64, offset: u64, raw: bool) -> unit needs { native, args, stderr } {
+    if offset == len(word) {
+        let next = wrap_add(index, 1);
+        if next >= argc() { invalid("missing count after ", word) };
+        set(0, number(arg(next), 0));
+        set(3, wrap_add(next, 1))
+    } else {
+        set(0, number(word, offset))
+    };
+    set(1, if raw { 1 } else { 0 })
 }
 
 fn cluster(word: bytes, index: u64) -> unit needs { native, args, stderr } {
-    let end = len(word);
-    let consumed = fold i in range(wrap_sub(end, 1)) with done = false {
+    let consumed = fold i in range(wrap_sub(len(word), 1)) with done = false {
         if done { true } else {
             let key = byte_or(word, i + 1, 0);
             if key == 110 || key == 99 {
                 // -n and -c consume the rest of a cluster or the next word.
-                let after = wrap_add(i, 2);
-                if after == end {
-                    let next = wrap_add(index, 1);
-                    if next >= argc() { invalid("missing count after ", word) };
-                    set(0, number(arg(next), 0));
-                    set(3, wrap_add(next, 1))
-                } else {
-                    set(0, number(word, after))
-                };
-                set(1, if key == 99 { 1 } else { 0 });
+                count_option(word, index, wrap_add(i, 2), key == 99);
                 true
             } else {
                 if key == 122 { set(2, 0) } else {
@@ -63,9 +113,75 @@ fn cluster(word: bytes, index: u64) -> unit needs { native, args, stderr } {
     };
 }
 
-fn options() -> unit needs { native, args, stderr } {
+fn help() -> unit needs { stdout } {
+    print("Usage: otail [OPTION]... [FILE]...");
+    print("Print the last 10 lines of each FILE. Use - or omit FILE for stdin.");
+    print("  -n, --lines=NUM         select NUM lines");
+    print("  -c, --bytes=NUM         select NUM bytes");
+    print("  -z, --zero-terminated   use NUL as the line delimiter");
+    print("  -q, --quiet, --silent   suppress file headers");
+    print("  -v, --verbose           always show file headers");
+    print("Use +NUM to start at position NUM. Suffixes include b, kB, K and MiB.");
+    print("Each final suffix must fit in 16 MiB. Follow mode is unsupported.")
+}
+
+// Accept unique abbreviations. --s, --v and --ver are ambiguous in GNU tail.
+fn named(word: bytes, end: u64, name: bytes, minimum: u64) -> bool {
+    end >= minimum && end <= len(name) && fold i in range(end) with same = true {
+        same && byte_or(word, i, 0) == byte_or(name, i, 0)
+    }
+}
+
+fn long_option(word: bytes, index: u64) -> unit needs { native, args, stderr, stdout } {
+    let size = len(word);
+    let end = fold i in range(size) with pos = size {
+        if pos == size && byte_or(word, i, 0) == 61 { i } else { pos }
+    };
+    let raw = named(word, end, "--bytes", 3);
+    if raw || named(word, end, "--lines", 3) {
+        if wrap_add(end, 1) == size { invalid("empty count in ", word) };
+        count_option(word, index, if end == size { end } else { wrap_add(end, 1) }, raw)
+    } else {
+        if end != size { invalid("unexpected argument in ", word) };
+        if named(word, end, "--help", 3) { help(); process_exit(0) };
+        if named(word, end, "--version", 6) { print("otail (freestanding Oil)"); process_exit(0) };
+        if named(word, end, "--quiet", 3) || named(word, end, "--silent", 4) {
+            set(6, 1)
+        } else {
+            if named(word, end, "--verbose", 6) { set(6, 2) } else {
+                if named(word, end, "--zero-terminated", 3) { set(2, 0) } else {
+                    invalid("unsupported option ", word)
+                }
+            }
+        }
+    }
+}
+
+// Traditional -5, +5, -5c and -5b must be first, with at most one file.
+fn traditional() -> unit needs { native, args } {
+    let word = arg(0);
+    let sign = byte_or(word, 0, 0);
+    let next = arg(1);
+    let single = argc() == 1 || (argc() == 2 && (byte_or(next, 0, 0) != 45 || equal(next, "-"))) ||
+                 (argc() <= 3 && equal(next, "--"));
+    if single && (sign == 43 || sign == 45) && !equal(word, "-") && !equal(word, "-c") {
+        let end = digits_end(word, 1);
+        let unit = byte_or(word, end, 0);
+        if unit == 0 || (wrap_add(end, 1) == len(word) && (unit == 98 || unit == 99 || unit == 108)) {
+            let count = if end == 1 { 10 } else { decimal(word, 1, end) };
+            set(0, if unit == 98 { scale(count, 512) } else { count });
+            if unit == 98 || unit == 99 { set(1, 1) };
+            if sign == 43 { set(4, 1) };
+            set(3, 1)
+        }
+    }
+}
+
+fn options() -> unit needs { native, args, env, stdout, stderr } {
     set(0, 10);
     set(2, 10);
+    traditional();
+    let posix = has_env("POSIXLY_CORRECT");
     for i in range(argc()) {
         if i >= cell(3) {
             let word = arg(i);
@@ -73,9 +189,12 @@ fn options() -> unit needs { native, args, stderr } {
                 if cell(5) == 4096 { invalid("too many file operands", "") };
                 if equal(word, "-") { set(16, cell(5)) };
                 set(wrap_add(64, cell(5)), i);
-                set(5, wrap_add(cell(5), 1))
+                set(5, wrap_add(cell(5), 1));
+                if posix { set(7, 1) }
             } else {
-                if equal(word, "--") { set(7, 1) } else { cluster(word, i) }
+                if equal(word, "--") { set(7, 1) } else {
+                    if byte_or(word, 1, 0) == 45 { long_option(word, i) } else { cluster(word, i) }
+                }
             }
         }
     }
