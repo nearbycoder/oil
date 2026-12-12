@@ -75,6 +75,11 @@ def verify(tmp):
     for depth in ("0", "1", "2", "4"):
         check("--max-depth", depth, "data", files=tree)
     check("--files", "--max-depth", "1", "data", "other", files={**tree, "other/f": b"X"})
+    sizes = {"s/empty": b"", "s/one": b"X", "s/exact": "Xé".encode(),
+             "s/large": b"X123", "s/sub/n": b"X!"}
+    for size in ("0", "1", "3", "4"):
+        check("--files", "--max-filesize", size, "s", files=sizes)
+    check("-L", "--max-filesize", "3", "s", files=sizes, links={"s/z": "large", "s/b": "exact"})
     check("data/", files=tree)
     check("./data", files=tree)
     check(".", files=tree)

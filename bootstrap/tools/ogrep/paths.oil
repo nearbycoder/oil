@@ -114,7 +114,7 @@ fn path_cycle() -> bool needs { native } {
 
 fn path_type(full: bytes, kind: u64) -> u64 needs { native, fs } {
     let follow = cell(122) == 1;
-    if kind == 0 || (follow && (kind == 10 || kind == 4)) {
+    if kind == 0 || (kind == 8 && cell(125) != 0) || (follow && (kind == 10 || kind == 4)) {
         match file_info(full, 2600100, follow) {
             ok(value) { (cell(2600100) / 4096) & 15 }
             err(code) { path_status(2); 0 }
@@ -158,14 +158,14 @@ fn path_visit(frame: u64, row: u64) -> unit needs { native, fs, stdin, stdout } 
             let dest = wrap_add(2601000, prefix);
             for i in range(count) { path_set(wrap_add(dest, i), cell(wrap_add(name, i))) };
             // Known regular files in listing mode need no path snapshot.
-            if kind == 8 && cell(126) == 1 { path_list(total) } else {
+            if kind == 8 && cell(126) == 1 && cell(125) == 0 { path_list(total) } else {
                 if total >= bytes_remaining() { path_status(2) } else {
                     let full = bytes_from_cells(2601000, total);
                     let actual = path_type(full, kind);
                     if actual == 4 {
                         path_push(full, total, cell(wrap_add(frame, 4)))
                     } else {
-                        if actual == 8 {
+                        if actual == 8 && (cell(125) == 0 || cell(2600101) < cell(125)) {
                             if cell(126) == 1 { path_list(total) } else { path_status(search_file(full)) }
                         }
                     }
