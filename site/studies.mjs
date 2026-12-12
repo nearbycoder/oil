@@ -1,9 +1,17 @@
 // Every chart is one recorded run. Retain exact source revisions when
 // the current tree has moved on, including the freestanding compiler.
 export const suites = [
-  ...["./freestanding.json", "./freestanding-generics-2.json", "./freestanding-generics-1.json"].map((file, i) => ({
-    id: i === 0 ? "pure" : "pure-generics-" + (3 - i),
+  ...["./freestanding.json", "./freestanding-recovery-2.json", "./freestanding-recovery-1.json"].map((file, i) => ({
+    id: i === 0 ? "pure" : "pure-recovery-" + (3 - i),
     label: "Pure Oil · " + (3 - i),
+    file,
+    source: "e3054759d8b0ba52b401adb38fde8b24b86e8359/bootstrap/tools",
+    scope:
+      "Self-hosted Oil with the updated directory walker, Blood and native commands. All tools used identical workloads. Run " + (3 - i) + " of 3.",
+  })),
+  ...["./freestanding-generics-3.json", "./freestanding-generics-2.json", "./freestanding-generics-1.json"].map((file, i) => ({
+    id: "pure-generics-" + (3 - i),
+    label: "Earlier disk walk · " + (3 - i),
     file,
     source: "9ca126df3940f48675dc3bd4aa0db324a538d126/bootstrap/tools",
     scope:

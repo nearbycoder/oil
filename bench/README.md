@@ -73,10 +73,45 @@ bgrep in every batch.
 
 ### Self-hosted tools on Linux x64
 
+[Oil at e305475](https://github.com/nearbycoder/oil/tree/e3054759d8b0ba52b401adb38fde8b24b86e8359/bootstrap/tools)
+ran on logical CPU 6 of an AMD Ryzen AI Max+ 395. [Run 1](results/history/freestanding-recovery-1.json),
+[run 2](results/history/freestanding-recovery-2.json) and
+[run 3](results/freestanding.json) used the same inputs, commands and
+executable hashes. Each run checked output, discarded two warmups and
+recorded 31 shuffled rounds. The table shows run 3 medians in milliseconds.
+
+| Workload | Pure Oil | Blood | Native |
+|---|---:|---:|---:|
+| Count, 1 in 17 | ogrep 3.190 | bgrep 4.391 | rg 4.811 |
+| Count, 1 in 2 | ogrep 3.943 | bgrep 6.472 | rg 7.885 |
+| Numbered lines | ogrep 4.281 | bgrep 5.183 | rg 8.346 |
+| List regular files | ofd 2.363 | bfd 2.926 | fd 7.315 |
+| List .rs files | ofd 1.237 | bfd 1.606 | fd 5.727 |
+| Allocated KiB | odu 5.120 | bdu 6.423 | du 5.983 |
+| Apparent bytes | odu 5.819 | bdu 6.671 | du 6.202 |
+| JSON paths | ojq 9.328 | bjq 14.549 | jq 162.606 |
+| JSON names | ojq 9.490 | bjq 14.615 | jq 169.544 |
+| Sum TSV column 1 | oawk 1.850 | bawk 3.420 | gawk 18.047 |
+| Sum CSV column 3 | oawk 11.064 | bawk 21.299 | gawk 86.691 |
+
+Oil recorded lower median wall time, CPU time and peak RSS than both
+peers in all 33 workload and run combinations. Individual timings varied.
+Oil finished sooner in 989 of 1,023 pairs against Blood and 996 against
+native commands. The narrowest median lead was 6.17% over GNU du for
+apparent size in run 3. The 334,186-byte ojq binary remains larger than
+jq's 30,800-byte executable. Sizes exclude shared libraries.
+
+Use `python3 bench/series.py` to audit the paired samples. The [directory
+walk study](walk-followup/) isolates the code change on deep trees and
+five-file runs. For compile times, see the [application builds](compile-apps/)
+and the [forward order comparison](order-followup/).
+
+### Before typed recovery
+
 [Oil at 9ca126d](https://github.com/nearbycoder/oil/tree/9ca126df3940f48675dc3bd4aa0db324a538d126/bootstrap/tools)
 ran on logical CPU 6 of an AMD Ryzen AI Max+ 395. [Run 1](results/history/freestanding-generics-1.json),
 [run 2](results/history/freestanding-generics-2.json) and
-[run 3](results/freestanding.json) used the same inputs, commands and
+[run 3](results/history/freestanding-generics-3.json) used the same inputs, commands and
 executable hashes. Each run checked output, discarded two warmups and
 recorded 31 shuffled rounds. The table shows run 3 medians in milliseconds.
 
@@ -96,8 +131,7 @@ recorded 31 shuffled rounds. The table shows run 3 medians in milliseconds.
 
 Oil had lower wall-time, CPU-time and peak RSS medians than both peers
 in all 33 workload and run combinations. It finished sooner in 1,014
-of 1,023 pairs against Blood and 1,012 against native commands. Use
-`python3 bench/series.py` to audit the samples and individual losses.
+of 1,023 pairs against Blood and 1,012 against native commands. The raw samples remain available above.
 The 334,186-byte ojq executable was larger than jq's 30,800-byte file.
 Executable sizes exclude shared libraries.
 

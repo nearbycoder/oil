@@ -1,5 +1,7 @@
 # What Oil needs for general-purpose development
 
+See the [agent review](agent-review.md) for measured source costs and failure cases.
+
 The most useful next milestone is to let a developer write a small multi-file
 application with typed state, handle every error by name, and build it from
 a clean checkout using only an Oil seed. The compiler should tell an agent
@@ -11,19 +13,20 @@ The [original assessment](https://github.com/nearbycoder/oil/tree/7f9f3da90a5c30
 found seven disagreements in thirteen small checker probes. The current
 compilers agree on those thirteen, enums and rejecting an escaped loan.
 The self-hosted seeds also accept borrowed slice parameters, typed
-results and generic functions. The reference checker rejects these forms. The [portable
+results, generic functions, enum payload records, loop exits and typed
+recovery. The reference checker rejects these forms. The [portable
 tests](../bootstrap/tests/portable/) check actual outputs as well as
 acceptance and rejection.
 
 | Phase | Working now | Next acceptance test |
 |---|---|---|
 | 1. Common language | [Records and multi-file tests](../bootstrap/tests/records/), [forward calls](../bootstrap/tests/forward/), ranges and loops on Linux and the reference compiler | Keep nominal types intact across modules with private names and aliases. |
-| 2. Types and failures | [Typed results](../bootstrap/tests/typed/), [inferred generic functions](../bootstrap/tests/generics/), exhaustive matches and [checked signed arithmetic](../bootstrap/lib/int/) | Pass a record as an enum payload and preserve its type through a generic function. |
+| 2. Types and failures | [Generic result payloads](../bootstrap/tests/parametric/), [record-carrying enums](../bootstrap/tests/variants/), exhaustive matches and [checked signed arithmetic](../bootstrap/lib/int/) | Preserve semantics when reordering same-typed record fields. Infer nominal type arguments in a reusable container. |
 | 3. Memory | [Read-only slice borrows](../bootstrap/tests/borrows/) reject writes and escapes. [Generational ownership](../bootstrap/lib/owned/) checks shared and exclusive loans at runtime. | Reject writes through other aliases and access after an arena reset. |
-| 4. Effects | The [binary key/value server](../bootstrap/examples/kv/) handles 16 concurrent local clients with deadlines, typed errors and cancellation on Linux. | Prove cleanup on cancellation and add typed errors to deferred services. |
-| 5. Platforms | Linux x64, Linux ARM64 and [Apple silicon](../bootstrap/targets/macos/) self-host. [Wasm](../bootstrap/targets/wasm/#immutable-records) supports scalar records. [Windows](../bootstrap/targets/windows/) supports 16 scalar result pairs. | Add records to Windows, typed results to Wasm and borrows to both. Rebuild the compiler on Windows. |
+| 4. Effects | [Typed recovery](../bootstrap/tests/typed-effects/) and a [binary key/value server](../bootstrap/examples/kv/) with 16 concurrent local clients, deadlines and cancellation on Linux | Prove cleanup on cancellation and on error propagation. Support typed success values in plans. |
+| 5. Platforms | Linux x64, Linux ARM64 and [Apple silicon](../bootstrap/targets/macos/) self-host. [Wasm](../bootstrap/targets/wasm/) and [Windows x64](../bootstrap/targets/windows/) support scalar records and 16 scalar result pairs. | Add borrows and enums to both generators. Rebuild the compiler on Windows. |
 | 6. Developer tools | [Locked projects and opt-in caching](../bootstrap/tools/oproject/), [scoped rename](../bootstrap/tools/oindex/), formatting, linting and API documentation for generic signatures | Recheck only affected declarations and support editor queries with the same type checker. |
-| 7. Performance | [Generated programs](../bench/language/) took 33.1% to 49.2% less time to build on Linux x64. [Disk walks](../bench/du-next/) improved on mixed directories. | Reduce the remaining 4.1% to 8.8% caller-first overhead and the small regressions on deep and five-file directory runs. |
+| 7. Performance | [Faster forward calls](../bench/order-followup/) and [deep and five-file directory walks](../bench/walk-followup/). The combined seed had lower medians on all 16 build inputs. | Retain direct-order speed across machines and reduce directory-walk losses in individual paired rounds. |
 
 ## Two compilers, different contracts
 
@@ -42,6 +45,7 @@ program here passed checking only.
 |---|---|---|---|
 | Enum | Accept | Accept | Accept |
 | Record | Accept | Accept | Accept |
+| Record in enum | Reject | Accept | Accept |
 | Sibling import | Accept | Accept | Accept |
 | Forward call | Accept | Accept | Accept |
 | Direct recursion | Reject | Reject | Reject |
@@ -50,13 +54,18 @@ program here passed checking only.
 | Unguarded division | Reject | Reject | Reject |
 | Undeclared stdout | Reject | Reject | Reject |
 | While loop | Accept | Accept | Accept |
+| Loop exits | Reject | Accept | Accept |
+| Break outside loop | Reject | Reject | Reject |
 | Full-width success | Accept | Accept | Accept |
 | Try binding | Accept | Accept | Accept |
 | Typed result | Reject | Accept | Accept |
+| Typed recovery | Reject | Accept | Accept |
 | Borrowed slice | Reject | Accept | Accept |
 | Borrow escape | Reject | Reject | Reject |
 | Generic function | Reject | Accept | Accept |
 | Generic mismatch | Reject | Reject | Reject |
+| Generic result | Reject | Accept | Accept |
+| Hidden error mismatch | Reject | Reject | Reject |
 | Signed integer | Reject | Reject | Reject |
 | Float | Reject | Reject | Reject |
 
@@ -99,12 +108,12 @@ release test. The examples name observable behavior, independent of syntax.
 |---|---|---|
 | One language | Linux shares a parser and checker between CPUs. Wasm and Windows have separate subsets. | Define one grammar, typed representation and capability table. Run the same success and rejection corpus across targets, with an explicit diagnostic for unavailable OS features. |
 | Modules | Both compilers resolve sibling imports and forward calls in one shared namespace. | Add visibility and module aliases. Allow two modules to each define a private `parse` and compile identically when input order changes. |
-| Records and variants | Linux and the reference compiler support immutable scalar records, enums and exhaustive matches. | Add nested records, tuples, multi-field variants and destructuring. Add an event variant and report every incomplete handler. |
-| Generics and errors | The self-hosted [decoder](../bootstrap/tests/typed/pass/decoder.oil) returns a record or a named error with a byte offset. `try` propagates a matching error type. Functions infer up to four independent type arguments from scalars and ordinary slices. | Support nested results, optional values, generic containers and constrained functions. Preserve types inside `result<T, E>`. |
+| Records and variants | The seed supports immutable scalar records and [exhaustive matches on record-carrying enums](../bootstrap/tests/variants/). | Add named field construction, nested records, tuples and destructuring. Adding a variant should identify every incomplete handler. |
+| Generics and errors | The self-hosted [decoder](../bootstrap/tests/typed/pass/decoder.oil) returns a record or a named error with a byte offset. `try` propagates a matching error type. Functions infer up to four independent type arguments from scalars, ordinary slices and either side of a result. | Support nested results, optional values, generic containers and constrained functions. Preserve types inside `result<T, E>`. |
 | Numbers and binary layout | The seed names `u64`, `bool`, `unit`, `bytes`, `slice` and `result`. Libraries provide [fixed point](../bootstrap/lib/fixed/) and [signed operations](../bootstrap/lib/int/). | Add fixed-width signed and unsigned integers, floats, checked casts, arrays, alignment, endianness and explicit overflow policy. Decode a signed image offset and reject a narrowing conversion that loses data. Define NaN and rounding behavior separately. |
-| Functions and control flow | Direct calls, immutable bindings, loops, folds and static effect handlers work. Recursive cycles are rejected. | Add typed function values, safe captures, controlled local updates, early exit and an explicit recursion policy. Pass a callback through a widget without losing its effect requirements or capturing expired memory. |
+| Functions and control flow | Direct calls, immutable bindings, [loop exits](../bootstrap/tests/loop-control/), folds and static effect handlers work. Recursive cycles are rejected. | Add typed function values, safe captures, controlled local updates, early function return and an explicit recursion policy. Pass a callback through a widget without losing its effect requirements or capturing expired memory. |
 | Memory and lifetimes | [Scoped read-only views](../bootstrap/tests/borrows/), [bounded arenas](../bootstrap/lib/arena/), packed storage and [collections](../bootstrap/lib/collections/) work. Callers coordinate workspace offsets. | Introduce typed slices, unique mutable access, owned buffers, explicit allocators, safe arena reset and cleanup on every exit. Reject mutation through a different alias while a loan is live and reads after reset. Test allocation failure without aborting the caller. |
-| Effects and resources | [Deferred plans](../bootstrap/lib/effect/) resolve statically, run synchronously and use one or two positional services and a numeric result. | Allow typed service sets, typed failures, scoped acquisition and release, cancellation and deadlines. Reject an omitted service at compile time and release a file exactly once on success, failure or cancellation. |
+| Effects and resources | [Deferred plans](../bootstrap/lib/effect/) resolve statically, run synchronously and use one or two positional services with [typed failures](../bootstrap/tests/typed-effects/) and a numeric success value. | Allow typed service sets, typed successes, scoped acquisition and release, cancellation and deadlines. Reject an omitted service at compile time and release a file exactly once on success, failure or cancellation. |
 | Parallelism | Cooperative tasks and channels join local streams, clocks and [deterministic models](../bootstrap/models/). | Define a memory model and synchronization across OS threads. Prove exclusive writes or require synchronization. Replay a cancelled request and test backpressure without leaking tasks. |
 | Core library | [Oil libraries](../bootstrap/lib/) cover UTF-8, JSON, CSV, compression, paths, dates, graphics, games and HTTP. | Standardize text versus arbitrary bytes, generic lists and maps, iteration, sorting, formatting, math and allocation errors. Replace manual cell layouts in one real command while tracking memory and elapsed time. |
 | Network and OS | [Persistent Notes](../bootstrap/examples/notes/) stores data on disk and serves loopback HTTP. Linux programs have direct syscall helpers. | General network clients and listeners, DNS, secure transport, processes, environment, timers and portable file APIs. Test multiple clients, partial writes, disconnects and restart recovery. Treat production TLS as a separate security review. |
@@ -129,7 +138,7 @@ release test. The examples name observable behavior, independent of syntax.
    negative tests for cycles, field types, arithmetic and effects. Preserve
    byte-identical self-rebuilds on both Linux targets.
 2. **Make invalid application states hard to express.** Add generic containers,
-   optionals and record payloads for tagged variants.
+   optionals and named record construction.
    Convert one Notes operation from numeric codes to a typed response.
 3. **Make storage and callbacks safe.** Add the numeric widths, typed arrays,
    exclusive borrowing and scoped cleanup needed for a typed event and pixel buffer.

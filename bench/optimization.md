@@ -10,15 +10,20 @@ retains earlier measurements. Each result describes a particular workload and ho
 
 ### Remaining costs
 
-Oil lost nine paired wall-time comparisons with Blood and eleven with
-native commands. Disk accounting had the closest medians and accounted for
-all eleven native losses. The [mixed directory study](du-next/) shows a
-10.2% gain on tmpfs and a 4.0% gain on Btrfs with alternating files and
-directories. Five files between directories cost 0.6% to 0.7% more and deep
-trees cost 0.3% to 0.4% more. The standard benchmark never needs the new
-lookahead, so its change cannot be attributed to that optimization.
+Oil finished later in 34 paired rounds against Blood and 27 against native
+commands. Of those, 13 losses against Blood came from listing regular files,
+and 23 against the native commands came from disk accounting. File discovery
+and apparent size need investigation under load. All three series use warm
+inputs and one shared host. The preceding series had 9 and 11 losses, so the
+new medians alone do not establish more consistent performance.
 
-Apparent disk usage had the only slower median in the previous series.
+The [mixed directory study](du-next/) found regressions on deep trees and
+runs of five files. The [follow-up](walk-followup/) compared the two walkers
+under the same seed in 101 shuffled pairs. Deep walks improved by 2.5% on
+tmpfs and 1.5% on Btrfs. Five-file runs improved by 2.7% and 3.0%. File
+filters made the five-file difference inconclusive.
+
+Apparent disk usage had the only slower median in the earlier records series.
 The [first run](results/history/freestanding-values-1.json) measured
 7.378 ms for odu, 7.066 ms for bdu and 6.836 ms for du. In individual
 paired rounds that same run, Oil completed sooner than bdu 21 of 31 times
@@ -33,6 +38,11 @@ The 30,800-byte jq executable loads shared libraries, so file size alone
 understates its installation cost.
 
 ### Compiler changes
+
+[Integrated measurements](order-followup/#integrated-compiler) cover the
+new type checker and forward index together. A [source representation
+experiment](agent/) measures model tokens separately from compilation
+and verifies executable identity.
 
 Between `56cc08d` and `42c141f` the x64 compiler gained generic functions
 and grew by 2,016 bytes. It now computes diagnostic offsets on failure,
