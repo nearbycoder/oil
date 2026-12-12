@@ -277,4 +277,18 @@ for width in [0, 15, 16, 63, 64, 65535, 65536]:
     loc = query(source)["declarations"][1]["location"]
     assert loc["byte"] == len(body) + 3 and loc["column"] == len(body) + 4
     assert query(source + b"\x00", error="nul")["error"]["byte"] == len(source)
+# Exercise full-width token links, declaration IDs and breadth-first queues.
+# These structural fixtures intentionally include a self-edge the compiler
+# would reject. The index must still terminate on a file under repair.
+dense = b"fn f()->unit{" + b"f();" * 131070 + b"}"
+doc = query(dense, "--graph")
+assert doc["tokens"] == 524288
+assert doc["edges"] == [{"from": 0, "to": 0, "sites": 131070, "firstByte": 13}]
+assert distances(dense, "--impact", "f") == {"f": 0}
+query(dense + b";", error="token_limit")
+chain = b"fn f0()->unit{}" + b"".join(f"fn f{i}()->unit{{f{i-1}()}}".encode() for i in range(1, 16384))
+dist = distances(chain, "--impact", "f0")
+assert len(dist) == 16384 and dist["f16383"] == 16383
+assert query(chain, "--calls", "--name", "f16383")["declarations"][0]["calls"][0]["target"] == 16382
+query(chain + b"fn extra()->unit{}", error="declaration_limit")
 print(f"Verified oindex on {command[-1]}")
