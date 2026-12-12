@@ -1,0 +1,21 @@
+// Keep an ordinary alias across the read-only block, then write through it.
+fn first(borrow data: slice) -> result needs { native } {
+    slice_get(data, 0)
+}
+
+fn show(r: result) -> unit needs { stdout } {
+    match r { ok(byte) { print(byte) } err(code) { print("out of bounds") } }
+}
+
+fn main() -> unit needs { native, stdout } {
+    let packet = packed_slice(0, 4);
+    let head = subslice(packet, 0, 1);
+    let init = slice_put(head, 0, 17);
+    if slice_valid(head) {
+        borrow view = packet;
+        show(first(view));
+        show(first(head))
+    };
+    let changed = slice_put(head, 0, 42);
+    show(first(packet))
+}

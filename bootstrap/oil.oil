@@ -6,9 +6,10 @@
 // nominal descriptors 530000..538703, parameters 539001..547192,
 // enum widths 548000..548255, record type parameter counts 548256..548511,
 // tokens 550001..1598576, functions 1600000..1714687,
-// failed name buckets 1714688..1718783, locals 1720000..1720319,
-// pending enum guard branches 1720320..1720831,
-// frames 1721000..1729999, plans 1730000..1927199, code scratch 1930000..1999999,
+// failed name buckets 1714688..1718783, borrow state 1718784..1718787,
+// locals 1720000..1720447, pending enum guard branches 1720448..1720959,
+// frames 1721000..1729999, plans 1730000..1927199,
+// call loans 1927200..1928735, code scratch 1930000..1999999,
 // ELF 2000000..4097151, range signatures 4097152..4113535, range pairs
 // 4113536..4129919, imports 4130000..4159115, ordered bodies
 // 4160000..4176383, module prefixes 4176384..4178431, constant expression
@@ -689,8 +690,8 @@ fn name_bucket(name: u64) -> u64 needs { native } {
 
 // Descriptors contain name token, address, packed parameter types, result,
 // required effects, packed arity and the next descriptor in the same bucket.
-// Arity uses one byte each for arguments and extra stack slots. The high
-// bits optionally identify a forwarded arithmetic primitive by token.
+// Arity uses one byte each for arguments and extra stack slots, then
+// 32 bits for a forwarded arithmetic token and 16 for returned parameters.
 fn fnbase(id: u64) -> u64 {
     wrap_add(1600000, wrap_mul(id, 7))
 }
@@ -1211,7 +1212,7 @@ fn integer_value(source: u64) -> u64 needs { native, args, stdout } {
 }
 
 fn variable(i: u64) -> u64 {
-    wrap_add(1720000, wrap_mul(i, 5))
+    wrap_add(1720000, wrap_mul(i, 7))
 }
 
 fn lookup(name: u64) -> u64 needs { native } {
@@ -1242,7 +1243,23 @@ fn bind(name: u64, t: u64, slot: u64) -> unit needs { native, args, stdout } {
     // a parameter, a new scope or a changing fold accumulator.
     put(q, 3, 0);
     put(q, 4, 18446744073709551615);
+    put(q, 5, 0);
     inc(7)
+}
+
+// In --strict-borrows mode (1718784), cell 1718785 and local field 5 hold the
+// possible origins of a slice, one bit per local slot. Cell 1718786 is the
+// union of local loans in scope. Keep these separate from integer bounds,
+// even when a result can contain either a slice or a number.
+fn origin_bit(slot: u64) -> u64 {
+    fold i in range(slot) with bit = 1 { mul(bit, 2) }
+}
+
+// Drop roots that went out of scope before reusing their slots. At the
+// 64-slot limit the bit wraps to zero and the mask keeps every origin.
+fn restore_locals(count: u64) -> unit needs { native } {
+    set(7, count);
+    if cell(1718785) != 0 { set(1718785, cell(1718785) & sub(origin_bit(count), 1)) }
 }
 
 // Keep the descriptor in the low 21 bits, above all result pairs and
@@ -1372,6 +1389,32 @@ fn type_binding(types: u64, variable: u64) -> u64 {
 
 fn record_argument(t: u64, variable: u64) -> u64 {
     type_binding(t / 2097152, variable)
+}
+
+fn slice_payload(t: u64) -> bool needs { native } {
+    t == 6 || type_variable(t) || (is_enum(t) &&
+        fold i in range(getn(t, 1)) with found = false {
+            found || getn(field_slot(t, i), 1) == 6
+        }) || (record_arity(t) != 0 &&
+        fold i in range(record_arity(t)) with found = false {
+            let ty = record_argument(t, add(10, i));
+            found || ty == 6 || type_variable(ty)
+        })
+}
+
+fn carries_slice(t: u64) -> bool needs { native } {
+    slice_payload(t) || (is_result(t) &&
+        (slice_payload(payload_type(t, true)) || slice_payload(payload_type(t, false))))
+}
+
+// A new descriptor gets its own identity. Copies keep the original bits,
+// so borrowing a derived view also protects its parent and siblings.
+fn bind_value(name: u64, t: u64, slot: u64, roots: u64) -> unit needs { native, args, stdout } {
+    let i = cell(7);
+    bind(name, t, slot);
+    if cell(1718784) != 0 && carries_slice(t) {
+        put(variable(i), 5, if roots == 0 { origin_bit(i) } else { roots })
+    }
 }
 
 fn variable_type(name: u64) -> u64 needs { native } {
@@ -1958,6 +2001,7 @@ fn result_type(t: u64) -> unit needs { native } {
     let ty = put_cell(9, t);
     let low = put_cell(17, 0);
     let high = put_cell(18, 18446744073709551615);
+    let origins = put_cell(1718785, 0);
 }
 
 fn expr(minimum: u64, expected: u64) -> unit needs { native, args, stdout } {
@@ -1971,6 +2015,7 @@ fn block(expected: u64) -> unit needs { native, args, stdout } {
     let p = enter(10);
     let locals = put_cell(wrap_add(p, 1), cell(7));
     let first = put_cell(wrap_add(p, 7), 0);
+    let loans = put_cell(wrap_add(p, 10), cell(1718786));
     let context = put_cell(wrap_add(p, 15), expected);
 }
 
@@ -2317,7 +2362,7 @@ fn match_arm(success: bool) -> unit needs { native, args, stdout } {
         need(")");
         let slot = cell(7);
         let ty = if optional { option_payload(f(8)) } else { payload_type(f(8), success) };
-        bind(name, ty, slot);
+        bind_value(name, ty, slot, f(12));
         put(variable(slot), 3, f(6));
         put(variable(slot), 4, f(7));
         if is_record(ty) {
@@ -2332,10 +2377,12 @@ fn match_arm(success: bool) -> unit needs { native, args, stdout } {
 // A value after a branch must be safe for both possible outcomes.
 fn save_bounds() -> unit needs { native } {
     save(10, cell(17));
-    save(11, cell(18))
+    save(11, cell(18));
+    save(13, cell(1718785))
 }
 
 fn merge_bounds() -> unit needs { native } {
+    set(1718785, cell(1718785) | f(13));
     if f(10) < cell(17) {
         set(17, f(10))
     };
@@ -2365,11 +2412,11 @@ fn variant_arm() -> unit needs { native, args, stdout } {
     need(")");
     let slot = cell(7);
     let ty = getn(field_slot(d, i), 1);
-    bind(key, ty, slot);
+    bind_value(key, ty, slot, f(12));
     if is_record(ty) { reserve_fields(ty) };
     // Each active arm binds at least one word, so a nested match always
     // has a different base slot. Zero means unseen, one means covered.
-    let table = add(1720320, mul(slot, 8));
+    let table = add(1720448, mul(slot, 8));
     if f(8) == 0 { for j in range(getn(d, 1)) { put(table, j, 0) } };
     let entry = add(table, i);
     let prior = cell(entry);
@@ -2419,10 +2466,11 @@ fn variant_match(s: u64) -> unit needs { native, args, stdout } {
         save(5, 0);
         save(7, 0);
         save(8, 0); // Distinct tags tested so far.
+        save(12, cell(1718785));
         state(56);
         variant_arm()
     } else {
-        set(7, f(2));
+        restore_locals(f(2));
         if f(5) == 0 {
             save(6, cell(9))
         } else {
@@ -2456,10 +2504,11 @@ fn match_step(s: u64) -> unit needs { native, args, stdout } {
         save(7, cell(18));
         save(8, cell(9));
         save(9, if success { 1 } else { 0 });
+        save(12, cell(1718785));
         state(53);
         match_arm(success)
     } else {
-        set(7, f(2));
+        restore_locals(f(2));
         if s == 53 {
             save(4, cell(9));
             save_bounds();
@@ -2502,6 +2551,10 @@ fn header() -> unit needs { native, args, stdout } {
     need("(");
     must(cell(6) < 16384, "too many functions");
     set(7, 0);
+    // Also reset after a forward-call restart or a rejected body.
+    set(1718785, 0);
+    set(1718786, 0);
+    set(1718787, 0);
     set(73, 1);
     set(99, 0);
     // Scratch is private to header parsing. Stop at the actual arity.
@@ -2522,7 +2575,7 @@ fn header() -> unit needs { native, args, stdout } {
         } else { declared };
         must(t != 4, "unit argument");
         if exported { must(t <= 6, "export requires scalar parameters") };
-        bind(key, t, 0);
+        bind_value(key, t, 0, 0);
         put(variable(i), 3, cell(70));
         put(variable(i), 4, cell(71));
         record_bounds(cell(73));
@@ -2617,7 +2670,9 @@ fn project_field() -> unit needs { native, args, stdout } {
     let p = field_slot(d, i);
     read_field(sub(sub(getn(d, 1), i), 1));
     let field = getn(p, 1);
+    let roots = cell(1718785);
     result_type(if type_variable(field) { record_argument(t, field) } else { field });
+    if roots != 0 && slice_payload(cell(9)) { set(1718785, roots) };
     set(17, getn(p, 2));
     set(18, getn(p, 3))
 }
@@ -3480,6 +3535,58 @@ fn product_argument(expected: u64, actual: u64) -> unit needs { native, args, st
     } } }
 }
 
+// Three masks per call continuation for mutable, borrowed and returned
+// origins respectively. Arguments evaluate left to right, but parameter
+// loans begin together at invocation. Nested calls have independent masks.
+fn call_loans() -> u64 needs { native } {
+    add(1927200, mul(sub(cell(8), 1721016) / 16, 3))
+}
+
+fn slice_argument(d: u64) -> unit needs { native } {
+    let p = call_loans();
+    let roots = cell(1718785);
+    if d < fnbase(cell(29)) {
+        if f(4) == 0 {
+            if is_at(f(2), "slice_put") { set(p, roots) };
+            if is_at(f(2), "subslice") { put(p, 2, roots) }
+        }
+    } else {
+        if parameter_type(d, f(4)) == 9 {
+            put(p, 1, getn(p, 1) | roots)
+        } else {
+            set(p, cell(p) | roots);
+            // Substitute actual origins for parameters reaching the
+            // callee's result. Unrelated arguments cannot taint a return.
+            if ((getn(d, 5) / 281474976710656) & origin_bit(f(4))) != 0 {
+                put(p, 2, getn(p, 2) | roots)
+            }
+        }
+    }
+}
+
+// A fold's next value is unknown while checking its body. Remember which
+// outer origins must stay distinct from each changing accumulator (1718787).
+// Only earlier slots can survive the back edge. A nested fold propagates
+// its own requirements to enclosing accumulators when it closes.
+fn loan_conflict(a: u64, b: u64) -> bool needs { native } {
+    if a != 0 && b != 0 && ((a | b) & cell(1718787)) != 0 {
+        let end = fold i in range(cell(7)) with bit = 1 {
+            if (bit & cell(1718787) & (a | b)) != 0 {
+                let other = if (a & bit) != 0 { b } else { a };
+                let q = variable(i);
+                put(q, 6, getn(q, 6) | (other & sub(bit, 1)))
+            };
+            mul(bit, 2)
+        };
+    };
+    (a & b) != 0
+}
+
+fn conflicting_call() -> bool needs { native } {
+    let p = call_loans();
+    loan_conflict(cell(p), cell(1718786) | getn(p, 1))
+}
+
 fn emit_known(d: u64, slots: u64, at: u64) -> unit needs { native, args, stdout } {
     let ret = getn(d, 3);
     if ret == 6 && is_at(f(2), "packed_slice") {
@@ -3502,6 +3609,11 @@ fn emit_known(d: u64, slots: u64, at: u64) -> unit needs { native, args, stdout 
             if ret >= 2097152 { resolve_record(ret) } else { ret }
         }
     });
+    // A generic projection can resolve to a scalar even when its record
+    // carries a slice in a different field. Only a slice can retain roots.
+    if cell(1718784) != 0 && carries_slice(cell(9)) {
+        set(1718785, getn(call_loans(), 2))
+    };
     if cell(9) == 5 && d < fnbase(cell(29)) { unpack_host_result() };
     if cell(72) != 0 {
         let index = (range_signature(d) / 4294967296) & 65535;
@@ -3520,7 +3632,7 @@ fn emit_known(d: u64, slots: u64, at: u64) -> unit needs { native, args, stdout 
 fn invoke_known(d: u64) -> unit needs { native, args, stdout } {
     let at = wrap_sub(pos(f(2)), 10000);
     if d == 0 { reject_body("unknown function", at) } else {
-        let slots = getn(d, 5);
+        let slots = getn(d, 5) & 281474976710655;
         if (slots & 255) != f(4) {
             if cell(111) != 0 { call_detail(d, f(4), 0) };
             reject_body("invalid arguments", at)
@@ -3528,7 +3640,11 @@ fn invoke_known(d: u64) -> unit needs { native, args, stdout } {
             if getn(d, 2) != f(3) { check_borrow_arguments(d, at) };
             let caps = getn(d, 4);
             if (caps & cell(10)) != caps { reject_body("missing effect", at) } else {
-                emit_known(d, slots, at)
+                if cell(1718784) != 0 && conflicting_call() {
+                    reject_body(if is_at(f(2), "slice_put") {
+                        "cannot write to slice while borrowed"
+                    } else { "cannot pass borrowed source to mutable parameter" }, at)
+                } else { emit_known(d, slots, at) }
             }
         }
     }
@@ -3558,6 +3674,7 @@ fn invoke() -> unit needs { native, args, stdout } {
             labeled_fields(f(4), f(10))
         };
         result_type(record_instance(d, f(15)));
+        if cell(1718784) != 0 { set(1718785, getn(call_loans(), 2)) };
         state(2)
     } else {
         invoke_known(callee())
@@ -3624,6 +3741,12 @@ fn begin_call(t: u64) -> unit needs { native, args, stdout } {
         save(12, index);
         save(13, record_type);
         save(14, d);
+        if cell(1718784) != 0 {
+            let p = call_loans();
+            set(p, 0);
+            put(p, 1, 0);
+            put(p, 2, 0)
+        };
         if record_type != 0 { save(9, 0); save(10, 0); save(11, 0) };
         if index != 0 || record_type != 0 { save(15, 0) };
         if eat(")") { invoke() } else {
@@ -3635,6 +3758,12 @@ fn begin_call(t: u64) -> unit needs { native, args, stdout } {
 }
 
 fn constructor_argument(d: u64) -> unit needs { native, args, stdout } {
+    // A generic record may contain multiple slices. Conservatively retain
+    // the union of their origins for both construction and field updates.
+    if cell(1718785) != 0 {
+        let p = call_loans();
+        put(p, 2, getn(p, 2) | cell(1718785))
+    };
     let n = if f(9) == 0 { f(4) } else { f(10) & 7 };
     let at = argument_offset();
     require(n < getn(d, 1), "too many record fields", at);
@@ -3668,7 +3797,9 @@ fn record_update() -> unit needs { native, args, stdout } {
         stack_field(sub(last, order & 7), false);
         order / 8
     };
+    let roots = cell(1718785);
     result_type(base);
+    if cell(1718784) != 0 { set(1718785, roots | getn(call_loans(), 2)) };
     state(2)
 }
 
@@ -3680,6 +3811,9 @@ fn no_parameter() -> bool needs { native } {
 }
 
 fn function_argument() -> unit needs { native, args, stdout } {
+    if cell(1718785) != 0 && f(14) != 0 && f(4) < (getn(f(14), 5) & 255) {
+        slice_argument(f(14))
+    };
     if cell(72) != 0 {
         if f(4) == 0 {
             let d = f(14);
@@ -3738,7 +3872,9 @@ fn variant_payload() -> unit needs { native, args, stdout } {
     need(")");
     if is_record(cell(9)) { shift_payload(cell(9), true) };
     if arm() { arm_immediate(i, 1) } else { emit(185); word(i) };
+    let origins = cell(1718785);
     result_type(f(2));
+    set(1718785, origins);
     state(2)
 }
 
@@ -3804,6 +3940,7 @@ fn simple(t: u64) -> unit needs { native, args, stdout } {
                                     if t != cell(56) || cell(49) != cell(57) { local(cell(49), false) }
                                 };
                                 result_type(ty);
+                                set(1718785, getn(v, 5));
                                 set(17, getn(v, 3));
                                 set(18, getn(v, 4))
                             }
@@ -4038,13 +4175,15 @@ fn conditional(s: u64) -> unit needs { native, args, stdout } {
 
 // Slot 6 holds the current try token. Slots 7..9 remember the first
 // error jump in this block, its exact error type and the source offset.
-// Check every exit, including the block's final expression.
+// Slot 10 restores the incoming loans. Slot 11 collects possible origins
+// on early returns. Check every exit, including the final expression.
 fn try_binding() -> unit needs { native, args, stdout } {
     let at = sub(pos(f(6)), 10000);
     require(is_result(cell(9)), "try expects result", at);
     let error = payload_type(cell(9), false);
     let site = skip_tag(true);
     if f(7) == 0 {
+        save(11, 0);
         save(9, at);
         save(8, error);
         save(7, site)
@@ -4054,8 +4193,10 @@ fn try_binding() -> unit needs { native, args, stdout } {
         // the patched displacement by one byte.
         link(site, if arm() { f(7) } else { sub(f(7), 1) }, false)
     };
+    if slice_payload(error) { save(11, f(11) | cell(1718785)) };
     let success = payload_type(cell(9), true);
     shift_payload(success, false);
+    if !slice_payload(success) { set(1718785, 0) };
     set(9, success)
 }
 
@@ -4068,11 +4209,14 @@ fn end_block() -> unit needs { native, args, stdout } {
         require(payload_type(cell(9), false) == f(8), "try error type mismatch", f(9));
         resolve(f(7));
         // An early error may lie outside the final expression's range.
-        result_type(cell(9))
+        let origins = cell(1718785) | f(11);
+        result_type(cell(9));
+        set(1718785, origins)
     };
     need("}");
     let p = cell(8);
-    let restored = put_cell(7, cell(wrap_add(p, 1)));
+    restore_locals(f(1));
+    set(1718786, f(10));
     let popped = put_cell(8, wrap_sub(p, 16));
 }
 
@@ -4131,6 +4275,7 @@ fn statements(s: u64) -> unit needs { native, args, stdout } {
             if f(6) != 0 { try_binding() };
             if f(3) == 9 {
                 require(cell(9) == 6 || cell(9) == 9, "borrow requires slice", sub(pos(f(2)), 10000));
+                set(1718786, cell(1718786) | cell(1718785));
                 set(9, 9)
             };
             // An annotation may check the slice type but cannot erase a loan.
@@ -4140,7 +4285,7 @@ fn statements(s: u64) -> unit needs { native, args, stdout } {
                 reject_body("binding outside declared range", sub(pos(f(2)), 10000))
             } else {
                 let slot = cell(7);
-                bind(f(2), cell(9), slot);
+                bind_value(f(2), cell(9), slot, cell(1718785));
                 put(variable(slot), 3, cell(17));
                 put(variable(slot), 4, cell(18));
                 if is_product(cell(9)) {
@@ -4176,7 +4321,15 @@ fn loop_start() -> unit needs { native, args, stdout } {
         must(cell(9) != 9, "cannot fold borrowed slice");
         must(cell(9) == 1 || cell(9) == 2 || cell(9) == 6 || type_variable(cell(9)) || is_product(cell(9)), "invalid accumulator");
         save(8, cell(9));
-        bind(f(5), cell(9), add(index, 2));
+        let slot = add(index, 2);
+        bind_value(f(5), cell(9), slot, cell(1718785));
+        let q = variable(slot);
+        if f(9) > 1 && getn(q, 5) != 0 {
+            let bit = origin_bit(slot);
+            put(q, 5, getn(q, 5) | bit);
+            put(q, 6, 0);
+            set(1718787, cell(1718787) | bit)
+        };
         if is_product(cell(9)) {
             reserve_fields(cell(9));
             store_product(add(index, 2), cell(9))
@@ -4193,6 +4346,15 @@ fn loop_start() -> unit needs { native, args, stdout } {
     save(11, 0);
     state(22);
     block(if f(4) == 1 { f(8) } else { 4 })
+}
+
+fn fold_conflict(index: u64) -> bool needs { native } {
+    let slot = add(index, 2);
+    let bit = origin_bit(slot);
+    if (cell(1718787) & bit) == 0 { false } else {
+        set(1718787, cell(1718787) ^ bit);
+        loan_conflict(cell(1718785) & sub(bit, 1), getn(variable(slot), 6))
+    }
 }
 
 fn loops(s: u64) -> unit needs { native, args, stdout } {
@@ -4222,6 +4384,8 @@ fn loops(s: u64) -> unit needs { native, args, stdout } {
         if s == 21 {
             set(7, index);
             loop_start()
+        } else { if f(4) == 1 && cell(1718787) != 0 && fold_conflict(index) {
+            reject_body("fold would alias a borrowed slice", sub(pos(f(5)), 10000))
         } else {
             if f(4) == 1 {
                 must(cell(9) == f(8), "fold type changed");
@@ -4254,10 +4418,13 @@ fn loops(s: u64) -> unit needs { native, args, stdout } {
                     load_product(add(index, 2), cell(9))
                 } else { local(add(index, 2), false) }
             };
+            // A fold can yield its initializer or the body result.
+            let roots = if f(4) == 1 { getn(variable(add(index, 2)), 5) | cell(1718785) } else { 0 };
             result_type(cell(9));
-            set(7, index);
+            set(1718785, roots);
+            restore_locals(index);
             state(2)
-        }
+        } }
     }
 }
 
@@ -4323,7 +4490,9 @@ fn finish_body() -> unit needs { native, args, stdout } {
             let params = cell(wrap_add(root, 3));
             let slots = cell(wrap_add(root, 5));
             let tag = if params == 11 && ret == 1 { forwarded_arithmetic(cell(wrap_add(root, 8))) } else { 0 };
-            register(name, cell(wrap_add(root, 2)), params, ret, cell(10), slots | wrap_mul(tag, 65536));
+            // end_block has dropped every root except formal parameters.
+            let returned = mul(cell(1718785), 281474976710656);
+            register(name, cell(wrap_add(root, 2)), params, ret, cell(10), slots | wrap_mul(tag, 65536) | returned);
             let done = put_cell(8, 0);
         }
     }
@@ -5283,18 +5452,23 @@ fn main() -> unit needs { native, args, fs, stdin, stdout } {
     if checking {
         set(24, 2)
     };
-    let front = checking && equal(arg(1), "--json");
-    let detail = checking && (if front { equal(arg(2), "--detail") } else {
+    let start = if equal(arg(1), "--strict-borrows") { set(1718784, 1); 2 } else { 1 };
+    let front = checking && equal(arg(start), "--json");
+    let detail = checking && (if front { equal(arg(add(start, 1)), "--detail") } else {
         equal(arg(sub(argc(), 2)), "--json") && equal(arg(sub(argc(), 1)), "--detail")
     });
-    let all = checking && (if front { equal(arg(2), "--all") } else {
+    let all = checking && (if front { equal(arg(add(start, 1)), "--all") } else {
         equal(arg(sub(argc(), 2)), "--json") && equal(arg(sub(argc(), 1)), "--all")
     });
     let back = checking && !front && (detail || all || equal(arg(sub(argc(), 1)), "--json"));
     if all { set(114, 1) };
     let flags = if detail { set(111, 1); 2 } else { if all { 2 } else { 1 } };
-    let mapping = equal(arg(0), "build") && equal(arg(1), "--map");
-    let first = if mapping { set(122, 1); 3 } else { if front { add(1, flags) } else { 1 } };
+    let mapping = equal(arg(0), "build") && equal(arg(start), "--map");
+    let next = if mapping { set(122, 1); add(start, 2) } else { if front { add(start, flags) } else { start } };
+    let first = if (front || mapping) && start == 1 && equal(arg(next), "--strict-borrows") {
+        set(1718784, 1);
+        add(next, 1)
+    } else { next };
     if front || back { set(26, first) };
     let building = equal(arg(0), "build") || cell(24) == 1;
     let explicit = building && equal(arg(sub(argc(), 2)), "--target");
@@ -5303,7 +5477,7 @@ fn main() -> unit needs { native, args, fs, stdin, stdout } {
     } else {
         if back { sub(argc(), flags) } else { argc() }
     };
-    require(argc() == 0 || (checking && end > first) || (building && end >= add(first, 3) && equal(arg(sub(end, 2)), "-o")), "usage: oil build [--map file]|model sources... -o destination [--target linux-x64|linux-arm64] or oil check [--json [--detail|--all]] sources...", 0);
+    require(argc() == 0 || (checking && end > first) || (building && end >= add(first, 3) && equal(arg(sub(end, 2)), "-o")), "usage: oil build [--strict-borrows] [--map file]|model [--strict-borrows] sources... -o destination [--target linux-x64|linux-arm64] or oil check [--strict-borrows] [--json [--detail|--all]] sources...", 0);
     if explicit {
         let target = arg(add(end, 1));
         require(equal(target, "linux-x64") || equal(target, "linux-arm64"), "unsupported target", 0);
@@ -5323,7 +5497,8 @@ fn main() -> unit needs { native, args, fs, stdin, stdout } {
         };
         if mapping {
             require(count <= 2048, "too many map inputs", 0);
-            require(len(arg(2)) != 0 && !equal(arg(2), arg(sub(end, 1))), "expected separate map path", 0)
+            let path = arg(add(start, 1));
+            require(len(path) != 0 && !equal(path, arg(sub(end, 1))), "expected separate map path", 0)
         };
         // Large explicit bundles without imports retain the original limits.
         if count <= 2048 {
@@ -5369,7 +5544,7 @@ fn main() -> unit needs { native, args, fs, stdin, stdout } {
         };
         write_span(16000000, pc());
         if mapping {
-            let map = redirect(arg(2), 2);
+            let map = redirect(arg(add(start, 1)), 2);
             write_map()
         }
     }
