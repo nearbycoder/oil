@@ -31,6 +31,8 @@ has a broader set of options. Timings for that command do not apply here.
   current directory. Alternatively, repeat `--search-path` to supply roots.
   `-C` or `--base-directory` resolves relative roots and explicit ignore files
   under another directory. `--` ends option parsing. `-H` includes hidden entries.
+  As in fd, a name that starts and ends with a dot, such as `.config.`,
+  remains visible without `-H`.
   `-u` selects `-HI`. Traversal is single-threaded and accepts `-j 1`.
 - `-a` canonicalizes the selected roots for absolute output. `-p` searches
   the full path. Child symlinks retain their distinct names and recursive
@@ -87,7 +89,9 @@ has a broader set of options. Timings for that command do not apply here.
   boundaries and shorthand classes to ASCII. It does not enable arbitrary
   byte matching. A Thompson state machine visits each instruction at most
   once per input position. Regex and fixed-string matching use Unicode
-  scalars. Globs use bytes and ASCII folding. Unicode properties include
+  scalars. Case-insensitive POSIX classes include Unicode equivalents of
+  their ASCII members unless the group disables Unicode with `-u`.
+  Globs use bytes and ASCII folding. Unicode properties include
   `\p{L}`, `\p{Greek}`, `\p{Nd}`, and their negations. This is a subset
   of fd's regex syntax. See the shared
   [Unicode tables](../../lib/utf8/unicode) and their

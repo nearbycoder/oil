@@ -269,11 +269,32 @@ def regex_modes():
     compare([["-s", "(?i)foo"], ["-i", "(?-i)foo"], ["(?i)foo", "--and", "(?-i)bar"]])
 
 
+def dot_names():
+    for name in [".foo.", "a.", ".hidden", "...", "..x", "dir/.hidden.", "dir/.foo",
+                 ".folder./item", ".folder./.file.", ".folder./.file", ".skip/file"]:
+        write(name)
+    compare([
+        [], ["-I"], ["-H"], ["-td"], ["-tf"], ["-E", "*.tmp"], ["-0", r"foo|item|file"],
+        [r"\A\."], [r"\A[.]"], [r"\A\.+"], ["-H", r"\A\."], ["-p", r"\A\."],
+    ])
+
+
 def classes():
     for name in ["abc", "abc123", "123", "café", "δ", "文", "٣", "a_b", "Q", "A",
                  "M", "m", "4", "a", " ", "tab\t", "line\nbreak", "punct-uation", "%$!",
                  "underscore_", "MIXED", "lower", "a1b", "abcDEF012", "βΩ", "汉字"]:
         write(name)
+    for name in ["K", "k", "S", "s", "ſ", "K", "Ax", "aX", "1X", "SX", "ſx", "Kx"]:
+        write(name)
+    compare([[f"^[[:{kind}:]]x$"] for kind in [
+        "alpha", "alnum", "ascii", "word", "upper", "lower", "graph", "xdigit", "^alpha", "^punct",
+    ]])
+    compare([
+        ["^[^[:alpha:]]x$"], ["^[^[:punct:]]x$"], ["^[[:alpha:][:punct:]]x$"],
+        ["-i", r"^[[:alpha:]]$"], ["-i", r"^[[:^alpha:]]$"], ["-i", r"^[[:ascii:]]$"],
+        ["-i", r"^[[:lower:]]$"], ["-i", r"^[[:upper:]]$"], ["-i", r"^[[:word:]]$"],
+        ["-i", r"(?-u:^[[:alpha:]]$)"], ["-i", r"(?-u:^[[:^alpha:]]$)"],
+    ])
     compare([["-s", f"^[[:{kind}:]]+$"] for kind in [
         "alnum", "alpha", "ascii", "blank", "cntrl", "digit", "graph", "lower",
         "print", "punct", "space", "upper", "word", "xdigit", "^digit",
@@ -653,7 +674,7 @@ def benchmark():
 if __name__ == "__main__":
     for check in [
         interface, regular, matching, literal_basenames, cached_patterns, unicode_names,
-        regex_escapes, boundaries, regex_modes, classes,
+        regex_escapes, boundaries, regex_modes, dot_names, classes,
         formatting, colors, custom_colors, path_modes,
         roots, dates, durations, owners, sizes, ignores, ignore_alternatives,
         ancestor_ignores, global_ignores, worktrees,

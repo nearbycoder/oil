@@ -303,7 +303,11 @@ fn posix_kind(name: bytes) -> u64 {
     }
 }
 
-fn posix_test(tag: u64, c: u64, sensitive: bool) -> bool {
+fn posix_test(tag: u64, raw: u64, sensitive: bool) -> bool needs { native } {
+    // Unicode simple folds can map a non-ASCII scalar into an ASCII class.
+    // In a (?-u:...) group even a negated POSIX class stays byte-limited.
+    let ascii = tag >= 512;
+    let c = if !sensitive && !ascii && raw >= 128 { utf8_simple_fold(raw) } else { raw };
     let kind = tag & 31;
     let digit = c >= 48 && c <= 57;
     let up = c >= 65 && c <= 90;
@@ -319,7 +323,7 @@ fn posix_test(tag: u64, c: u64, sensitive: bool) -> bool {
         (kind == 11 && ((c >= 9 && c <= 13) || c == 32)) ||
         (kind == 12 && (up || (!sensitive && low))) ||
         (kind == 13 && (alpha || digit || c == 95)) || (kind == 14 && (hex || digit));
-    hit != (tag >= 32)
+    (!ascii || raw < 128) && hit != ((tag & 32) != 0)
 }
 
 fn compile_posix(at: u64, limit: u64) -> u64 needs { native } {
@@ -335,7 +339,9 @@ fn compile_posix(at: u64, limit: u64) -> u64 needs { native } {
     syntax(wrap_add(stop, 1) < limit && cell(wrap_add(stop, 1)) == 93);
     let kind = posix_kind(bytes_from_cells(start, wrap_sub(stop, start)));
     syntax(kind != 0);
-    set(at, wrap_add(if invert { 1114144 } else { 1114112 }, kind));
+    let ascii = (cell(wrap_add(cell(103), 4)) & 2) != 0;
+    let tag = if invert { kind | 32 } else { kind };
+    set(at, wrap_add(1114112, if ascii { tag | 512 } else { tag }));
     let next = wrap_add(stop, 2);
     set(wrap_add(at, 1), next);
     next
@@ -343,6 +349,7 @@ fn compile_posix(at: u64, limit: u64) -> u64 needs { native } {
 
 // Relative to U+110000, POSIX tags occupy 0..63, properties 64..79,
 // intersection 88 and shorthands 128+letter or 256+letter (ASCII).
+// A POSIX tag sets bit 9 when Unicode is disabled.
 fn compile_class_escape(at: u64, limit: u64) -> u64 needs { native } {
     let c = cell(wrap_add(at, 1));
     let base = lower(c);
@@ -362,8 +369,8 @@ fn compile_class_escape(at: u64, limit: u64) -> u64 needs { native } {
     next
 }
 
-fn class_tag_test(tag: u64, c: u64, sensitive: bool) -> bool {
-    if tag < 64 { posix_test(tag, c, sensitive) } else {
+fn class_tag_test(tag: u64, c: u64, sensitive: bool) -> bool needs { native } {
+    if tag < 64 || tag >= 512 { posix_test(tag, c, sensitive) } else {
         if tag < 80 { property_hit(tag & 7, c) == (tag < 72) } else {
             shorthand(tag & 127, c, tag >= 256)
         }
@@ -629,7 +636,7 @@ fn compile_token(c: u64, regex: bool, glob: bool) -> unit needs { native } {
     }
 }
 
-// A glob's smart case is determined by the ranges it accepts. For
+// A class's smart case is determined by the ranges it accepts. For
 // example, [!A-Z] has no uppercase endpoint in its complement.
 fn uppercase_class(first: u64) -> bool needs { native } {
     fold i in range(26) with seen = false {
@@ -661,6 +668,19 @@ fn smart_group(end: u64) -> unit needs { native } {
     set(cell(211), cell(212))
 }
 
+// Evaluate a POSIX class as a whole, including outer negation and any
+// adjacent ranges. Parsing rewrites tokens, so use an idle Thompson queue
+// and a zero mode word just beyond the group stack until compilation.
+fn smart_posix(first: u64, end: u64) -> unit needs { native } {
+    let n = wrap_sub(end, first);
+    copy(1462000, first, n);
+    set(103, 1481300);
+    let stop = class_end(1462000, wrap_add(1462000, n), false);
+    if uppercase_class(1462000) { set(23, 1) };
+    set(104, wrap_add(first, wrap_sub(stop, 1462000)));
+    set(214, 0)
+}
+
 fn smart_case(start: u64, n: u64) -> unit needs { native } {
     let end = wrap_add(start, n);
     set(104, start);
@@ -680,7 +700,11 @@ fn smart_case(start: u64, n: u64) -> unit needs { native } {
             if (value >= 65 && value <= 90) || (cell(8) != 3 && value >= 128 && utf8_is_uppercase(value)) { set(23, 1) };
             if cell(8) == 0 {
                 if cell(cell(211)) != 0 && utf8_is_lowercase(value) { set(23, 1) };
-                if c == 91 { set(214, 1) };
+                if c == 91 {
+                    if cell(214) == 0 { set(214, cell(104)) } else {
+                        if cell(104) < end && cell(cell(104)) == 58 { smart_posix(cell(214), end) }
+                    }
+                };
                 if c == 93 { set(214, 0) };
                 if c == 40 && cell(214) == 0 { smart_group(end) };
                 if c == 41 && cell(214) == 0 && cell(211) > 1480000 { set(211, wrap_sub(cell(211), 1)) }
@@ -694,9 +718,12 @@ fn smart_case(start: u64, n: u64) -> unit needs { native } {
     }
 }
 
-fn needs_hidden(start: u64, n: u64) -> bool needs { native } {
+fn needs_hidden(source: u64, length: u64) -> bool needs { native } {
     let mode = cell(8);
-    if cell(0) != 0 || cell(101) != 0 || n == 0 || mode == 1 { false } else {
+    let absolute = mode == 0 && length >= 2 && cell(source) == 92 && cell(wrap_add(source, 1)) == 65;
+    let start = if absolute { wrap_add(source, 1) } else { source };
+    let n = if absolute { wrap_sub(length, 1) } else { length };
+    if cell(0) != 0 || n == 0 || mode == 1 { false } else {
         if mode == 2 || mode == 3 { cell(start) == 46 } else {
             let literal = n >= 2 && cell(wrap_add(start, 1)) == (2097152 | 46);
             let bracket = n >= 4 && cell(wrap_add(start, 1)) == 91 && literal_value(cell(wrap_add(start, 2))) == 46 && cell(wrap_add(start, 3)) == 93;
@@ -705,7 +732,7 @@ fn needs_hidden(start: u64, n: u64) -> bool needs { native } {
             let next = if at < end { cell(at) } else { 0 };
             let once = wrap_add(at, 2) < end && cell(wrap_add(at, 1)) == 49 && cell(wrap_add(at, 2)) == 125;
             let repeated = next == 42 || next == 43 || next == 63 || (next == 123 && !once);
-            cell(start) == 94 && (literal || bracket) && !repeated
+            (absolute || cell(start) == 94) && (literal || bracket) && !repeated
         }
     }
 }
@@ -1260,7 +1287,9 @@ fn allowed(name: u64, length: u64, prefix: u64, directory: bool) -> bool needs {
     let end = wrap_add(wrap_add(30000, prefix), length);
     set(82, 1100000);
     set(83, 0);
-    set(84, if cell(0) == 1 || cell(name) != 46 { 1 } else { 0 });
+    // fd exposes dot-prefixed Unix names when the final byte is also a dot.
+    let last = wrap_sub(wrap_add(name, length), 1);
+    set(84, if cell(0) == 1 || cell(name) != 46 || cell(last) == 46 { 1 } else { 0 });
     set(198, 0);
     while cell(82) < cell(80) {
         let record = cell(82);

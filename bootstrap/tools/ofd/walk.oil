@@ -1203,7 +1203,7 @@ fn ordinary_run(at: u64, limit: u64, prefix: u64) -> unit needs { native, stdout
         let name = wrap_add(cell(at), 1);
         let end = packed_find(name, wrap_sub(limit, name), 0);
         let advanced = put_cell(at, wrap_add(end, 1));
-        if visible && (hidden || packed_get(name) != 46) {
+        if visible && (hidden || packed_get(name) != 46 || packed_get(wrap_sub(end, 1)) == 46) {
             let n = wrap_sub(end, name);
             let tail = packed_get(wrap_sub(end, 1));
             let hit = if ext == 0 { true } else {
@@ -1252,7 +1252,7 @@ fn step() -> unit needs { native, fs, stdout, stderr } {
             let name = wrap_add(cursor, 1);
             let end = packed_find(name, wrap_sub(limit, name), 0);
             set(at, wrap_add(end, 1));
-            if cell(0) == 1 || packed_get(name) != 46 || cell(80) != 1100000 {
+            if cell(0) == 1 || packed_get(name) != 46 || packed_get(wrap_sub(end, 1)) == 46 || cell(80) != 1100000 {
                 let n = wrap_sub(end, name);
                 entry(packed_get(cursor), unpack_name(name, n), n, prefix, limit)
             }
