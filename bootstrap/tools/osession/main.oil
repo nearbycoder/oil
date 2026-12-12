@@ -41,7 +41,7 @@ fn main() -> unit needs { native, fs, args, stdin, stdout } {
     if argc() == 1 && equal(arg(0), "--help") {
         write("{\"schema\":\"oil.session.v1\",\"ok\":true,\"usage\":\"osession [--] FILE ...\",");
         write("\"modes\":[\"snapshot\",\"impact\",\"deps\",\"effect\",\"tests\"],");
-        print("\"requestBytes\":4096,\"responseBytes\":65536}");
+        print("\"requestBytes\":4096,\"responseBytes\":65536,\"maxPageSize\":128}");
         process_exit(0)
     };
     if equal(arg(0), "--") { set(6, 1) };

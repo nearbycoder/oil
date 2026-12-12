@@ -125,6 +125,32 @@ fn request_mode() -> result<u64, bytes> needs { native } {
     }
 }
 
+// Cells 43 and 44 hold an optional slice of the matched declarations.
+// Never change graph traversal or source ordering to produce a page.
+fn pagination(mode: u64) -> result<u64, bytes> needs { native } {
+    set(43, 0);
+    set(44, 0);
+    match json_member(264000, 1, "limit") {
+        err(code) { if json_error_code(code) == 15 { ok(0) } else { err("invalid_request") } }
+        ok(id) {
+            let length = try request_value_page("limit");
+            let off = try request_value_page("offset");
+            if mode == 0 || off > 16384 || length == 0 || length > 128 { err("invalid_request") } else {
+                set(43, off);
+                set(44, length);
+                ok(2)
+            }
+        }
+    }
+}
+
+fn request_value_page(key: bytes) -> result<u64, bytes> needs { native } {
+    match coordinate(key) {
+        ok(n) { ok(n) }
+        err(reason) { err("invalid_request") }
+    }
+}
+
 // Each shape requires every field exactly once. Counting the members in
 // addition to unique lookup also rejects extra or mixed selectors.
 fn request(size: u64, digest: bytes) -> result<u64, bytes> needs { native } {
@@ -132,7 +158,8 @@ fn request(size: u64, digest: bytes) -> result<u64, bytes> needs { native } {
     let count = try request_value(json_children(264000, 1), "invalid_request");
     let mode = try request_mode();
     let guarded = try check_guard(digest);
-    let fixed = wrap_add(1, guarded);
+    let page_fields = try pagination(mode);
+    let fixed = wrap_add(wrap_add(1, guarded), page_fields);
     if mode <= 1 && count == fixed { ok(mode) } else {
         if mode >= 3 && count == wrap_add(fixed, 1) {
             let length = try request_name();

@@ -112,23 +112,38 @@ fn session_context(mode: u64) -> unit needs { native, stdout } {
     number(cell(23));
     out(",\"omitted\":");
     number(wrap_sub(cell(8), cell(23)));
+    let begin = cell(43);
+    let end = if cell(44) == 0 { cell(23) } else { wrap_add(begin, cell(44)) };
+    if cell(44) != 0 {
+        out(",\"offset\":");
+        number(begin);
+        out(",\"nextOffset\":");
+        if end < cell(23) { number(end) } else { out("null") }
+    };
     out(",\"declarations\":[");
-    let rows = fold i in range(cell(8)) with count = 0 {
+    let rows = fold i in range(cell(8)) with rank = 0 {
         let d = decl(i);
         if get(d, 13) != 0 {
-            comma(count);
-            session_row(d);
-            wrap_add(count, 1)
-        } else { count }
+            if rank >= begin && rank < end {
+                comma(wrap_sub(rank, begin));
+                session_row(d)
+            };
+            wrap_add(rank, 1)
+        } else { rank }
     };
     out("],\"tests\":[");
-    let tests = fold i in range(cell(8)) with count = 0 {
+    // Test names belong to the returned declarations, in the same order.
+    set(45, 0);
+    let tests = fold i in range(cell(8)) with rank = 0 {
         let d = decl(i);
-        if get(d, 13) != 0 && project_test(d) {
-            comma(count);
-            name(cell(d));
-            wrap_add(count, 1)
-        } else { count }
+        if get(d, 13) != 0 {
+            if rank >= begin && rank < end && project_test(d) {
+                comma(cell(45));
+                name(cell(d));
+                set(45, wrap_add(cell(45), 1))
+            };
+            wrap_add(rank, 1)
+        } else { rank }
     };
     out("]")
 }

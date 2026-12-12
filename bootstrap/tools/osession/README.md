@@ -52,6 +52,17 @@ send requests so full pipes cannot block both ends.
 | `"mode":"effect","name":"stdout"` | Functions explicitly declaring the given capability |
 | `"mode":"tests"` | All zero-argument `test_*` functions returning `bool` with no declared effects |
 
+To read a large result, add both `offset` (0–16,384) and `limit`
+(1–128) to a query other than `snapshot`. For example, start with
+`{"mode":"deps","name":"main","offset":0,"limit":64}`. Use the returned
+`nextOffset` and the same selector and snapshot for each following page.
+A null `nextOffset` marks the end. A starting offset past the last
+match returns an empty page. Only the page's declarations and their
+test names are included. `matched` and `omitted` describe the entire
+query. Results keep source order, so the root may appear on a later page.
+The reply byte limit still applies. Reduce `limit` and retry the same
+offset if necessary. A single large declaration can exceed the limit.
+
 For `impact` and `deps` supply either `name` or all three of `file`, `line`
 and `column`. File indexes start at zero. Lines and byte columns start at
 one. LF starts a new line, tabs and CR each count once. Use a position

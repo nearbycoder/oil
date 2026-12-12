@@ -76,6 +76,24 @@ def compare(files, cases):
     return docs
 
 
+def paged(files, request, selector, size):
+    ref = json.loads(run(CONTEXT, "--" + request["mode"], *selector, "--", *files))
+    assert ref.pop("schema") == "oil.context.v1"
+    assert ref.pop("files") == list(map(str, files))
+    rows, tests = ref.pop("declarations"), ref.pop("tests")
+    offsets = list(range(0, len(rows), size)) + [len(rows)]
+    frames = [dict(request, offset=i, limit=size, snapshot=digest(files)) for i in offsets]
+    result = batch(files, frames)
+    collected = []
+    for offset, page in zip(offsets, result):
+        assert page.pop("offset") == offset
+        assert page.pop("nextOffset") == (offset + size if offset + size < len(rows) else None)
+        assert page.pop("declarations") == rows[offset:offset + size]
+        collected.extend(page.pop("tests"))
+        assert page == ref
+    assert collected == tests
+
+
 def project_cases():
     order = named("order")
     docs = compare(STOCK, [
@@ -92,7 +110,9 @@ def project_cases():
     compare(FRAMES, [(named("decode", "deps"), None), (named("validate"), None)])
     # Large responses exercise multiple writes and transitions between
     # complete and partial closures on the compiler itself.
-    compare(["oil.oil"], [(named("emit"), None), (named("main", "deps"), None), (named("lex"), None)])
+    compare(["oil.oil"], [(named("emit"), None), (named("lex"), None)])
+    paged(["oil.oil"], named("main", "deps"), ["main"], 64)
+    paged(STOCK, position(2, 4, 24, "impact"), ["--position", "2", "4", "24"], 1)
 
     effect = named("stdout", "effect")
     info, matches, tests, empty, again = batch(STOCK, [SNAPSHOT, effect, TESTS, named("network", "effect"), order])
@@ -189,7 +209,11 @@ def protocol_cases():
         "invalid_json": [b"", b"{", b'{"mode":"tests"}{}', b'"\xff"', b'{"mode":"\0"}',
                          b'[[[[[]]]]]', b"[" + b"0," * 32 + b"1]", br'"\ud800"'],
         "invalid_request": [None, [], 1, {}, {"mode": "bogus"}, {"mode": 0}, {"mode": "deps"},
-                            dict(TESTS, extra=False), dict(good, file=1), dict(position(0, 1, 1), name="f"),
+                            dict(TESTS, extra=False), dict(TESTS, limit=1), dict(TESTS, offset=0),
+                            dict(SNAPSHOT, offset=0, limit=1), dict(TESTS, offset=-1, limit=1),
+                            dict(TESTS, offset=16385, limit=1), dict(TESTS, offset=0, limit=0),
+                            dict(TESTS, offset=0, limit=129), dict(TESTS, offset=0, limit=1.5),
+                            br'{"mode":"tests","limit":1,"offset":0,"o\u0066fset":1}',  dict(good, file=1), dict(position(0, 1, 1), name="f"),
                             br'{"mode":"tests","m\u006fde":"tests"}',
                             br'{"mode":"deps","name":"order","na\u006de":"main"}',
                             br'{"mode":"tests","snapshot":null,"snap\u0073hot":null}'],
@@ -318,6 +342,17 @@ def limits(tmp):
     first, large, tests, again = batch([path], [good, query, TESTS, good])
     assert large["error"]["code"] == tests["error"]["code"] == "response_limit"
     assert first["ok"] and first == again
+    pages = batch([path], [dict(TESTS, offset=i, limit=128) for i in range(0, 700, 128)])
+    assert [x for page in pages for x in page["tests"]] == [f"test_{i}" for i in range(700)]
+    assert [page["nextOffset"] for page in pages] == [128, 256, 384, 512, 640, None]
+    for page in pages:
+        assert page["matched"] == 700 and page["omitted"] == 1
+        assert [row["name"] for row in page["declarations"]] == page["tests"]
+    paged([path], query, ["f"], 117)
+    one = dict(TESTS, offset=699, limit=1)
+    last, overflow, repeat = batch([path], [one, TESTS, one])
+    assert last == repeat and last["tests"] == ["test_699"]
+    assert overflow["error"]["code"] == "response_limit"
     # A single huge name can bypass the regular 64 KiB output buffer.
     path.write_bytes(b"fn f()->bool { true }\nfn " + b"x" * 70000 + b"()->bool { f() }")
     large, small = batch([path], [query, good])
