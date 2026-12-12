@@ -54,12 +54,12 @@ fn pair_versions() -> unit needs { native } {
 }
 
 fn rename_endpoint(text: bytes, from: u64, until: u64) -> u64 needs { native, stdout } {
-    let count = identifier(text, 3850000);
+    let count = identifier(text, 2923000);
     let result = fold j in range(wrap_sub(until, from)) with found = 0 {
         let d = decl(wrap_add(from, j));
         let t = cell(d);
         if found == 0 && in_scope(d) && size(t) == count && fold k in range(count) with same = true {
-            same && get(3850000, k) == src(wrap_add(start(t), k))
+            same && get(2923000, k) == src(wrap_add(start(t), k))
         } { d } else { found }
     };
     if result == 0 { doc_error("unknown_rename") };
@@ -68,7 +68,7 @@ fn rename_endpoint(text: bytes, from: u64, until: u64) -> u64 needs { native, st
 }
 fn pair_renames() -> unit needs { native, args, stdout } {
     for i in range(cell(67)) {
-        let at = get(3851000, i);
+        let at = get(2924000, i);
         let old = rename_endpoint(arg(at), 0, cell(52));
         let new = rename_endpoint(arg(wrap_add(at, 1)), cell(52), cell(8));
         put(old, 15, new);

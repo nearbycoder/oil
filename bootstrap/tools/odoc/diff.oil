@@ -120,7 +120,7 @@ fn collect_changes() -> unit needs { native } {
         if flags != 0 {
             inc(54);
             if breaks(flags) { inc(55) };
-            put(3880000, i, flags)
+            put(2925000, i, flags)
         }
     }
 }
@@ -146,7 +146,7 @@ fn diff_json() -> unit needs { native, args, stdout } {
     number(cell(55));
     out(",\"changes\":[");
     for i in range(cell(8)) {
-        let flags = get(3880000, i);
+        let flags = get(2925000, i);
         if flags != 0 {
             comma(cell(9));
             inc(9);
@@ -214,7 +214,7 @@ fn diff_markdown() -> unit needs { native, args, stdout } {
     md_sources();
     if cell(54) == 0 { out("No API changes detected.\n") };
     for i in range(cell(8)) {
-        let flags = get(3880000, i);
+        let flags = get(2925000, i);
         if flags != 0 { md_change(before(i), after(i), flags) }
     }
 }

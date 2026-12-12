@@ -82,7 +82,7 @@ fn docs_markdown() -> unit needs { native, args, stdout } {
     out(if cell(40) == 1 { " functions documented.\n\n" } else { " exported functions documented.\n\n" });
     md_sources();
     for i in range(cell(8)) {
-        if get(3860000, i) != 0 {
+        if get(2925000, i) != 0 {
             let d = decl(i);
             out("## `");
             raw_token(cell(d));

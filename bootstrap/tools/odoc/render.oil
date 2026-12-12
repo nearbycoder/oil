@@ -107,7 +107,7 @@ fn docs_json() -> unit needs { native, args, stdout } {
     out(",\"functions\":[");
     for i in range(cell(8)) {
         let d = decl(i);
-        if get(3860000, i) != 0 {
+        if get(2925000, i) != 0 {
             comma(cell(9));
             doc_function(d);
             inc(9)

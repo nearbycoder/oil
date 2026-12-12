@@ -226,6 +226,24 @@ with tempfile.TemporaryDirectory() as tmp:
     new.write_bytes(b"")
     gone = run(b"", "--diff", "--markdown", old, new, status=1)
     assert b"### Before" in gone and b"### After" not in gone
+# At high token counts, the parser writes matching opener IDs where
+# odoc once kept search, rename, selection and diff data. Put a closing
+# parenthesis at each affected index and check the full observable result.
+def high_token(close):
+    assert (close - 15) % 5 == 0
+    return (b"export fn f()->unit{if true {}" + b"print(0);" * ((close - 15) // 5)
+            + b"print(0)}")
+
+
+for close in (340000, 360000):
+    bundle = high_token(close) + b"\n// aab\nexport fn aa()->unit{}"
+    queried = docs(bundle, "--search", "ab")
+    assert [f["name"] for f in queried["functions"]] == ["aa"]
+    assert queried["coverage"] == {"total": 1, "documented": 1, "missing": 0}
+assert diff(high_token(380000), b"export fn f()->unit{}")["changes"] == []
+renamed, = diff(high_token(351000), a, "--rename", "f", "a", status=1)["changes"]
+assert renamed["reasons"] == ["renamed"]
+
 # A single indentation prefix must be scanned only once even when all
 # declarations share a line. Keep the output small via an exact selector.
 wide = b" " * 1048576 + b"".join(f"export fn f{i}()->unit{{}}".encode() for i in range(16384))

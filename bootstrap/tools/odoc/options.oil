@@ -1,5 +1,9 @@
 // The oindex scanner owns cells 0..33 and starts its source at byte 8192.
 // For odoc, cells 40..127 hold options, counters and scanning cursors.
+// Keep persistent data between token and declaration records. Parenthesis
+// links can populate any slot in 3500000..4024287 even without references().
+// 2922000..2922255 search fallback lengths, 2923000..2923255 rename scratch,
+// 2924000..2924063 argv positions, 2925000..2941383 selection or diff flags.
 fn doc_help() -> unit needs { native, stdout } {
     write("{\"schema\":\"oil.doc.v1\",\"ok\":true,\"defaultScope\":\"exports\",\"formats\":[\"json\",\"markdown\"]");
     write(",\"usage\":[\"odoc [--json | --markdown] [--all] [--name ID | --prefix ID | --effect ID] [--search TEXT] [--missing] [--require-docs] [--] [FILE ...]\"");
@@ -36,9 +40,9 @@ fn selector(flag: bytes) -> unit needs { native, args, stdout } {
 // unrelated removals. Keep argv positions until both versions are parsed.
 fn rename_option() -> unit needs { native, args, stdout } {
     if cell(67) == 64 { doc_error("rename_limit") };
-    let old_size = identifier(arg(cell(6)), 3850000);
-    let new_size = identifier(arg(wrap_add(cell(6), 1)), 3850000);
-    put(3851000, cell(67), cell(6));
+    let old_size = identifier(arg(cell(6)), 2923000);
+    let new_size = identifier(arg(wrap_add(cell(6), 1)), 2923000);
+    put(2924000, cell(67), cell(6));
     inc(67);
     set(6, wrap_add(cell(6), 2))
 }
@@ -124,9 +128,9 @@ fn coverage() -> unit needs { native } {
             inc(47);
             if has_text(d) {
                 inc(48);
-                if cell(44) == 0 { put(3860000, i, 2) }
+                if cell(44) == 0 { put(2925000, i, 2) }
             } else {
-                put(3860000, i, 1)
+                put(2925000, i, 1)
             }
         }
     }

@@ -132,7 +132,9 @@ delimiters, 16 arguments and 256 effects per declaration. Identifiers used
 as CLI arguments and search text accept 1–256 bytes.
 
 Run `bootstrap/tools/odoc/verify.sh` to verify executable images, limit
-handling, compatibility and documentation. Only the verification harness
+handling, compatibility and documentation. The suite exercises searches,
+renames and unchanged signatures across large function bodies with over
+340,000 tokens. Only the verification harness
 needs Bash and Python. Set `QEMU_AARCH64` on x64 or `QEMU_X86_64` on
 ARM64 for cross-seed compilation and byte-identical JSON and Markdown
 checks on both CPUs.

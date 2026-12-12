@@ -12,7 +12,7 @@ fn lower_ascii(c: u64) -> u64 {
 fn advance_search(n: u64, c: u64) -> u64 needs { native } {
     set(64, n);
     while cell(64) > 0 && get(600, cell(64)) != c {
-        set(64, get(3840000, wrap_sub(cell(64), 1)))
+        set(64, get(2922000, wrap_sub(cell(64), 1)))
     };
     if get(600, cell(64)) == c { wrap_add(cell(64), 1) } else { 0 }
 }
@@ -24,7 +24,7 @@ fn query_text(text: bytes) -> unit needs { args, native, stdout } {
     for i in range(n) {
         let c = lower_ascii(byte_or(text, i, 0));
         put(600, i, c);
-        if i > 0 { put(3840000, i, advance_search(get(3840000, wrap_sub(i, 1)), c)) }
+        if i > 0 { put(2922000, i, advance_search(get(2922000, wrap_sub(i, 1)), c)) }
     };
     inc(6)
 }
