@@ -1,4 +1,4 @@
-"""Freeze and verify prospective private CLI tasks. Never execute submissions."""
+"""Commit private CLI tasks and score independent observations without running code."""
 import argparse
 import json
 from pathlib import Path
@@ -12,7 +12,8 @@ sys.path.insert(0, str(HERE))
 from run import FILES, checked, decode, digest, read
 
 PINS = {"seedSha256", "scorerSha256", "runnerSha256", "modelSnapshotSha256"}
-PLAN = PINS | {"suiteId", "runId", "model", "order", "seconds", "maxOutputTokens"}
+PLAN = PINS | {"suiteId", "runId", "observationRunId", "model", "order", "seconds", "maxOutputTokens"}
+POLICIES = {"auditSha256": "audit.py", "policySha256": "observations.py"}
 INTRO = b"""Write a complete single-file Oil program including main. Use no imports or tools.
 Submit only your first, untested source bytes, without Markdown or explanation.
 
@@ -42,6 +43,9 @@ def valid_id(name):
 def validate_plan(plan):
     require(set(plan) == PLAN, "incomplete or unexpected plan fields")
     require(valid_id(plan["suiteId"]) and valid_id(plan["runId"]), "invalid suite or run ID")
+    require(valid_id(plan["observationRunId"]) and plan["observationRunId"] != plan["runId"],
+            "expected distinct collection and observation run IDs")
+    require(plan["runnerSha256"] != plan["scorerSha256"], "expected distinct runner artifacts")
     order = plan["order"]
     require(isinstance(order, list) and order and all(valid_id(t) for t in order)
             and len(order) == len(set(order)) and not set(order).intersection(FILES),
@@ -110,7 +114,8 @@ def pack(source, dest):
     prompts = {k: INTRO + guide + b"\n\n## Task\n\n" + text(v) for k, v in tasks.items()}
     cases = inputs(source / "cases", order, "json")
     salt = secrets.token_bytes(32)
-    trial = {**plan, **versions(), "suiteSha256": oracle(salt, cases),
+    policy = {k: digest(read(HERE / file)) for k, file in POLICIES.items()}
+    trial = {**plan, **versions(), **policy, "suiteSha256": oracle(salt, cases),
              "prompts": prompt_info(prompts), "guideSha256": digest(guide)}
     data = encode(trial)
     require(source.resolve() not in dest.resolve().parents, "keep the package outside its source")
@@ -134,10 +139,10 @@ def load_draft(folder, trial_hash):
     directory(folder, {"trial.json", "prompts"})
     trial = decode(checked(folder / "trial.json", trial_hash))
     version = versions()
-    require(set(trial) == PLAN | version.keys() | {"suiteSha256", "guideSha256", "prompts"}
+    require(set(trial) == PLAN | version.keys() | POLICIES.keys() | {"suiteSha256", "guideSha256", "prompts"}
             and all(trial[k] == v for k, v in version.items()), "private protocol or tool mismatch")
     order = validate_plan({k: trial[k] for k in PLAN})
-    for key in ("suiteSha256", "guideSha256"):
+    for key in ("suiteSha256", "guideSha256", *POLICIES):
         require(re.fullmatch("[0-9a-f]{64}", trial[key]), f"invalid {key}")
     prompts = inputs(folder / "prompts", order, "txt")
     require(prompt_info(prompts) == trial["prompts"], "changed prompts")
@@ -153,9 +158,12 @@ def verify(args):
     require(oracle(read(private / "salt"), cases) == trial["suiteSha256"], "private cases changed")
     checked(args.seed, trial["seedSha256"])
     checked(args.scorer, trial["scorerSha256"])
+    for key, filename in POLICIES.items():
+        checked(HERE / filename, trial[key])
     result = {"decision": "verified", "trialSha256": args.trial_sha256, "suiteId": trial["suiteId"],
+              "observationRunId": trial["observationRunId"], **{k: trial[k] for k in POLICIES},
               "runId": trial["runId"], "tasks": len(prompts), "scorerSha256": trial["scorerSha256"]}
-    if args.mode == "audit":
+    if args.mode in ("audit", "score"):
         from audit import check_collection, review_file
         review = review_file(args)
         for field in ("commitmentRecordedBeforeCollection", "casesWithheld"):
@@ -164,6 +172,11 @@ def verify(args):
             require(review[key] == trial[key], f"review mismatch for {key}")
         require(review["trialSha256"] == args.trial_sha256, "review mismatch for precollection pin")
         result.update(check_collection(args, trial, prompts, review))
+        if args.mode == "score" and result["decision"] == "reviewable":
+            from observations import score
+            observations = checked(args.observations, args.observations_sha256)
+            result.update(score(decode(observations), trial, cases, result))
+            result["observationsSha256"] = args.observations_sha256
     return result
 
 
@@ -173,22 +186,29 @@ def main():
     freeze = commands.add_parser("pack")
     freeze.add_argument("source", type=Path)
     freeze.add_argument("destination", type=Path)
-    for mode in ("verify", "audit"):
+    for mode in ("verify", "audit", "score"):
         command = commands.add_parser(mode)
         command.add_argument("package", type=Path)
         command.add_argument("--trial-sha256", required=True)
         command.add_argument("--seed", type=Path, required=True)
         command.add_argument("--scorer", type=Path, required=True)
-        if mode == "audit":
+        if mode in ("audit", "score"):
             command.add_argument("collection", type=Path)
             command.add_argument("review", type=Path)
             command.add_argument("--review-sha256", required=True)
+        if mode == "score":
+            command.add_argument("observations", type=Path)
+            command.add_argument("--observations-sha256", required=True)
     args = parser.parse_args()
     try:
         result = pack(args.source, args.destination) if args.mode == "pack" else verify(args)
     except (OSError, KeyError, ValueError, TypeError, AttributeError, RecursionError) as exc:
         result = {"decision": "rejected", "reason": str(exc)}
-    print(json.dumps({"schema": "oil.private.intake.v1", "scored": False, **result}, indent=2))
+    scored = result["decision"] == "scored"
+    schema = "oil.private.score.v1" if args.mode == "score" else "oil.private.intake.v1"
+    print(json.dumps({"schema": schema, "scored": scored, **result}, indent=2))
+    if scored:
+        return int(result["totals"]["firstBehavior"] != result["totals"]["attempts"])
     return {"rejected": 2, "quarantine": 1}.get(result["decision"], 0)
 
 

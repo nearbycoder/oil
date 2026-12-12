@@ -1,10 +1,10 @@
 # Prepare a prospective private evaluation
 
 Use [private.py](private.py) when an independent custodian has fresh,
-unpublished Oil tasks. This workflow prepares data, checks the commitment
-and audits first replies. It ships no private tasks, runs no submitted code
-and reports no model scores. The public five-task scorer cannot evaluate
-these packages.
+unpublished Oil tasks. This workflow prepares data, audits first replies
+and compares independently observed executions against committed cases.
+It ships no private tasks or external results and runs no submitted code.
+The public five-task scorer cannot evaluate these packages.
 
 ## Custodian inputs
 
@@ -27,14 +27,19 @@ adds a common instruction to return an untested, single-file program with
 
 The plan is a JSON object with exactly these keys.
 
-* `suiteId`, `runId` and `model` identify the study, repetition and model.
+* `suiteId`, `runId`, `observationRunId` and `model` identify the study,
+  collection, independent execution run and model. Preassign distinct
+  collection and observation IDs. Never reuse them across repetitions.
 * `order` lists each task ID exactly once in the planned collection order.
 * `seconds` and `maxOutputTokens` are positive integer limits per task.
 * `runnerSha256`, `modelSnapshotSha256`, `seedSha256` and `scorerSha256`
   are lowercase SHA-256 digests of the adapter, immutable model manifest
-  or weights, compiler and independent scoring program. Record all runtime
-  dependencies, sampling settings and the scoring policy separately.
-  Pin a self-contained scorer or a manifest covering its dependencies.
+  or weights, compiler and independent execution harness. The adapter
+  and execution harness must have different digests. The `--scorer` path
+  is the harness artifact or a manifest covering its dependencies.
+  Include check, build and execution commands, timeouts, output limits,
+  target and isolation policy in the pinned harness. Record sampling
+  settings and the model runtime in the pinned model manifest.
 
 Each case file is a JSON object with `task` equal to its ID and a nonempty
 `cases` array. Each case has exactly six fields. Give it a unique `id`
@@ -58,7 +63,9 @@ python3 -IB "$tool" verify "$package" --trial-sha256 "$pin" --seed "$seed" --sco
 Between commands, record the printed `trialSha256` as `pin` with an
 independent time-stamped custodian **before collection begins**. The
 digest covers the draft manifest including IDs, order, budgets, tool
-versions, exact prompt hashes and a commitment to all case files.
+versions, exact prompt hashes and a commitment to all case files. It
+also pins the audit logic and [comparison policy](observations.py).
+Keep this checkout for replay. Changes to those files invalidate the pin.
 The case commitment hashes a domain prefix, a random 32-byte salt and
 the canonical map of task IDs to exact case-file digests. Keep the salt
 in `oracle/` with the cases to prevent guessing low-entropy outputs.
@@ -93,12 +100,77 @@ python3 -IB "$tool" audit "$package" "$collection" "$review" \
 The audit compares the independently retained pin, review, package,
 collector logs and replies. It applies the same quarantine and rejection
 rules as the public audit. Keep every attempted ID in the denominator.
-Only a separate, isolated scoring environment should execute accepted
-submissions with the pinned scorer and private cases. A digest alone
-cannot establish the timestamp, originality, prior exposure, actual
-model identity or environment isolation.
+Only a separate, isolated environment should execute submissions with
+the pinned harness and private case inputs. A digest alone cannot establish
+the timestamp, originality, prior exposure, actual model identity or
+environment isolation.
+
+## Compare independent observations
+
+An independent operator supplies the execution harness, isolated machine,
+observation log and a separately retained SHA-256 of that log. The harness
+must use the original reply bytes and pinned compiler for one check and,
+on success, one build. For successful builds, launch a fresh process per
+case. Keep expected outputs, other submissions and secrets inaccessible
+to submitted code. Record failures without retries. The comparison command
+only reads files. It cannot verify that those executions happened, enforce
+the harness limits or authenticate the operator.
+
+The log is one UTF-8 JSON object. Include exactly `schema` set to
+`oil.private.observations.v1`, `tasks` as an array and these identity fields.
+
+| Source | Exact fields |
+| --- | --- |
+| Frozen manifest | `suiteId`, `runId`, `observationRunId`, `seedSha256`, `scorerSha256` |
+| Precollection receipt and audited archive | `trialSha256`, `reviewSha256`, `checksumsSha256` |
+
+Each observed task has exactly five fields.
+
+* `task` identifies the planned task and `replySha256` binds the complete
+  raw reply from `collection/replies/ID.raw`. Only nonempty answers can
+  have observations.
+* `check` and `build` each take `ok`, `error` or `timeout`. After a failed
+  check, `build` must instead be `skipped`.
+* `cases` is an array. Leave it empty unless the build passed. Each case
+  contains `id`, `args` and `stdinHex` copied exactly from the assigned
+  inputs, plus `outcome`, `status`, `stdoutHex` and `stderrHex`. For
+  `outcome` of `exit`, supply an integer exit status from 0 through 255.
+  Use `timeout` or `error` with null status for interrupted executions,
+  including signals. Preserve captured streams as lowercase hexadecimal.
+
+Use the trusted observation hash even if the supplied log is empty of
+task rows. Keep a missing file distinct from a log that records no runs.
+
+```sh
+python3 -IB "$tool" score "$package" "$collection" "$review" "$observations" \
+    --trial-sha256 "$pin" --review-sha256 "$review_hash" \
+    --observations-sha256 "$observations_hash" --seed "$seed" --scorer "$scorer"
+```
+
+The command repeats verification and audit before comparison. Duplicate or
+unknown IDs, altered inputs, mismatched identities or hashes, malformed
+fields and impossible stage sequences invalidate the log. The task order
+in the log does not affect scoring. Keep reports private.
+
+* `attempts` counts every planned task. `firstCheck` counts successful
+  checks. `firstBehavior` additionally requires a successful build and
+  exact exit status, stdout and stderr for every committed case. An
+  expected nonzero exit can pass. `falsePositives` counts checked answers
+  that fail this second criterion.
+* Missing replies, refusals, empty answers, collection failures and absent
+  task observations fail both criteria. `totalCases` includes every
+  committed case, even for tasks without builds. Missing cases fail.
+  `caseFailures` counts mismatched fields separately, so one case may
+  contribute more than one reason.
+* Exit 0 means all passed. Exit 1 with `scored: true` means a complete
+  report with failures. Exit 1 with `scored: false` means quarantine.
+  Exit 2 indicates rejected evidence. No totals are emitted for an
+  unscored batch.
 
 Run `python3 -IB bench/agent/external/test_private.py -v` to verify
 packaging, detached draft loading, tamper detection and audit with
 temporary placeholders. The tests replace process invocation with
 missing replies and never run a model, compiler, scorer or submission.
+Run `python3 -IB bench/agent/external/test_observations.py -v` to check
+deterministic comparison, disjoint run identities, full denominators,
+binary outputs and rejection of mutated evidence on synthetic data.

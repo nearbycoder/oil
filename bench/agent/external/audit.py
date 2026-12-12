@@ -134,6 +134,7 @@ def check_collection(args, trial, prompts, review):
             matches[task] = known[row["replySha256"]]
     return {"decision": "quarantine" if matches else "reviewable", "fixtureMatches": matches,
             "outcomes": outcomes, "attempts": len(outcomes), "runId": args.run_id,
+            "replyHashes": {k: row["replySha256"] for k, (row, _) in replies.items()},
             "collectorSha256": archive["collectorSha256"], "prepareSha256": trial["prepareSha256"],
             "reviewSha256": args.review_sha256, **{k: review[k] for k in PINS},
             **{k: trial[k] for k in ("model", "suiteSha256", "seedSha256", "guideSha256")}}

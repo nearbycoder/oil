@@ -8,7 +8,9 @@ commands. The tests use controlled inputs only.
 
 For new, unpublished tasks, use the [private packaging and validation
 workflow](private.md). It gives an independent custodian a precollection
-commitment and a separate draft directory. The commands below use the
+commitment and a separate draft directory. Its [data-only scoring
+command](private.md#compare-independent-observations) compares independently
+observed CLI runs with the committed cases. The commands below use the
 public suite unless stated otherwise.
 
 ## Freeze the run

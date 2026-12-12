@@ -39,7 +39,7 @@ def command(*args, status=0):
     return report
 
 
-class PrivatePackage(unittest.TestCase):
+class PackageFixture:
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
@@ -50,7 +50,7 @@ class PrivatePackage(unittest.TestCase):
         self.scorer = self.root / "scorer"
         for path in (self.seed, self.scorer):
             path.write_bytes(secrets.token_bytes(32))
-        self.plan = dict(suiteId="test", runId="test-run", model="fixture",
+        self.plan = dict(suiteId="test", runId="test-run", observationRunId="test-observations", model="fixture",
                          modelSnapshotSha256=sha(b"snapshot"), runnerSha256=sha(b"runner"),
                          seedSha256=sha(self.seed.read_bytes()), scorerSha256=sha(self.scorer.read_bytes()),
                          seconds=2, maxOutputTokens=10, order=["id-b", "id-a"])
@@ -69,6 +69,8 @@ class PrivatePackage(unittest.TestCase):
         self.pin = result["trialSha256"]
         self.flags = ["--trial-sha256", self.pin, "--seed", self.seed, "--scorer", self.scorer]
 
+
+class PrivatePackage(PackageFixture, unittest.TestCase):
     def test_draft_only_and_private_commitment(self):
         self.pack()
         self.assertEqual(command("verify", self.package, *self.flags)["tasks"], 2)
