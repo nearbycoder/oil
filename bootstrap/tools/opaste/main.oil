@@ -1,6 +1,10 @@
 // Slots 0..1 hold the end-of-options flag and input count.
-// Slots 2..5 hold the stdin cursor, end, EOF flag and stdout fill level.
+// Slots 2..6 hold the stdin cursor, end, EOF flag, stdout fill level and
+// current record completion flag. Slot 7 tracks named input bytes.
+// Starting at cell 64, each of 4096 operands has three slots for
+// argument index + 1 (0 for stdin), packed cursor and exclusive end.
 // Packed bytes [262144,327680) and [327680,393216) buffer stdin and stdout.
+// Cells [194304,4194304) hold regular files, packed in place after reads.
 fn op_set(slot: u64, value: u64) -> unit needs { native } {
     let ignored = put_cell(slot, value);
 }
@@ -10,22 +14,56 @@ fn op_stop(message: bytes) -> unit needs { native, stderr } {
     process_exit(1)
 }
 
+fn op_column(i: u64) -> u64 { wrap_add(64, wrap_mul(i, 3)) }
+
 fn op_options() -> unit needs { args, native, stderr, stdout } {
     for i in range(argc()) {
         let s = arg(i);
         if cell(0) == 0 && equal(s, "--") {
             op_set(0, 1)
         } else {
-            if cell(0) == 0 && equal(s, "--help") {
-                print("Usage: opaste [--] [- ...]");
-                print("Paste successive lines of stdin into tab-separated columns.");
-                process_exit(0)
+            if cell(0) == 0 && len(s) > 1 && byte_or(s, 0, 0) == 45 {
+                if equal(s, "--help") {
+                    print("Usage: opaste [--] [FILE ...]");
+                    print("Paste corresponding lines in columns. Use - for stdin.");
+                    process_exit(0)
+                };
+                op_stop("opaste: unknown option\n")
             };
-            if !equal(s, "-") { op_stop("opaste: expected - for stdin\n") };
+            if cell(1) == 4096 { op_stop("opaste: more than 4096 inputs\n") };
+            if !equal(s, "-") {
+                op_set(op_column(cell(1)), wrap_add(i, 1))
+            };
             op_set(1, wrap_add(cell(1), 1))
         }
     };
     if cell(1) == 0 { op_set(1, 1) }
+}
+
+// Each file_read uses one cell per byte. Forward packing only overwrites
+// cells already consumed, and lets every column use the packed scanner.
+fn op_load(slot: u64) -> unit needs { args, fs, native, stderr } {
+    if cell(slot) != 0 {
+        let name = arg(wrap_sub(cell(slot), 1));
+        let start = wrap_add(194304, cell(7));
+        match file_read(name, start, wrap_sub(4000000, cell(7))) {
+            ok(n) {
+                let base = wrap_mul(start, 8);
+                for i in range(n) {
+                    let saved = packed_set(wrap_add(base, i), cell(wrap_add(start, i)));
+                };
+                op_set(wrap_add(slot, 1), base);
+                op_set(wrap_add(slot, 2), wrap_add(base, n));
+                op_set(7, wrap_add(cell(7), n))
+            }
+            err(code) {
+                let prefix = write_error("opaste: ");
+                let path = write_error(name);
+                if code == 27 { op_stop(": named inputs exceed 4000000 bytes\n") };
+                op_stop(": cannot read file\n")
+            }
+        }
+    }
 }
 
 fn op_send(start: u64, size: u64) -> unit needs { native, stdout } {
@@ -91,14 +129,49 @@ fn op_stdin_record() -> unit needs { native, stdin, stdout } {
     }
 }
 
-fn main() -> unit needs { args, native, stdin, stderr, stdout } {
-    op_options();
-    while op_more_stdin() {
-        for column in range(cell(1)) {
-            if column != 0 { op_byte(9) };
-            op_stdin_record()
+fn op_ready(slot: u64) -> bool needs { native, stdin, stdout } {
+    if cell(slot) == 0 {
+        op_more_stdin()
+    } else {
+        cell(wrap_add(slot, 1)) < cell(wrap_add(slot, 2))
+    }
+}
+
+fn op_record(slot: u64) -> unit needs { native, stdin, stdout } {
+    if cell(slot) == 0 {
+        op_stdin_record()
+    } else {
+        let cursor = wrap_add(slot, 1);
+        let start = cell(cursor);
+        let limit = cell(wrap_add(slot, 2));
+        if start < limit {
+            let end = packed_find(start, wrap_sub(limit, start), 10);
+            op_span(start, wrap_sub(end, start));
+            op_set(cursor, if end == limit { end } else { wrap_add(end, 1) })
+        }
+    }
+}
+
+// Empty fields still need tabs, but don't start a row at collective EOF.
+fn op_more_rows() -> bool needs { native, stdin, stdout } {
+    fold i in range(cell(1)) with found = false {
+        found || op_ready(op_column(i))
+    }
+}
+
+fn op_parallel() -> unit needs { args, fs, native, stdin, stderr, stdout } {
+    for i in range(cell(1)) { op_load(op_column(i)) };
+    while op_more_rows() {
+        for i in range(cell(1)) {
+            if i != 0 { op_byte(9) };
+            op_record(op_column(i))
         };
         op_byte(10)
-    };
+    }
+}
+
+fn main() -> unit needs { args, fs, native, stdin, stderr, stdout } {
+    op_options();
+    op_parallel();
     op_flush()
 }
