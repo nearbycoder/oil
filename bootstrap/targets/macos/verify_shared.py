@@ -16,7 +16,7 @@ def branch(start, end, link=False):
 def route_io(image, end, mode):
     # Model Darwin read and write with their Linux counterparts. Preserve
     # the main function's link register by using branches, never BL.
-    stub = 256
+    stub = 448
     for site in range(1024, end, 4):
         if struct.unpack_from("<I", image, site)[0] != 0xD4001001:
             continue
@@ -52,8 +52,19 @@ def execute(tmp, runner, image, args=(), data=b"", mode="normal"):
     struct.pack_into("<IIQQQQQQ", test, 64, 1, 5, 0, base, base, len(test), len(test), 16384)
     workspace = base + (len(test) + 16383) // 16384 * 16384
     struct.pack_into("<IIQQQQQQ", test, 120, 1, 6, 0, workspace, workspace, 0, 0x2804000, 16384)
-    struct.pack_into("<6I", test, entry, 0xF94003E0, 0x910023E1, 0xD2800011,
-                     branch(entry + 12, function, True), 0xD2800BA8, 0xD4000001)
+    # Seed the Apple-reserved x18 and callee-saved x19..x28 with distinct
+    # markers and x29 with the entry sp. Fail with 254 on any corruption,
+    # including when process_exit unwinds a nested call.
+    words = [0xF94003E0, 0x910023E1, 0xD2800011, 0x910003FD]
+    for reg in range(18, 29):
+        words.append(0xD2800000 | (reg << 5) | reg)
+    words.append(branch(entry + 4 * len(words), function, True))
+    for reg in range(18, 29):
+        words += [0xF100001F | (reg << 10) | (reg << 5), 0x54000040, 0xD2801FC0]
+    words += [0xEB3D63FF, 0x54000040, 0xD2801FC0, 0xD2800BA8, 0xD4000001]
+    if entry + len(words) * 4 > 448:
+        raise ValueError("test entry space exhausted")
+    struct.pack_into(f"<{len(words)}I", test, entry, *words)
     route_io(test, end, mode)
     path = tmp / "arm-main"
     path.write_bytes(test)
@@ -133,6 +144,7 @@ def verify(tmp, arch, runner):
          b'print("ok");process_exit(7)}', 7, (), b"\0\xffok\n"),
         (b'fn main()->unit needs{stdout}{write("abcdefghijklmnopqrstuvwxyz")}',
          0, (), b"abcdefghijklmnopqrstuvwxyz"),
+        (Path("args.oil").read_bytes(), 3, ("hello world", "", "last"), b"hello world\n\nlast\n"),
         (Path("hello.oil").read_bytes(), 0, (), b"Oil on Apple silicon\nAnswer 42\n"),
         (b'fn main()->unit needs{stdout}{write(0);write(" ");print(18446744073709551615)}',
          0, (), b"0 18446744073709551615\n"),

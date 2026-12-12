@@ -1,12 +1,21 @@
 #!/bin/sh
-# Run on an Apple silicon Mac using a trusted build of hello.oil.
+# Only run examples you built yourself or otherwise trust.
 set -eu
 if [ "$(uname -sm)" != "Darwin arm64" ]; then
     echo 'Requires a native Apple silicon shell' >&2
     exit 2
 fi
+if [ "$#" = 2 ] && [ "$1" = --suite ]; then
+    dir=$(cd "$2" && pwd)
+    for program in hello args mirror stream packed-stream wc; do
+        codesign --verify --strict --verbose=2 "$dir/$program"
+    done
+    sh "$(dirname "$0")/verify-samples.sh" "$dir"
+    echo 'Verified six signatures and sample programs on macOS arm64'
+    exit 0
+fi
 if [ "$#" -ne 1 ]; then
-    echo 'Usage: verify-macos.sh path-to-hello' >&2
+    echo 'Usage: verify-macos.sh path-to-hello | --suite directory' >&2
     exit 2
 fi
 case "$1" in

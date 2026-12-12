@@ -20,6 +20,7 @@ seed=../../seeds/oil-linux-x64
 "$seed" build "$build/before.oil" literals.oil "$build/after.oil" \
   sha256.oil image.oil runtime.oil macho.oil -o "$build/oil-macos"
 "$build/oil-macos" hello.oil -o "$build/hello"
+"$build/oil-macos" args.oil -o "$build/args"
 "$build/oil-macos" mirror.oil -o "$build/mirror"
 "$build/oil-macos" stream.oil -o "$build/stream"
 "$build/oil-macos" packed-stream.oil -o "$build/packed-stream"
@@ -42,16 +43,17 @@ on failure. Success returns 0 and errors return 2.
 
 ## Source subset
 
-[Hello](hello.oil) writes text and unsigned integers. [Mirror](mirror.oil)
-copies up to 4,096 bytes from stdin, including NULs. [Stream](stream.oil) copies binary input until EOF in
-bounded pages. [Packed stream](packed-stream.oil) transfers binary data
-directly between the OS and a packed 64 KiB buffer. The two-file [word counter](wc.oil) uses [a separate
-module](counts.oil) to count lines, ASCII-delimited words and bytes
-across page boundaries. Supply source files in declaration order.
+[Hello](hello.oil) writes text and unsigned integers. [Args](args.oil)
+prints each argument on its own line, then returns the argument count.
+[Mirror](mirror.oil) copies up to 4,096 bytes from stdin, including NULs.
+[Stream](stream.oil) copies binary input until EOF in bounded pages.
+[Packed stream](packed-stream.oil) transfers binary data directly between
+the OS and a packed 64 KiB buffer. The [word counter](wc.oil) uses
+[a second source file](counts.oil) to count lines, ASCII-delimited words
+and bytes across page boundaries. Supply files in declaration order.
 
-User-defined functions,
-typed bindings, guarded division, result matching, loops, folds and
-conditionals share the bootstrap language rules.
+User-defined functions, typed bindings, guarded division, result matching,
+loops, folds and conditionals share the bootstrap language rules.
 
 | Builtins | Required effects |
 | --- | --- |
@@ -94,11 +96,11 @@ errors fail compilation before creating the destination.
 
 [The writer](image.oil) emits an ARM64 position-independent executable
 with a macOS 11 minimum version, 16 KiB text alignment, a guard region,
-read-execute text, zero-filled writable workspace and read-only link-edit data. The entry point uses
-Darwin's ARM64 read and write traps, handles short writes and retries
-interrupted calls. Other byte I/O failures return 2. The OS supplies standard process
-startup through dyld and libSystem. The image imports no functions.
-Darwin's raw syscall interface may change across releases.
+read-execute text, zero-filled writable workspace and read-only link-edit
+data. The entry point uses Darwin's ARM64 read and write traps, handles
+short writes and retries interrupted calls. Unrecoverable byte I/O
+failures return 2. The OS supplies standard process startup through dyld
+and libSystem. The image imports no functions. Darwin's raw syscall interface may change across releases.
 
 [The digest implementation](sha256.oil) signs every 4 KiB chunk preceding
 the signature, including the final short chunk of link-edit data. The
@@ -111,33 +113,38 @@ developer identity or notarization.
 
 ## Verification
 
-Run `./verify.sh` on Linux. Python 3 checks test vectors, load commands,
-permissions, symbol and export records, entry instructions, every page
+Run `./verify.sh` on Linux. Python 3 checks SHA-256 test vectors,
+load commands, permissions, symbol and export records, UUIDs, every page
 digest, corruptions, malformed inputs, boundaries and overwrite refusal.
-The test suite obtains expected stdout and status by compiling each
-sample with Oil's Linux backend and running the Linux result. It checks
-the generated ARM64 code against those values when ARM64 can run. If available, LLVM's
-`llvm-objdump` also decodes the ARM64 entry and exports. On Linux x64,
-set `QEMU_AARCH64` to an absolute emulator path to build and run the
-second generator and compare the resulting images byte for byte.
+If available, LLVM's `llvm-objdump` decodes the ARM64 entry and exports.
+On Linux x64, set `QEMU_AARCH64` to an absolute emulator path to run
+the second generator and compare its output byte for byte. On ARM64
+Linux, use `QEMU_X64` for the reverse comparison.
 
-The suite compiles the [packed workspace conformance program](../../tests/packed/bytes.oil)
-unchanged. The ARM64 test also copies the generated instructions and constants into a
-temporary Linux ARM64 executable. It replaces Darwin traps with branches to Linux
-test routines. This exercises the
-actual entry instructions for arguments, binary input, EOF, output, status,
-an interrupted write followed by short writes, a zero-byte write and
-an I/O error. It does not test the Darwin trap ABI.
+The tests obtain reference output and status from the Linux backend.
+They compile the [packed workspace conformance program](../../tests/packed/bytes.oil)
+unchanged. When ARM64 code can run, a test harness copies the generated
+instructions and constants into a temporary Linux ARM64 executable.
+It replaces Darwin traps with branches to Linux test routines. This
+checks arguments, the stack pointer, reserved and callee-saved integer
+registers, binary I/O, EOF, exit status, interrupted calls, short writes
+and I/O errors.
 
-**Platform validation remains open.** Linux checks do not execute the
-Mach-O or establish that Apple's loader and signing tools accept it.
-To test on an Apple silicon Mac, copy a trusted build of the sample and
-[the verification script](verify-macos.sh) there, then run the following
+**Platform validation remains open.** Linux cannot verify Apple's loader,
+the Darwin syscall ABI or acceptance of the embedded signature.
+For native testing, copy the six trusted example executables (with their
+execute bits) to an Apple silicon Mac along with
+[verify-macos.sh](verify-macos.sh) and [verify-samples.sh](verify-samples.sh). Keep the scripts together and run the following
 in a native ARM64 shell.
+
+```sh
+sh verify-macos.sh --suite ./samples
+```
+
+The script invokes Apple's `codesign --verify --strict` for each image,
+then checks exact output, binary input and exit status. A smaller smoke
+test needs only the hello executable and `verify-macos.sh`.
 
 ```sh
 sh verify-macos.sh ./hello
 ```
-
-The script invokes Apple's `codesign --verify --strict`, runs the sample
-and checks its exit status and exact stdout.

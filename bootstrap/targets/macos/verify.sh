@@ -23,6 +23,14 @@ build() {
     fi
 }
 
+# Exercise the sample assertions on the host before using them on Darwin.
+sh -n verify-macos.sh
+for example in hello args mirror stream packed-stream; do
+    "$host_seed" build "$example.oil" -o "$tmp/$example"
+done
+"$host_seed" build counts.oil wc.oil -o "$tmp/wc"
+sh verify-samples.sh "$tmp"
+
 build sha sha256.oil sha_test.oil
 build prepare prepare.oil
 "$tmp/prepare-$host" ../../oil.oil "$tmp/before.oil" "$tmp/after.oil"

@@ -1,0 +1,6 @@
+// Preserve empty and space-containing arguments. The status gives the
+// low byte of the argument count, excluding the executable name.
+fn main() -> unit needs { native, args, stdout } {
+    for i in range(argc()) { print(arg(i)) };
+    process_exit(argc())
+}
