@@ -1,4 +1,4 @@
-// oindex owns cells 0..39 and 790..796, source bytes at 8192, token
+// oindex owns cells 0..39 and 786..798, source bytes at 8192, token
 // records from cell 300000, declarations and links above cell 3000000.
 // Cap token records at cell 1610724 including EOF to leave space for
 // documents, the stream reader and JSON tokens. Addresses ending in _BYTE

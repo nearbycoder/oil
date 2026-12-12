@@ -12,7 +12,7 @@ fn reset_index() -> unit needs { native } {
         set(type_parameter_slot(decl(i)), 0)
     };
     for i in range(65536) { put(3400000, i, 0) };
-    for i in range(7) { put(790, i, 0) };
+    for i in range(13) { put(786, i, 0) };
     for i in range(30) { set(i, 0) };
     set(2, 1);
     set(3, 1);
@@ -121,14 +121,22 @@ fn symbol(t: u64, kind: u64, a: u64, b: u64) -> unit needs { native, stdout } {
     span(t, t)
 }
 
+// oindex tags for functions, models, records, enums and constants map
+// respectively to LSP Function, Module, Struct, Enum and Constant.
+fn symbol_kind(tag: u64) -> u64 {
+    if tag == 0 { 12 } else {
+        if tag == 1 { 2 } else {
+            if tag == 2 { 23 } else { if tag == 3 { 10 } else { 14 } }
+        }
+    }
+}
 fn symbols() -> unit needs { native, stdout } {
     out("[");
     for i in range(cell(8)) {
         let d = decl(i);
         let tag = get(d, 10);
-        let kind = if tag == 0 { 12 } else { if tag == 1 { 2 } else { if tag == 2 { 23 } else { 10 } } };
         if i != 0 { out(",") };
-        symbol(cell(d), kind, get(d, 1), get(d, 3));
+        symbol(cell(d), symbol_kind(tag), get(d, 1), get(d, 3));
         if tag == 2 || tag == 3 {
             out(",\"children\":[");
             for j in range(get(d, 4)) {

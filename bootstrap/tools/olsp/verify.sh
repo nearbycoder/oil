@@ -9,6 +9,8 @@ esac
 tmp=$(mktemp -d)
 trap 'rm -rf -- "$tmp"' EXIT
 for target in "$host" "$other"; do
+    "seeds/oil-$host" build tools/olsp/prepare.oil -o "$tmp/prepare-$target" --target "$target"
+    python3 -B tests/targets/check_elf.py "$target" "$tmp/prepare-$target"
     tools/olsp/build.sh "$tmp/$target" "$target"
     python3 -B tests/targets/check_elf.py "$target" "$tmp/$target"
     if [[ -n $emulator ]]; then
@@ -17,6 +19,7 @@ for target in "$host" "$other"; do
         cmp "$tmp/$target" "$tmp/cross-$target"
     fi
 done
+python3 -B tools/olsp/verify_prepare.py "$tmp/prepare-$host" "$emulator" "$tmp/prepare-$other"
 if [[ -z $emulator ]]; then
     echo "Skipped $other execution and second-seed comparison (no emulator configured)"
 fi

@@ -1,0 +1,182 @@
+// Build-time adapter for the trusted oindex sources. One input byte per
+// cell. Keep the generated file separate until its checks have passed.
+const INPUT: u64 = 1024;
+const CAPACITY: u64 = 1048576;
+const OUTPUT: u64 = INPUT + CAPACITY;
+const NEXT: u64 = 1;
+const STATE: u64 = 2; // Omit (0), copy (1), or guard a parser body (2).
+const BOUNDS: u64 = 3;
+const SCANS: u64 = 4;
+const PARSES: u64 = 5;
+const CURSORS: u64 = 6;
+const LOCATIONS: u64 = 7;
+const SENDS: u64 = 8;
+const FLUSHES: u64 = 9;
+
+fn set(i: u64, n: u64) -> unit needs { native } { let stored = put_cell(i, n); }
+fn inc(i: u64) -> unit needs { native } { set(i, wrap_add(cell(i), 1)) }
+fn require(cond: bool, message: bytes, at: u64) -> unit needs { native } {
+    if !cond { let failed = fault(message, at); }
+}
+fn starts(p: u64, end: u64, text: bytes) -> bool needs { native } {
+    wrap_add(p, len(text)) <= end && fold i in range(len(text)) with yes = true {
+        yes && cell(wrap_add(p, i)) == byte_or(text, i, 0)
+    }
+}
+fn find(p: u64, end: u64, text: bytes) -> u64 needs { native } {
+    let first = byte_or(text, 0, 0);
+    fold i in range(wrap_sub(end, p)) with found = end {
+        let b = wrap_add(p, i);
+        if found == end && cell(b) == first && starts(b, end, text) { b } else { found }
+    }
+}
+fn emit(c: u64) -> unit needs { native } {
+    require(cell(NEXT) < 4194304, "olsp generated source too large", cell(NEXT));
+    set(cell(NEXT), c);
+    inc(NEXT)
+}
+fn text(s: bytes) -> unit needs { native } {
+    for i in range(len(s)) { emit(byte_or(s, i, 0)) }
+}
+fn copy(begin: u64, end: u64) -> unit needs { native } {
+    for i in range(wrap_sub(end, begin)) { emit(cell(wrap_add(begin, i))) }
+}
+fn save(path: bytes) -> unit needs { native, fs } {
+    let size = wrap_sub(cell(NEXT), OUTPUT);
+    match file_write_new(path, OUTPUT, size) {
+        ok(n) { require(n == size, "olsp short write", n) }
+        err(code) { let failed = fault("cannot write olsp source", code); }
+    };
+    set(NEXT, OUTPUT);
+    set(STATE, 0)
+}
+
+// Omit file and diagnostic routines. navigation.oil supplies error and
+// syntax, which latch an error without terminating the editor session.
+fn omit(b: u64, end: u64) -> bool needs { native } {
+    starts(b, end, "fn json_emit(") || starts(b, end, "fn json_string(") ||
+    starts(b, end, "fn path(") || starts(b, end, "fn path_") ||
+    starts(b, end, "fn file(") || starts(b, end, "fn fail(") ||
+    starts(b, end, "fn error(") || starts(b, end, "fn input_error(") ||
+    starts(b, end, "fn read_input(") || starts(b, end, "fn inputs(") ||
+    starts(b, end, "fn syntax(")
+}
+fn parser_header(b: u64, end: u64) -> unit needs { native } {
+    require(cell(STATE) != 2, "unclosed oindex function", b);
+    if omit(b, end) {
+        set(STATE, 0)
+    } else {
+        set(STATE, 1);
+        let a = find(b, end, "native, stdout, args");
+        let p = if a == end { find(b, end, "native, args, stdout") } else { a };
+        if p == end {
+            require(find(b, end, "stdout") == end, "unrecognized oindex effects", b);
+            copy(b, end)
+        } else {
+            copy(b, p);
+            text("native");
+            copy(wrap_add(p, len("native, stdout, args")), end);
+            // ident and signature_type return a token. Their callers check
+            // the latch before using it. Unit functions can break directly.
+            if find(b, end, " -> unit needs ") != end {
+                require(cell(wrap_sub(end, 1)) == 123, "unexpected oindex header", b);
+                if starts(b, end, "fn scan(") { inc(SCANS) };
+                if starts(b, end, "fn parse(") { inc(PARSES) };
+                set(STATE, 2);
+                text("\n    for index_pass in range(1) {")
+            } else {
+                require(starts(b, end, "fn ident(") || starts(b, end, "fn signature_type("),
+                    "unexpected fallible oindex function", b)
+            }
+        };
+        emit(10)
+    }
+}
+
+// In these modules non-final statements end a line with ';'. Check the
+// latch there and at every while back edge. Preserve comment lines.
+fn guarded(b: u64, end: u64) -> unit needs { native } {
+    let first = fold i in range(wrap_sub(end, b)) with pos = b {
+        if pos < end && cell(pos) == 32 { wrap_add(pos, 1) } else { pos }
+    };
+    let comment = starts(first, end, "//");
+    if starts(first, end, "while ") {
+        let condition = wrap_add(first, len("while "));
+        let brace = find(condition, end, " {");
+        require(brace != end, "unexpected oindex loop", b);
+        copy(b, first);
+        text("while !index_failed() && (");
+        copy(condition, brace);
+        emit(41);
+        copy(brace, end)
+    } else {
+        let bound = if comment { end } else { find(first, end, "cell(1) == 524288") };
+        copy(b, bound);
+        if bound != end {
+            inc(BOUNDS);
+            text("cell(1) == TOKEN_LIMIT");
+            copy(wrap_add(bound, len("cell(1) == 524288")), end)
+        }
+    };
+    if b < end && !comment && cell(wrap_sub(end, 1)) == 59 { text(" if index_failed() { break };") };
+    emit(10)
+}
+
+// Input 0 and 1 form one parser stream, so an omitted function at the
+// end of scan.oil also omits comments before the next declaration.
+fn line(source: u64, b: u64, end: u64) -> unit needs { native } {
+    let header = starts(b, end, "fn ");
+    if source < 2 && header {
+        parser_header(b, end)
+    } else {
+        if source == 2 && header {
+            let cursor = starts(b, end, "fn under_cursor(");
+            let locate = starts(b, end, "fn locate(");
+            if cursor { inc(CURSORS) };
+            if locate { inc(LOCATIONS) };
+            set(STATE, if cursor || locate { 1 } else { 0 })
+        };
+        if source == 3 && header {
+            let send = starts(b, end, "fn send(");
+            if send { inc(SENDS) };
+            if starts(b, end, "fn flush(") { inc(FLUSHES) };
+            set(STATE, if send { 0 } else { 1 })
+        };
+        if cell(STATE) == 2 && starts(b, end, "}") {
+            text("    }\n");
+            set(STATE, 1)
+        };
+        if cell(STATE) == 2 { guarded(b, end) };
+        if cell(STATE) == 1 { copy(b, end); emit(10) }
+    }
+}
+fn load(source: u64) -> unit needs { native, fs, args } {
+    match file_read(arg(source), INPUT, CAPACITY) {
+        ok(n) {
+            let end = wrap_add(INPUT, n);
+            let last = fold i in range(n) with b = INPUT {
+                let p = wrap_add(INPUT, i);
+                if cell(p) == 10 { line(source, b, p); wrap_add(p, 1) } else { b }
+            };
+            if last < end { line(source, last, end) };
+            require(cell(STATE) != 2, "unclosed oindex function", source)
+        }
+        err(code) { let failed = fault("cannot read oindex source", code); }
+    }
+}
+fn main() -> unit needs { native, fs, args } {
+    require(argc() == 7, "expected scan declarations query buffer parser-out cursor-out buffer-out", argc());
+    set(NEXT, OUTPUT);
+    set(STATE, 1);
+    load(0);
+    load(1);
+    require(cell(BOUNDS) == 1, "unexpected oindex token guard count", cell(BOUNDS));
+    require(cell(SCANS) == 1 && cell(PARSES) == 1, "expected guarded scan and parse", 0);
+    save(arg(4));
+    load(2);
+    require(cell(CURSORS) == 1 && cell(LOCATIONS) == 1, "expected under_cursor and locate", 0);
+    save(arg(5));
+    load(3);
+    require(cell(SENDS) == 1 && cell(FLUSHES) == 1, "expected send and flush", 0);
+    save(arg(6))
+}

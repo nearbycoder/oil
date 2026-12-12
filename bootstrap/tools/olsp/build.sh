@@ -15,14 +15,15 @@ index="$dir/../oindex"
 tmp=$(mktemp -d)
 trap 'rm -rf -- "$tmp"' EXIT
 
-# The CLI terminates on invalid source. Adapt only temporary inputs, as in
-# ovis. The resolver and cursor query operate on successful parses only.
-awk -f "$dir/index.awk" "$index"/{scan,declarations}.oil > "$tmp/parser.oil"
-awk '/^fn / { use = $2 ~ /^(under_cursor|locate)\(/ } use' "$index/query.oil" > "$tmp/cursor.oil"
-awk '/^fn / { use = $2 !~ /^send\(/ } use' "$index/buffer.oil" > "$tmp/buffer.oil"
+# Build the adapter for the seed CPU, even when the server targets the
+# other CPU. Use the same emulator for the seed and its generated helper.
+runner=()
+if [[ -n ${OIL_EMULATOR:-} ]]; then runner=("$OIL_EMULATOR"); fi
+compiler=( "${runner[@]}" "${OIL_SEED:-$dir/../../seeds/oil-$host}" )
+"${compiler[@]}" build "$dir/prepare.oil" -o "$tmp/prepare"
+"${runner[@]}" "$tmp/prepare" "$index"/{scan,declarations,query,buffer}.oil \
+    "$tmp"/{parser,cursor,buffer}.oil
 
-compiler=( "${OIL_SEED:-$dir/../../seeds/oil-$host}" )
-if [[ -n ${OIL_EMULATOR:-} ]]; then compiler=( "$OIL_EMULATOR" "${compiler[@]}" ); fi
 "${compiler[@]}" build "$dir/layout.oil" "$lib/ascii.oil" "$lib"/streams/{page,input,records}.oil \
     "$lib"/json/{strings,parse,navigation,quote}.oil "$lib/utf8/codec.oil" \
     "$tmp/parser.oil" "$index/links.oil" "$tmp"/{cursor,buffer}.oil \

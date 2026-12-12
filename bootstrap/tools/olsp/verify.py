@@ -235,6 +235,34 @@ def navigation():
     assert half["result"] is None and whole["result"]["range"] == span(unusual, "f", 2)
 
 
+def declarations():
+    text = ("const BASE: u64 = 4;\n"
+            "const LIMIT: u64 = 2 * BASE;\n"
+            "record Box<T>(value:T);\n"
+            "fn identity(x:u64)->u64 { x }\n"
+            "fn apply(f:fn(u64)->u64,x:u64)->u64 { f(x) }\n"
+            "fn read(x:u64[0..=LIMIT])->option<u64> { some(apply(identity,x)) }\n"
+            "fn read_limit()->option<u64> { read(LIMIT) }")
+    sites = [("BASE;", "BASE"), ("LIMIT]", "LIMIT"), ("LIMIT)", "LIMIT"),
+             ("T);", "T"), ("identity,x", "identity"), ("f(x)", None)]
+    rows = session(opened(text) + query("symbols") +
+                   b"".join(query(i, "definition", point(text, text.index(at)))
+                            for i, (at, _) in enumerate(sites)) +
+                   b"".join(query(i, "hover", point(text, text.index(at)))
+                            for i, at in enumerate(["LIMIT]", "apply(identity", "read(LIMIT"])))
+    assert [(s["name"], s["kind"]) for s in rows[0]["result"]] == [
+        ("BASE", 14), ("LIMIT", 14), ("Box", 23), ("identity", 12),
+        ("apply", 12), ("read", 12), ("read_limit", 12)]
+    assert len(rows) == len(sites) + 4
+    for (site, target), reply in zip(sites, rows[1:-3]):
+        start = text.index("Box<") if target == "T" else 0
+        expected = {"uri": uri, "range": span(text, target, start)} if target else None
+        assert reply["result"] == expected, (site, reply)
+    assert [r["result"]["contents"]["value"] for r in rows[-3:]] == [
+        "const LIMIT: u64 = 2 * BASE;", "fn apply(f:fn(u64)->u64,x:u64)->u64",
+        "fn read(x:u64[0..=LIMIT])->option<u64>"]
+
+
 def edits():
     a = "fn original()->unit{}"
     b = "fn replacement()->unit{}"
@@ -259,6 +287,9 @@ def recovery():
         "fn", "fn foo(", "fn bad(a:u64, a:u64)->u64{}", "use bad", 'fn x()->unit{"',
         'fn x()->bytes{"bad\\q"}', 'fn x()->bytes{"bad\\', "//\0", "fn x()->u64{(}",
         "record Broken(", "record Bad(x:u64,x:u64);", "enum E{A(u64),A(u64)}",
+        "const BAD:u64 = (4 + );", "const LIMIT: u64 = 2 *", "record Box<T>(x:u64);",
+        "fn bad(x:option<>)->unit{}", "fn bad()->option<u64{none}",
+        "fn bad(f:fn(u64)->)->unit{}", "fn bad(f:fn(u64)->u64 needs{})->unit{}",
         "fn ok()->unit{}fn ok()->unit{}", "fn foo<T,U>(x:T)->T{x}", "model Incomplete {",
         "fn z()->unit needs{stdout,stdout}{}", "fn x()->unit{" + "(" * 8192,
         "fn z(" + ",".join(f"a{i}:u64" for i in range(17)) + ")->unit{}",
@@ -282,7 +313,9 @@ def recovery():
 
 
 def corpus():
-    for path in ["oil.oil", "tools/oindex/examples/signals.oil", "tests/portable/packet.oil"]:
+    for path in ["oil.oil", "tools/oindex/examples/signals.oil", "tests/portable/packet.oil",
+                 "tests/const/protocol/frame.oil", "tests/option/pass/find.oil",
+                 "tests/callbacks/apply.oil", "tools/olsp/prepare.oil"]:
         source = Path(path).read_bytes()
         starts = [0] + [m.end() for m in re.finditer(rb"\r\n|\r|\n", source)]
 
@@ -328,6 +361,6 @@ def limits():
     assert [r["result"] for r in result] == [None, []]
 
 
-for test in [protocol, navigation, edits, recovery, corpus, limits]:
+for test in [protocol, navigation, declarations, edits, recovery, corpus, limits]:
     test()
     print(f"olsp {test.__name__} passed on {len(commands)} target(s)", flush=True)

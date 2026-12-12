@@ -48,24 +48,34 @@ olsp_frame() {
   Reopening the URI starts a fresh snapshot.
 * `textDocument/documentSymbol` returns a `DocumentSymbol[]` in source
   order, with declaration ranges, name selections and children for record
-  fields and enum variants. Functions, models, records and enums use
-  symbol kinds 12, 2, 23 and 10 respectively.
+  fields and enum variants. Functions, models, records, enums and constants
+  use symbol kinds 12, 2, 23, 10 and 14 respectively.
 * `textDocument/definition` returns a single `Location` on the defining
   name. `textDocument/hover` returns the owning declaration's signature
   as plaintext and highlights the name at the cursor. Both use exact
-  [oindex](../oindex/) sites such as calls, callbacks, resolved types,
-  generic function type parameters, fields and variants. Positions are
+  [oindex](../oindex/) sites such as calls, callback arguments, constant
+  reads, resolved types, generic function and record type parameters,
+  fields and variants. Positions are
   zero-based, count UTF-16 units and treat CRLF, CR and LF as line breaks.
   Ends are exclusive. Unresolved names, ordinary local variables, comments,
   spaces, split surrogate pairs and positions past the line return `null`.
 * `shutdown` responds with `null`. The `exit` notification exits 0 after
   shutdown or 1 otherwise. EOF between frames exits 0.
 
+For example, in the following document, requesting a definition at either
+use of `LIMIT` jumps to its name on line 0. Hovering over `read` in the
+last line shows the signature including its `option<u64>` return type.
+
+```oil
+const LIMIT: u64 = 8;
+fn read(x: u64[0..=LIMIT]) -> option<u64> { some(x) }
+fn read_limit() -> option<u64> { read(LIMIT) }
+```
+
 Queries return `null` for a missing document or a structural parse failure.
 The next full edit can restore navigation. A valid empty file has an empty
 symbol list. The server uses the [indexer's grammar](../oindex/#scope-and-verification)
-and performs no type checking. In particular this indexer does not parse
-module constants or generic record declarations. Imports are skipped.
+and performs no type checking. Imports are skipped.
 There is no cross-document resolution, project loading, diagnostics,
 completion, rename, incremental synchronization or cancellation.
 
@@ -102,20 +112,30 @@ server with status 2. It never tries to find a new header inside a body.
 
 ## Implementation and verification
 
-[build.sh](build.sh) uses Bash, awk and the host Oil seed. It selects
-the oindex cursor functions and redirects the indexer's output buffer to
-a bounded response before emitting its byte length. [index.awk](index.awk)
-adapts temporary copies of the CLI scanner and declaration parser to stop
-on a latched error instead of exiting the server. It relies on their
-statement layout. The resolver is linked directly. [layout.oil](layout.oil)
-documents the shared workspace. The last requested index is cached until
-an edit or a document switch.
+[build.sh](build.sh) uses Bash and the host Oil seed. It compiles
+[prepare.oil](prepare.oil) for the seed CPU, runs it on the trusted oindex
+sources, then compiles the server for the requested target. Only the helper
+needs filesystem access. It writes temporary copies with the cursor
+functions, the output buffer and a recoverable scanner and parser. The
+resolver is linked directly. The server collects a bounded response before
+emitting its byte length.
+
+The adapter relies on the indexer's statement layout. In fallible unit
+functions it checks the error flag after each line ending in a semicolon
+and before each `while` iteration. A failed parse returns control to the
+server. The build fails on a missing or repeated token limit guard, an
+unclosed guarded function or missing cursor and buffer entry points.
+[layout.oil](layout.oil) documents the shared workspace. The last requested
+index is cached until an edit or a document switch.
 
 Run `bootstrap/tools/olsp/verify.sh` from the repository root. Verification
 uses Python 3 as a black-box client. It builds and checks both ELF targets
 and runs the host executable. Set `QEMU_AARCH64` on x64 or `QEMU_X86_64`
 on ARM64 to a local emulator path to run both, compare reply bytes and
-compare both seeds' builds of each executable. Tests cover interactive
-and pipelined traffic, malformed messages, lifecycle errors, edit recovery,
-Unicode positions, limits and agreement with the oindex CLI on the
-compiler source and example programs.
+compare both seeds' builds of the server. Tests check the exact generated
+source for a small fixture, reject incompatible adapter inputs and exercise
+interactive and pipelined traffic, malformed messages, lifecycle errors,
+edit recovery, Unicode positions and limits. Symbol ranges are compared
+with the oindex CLI on the compiler and example programs, including
+[constants](../../tests/const/), [options](../../tests/option/) and
+[callbacks](../../tests/callbacks/).
