@@ -102,7 +102,9 @@ errors. Uncaught errors go to stderr. `halt_error` exits with the supplied
 status and prints a raw string or compact JSON.
 
 Collection filters include `map`, `select`, `group_by`, `sort_by`, `INDEX`,
-`JOIN`, `walk` and `combinations`. For iteration, use `range` with an optional
+`JOIN`, `walk`, `pick` and `combinations`. Stream operators include `first`,
+`last`, `nth`, `skip`, `limit`, `isempty`, `IN` and `add`. Use nonnegative
+integer counts with `skip` and `limit`. For iteration, use `range` with an optional
 step, `while`, `until`, `recurse`, `reduce` or `foreach`. Updates include
 `|=`, `setpath`, `delpaths` and `with_entries`. See [the builtin tests](tests/builtins.py)
 for scalar operations, conversions, UTC dates and output formats. The
@@ -112,8 +114,9 @@ substitutions with arbitrary replacement filters.
 The evaluator uses bounded stacks for syntax and execution. General filters
 materialize intermediate results in the arena. A raw path can process an
 unbounded stream of small objects. Explicit `inputs`, including the summary
-example, and slurped input must fit in the arena. A filter may use at most
-1,024 evaluation frames.
+example, and slurped input must fit in the arena. Even `first(generator)`
+and `limit(1; generator)` collect the generator's results before selecting
+output. A filter may use at most 1,024 evaluation frames.
 
 ## Streams and modules
 

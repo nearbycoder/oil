@@ -53,7 +53,7 @@ fn x_third(p: u64) -> u64 needs { native } { j_get(p, 3) }
 fn x_keyword(name: u64) -> u64 needs { native } {
     j_set(12200, 65);
     if j_is(name, "input_filename") || j_is(name, "input_line_number") { j_set(12214, 1) };
-    if j_is(name, "path") || j_is(name, "paths") || j_is(name, "del") { j_set(12224, 1) };
+    if j_is(name, "path") || j_is(name, "paths") || j_is(name, "del") || j_is(name, "pick") { j_set(12224, 1) };
     if j_is(name, "label") { j_set(12200, 324) };
     if j_is(name, "break") { j_set(12200, 325) };
     if j_is(name, "if") { j_set(12200, 300) };
@@ -270,9 +270,11 @@ fn x_registered(name: u64, key: u64) -> bool needs { native } {
         let regex = j_is(name, "test") || j_is(name, "match") || j_is(name, "scan")
             || j_is(name, "splits") || j_is(name, "capture");
         let either = regex || j_is(name, "recurse") || j_is(name, "all") || j_is(name, "any")
-            || j_is(name, "INDEX") || j_is(name, "range");
+            || j_is(name, "INDEX") || j_is(name, "range") || j_is(name, "IN") || j_is(name, "nth");
         if key == 2 {
             one || either || j_is(name, "map") || j_is(name, "map_values") || j_is(name, "select")
+                || j_is(name, "first") || j_is(name, "last") || j_is(name, "isempty")
+                || j_is(name, "add") || j_is(name, "pick") || j_is(name, "format")
                 || j_is(name, "getpath") || j_is(name, "flatten") || j_is(name, "halt_error")
                 || j_is(name, "error") || j_is(name, "path") || j_is(name, "paths")
                 || j_is(name, "group_by") || j_is(name, "sort_by") || j_is(name, "unique_by")
@@ -283,7 +285,7 @@ fn x_registered(name: u64, key: u64) -> bool needs { native } {
             let sub = j_is(name, "sub") || j_is(name, "gsub");
             (key == 3 && (either || sub || j_is(name, "atan2") || j_is(name, "pow")
                 || j_is(name, "while") || j_is(name, "until")
-                || j_is(name, "setpath") || j_is(name, "limit") || j_is(name, "split")))
+                || j_is(name, "skip") || j_is(name, "setpath") || j_is(name, "limit") || j_is(name, "split")))
                 || (key == 4 && (sub || j_is(name, "range")))
                 || (key <= 5 && j_is(name, "JOIN"))
         }
@@ -1243,6 +1245,9 @@ fn x_basic(f: u64, name: u64, input: u64, a: u64, b: u64) -> unit needs { native
         if j_is(name, "input_line_number") { j_set(12217, if cell(12212) == 0 { j_int(0) } else { cell(12212) }) };
         if j_is(name, "halt") { j_flush(); process_exit(0) }
     };
+    if j_is(name, "format") && cell(a) == 4 && j_format_exists(x_arg(a)) {
+        j_set(12217, j_format(x_arg(a), input))
+    };
     if j_is(name, "trimstr") && cell(input) == 4 && cell(a) == 4 {
         let left = jb_affix(input, a, false, true);
         j_set(12217, jb_affix(left, a, true, true))
@@ -1470,17 +1475,8 @@ fn x_call(f: u64, code: u64, input: u64, state: u64) -> unit needs { native, std
                         if j_is(name, "getpath") && first != 0 {
                             x_emit(f, x_getpath(input, first))
                         } else {
-                            if j_is(name, "limit") && b != 0 && j_whole(first) {
-                                let stream = cell(12208);
-                                let limit = j_integer(first);
-                                let unused = fold i in range(x_third(stream)) with at = x_arg(stream) {
-                                    if i < limit { x_emit(f, x_arg(at)) };
-                                    cell(at)
-                                };
-                            } else {
-                                if (a == 0 || first != 0) && (b == 0 || second != 0) {
-                                    x_basic(f, name, input, first, second)
-                                }
+                            if (a == 0 || first != 0) && (b == 0 || second != 0) {
+                                x_basic(f, name, input, first, second)
                             }
                         }
                     }
@@ -2331,6 +2327,95 @@ fn x_walk(f: u64, code: u64, input: u64, state: u64) -> unit needs { native } {
     }
 }
 
+// A selected entry retains its location and input metadata through the
+// next pipeline stage. The empty stream is distinct from a null value.
+fn x_forward(f: u64, at: u64) -> unit needs { native } {
+    if at != 0 {
+        j_set(12211, x_right(at));
+        j_set(12212, x_third(at));
+        j_set(12225, j_get(at, 4));
+        x_emit(f, x_arg(at))
+    }
+}
+
+fn x_window(f: u64, name: u64, count: u64, stream: u64) -> unit needs { native } {
+    if !j_whole(count) || x_negative(j_integer(count)) {
+        x_error("expected a nonnegative integer")
+    } else {
+        let n = j_integer(count);
+        let take = j_is(name, "limit");
+        let skip = j_is(name, "skip");
+        let unused = fold i in range(x_third(stream)) with at = x_arg(stream) {
+            if (take && i < n) || (skip && i >= n) || (!take && !skip && i == n) {
+                x_forward(f, at)
+            };
+            cell(at)
+        };
+    }
+}
+
+fn x_intersects(f: u64, left: u64, right: u64) -> bool needs { native } {
+    j_put(f, 7, x_arg(left));
+    j_put(f, 9, 0);
+    while j_get(f, 7) != 0 && j_get(f, 9) == 0 {
+        let value = x_arg(j_get(f, 7));
+        j_put(f, 8, x_arg(right));
+        while j_get(f, 8) != 0 && j_get(f, 9) == 0 {
+            if j_cmp(value, x_arg(j_get(f, 8))) == 1 { j_put(f, 9, 1) };
+            j_put(f, 8, cell(j_get(f, 8)))
+        };
+        j_put(f, 7, cell(j_get(f, 7)))
+    };
+    j_get(f, 9) != 0
+}
+
+fn x_stream_call(f: u64, code: u64, input: u64, state: u64) -> unit needs { native } {
+    let name = x_arg(code);
+    let stream = cell(12208);
+    if state == 0 {
+        if j_is(name, "pick") { j_set(12225, 0) };
+        x_eval(f, x_right(code), input, 1)
+    } else {
+        if state == 1 && x_third(code) != 0 {
+            j_put(f, 6, stream);
+            x_eval(f, x_third(code), input, 2)
+        } else {
+            if j_is(name, "IN") {
+                let left = if state == 1 { x_single(input) } else { j_get(f, 6) };
+                x_emit(f, x_bool(x_intersects(f, left, stream)))
+            } else {
+                if state == 2 {
+                    let counts = j_get(f, 6);
+                    let tail = fold i in range(x_third(counts)) with at = x_arg(counts) {
+                        x_window(f, name, x_arg(at), stream);
+                        cell(at)
+                    };
+                } else {
+                    if j_is(name, "first") { x_forward(f, x_arg(stream)) };
+                    if j_is(name, "last") { x_forward(f, x_right(stream)) };
+                    if j_is(name, "isempty") { x_emit(f, x_bool(x_arg(stream) == 0)) };
+                    if j_is(name, "add") { x_emit(f, x_add(stream)) };
+                    if j_is(name, "nth") {
+                        let tail = fold i in range(x_third(stream)) with at = x_arg(stream) {
+                            x_emit(f, x_at(input, x_arg(at)));
+                            cell(at)
+                        };
+                    };
+                    if j_is(name, "pick") {
+                        j_put(f, 7, x_arg(stream));
+                        let out = fold i in range(x_third(stream)) with value = 24 {
+                            let at = j_get(f, 7);
+                            j_put(f, 7, cell(at));
+                            x_setpath(value, x_keys(j_get(at, 4)), x_arg(at))
+                        };
+                        x_emit(f, out)
+                    }
+                }
+            }
+        }
+    }
+}
+
 fn x_dispatch(f: u64, code: u64, input: u64, state: u64) -> unit needs { native, stdin, stdout, stderr, fs, args } {
     let name = x_arg(code);
     let closure = if x_third(f) == 0 { 0 } else { x_local(x_third(f), name, x_signature(code)) };
@@ -2341,6 +2426,11 @@ fn x_dispatch(f: u64, code: u64, input: u64, state: u64) -> unit needs { native,
         if j_is(name, "path") || j_is(name, "paths") { j_set(12236, 1) };
         if j_is(name, "recurse") || j_is(name, "while") || j_is(name, "until") { j_set(12236, 2) };
         if j_is(name, "range") { j_set(12236, 12) };
+        if x_right(code) != 0 && (j_is(name, "nth") || j_is(name, "skip") || j_is(name, "limit")
+                || j_is(name, "first") || j_is(name, "last") || j_is(name, "IN")
+                || j_is(name, "isempty") || j_is(name, "add") || j_is(name, "pick")) {
+            j_set(12236, 13)
+        };
         if j_is(name, "setpath") || j_is(name, "delpaths") { j_set(12236, 3) };
         if j_is(name, "combinations") { j_set(12236, 4) };
         if j_is(name, "test") || j_is(name, "match") || j_is(name, "capture")
@@ -2359,6 +2449,7 @@ fn x_dispatch(f: u64, code: u64, input: u64, state: u64) -> unit needs { native,
         if kind == 1 { x_paths(f, code, input, state) };
         if kind == 2 { x_loop(f, code, input, state) };
         if kind == 12 { x_ranges(f, code, input, state) };
+        if kind == 13 { x_stream_call(f, code, input, state) };
         if kind == 3 { x_path_call(f, code, input, state) };
         if kind == 4 {
             if state == 0 && x_right(code) != 0 {

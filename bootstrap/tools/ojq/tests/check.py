@@ -376,6 +376,18 @@ def test_expressions():
         'try range("bad") catch false',
     ):
         compare(b"0 1 4 5", "-c", query)
+    for query in (
+        "[first(.[]), last(.[]), first(empty), last(empty)]",
+        "[nth(0), nth(-1), nth(10), nth((1,3); .[]), nth(3; empty)]",
+        "[skip(1; .[]), limit(2; .[])]", "[skip((1,2); .[]), limit((1,2); .[])]",
+        "[isempty(empty), isempty(.[]), isempty(null)]",
+        "[IN(.[]; 1,4), IN(empty; 3), IN(.[]; empty)]", "map(IN(1,2))",
+        "[add(.[]), add(empty), add(.[],1)]", "pick(.[1], .[3])",
+        "try nth(-1; .[]) catch false", "try limit(-1; .[]) catch false",
+        "try skip(-1; .[]) catch false", 'map(format("json"))',
+    ):
+        compare(b"[2,3,4] [] [1] [2,3,4,5,6]", "-c", query)
+    compare(b'{"a":{"x":1,"y":2},"b":3}', "-c", "pick(.a.y, .b, .c)")
     compare(b"0", "-c", "until(. == 5000; .+1)")
     compare(b"0", "-c", "[while(.<5000; .+1)] | length")
     compare(b'["ababHelloabab","ab","a","aba"]', "-c", 'map(trimstr("ab"))')
