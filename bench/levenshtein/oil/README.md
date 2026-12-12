@@ -24,7 +24,9 @@ read -ra words < "$corpus/input.txt"
 
 The legacy invocation prints `times: 7656` and `min_distance: 7` on separate
 lines for the pinned input. It evaluates both directions independently for
-every pair of different indices, including duplicate words. With a file, the
+every pair of different indices, including duplicate words. The process
+time includes a linear copy of each argument into the workspace using
+`bytes_to_cells` from the seed at `0423b76` or later. With a file, the
 program reads the words first, times computing and storing every `i < j`
 distance using `monotonic_ns()`, then sums the completed list and prints
 `<sum> <elapsed_ns>`. These measurements answer different questions. Keep

@@ -123,6 +123,8 @@ def verify(corpus):
     words = [b"a", b"b", b"short", b"a", b"012345678", b"987654321", b"x" * 1011]
     values = [distance(a, b) for i, a in enumerate(words) for b in words[i + 1:]]
     ordered(words, min(values))
+    ordered([b"x" * 65535, b"x" * 32], 65503)
+    run(b"x" * 65536, b"x", invalid=True)
     compare_pairs(words, words, ordered_pairs=True)
     with tempfile.TemporaryDirectory() as tmp:
         path = Path(tmp) / "words"

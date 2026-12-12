@@ -29,13 +29,18 @@ fn read_words(size: u64) -> u64 needs { native } {
 
 fn read_args(count: u64) -> u64 needs { args, native } {
     fold index in range(count) with start = 4096 {
-        let word = arg(index);
-        let size = len(word);
-        if size > wrap_sub(1052672, start) { let ignored = fault("argument storage exceeded at index", index); };
-        descriptor(index, start, size);
-        for j in range(size) {
-            let saved = put_cell(wrap_add(start, j), byte_or(word, j, 0));
+        let remaining = wrap_sub(1052672, start);
+        let capacity = if remaining < 65535 { remaining } else { 65535 };
+        let size = match bytes_to_cells(arg(index), start, capacity) {
+            ok(n) { n }
+            err(code) {
+                if code != 27 { fault("argument copy errno", code) } else {
+                    if remaining < 65535 { fault("argument storage exceeded at index", index) }
+                    else { fault("word too long at index", index) }
+                }
+            }
         };
+        descriptor(index, start, size);
         wrap_add(start, size)
     }
 }
