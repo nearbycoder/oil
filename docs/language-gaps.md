@@ -1,6 +1,6 @@
 # What Oil needs for general-purpose development
 
-See the [agent review](agent-review.md) for measured source costs and failure cases.
+See the [0.2 development ledger](oil-0.2.md) for current acceptance tests and the [agent review](agent-review.md) for measured source costs and failure cases.
 
 The most useful next milestone is to let a developer write a small multi-file
 application with typed state, handle every error by name, and build it from

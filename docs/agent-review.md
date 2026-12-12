@@ -12,6 +12,9 @@ and the [saved agent tasks and probes](../bench/agent/). Findings describe
 specific tested paths. The [language matrix](language-gaps.md) tracks
 broader language and platform support.
 
+Follow the [0.2 development ledger](oil-0.2.md) for newer compiler, repair,
+performance and integration evidence.
+
 ## Available since the review
 
 The findings below describe the original experiments. The
