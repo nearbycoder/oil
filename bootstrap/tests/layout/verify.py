@@ -31,6 +31,17 @@ class LayoutTests(unittest.TestCase):
         linux = tables["linux"]
         self.assertEqual(linux["ELF"].end, linux["range signatures"].start)
         self.assertEqual(linux["module delimiters"].end, linux["ELF"].start)
+        for target in ("linux", "macos-arm64", "macos-x64"):
+            areas = tables[target]
+            for name, first, end in [
+                ("template decoder", 1930000, 2000000),
+                ("strict template decoder", 1930000, 1942000),
+                ("argument origins", 1942000, 1950192),
+                ("loan pairs", 1950800, 1999952),
+                ("callback receiver initials", 1950256, 1950512),
+            ]:
+                area = areas[name]
+                self.assertEqual((area.start, area.end), (first * CELL, end * CELL), (target, name))
         self.assertEqual(linux["source and overflow probe"].end, 4_204_305)
         self.assertEqual(tables["macos-arm64"]["signed image"].end, (200000 + 1048576 + 8464) * CELL)
         self.assertEqual(tables["macos-x64"]["signed image"].end, (200000 + 2097152 + 16656) * CELL)
@@ -61,6 +72,13 @@ class LayoutTests(unittest.TestCase):
             self.assertEqual(linux["callback bits"].start, linux["callback masks"].end)
             for file in [root / "oil.oil", root / "tools/ocheck/checker.oil"]:
                 shutil.copyfile(ROOT / file.relative_to(root), file)
+            # The loan table may touch either edge of its available gap.
+            file = root / "oil.oil"
+            original = file.read_text()
+            for start in ("1950192", "1950848"):
+                file.write_text(original.replace("1950800", start))
+                check(root)
+            file.write_text(original)
 
             def mutate(path, before, after, error):
                 with self.subTest(path=path, before=before, after=after[:70]):
@@ -79,10 +97,26 @@ class LayoutTests(unittest.TestCase):
             mutate(oil, "set(124, 0)", "set(128, 0)", "packed text")
             mutate(oil, "set(124, 0)", "set(4194304, 0)", "outside workspace")
             mutate(oil, "let limit = 4194304;", "let limit = 4200000;", "model driver.*overlaps")
-            mutate(oil, "bytes_to_cells(s, 1930000, 70000)", "bytes_to_cells(s, 1930000, 70001)",
-                   "overlaps template decoder")
+            mutate(oil, "else { 70000 })", "else { 70001 })", "overlaps template decoder")
+            mutate(oil, "{ 12000 } else", "{ 12001 } else", "argument origins.*overlaps strict template")
+            mutate(oil, "1718784) != 0 { 12000", "1718784) == 0 { 12000", "code: expected")
+            mutate(oil, "1942000", "1941999", "argument origins.*overlaps strict template")
+            mutate(oil, "1950800", "1950191", "loan pairs.*overlaps argument origins")
+            mutate(oil, "1950800", "1950849", "loan pairs.*outside scratch")
+            mutate(oil, "if n >= 16 ||", "if n > 16 ||", "argument: expected")
+            mutate(oil, "put(argument_origins(), n,", "put(argument_origins(), add(n, 1),", "argument: expected")
+            mutate(oil, "sub(d, fnbase(0)) / 7, 3", "sub(d, fnbase(0)) / 7, 4", "loan_pairs: expected")
+            mutate(oil, "sub(i / 4, 1)", "sub(i / 4, 0)", "pair_row: expected")
+            mutate(oil, "range(3) { put(pairs,", "range(4) { put(pairs,", "finish_body: expected")
+            mutate(oil, "set(1718788, d)", "set(1718789, d)", "finish_body: expected")
+            mutate(oil, "cell(96) == 0 && (f(9)", "cell(96) == 1 && (f(9)", "finish_body: expected")
+            mutate(oil, "put(arm_path(), 512,", "put(arm_path(), 513,", "argument: expected")
             mutate(oil, "depth < 70000", "depth < 70001", "module delimiters.*outside scratch")
             mutate(oil, "1951000", "1950255", "callback masks.*overlaps pending name")
+            mutate(oil, "1950256", "1950255", "callback receiver initials.*overlaps pending name")
+            mutate(oil, "1951000", "1950511", "callback masks.*overlaps callback receiver initials")
+            mutate(oil, "wrap_add(1950256,", "wrap_add(1950257,", "possible_receiver: expected")
+            mutate(oil, "put(1950256, i, 0)", "put(1950257, i, 0)", "index_callbacks: expected")
             mutate(oil, "1990000", "1999488", "callback delimiter stack.*outside scratch")
             mutate(oil, "1994000", "1993512", "callback accumulator stack.*overlaps callback index")
             mutate(oil, "getn(1719680, slot)", "getn(1719681, slot)", "read_outcome")
@@ -99,6 +133,7 @@ class LayoutTests(unittest.TestCase):
                    "copy_module_arg")
             mutate(oil, "4210000", "4204304", "model driver.*overlaps")
             mutate(oil, 'code("31c0")', 'code("' + "aa" * 35001 + '")', "largest hex template")
+            mutate(oil, 'code("31c0")', 'code("' + "aa" * 6001 + '")', "exceeds strict decoder")
             mutate(oil, "fn add(", "//" + "x" * 1048576 + "\nfn add(", "compiler source too large")
             stream = "tools/ocheck/checker.oil"
             reuse = "tools/ocheck/reuse.oil"
@@ -136,6 +171,8 @@ class LayoutTests(unittest.TestCase):
             mutate(arrays, "= 4130732;", "= 4130731;", "FirstBox.*overlaps")
             mutate(arrays, "= 512;", "= 256;", "shape or edit bit width")
             mac = "targets/macos/"
+            mutate(mac + "runtime.oil", 'code("2f0080d2570000b4")', 'code("' + "aa" * 6001 + '")',
+                   "template exceeds decoder capacity")
             mutate(mac + "literals.oil", "cell(51) < 15000", "cell(51) < 15001", "literal offsets.*overlaps")
             mutate(mac + "maps.oil", "1750000", "1750001", "first map backup.*overlaps packed Mach-O")
             mutate(mac + "maps.oil", "2150000", "2180000", "second map backup.*overlaps literal pool")
@@ -177,6 +214,13 @@ class EmitterTests(unittest.TestCase):
                 area = tables["linux"]["runtime before imports"]
                 self.assertTrue(0 < prefix <= area.end - area.start, (arch, prefix, area))
                 print(f"linux-{arch} prefix {prefix} bytes, {count} builtin names in {names} bytes")
+            for mode, count in [("ordinary", c.capacity), ("strict", c.strict_capacity)]:
+                fit = run(d / "linux", mode, "a" * count)
+                self.assertEqual(list(map(int, fit.stdout.split())), [8 + count // 2, 42])
+                fail = run(d / "linux", mode, "a" * (count + 1), status=2)
+                self.assertIn(b"instruction template too large", fail.stderr)
+                self.assertEqual(fail.stdout, b"")
+                print(f"Verified {mode} decoder fit and rejection above {count} cells")
 
             mac = Path("targets/macos")
             run(stage, "build", mac / "prepare.oil", "-o", d / "mac-prepare")

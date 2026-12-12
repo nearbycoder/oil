@@ -30,10 +30,17 @@ also checks the combined size of code and constants at relocation.
   source allocation includes the extra byte read to detect overflow.
   Statement map rows occupy the remaining token slots after EOF.
 - Loading imports, ordering functions and emitting templates share 70,000
-  cells. During ordering, chain bits, pending initials, callback masks,
-  callback bits and the 513-cell delimiter stack coexist. Each must fit
-  inside that same scratch area. The Linux image holds temporary import
-  tokens after the runtime prefix and is reused for map output after writing.
+  cells. During ordering, chain bits, pending and callback receiver initials,
+  callback masks, callback bits and five 513-cell stacks coexist. The Linux
+  image holds temporary import tokens after the runtime prefix and is reused
+  for map output after writing.
+- The native drivers use all 70,000 cells for ordinary template decoding.
+  With `--strict-borrows`, the decoder uses the first 12,000 cells. The
+  `strict` ranges in the listing must fit within the ordinary decoder area
+  and remain disjoint from one another. Argument origins use 16 cells per
+  parser frame and loan pairs use three cells per function. The first
+  nonempty pair summary triggers ordering before publication so the
+  [loan tables](../borrow-conflicts/) can reuse the graph storage.
 - [check.py](check.py) checks both Mac literal tables and pools, packed
   code, flat output, page padding, export and signature sizes, SHA scratch
   and UUID storage. ARM64 map builds save source and tokens across signing
@@ -52,8 +59,9 @@ also checks the combined size of code and constants at relocation.
 [verify.py](verify.py) changes actual source copies, including one-byte
 overruns and a legal move to adjacent storage. On Linux x64 or ARM64 it
 builds a fresh stage with the host seed and links probes with the real
-ocheck and Mac selectors. [linux.oil](linux.oil) measures both Linux
-runtime prefixes against the 32 KiB pre-import reservation. The host can generate
+ocheck and Mac selectors. [linux.oil](linux.oil) checks exact fit and one
+byte over for both decoder capacities. It also measures both Linux runtime
+prefixes against the 32 KiB pre-import reservation. The host can generate
 either instruction set. No emulator or native Mac execution is required.
 Other hosts skip the emitter probes.
 

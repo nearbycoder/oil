@@ -385,7 +385,8 @@ def check(root=ROOT):
     for path in ["targets/macos/runtime.oil", "targets/macos/stat.oil", "targets/macos/redirect.oil",
                  "targets/macos/literals.oil", "targets/macos-x64/runtime.oil", "targets/macos-x64/x64.oil",
                  "tools/ocheck/single.oil", "tools/ocheck/builder.oil"]:
-        require(Source(root, path).templates() <= c.capacity, f"{path}: template exceeds decoder capacity")
+        capacity = min(c.capacity, c.strict_capacity) if path.startswith("targets/") else c.capacity
+        require(Source(root, path).templates() <= capacity, f"{path}: template exceeds decoder capacity")
     arm = mac(c, root, True)
     layouts = [linux(c), arm, mac(c, root, False), stream(c, root), arrays(c, root)]
     return layouts

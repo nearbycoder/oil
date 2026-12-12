@@ -3,6 +3,18 @@
 fn diagnostic_end() -> unit needs { native } { process_exit(2) }
 
 fn main() -> unit needs { native, args, stdout } {
+    if argc() == 2 {
+        // Start output beyond the first image cell so both modes can
+        // check the cell immediately following the decoder buffer.
+        if equal(arg(0), "strict") { set(1718784, 1) };
+        let edge = if cell(1718784) != 0 { 1942000 } else { 2000000 };
+        set(edge, 42);
+        set(1, 8);
+        code(arg(1));
+        print(pc());
+        print(cell(edge));
+        process_exit(0)
+    };
     if equal(arg(0), "arm64") { set(2, 1) };
     set(24, 2);
     elf();

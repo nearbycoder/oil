@@ -143,7 +143,9 @@ class Compiler:
         s.expect("image_word", f"wrap_add({self.image}, p)")
         s.expect("main", f"write_span({self.image}, pc())")
         self.scratch = s.number("code", "let j = wrap_add(#, wrap_mul(i, 2))")
-        self.capacity = s.number("code", f"bytes_to_cells(s, {self.scratch}, #)")
+        decoder = f"bytes_to_cells(s, {self.scratch}, if cell(1718784) != 0"
+        self.strict_capacity = s.number("code", decoder + " { # } else")
+        self.capacity = s.number("code", decoder + f" {{ {self.strict_capacity} }} else {{ # }})")
         self.builtins = re.findall(r'\b(?:inline_)?builtin\(\s*"([a-zA-Z0-9_]+)"', s.clean)
         require(len(self.builtins) == len(re.findall(r'\b(?:inline_)?builtin\(\s*"', s.clean)),
                 "review non-identifier builtin name")
@@ -151,8 +153,9 @@ class Compiler:
         require(self.functions > len(self.builtins) and self.tokens > len(self.builtins),
                 "builtin table exceeds function or token capacity")
         self.template_size = s.templates()
-        require(0 < self.template_size <= self.capacity,
-                f"largest hex template ({self.template_size} cells) exceeds decoder capacity {self.capacity}")
+        for mode, capacity in [("ordinary", self.capacity), ("strict", self.strict_capacity)]:
+            require(0 < self.template_size <= capacity,
+                    f"largest hex template ({self.template_size} cells) exceeds {mode} decoder capacity {capacity}")
 
     def tables(self, m, *, single=False, token_limit=None):
         s = self.source
@@ -191,6 +194,7 @@ class Compiler:
         m.cells("failed names", 1714688, 4096)
         s.expect("header", "set(1718785, 0)", "set(1718786, 0)", "set(1718787, 0)")
         m.cells("borrow state", 1718784, 4)
+        m.cells("first loan pair descriptor", 1718788)
         s.expect("integer_literal", "put_cell(1718790, t)", "put_cell(1718791, value)")
         m.cells("last integer", 1718790, 2)
         s.expect("project_field", "set(1718792, local_bounds)")
@@ -237,7 +241,11 @@ class Compiler:
         s.expect("is_plan", f"t >= 1730000 && t < {1730000 + plans * 68}")
         index = f"sub(cell(8), {self.root}) / 16"
         m.cells("call loans", s.number("call_loans", f"add(#, mul({index}, 3))"), frames * 3)
-        m.cells("arm paths", s.number("arm_path", f"add(#, {index})"), frames)
+        arm = s.number("arm_path", f"add(#, {index})")
+        m.cells("arm paths", arm, frames)
+        s.expect("argument", f"put(arm_path(), {frames}, cell(1718802))")
+        s.expect("invoke_paths", f"argument_paths(getn(p, {frames}))")
+        m.cells("second argument paths", arm + frames, frames)
         s.expect("parameter_digit", "add(4097152, cell(6))")
         s.expect("record_bounds", "add(4097152, cell(6))")
         m.cells("range signatures", 4097152, self.functions)
@@ -256,12 +264,48 @@ class Compiler:
         m.cells("constant buckets", 4188192, 1024)
         count = s.number("constant_declaration", "require(cell(119) < #,")
         m.cells("constant rows", s.number("constant_declaration", "add(#, mul(cell(119), 2))"), count * 2)
-        self.scratch_tables(m, single)
+        self.scratch_tables(m, single, frames)
 
-    def scratch_tables(self, m, single):
+    def strict_tables(self, m, frames):
+        s = self.source
+        # The first nonempty summary forces ordering before any pair is
+        # published. The graph tables can then be reused for strict checks.
+        s.expect("finish_body", "if cell(1718784) != 0 && cell(96) == 0 && (f(9) | f(10) | f(11)) != 0 {",
+                 "request_order() } else {",
+                 "if cell(1718784) != 0 && (cell(1718788) != 0 || (f(9) | f(10) | f(11)) != 0) {",
+                 "let d = fnbase(cell(6))", "if cell(1718788) == 0 { set(1718788, d) }",
+                 "let pairs = loan_pairs(d)", "for i in range(3) { put(pairs, i, f(add(9, i))) }", "register(")
+        s.expect("request_order", "if cell(96) == 0 { set(96, 1)", "set(8, 0)")
+        s.expect("declarations", "if cell(96) == 1 { set(96, 2)", "order_functions(cursor(), limit)",
+                 "for i in range(cell(94))")
+        s.expect("header", "while cell(7) < 16 &&", "put(root, 9, 0)", "put(root, 10, 0)",
+                 "put(root, 11, 0)", "put(root, 12, sub(origin_bit(n), 1))")
+        s.expect("loan_conflict", f"let formals = cell({self.root + 12})",
+                 f"let row = add({self.root + 9}, pair_row(i))")
+        s.expect("pair_row", "if i < 8 { 0 } else { sub(i / 4, 1) }")
+        s.expect("argument", "let n = cell(wrap_add(p, 4))", "if n >= 16 ||",
+                 "if cell(1718788) != 0 && f(14) >= cell(1718788)",
+                 "put(argument_origins(), n, cell(1718785))")
+        s.expect("invoke_known", "if (slots & 255) != f(4)", "if cell(1718784) != 0 && conflicting_parameters(d)")
+        s.expect("conflicting_parameters", "if cell(1718788) == 0 || d < cell(1718788)",
+                 "let pairs = loan_pairs(d)", "getn(pairs, 1) | getn(pairs, 2)",
+                 "let args = argument_origins()", "fold i in range(f(4))", "getn(pairs, pair_row(i))",
+                 "fold j in range(i)", "getn(args, j)", "getn(args, i)")
+        # One mask per argument, one 16-cell row per parser frame. Each
+        # function descriptor has three words for its 120 possible pairs.
+        origins = s.number("argument_origins", f"add(#, sub(cell(8), {self.root}))")
+        pairs = s.number("loan_pairs", "add(#, mul(sub(d, fnbase(0)) / 7, 3))")
+        m.cells("strict template decoder", self.scratch, self.strict_capacity, "strict")
+        m.cells("argument origins", origins, frames * 16, "strict")
+        m.cells("loan pairs", pairs, self.functions * 3, "strict")
+
+    def scratch_tables(self, m, single, frames):
         s = self.source
         arena = m.cells("template decoder", self.scratch, self.capacity, "emit")
+        scratch = []
         if not single:
+            self.strict_tables(m, frames)
+            scratch.extend(["strict template decoder", "argument origins", "loan pairs"])
             depth = s.number("module_delimiter", "require(depth < #,")
             stack = s.number("module_delimiter", "put(#, depth, index)")
             s.expect("module_delimiter", f"getn({stack}, sub(depth, 1))")
@@ -274,30 +318,39 @@ class Compiler:
         m.cells("chain bits", self.scratch, words, "order")
         initials = s.number("discover_header", "put_cell(wrap_add(#, token_byte(name, 0)), 1)")
         s.expect("index_functions", f"range(256) {{ put({initials}, i, 0)")
+        s.expect("visit_functions", f"cell(wrap_add({initials}, ch))")
         m.cells("pending name initials", initials, 256, "order")
+        receivers = s.number("index_callbacks", "put(#, token_byte(cell(d), 0), 1)")
+        s.expect("index_callbacks", f"range(256) {{ put({receivers}, i, 0)",
+                 f"put({receivers}, token_byte(cell(d), 0), 1)", "mark_callback_edges(fnbase(add(prefix, i)))")
+        s.expect("mark_callback_edges", "possible_receiver(wrap_sub(t, 1))", "scan_callback_scopes(d, start, length)")
+        s.expect("possible_receiver", f"cell(wrap_add({receivers}, packed_get(entry / 67108864)))")
+        m.cells("callback receiver initials", receivers, 256, "order")
         masks = s.number("index_callbacks", "let row = add(#, id)")
         s.expect("callback_mask", f"getn({masks}, sub(d, fnbase(0)) / 7)")
         m.cells("callback masks", masks, self.functions, "order")
-        bits = s.number("mark_callback_edges", "let row = add(#, name / 64)")
+        bits = s.number("scan_callback_scopes", "let row = add(#, name / 64)")
         s.expect("index_callbacks", f"range(add(cell(4), 63) / 64) {{ put({bits}, i, 0)")
         s.expect("call_dependency", f"getn({bits}, t / 64)")
+        s.expect("cycle_kind", f"getn({bits}, t / 64)")
         m.cells("callback bits", bits, words, "order")
         depth = s.number("graph_scope", "require(cell(127) < #,")
         s.expect("graph_scope", "inc(127)")
-        scratch = ["chain bits", "pending name initials", "callback masks", "callback bits"]
+        scratch.extend(["chain bits", "pending name initials", "callback receiver initials",
+                        "callback masks", "callback bits"])
         for name, writer, value, reader, expression in [
-            ("delimiter", "graph_scope", "mask", "mark_callback_edges", "add({}, cell(127))"),
+            ("delimiter", "graph_scope", "mask", "scan_callback_scopes", "add({}, cell(127))"),
             ("statement", "graph_scope", "first", "graph_close", "getn({}, cell(127))"),
             ("local count", "graph_scope", "cell(7)", "graph_close", "getn({}, cell(127))"),
-            ("index", "graph_pending", "index", "mark_callback_edges", "getn({}, cell(127))"),
-            ("accumulator", "graph_pending", "accum", "mark_callback_edges", "getn({}, cell(127))"),
+            ("index", "graph_pending", "index", "scan_callback_scopes", "getn({}, cell(127))"),
+            ("accumulator", "graph_pending", "accum", "scan_callback_scopes", "getn({}, cell(127))"),
         ]:
             stack = s.number(writer, f"put(#, cell(127), {value})")
             s.expect(reader, expression.format(stack))
             if name == "delimiter":
-                s.expect("mark_callback_edges", f"set({stack}, 0)")
+                s.expect("scan_callback_scopes", f"set({stack}, 0)")
             if name == "statement":
-                s.expect("mark_callback_edges", f"set({stack}, start)", f"getn({stack}, cell(127))")
+                s.expect("scan_callback_scopes", f"set({stack}, start)", f"getn({stack}, cell(127))")
             scratch.append(f"callback {name} stack")
             m.cells(scratch[-1], stack, depth + 1, "order")
         if not single:
