@@ -1,0 +1,99 @@
+#!/usr/bin/env bash
+# Only the private, numbered copies go to the checker. Nothing in an input
+# bundle supplies a command, an output path or an argument to "build".
+set -euo pipefail
+unset CDPATH
+export LC_ALL=C
+umask 077
+
+reject() {
+    trap - ERR
+    printf '{"schema":"oil.batch.v1","status":"rejected","reason":"%s","edits":[]' "$1"
+    if [[ -n ${2:-} ]]; then printf ',"detail":%s' "$2"; fi
+    printf '}\n'
+    exit 2
+}
+trap 'reject driver' ERR
+
+if [[ $# == 1 && $1 == --help ]]; then
+    echo 'obatch snapshot FILE...'
+    echo 'obatch propose SNAPSHOT --set FUNCTION RECORD FIELD OLD NEW [--set ...] -- FILE...'
+    exit 0
+fi
+mode=${1:-}
+(( $# >= 2 )) || reject usage
+shift
+sets=()
+case $mode in
+    snapshot) ;;
+    propose)
+        expected=$1
+        shift
+        while [[ ${1:-} == --set ]]; do
+            (( $# >= 6 )) || reject usage
+            sets+=("$2" "$3" "$4" "$5" "$6")
+            shift 6
+        done
+        [[ ${1:-} == -- && ${#sets[@]} -gt 0 ]] || reject usage
+        shift
+        count=$((${#sets[@]} / 5))
+        (( count <= 128 )) || reject edit_limit ;;
+    *) reject usage ;;
+esac
+(( $# )) || reject usage
+(( $# <= 2048 )) || reject file_limit
+
+case "$(uname -sm)" in
+    'Linux x86_64') host=linux-x64 ;;
+    'Linux aarch64') host=linux-arm64 ;;
+    'Darwin arm64') host=macos-arm64 ;;
+    *) reject unsupported_host ;;
+esac
+root=$(cd -- "$(dirname -- "$0")/../.." && pwd -P)
+seed=$root/seeds/oil-$host
+tmp=$(mktemp -d)
+trap 'rm -rf -- "$tmp"' EXIT
+
+"$root/tools/obatch/build.sh" "$tmp/worker" >&2 || reject bootstrap
+
+worker() {
+    local result
+    if ! "$tmp/worker" "$@" > "$tmp/result"; then
+        result=$(<"$tmp/result")
+        case $result in
+            '{"schema":"oil.field.v1","status":"rejected",'*'}')
+                printf '%s\n' "${result/oil.field.v1/oil.batch.v1}"
+                exit 2 ;;
+            '{"schema":"oil.index.v1",'*'}') reject index "$result" ;;
+            *) reject worker ;;
+        esac
+    fi
+}
+if [[ $mode == snapshot ]]; then
+    worker snapshot "$@"
+    cat "$tmp/result"
+    exit 0
+fi
+
+mkdir "$tmp/base" "$tmp/candidate"
+worker "$tmp/base/" "$tmp/candidate/" "$expected" "$count" "${sets[@]}" "$@"
+plan=$(<"$tmp/result")
+[[ $plan == '"snapshot":"'*'"edits":[{'*'}]' ]] || reject worker
+files=()
+for path in "$@"; do
+    printf -v name '%04d' "${#files[@]}"
+    files+=("$name")
+done
+for side in base candidate; do
+    if ! (cd -- "$tmp/$side" && "$seed" check --json --all "${files[@]}") > "$tmp/$side.json"; then
+        detail=$(<"$tmp/$side.json")
+        [[ $detail == '{"schema":"oil.check.v1","ok":false,'*'}' ]] || reject compiler
+        reject "${side}_check" "$detail"
+    fi
+    [[ $(<"$tmp/$side.json") == '{"schema":"oil.check.v1","ok":true,'*'"diagnostics":[]}' ]] ||
+        reject compiler
+done
+worker snapshot "$@"
+[[ $(<"$tmp/result") == "$expected" ]] || reject stale_snapshot
+printf '{"schema":"oil.batch.v1","status":"verified","before":%s,"after":%s,%s}\n' \
+    "$(<"$tmp/base.json")" "$(<"$tmp/candidate.json")" "$plan"

@@ -1,0 +1,165 @@
+// Reject aliases, including different spellings or hard links to one
+// inode. Refuse pipes and devices before ofield attempts a blocking read.
+fn read_bundle(base: u64) -> bytes needs { native, args, fs, stdout } {
+    if argc() <= base || wrap_sub(argc(), base) > 2048 { reject("usage") };
+    for i in range(wrap_sub(argc(), base)) {
+        let name = arg(wrap_add(base, i));
+        check_path(name);
+        match file_info(name, 400, true) {
+            err(code) { reject("read_source") }
+            ok(n) {
+                if (cell(400) & 61440) != 32768 { reject("not_regular") };
+                for j in range(i) {
+                    if get(4102000, j) == cell(403) && get(4105000, j) == cell(404) {
+                        reject("duplicate_file")
+                    }
+                };
+                put(4102000, i, cell(403));
+                put(4105000, i, cell(404))
+            }
+        }
+    };
+    snapshot(base)
+}
+
+fn store_text(text: bytes, dest: u64) -> u64 needs { native, stdout } {
+    match bytes_to_cells(text, dest, len(text)) {
+        ok(n) { wrap_add(dest, n) }
+        err(code) { reject("source_limit"); 0 }
+    }
+}
+
+// The driver supplies two private directory prefixes. Compiler paths
+// are four-digit file indices, never derived from user path components.
+fn save(prefix: bytes, i: u64, at: u64, n: u64) -> unit needs { native, fs, stdout } {
+    let width = len(prefix);
+    // Keep 65 bytes available for the final hex snapshot and terminator.
+    if width > 4091 || wrap_add(width, 70) > bytes_remaining() { reject("temporary_path") };
+    let last = store_text(prefix, 4110000);
+    set(last, 48 + (i / 1000) % 10);
+    put(last, 1, 48 + (i / 100) % 10);
+    put(last, 2, 48 + (i / 10) % 10);
+    put(last, 3, 48 + i % 10);
+    let name = bytes_from_cells(4110000, wrap_add(width, 4));
+    match file_write_new(name, at, n) {
+        ok(size) { if size != n { reject("write_copy") } }
+        err(code) { reject("write_copy") }
+    }
+}
+
+// Hash and save the exact file bytes from the original framed snapshot
+// before index_sources() reuses its cells for the token table.
+fn base_sha(i: u64) -> u64 { wrap_add(4120000, wrap_mul(i, 32)) }
+fn save_base() -> unit needs { native, args, fs, stdout } {
+    let end = fold i in range(cell(15)) with cursor = 300000 {
+        let name = arg(wrap_add(cell(6), i));
+        let at = wrap_add(cursor, wrap_add(len(name), 1));
+        let n = get(file(i), 1);
+        sha256(at, n, base_sha(i));
+        save(arg(0), i, at, n);
+        wrap_add(at, wrap_add(n, 1))
+    };
+    if end != cell(40) { reject("invalid_span") }
+}
+
+// Release oindex's first view while its tokens can still name the used
+// buckets. Keep the packed source, file table, hashes and sorted changes.
+fn release_index() -> unit needs { native } {
+    for i in range(cell(8)) {
+        let d = decl(i);
+        set(bucket(cell(d)), 0);
+        set(type_parameter_slot(d), 0);
+        for j in range(16) { put(d, j, 0) }
+    };
+    for t in range(cell(1)) { set(link(t), 0) };
+    set(1, 0);
+    set(7, 0);
+    set(8, 0);
+    set(795, 0)
+}
+
+// Advance through the source once. All edits refer to base coordinates.
+// Cell 900 is the next ordered change and 901 the next base byte to copy.
+fn copy_until(dest: u64, end: u64) -> u64 needs { native, stdout } {
+    if end < cell(901) { reject("overlap") };
+    let count = wrap_sub(end, cell(901));
+    for i in range(count) { put(dest, i, src(wrap_add(cell(901), i))) };
+    set(901, end);
+    wrap_add(dest, count)
+}
+
+fn splice(i: u64, at: u64, count: u64) -> u64 needs { native, args, stdout } {
+    let f = file(i);
+    set(901, cell(f));
+    set(902, at);
+    while cell(900) < count && get(ordered(cell(900)), 1) == i {
+        let row = ordered(cell(900));
+        let dest = copy_until(cell(902), wrap_add(cell(f), get(row, 2)));
+        put(row, 6, wrap_sub(dest, at));
+        set(902, store_text(replacement(row), dest));
+        set(901, wrap_add(cell(f), get(row, 3)));
+        inc(900)
+    };
+    copy_until(cell(902), wrap_add(cell(f), get(f, 1)))
+}
+
+// Reconstruct the same path NUL content NUL framing, with only the
+// selected literal bytes changed. Replace a file row after consuming it.
+fn candidate_bundle(count: u64) -> bytes needs { native, args, fs, stdout } {
+    release_index();
+    let end = fold i in range(cell(15)) with cursor = 300000 {
+        let name = arg(wrap_add(cell(6), i));
+        let at = wrap_add(store_text(name, cursor), 1);
+        set(wrap_sub(at, 1), 0);
+        let stop = splice(i, at, count);
+        set(stop, 0);
+        save(arg(1), i, at, wrap_sub(stop, at));
+        set(file(i), at);
+        put(file(i), 1, wrap_sub(stop, at));
+        wrap_add(stop, 1)
+    };
+    if cell(900) != count { reject("invalid_span") };
+    set(40, end);
+    digest(wrap_sub(end, 300000))
+}
+
+// Re-index the exact bytes saved for the checker. Clear the lookahead
+// sentinels too, since a shorter candidate can end inside the old input.
+fn confirm(count: u64) -> unit needs { native, args, stdout } {
+    let end = fold i in range(cell(15)) with dest = 0 {
+        let f = file(i);
+        let at = cell(f);
+        let n = get(f, 1);
+        set(f, dest);
+        for j in range(n) {
+            let stored = packed_set(wrap_add(8192, wrap_add(dest, j)), get(at, j));
+        };
+        let lf = packed_set(wrap_add(8192, wrap_add(dest, n)), 10);
+        wrap_add(dest, wrap_add(n, 1))
+    };
+    let last = packed_set(wrap_add(8191, end), 0);
+    let sentinel = packed_set(wrap_add(8192, end), 0);
+    index_sources();
+    explicit_only();
+    for i in range(count) { resolve_change(change(i), true) }
+}
+
+fn main() -> unit needs { native, args, fs, stdout } {
+    if equal(arg(0), "snapshot") { print(read_bundle(1)); process_exit(0) };
+    let count = decimal(arg(3));
+    if count == 0 || count > 128 { reject("usage") };
+    let base = read_bundle(wrap_add(4, wrap_mul(count, 5)));
+    if !equal(base, arg(2)) { reject("stale_snapshot") };
+    save_base();
+    plan(count);
+    let candidate = candidate_bundle(count);
+    confirm(count);
+    write("\"snapshot\":\""); write(base);
+    write("\",\"candidateSnapshot\":\""); write(candidate);
+    write("\",\"edits\":[");
+    for i in range(count) {
+        if i != 0 { write(",") };
+        edit_json(ordered(i))
+    };
+    print("]")
+}

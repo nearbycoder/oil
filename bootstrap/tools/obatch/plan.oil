@@ -1,0 +1,130 @@
+// A row for each --set, plus a separate permutation in source order.
+// Cells 0..6 of a row are argv index, file index, original half-open
+// span, value and type token indices, and candidate byte offset.
+fn change(i: u64) -> u64 { wrap_add(4100000, wrap_mul(i, 7)) }
+fn ordered(i: u64) -> u64 needs { native } { get(4101000, i) }
+fn expected(row: u64) -> bytes needs { native, args } { arg(wrap_add(cell(row), 3)) }
+fn replacement(row: u64) -> bytes needs { native, args } { arg(wrap_add(cell(row), 4)) }
+
+// A use directive is the only syntax oindex skips between declarations.
+// Also guard a leading use token in a fragment of a split declaration.
+// The compiler inspects the first token in *each* file for imports.
+fn explicit_only() -> unit needs { native, stdout } {
+    let end = fold i in range(cell(8)) with next = 0 {
+        let d = decl(i);
+        if get(d, 1) != next { reject("imports") };
+        wrap_add(get(d, 3), 1)
+    };
+    if end != cell(1) { reject("imports") };
+    for t in range(cell(1)) {
+        if (t == 0 || get(token(t), 4) != get(token(wrap_sub(t, 1)), 4)) && is_name(t, "use") {
+            reject("imports")
+        }
+    }
+}
+
+// Resolve the whole selector independently in each index. Substitution
+// must preserve token order, the field declaration and the selected file.
+fn resolve_change(row: u64, candidate: bool) -> unit needs { native, args, stdout } {
+    let a = cell(row);
+    let owner = declaration(arg(a), 0);
+    let d = declaration(arg(wrap_add(a, 1)), 2);
+    let key = declared_field(d, arg(wrap_add(a, 2)));
+    let t = wrap_add(key, 2);
+    let value = select_value(owner, d, key);
+    let i = get(token(value), 4);
+    let f = file(i);
+    let offset = wrap_sub(start(value), cell(f));
+    let end = wrap_add(offset, size(value));
+    if offset >= end || end > get(f, 1) { reject("invalid_span") };
+    let old = expected(row);
+    let new = replacement(row);
+    if candidate {
+        if get(row, 1) != i || get(row, 4) != value || get(row, 5) != t ||
+            get(row, 6) != offset || !is_name(value, new) { reject("candidate_mismatch") }
+    } else {
+        if !is_name(value, old) { reject("old_mismatch") };
+        if equal(old, new) { reject("no_change") };
+        put(row, 1, i);
+        put(row, 2, offset);
+        put(row, 3, end);
+        put(row, 4, value);
+        put(row, 5, t)
+    };
+    check_literals(t, old, new)
+}
+
+// Reject repeated intervals even when their replacements agree. No
+// request observes the results of a preceding one.
+fn insert_change(row: u64, n: u64) -> unit needs { native, args, stdout } {
+    let begin = start(get(row, 4));
+    let end = wrap_add(begin, len(expected(row)));
+    let index = fold j in range(n) with at = 0 {
+        let other = ordered(j);
+        let left = start(get(other, 4));
+        let right = wrap_add(left, len(expected(other)));
+        if begin == left && end == right { reject("duplicate_edit") };
+        if begin < right && left < end { reject("overlap") };
+        if left < begin { wrap_add(at, 1) } else { at }
+    };
+    for j in range(wrap_sub(n, index)) {
+        let dest = wrap_sub(n, j);
+        put(4101000, dest, ordered(wrap_sub(dest, 1)))
+    };
+    put(4101000, index, row)
+}
+
+fn plan(count: u64) -> unit needs { native, args, stdout } {
+    index_sources();
+    explicit_only();
+    let bytes = fold i in range(count) with total = cell(4) {
+        let row = change(i);
+        set(row, wrap_add(4, wrap_mul(i, 5)));
+        resolve_change(row, false);
+        insert_change(row, i);
+        wrap_add(wrap_sub(total, len(expected(row))), len(replacement(row)))
+    };
+    // Enforce the final size, including all growth and shrinkage.
+    if bytes > 2097152 || wrap_add(wrap_sub(cell(40), cell(4)), bytes) > 3000000 {
+        reject("source_limit")
+    }
+}
+
+// Represent the exact declared type as its token spellings. Omit trivia,
+// including comments inside ranges. These tokens contain only ASCII
+// letters, digits, brackets, dots and an equals sign.
+fn field_type(t: u64) -> unit needs { native, stdout } {
+    write("\"");
+    for j in range(wrap_sub(after_type(t), t)) {
+        let word = wrap_add(t, j);
+        match packed_write(wrap_add(8192, start(word)), size(word)) {
+            ok(n) { if n != size(word) { process_exit(2) } }
+            err(code) { process_exit(2) }
+        }
+    };
+    write("\"")
+}
+
+fn edit_json(row: u64) -> unit needs { native, args, stdout } {
+    let i = get(row, 1);
+    let a = cell(row);
+    write("{\"file\":"); path(i);
+    write(",\"fileIndex\":"); write(i);
+    write(",\"sha256\":\"");
+    for j in range(32) {
+        let b = get(base_sha(i), j);
+        json_emit(byte_or("0123456789abcdef", b / 16, 0));
+        json_emit(byte_or("0123456789abcdef", b % 16, 0))
+    };
+    write("\",\"function\":"); json_string(arg(a));
+    write(",\"record\":"); json_string(arg(wrap_add(a, 1)));
+    write(",\"field\":"); json_string(arg(wrap_add(a, 2)));
+    write(",\"type\":"); field_type(get(row, 5));
+    write(",\"byte\":"); write(get(row, 2));
+    write(",\"endByte\":"); write(get(row, 3));
+    write(",\"expected\":"); json_string(expected(row));
+    write(",\"replacement\":"); json_string(replacement(row));
+    write(",\"candidateByte\":"); write(get(row, 6));
+    write(",\"candidateEndByte\":"); write(wrap_add(get(row, 6), len(replacement(row))));
+    write("}")
+}
