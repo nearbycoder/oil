@@ -1,0 +1,67 @@
+"""Check the freestanding command against native jq in an isolated directory."""
+import os
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+
+def verify(executable, runner):
+    env = dict(os.environ, LC_ALL="C", TZ="UTC", HOME="/nonexistent", NO_COLOR="1")
+    comparisons = 0
+    with tempfile.TemporaryDirectory(prefix="ojq-input-") as tmp:
+        folder = Path(tmp)
+
+        def compare(argv, data=b""):
+            nonlocal comparisons
+            outputs = []
+            for command in (["jq"], [*runner, executable]):
+                p = subprocess.run(
+                    [*command, *argv], cwd=folder, env=env, input=data,
+                    capture_output=True, timeout=20,
+                )
+                assert p.returncode >= 0, (argv, p.returncode, p.stderr)
+                outputs.append((p.returncode, p.stdout, p.stderr))
+            reference, oil = outputs
+            assert reference[:2] == oil[:2], (
+                argv, data[:50], [(code, out[:100], err[:160]) for code, out, err in outputs]
+            )
+            if reference[0] == 0:
+                assert not oil[2], (argv, oil[2])
+            comparisons += 1
+
+        (folder / "part one").write_bytes(b'{"v":"first"}\n{"v":"middle"}\n')
+        (folder / "end").write_bytes(b'{"v":false}\n')
+        (folder / "-r").write_bytes(b'{"v":"literal"}\n')
+        (folder / "blank").write_bytes(b"")
+        compare([".v", "part one", "-re", "end"])
+        compare([".v", "--", "-r"])
+        compare(["--", ".v", "-r"])
+        compare(["-r", ".v", "-", "-", "part one"], b'{"v":"start"}\n')
+        compare(["-e", ".", "missing", "part one"])
+        compare([".", "part one", "missing", "end"])
+        compare([".", "missing", "absent"])
+        compare(["-n", ".", "missing"], b"invalid")
+        compare(["-nse", "."], b"[1]\nnull\n")
+        compare(["--null-input", "--exit-status", "."], b"true\n")
+        compare(["-R"], b"one\r\n\nlast")
+        compare(["--raw-input", "--raw-output0", "."], "水\n\nΩ".encode())
+        compare(["-Rc", "."], b"one\0two\n\r\n")
+        compare(["-Rje", "."], b"\n")
+        compare(["-Re", "."], b"")
+        compare(["--slurp", "-c", "."], b'[1,2]\nnull\n{"k":true}\n')
+        compare(["-sc", ".", "blank", "part one", "end"])
+        compare(["-sc", "."], b"")
+        compare(["-se", ".[-1]"], b"32 0 false")
+        compare(["-Rsc", "."], b"A\nB\r\n\0\n")
+        compare(["-Rs", ".", "-", "blank", "end"], b"a\nb\n")
+        compare(["-Rse", "."], b"")
+        compare(["--binary", "-Mc", "."], b'{"n":true}')
+        compare(["--bad-option", "."], b"0")
+        compare(["-rsz", "."], b"true")
+
+    print(f"{executable.name}: {comparisons} argument and input comparisons passed")
+
+
+if __name__ == "__main__":
+    verify(Path(sys.argv[1]).resolve() / f"ojq-{sys.argv[2]}", sys.argv[3:])
