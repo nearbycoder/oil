@@ -1,0 +1,57 @@
+// Cell 0 holds the unfinished wire length across reads. Cell 1 is the
+// cursor within one read. Only the unfinished frame survives a refill.
+const INPUT: u64 = 16;
+const CHUNK: u64 = 257;
+const BUFFER: u64 = INPUT + CHUNK;
+const LIMIT: u64 = 4096;
+
+fn io(status: result) -> u64 needs { native } {
+    match status {
+        ok(count) { count }
+        err(code) { fault("frame I/O error", code) }
+    }
+}
+
+fn fail(problem: FrameError) -> unit needs { native } {
+    let stopped = match problem {
+        FrameError.Invalid(code) { fault("frame buffer error", code) }
+        FrameError.Full(n) { fault("frame buffer short by", n) }
+        FrameError.Malformed(size) { fault("frame exceeds limit", size) }
+        FrameError.Incomplete(n) { fault("truncated frame, missing bytes", n) }
+    };
+}
+
+fn receive(buffer: slice, borrow input: slice) -> unit needs { native, stdout } {
+    let start = put_cell(1, 0);
+    while cell(1) < slice_len(input) {
+        match frame_feed(buffer, cell(0), input, cell(1), LIMIT) {
+            err(problem) { fail(problem) }
+            ok(event) {
+                match event {
+                    FrameFeed.Pending(part) {
+                        let saved = put_cell(0, part.used);
+                        break
+                    }
+                    FrameFeed.Ready(frame) {
+                        let sent = io(packed_write(BUFFER, wrap_add(FRAME_HEADER, frame.size)));
+                        let reset = put_cell(0, 0);
+                        let next = put_cell(1, frame.next);
+                    }
+                }
+            }
+        }
+    }
+}
+
+fn main() -> unit needs { native, stdin, stdout } {
+    let buffer = packed_slice(BUFFER, FRAME_HEADER + LIMIT);
+    while true {
+        let n = io(packed_read(INPUT, CHUNK));
+        if n == 0 { break };
+        receive(buffer, packed_slice(INPUT, n))
+    };
+    match frame_finish(buffer, cell(0), LIMIT) {
+        ok(done) {}
+        err(problem) { fail(problem) }
+    }
+}

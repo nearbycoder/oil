@@ -48,6 +48,102 @@ fn reject(r: result<FrameSpan, FrameError>, kind: bytes, detail: u64) -> unit ne
     }
 }
 
+fn pending(r: result<FrameFeed, FrameError>, used: u64, missing: u64) -> unit needs { native } {
+    match r {
+        err(problem) { let failed = fault("feed rejected", used); }
+        ok(event) {
+            match event {
+                FrameFeed.Pending(part) {
+                    check(part.used == used && part.missing == missing, "wrong progress", used)
+                }
+                FrameFeed.Ready(frame) { let failed = fault("premature delivery", used); }
+            }
+        }
+    }
+}
+
+fn ready(r: result<FrameFeed, FrameError>, size: u64, next: u64) -> unit needs { native } {
+    match r {
+        err(problem) { let failed = fault("feed rejected", next); }
+        ok(event) {
+            match event {
+                FrameFeed.Pending(part) { let failed = fault("missed delivery", next); }
+                FrameFeed.Ready(frame) {
+                    check(frame.size == size && frame.next == next, "wrong delivery", next)
+                }
+            }
+        }
+    }
+}
+
+fn refused(r: result<FrameFeed, FrameError>, kind: bytes, detail: u64) -> unit needs { native } {
+    match r {
+        err(problem) { expect(problem, kind, detail) }
+        ok(event) { let failed = fault("unexpected feed success", detail); }
+    }
+}
+
+// Guard both ends and every byte outside the admitted prefix.
+fn fresh_buffer() -> slice needs { native } {
+    for i in range(262) {
+        let guard = packed_set(299 + i, 171);
+    };
+    packed_slice(300, 260)
+}
+
+fn stored(used: u64) -> unit needs { native } {
+    check(packed_get(299) == 171 && packed_get(560) == 171, "feed guard", used);
+    for i in range(260) {
+        let want = if i < used { packed_get(3 + i) } else { 171 };
+        check(packed_get(300 + i) == want, "feed changed byte", i)
+    }
+}
+
+// Stop at every split, poll with an empty suffix, check for truncation
+// and retry the very same bytes after two different preflight failures.
+fn split_feed(borrow input: slice, n: u64, missing: u64) -> unit needs { native } {
+    let buffer = fresh_buffer();
+    let at = wrap_add(n, 1);
+    pending(frame_feed(buffer, 0, subslice(input, 0, at), 1, 256), n, missing);
+    pending(frame_feed(buffer, n, input, slice_len(input), 256), n, missing);
+    match frame_finish(buffer, n, 256) {
+        ok(count) { check(n == 0 && count == 0, "missed truncation", n) }
+        err(problem) {
+            check(n != 0, "unclean EOF", n);
+            expect(problem, "incomplete", missing)
+        }
+    };
+    stored(n);
+    let short = subslice(buffer, 0, 259);
+    refused(frame_feed(short, n, input, at, 255), "malformed", 256);
+    stored(n);
+    refused(frame_feed(short, n, input, at, 256), "full", 1);
+    stored(n);
+    ready(frame_feed(buffer, n, input, at, 256), 256, 261);
+    stored(260);
+    refused(frame_feed(buffer, 260, input, 261, 256), "invalid", 34);
+    stored(260);
+    ready(frame_feed(buffer, 0, input, 261, 0), 0, 265);
+    refused(frame_feed(buffer, 5, input, 265, 256), "invalid", 34);
+    pending(frame_feed(buffer, 0, input, 265, 256), 3, 1)
+}
+
+// Overwrite a one-byte input location on each turn.
+fn byte_feeds() -> unit needs { native } {
+    let buffer = fresh_buffer();
+    borrow byte = packed_slice(600, 1);
+    for i in range(260) {
+        let saved = packed_set(600, packed_get(3 + i));
+        let event = frame_feed(buffer, i, byte, 0, 256);
+        if i < 259 {
+            pending(event, i + 1, if i < 3 { 3 - i } else { 259 - i })
+        } else {
+            ready(event, 256, 1)
+        }
+    };
+    stored(260)
+}
+
 // Independent wire bytes. The first frame contains every byte once.
 // Keep the entire packet in memory even when showing the reader a prefix.
 fn prefixes() -> unit needs { native } {
@@ -67,8 +163,10 @@ fn prefixes() -> unit needs { native } {
         } else {
             260 - n
         };
-        reject(frame_read(visible, 1, 256), "incomplete", missing)
+        reject(frame_read(visible, 1, 256), "incomplete", missing);
+        split_feed(input, n, missing)
     };
+    byte_feeds();
     reject(frame_read(subslice(input, 0, 5), 1, 255), "malformed", 256);
     reject(frame_read(input, 1, 0), "malformed", 256);
     let next = accept(frame_read(input, 1, 256), 1, 256);
@@ -92,6 +190,14 @@ fn bounds() -> unit needs { native } {
     let output = packed_slice(3, 24);
     let source = packed_slice(33, 11);
     let bad = subslice(output, 23, 2);
+    refused(frame_feed(bad, 0, source, 0, MAX), "invalid", 22);
+    refused(frame_feed(output, 0, subslice(source, 11, 1), 0, MAX), "invalid", 22);
+    refused(frame_feed(output, MAX, source, 0, MAX), "invalid", 34);
+    refused(frame_feed(output, 0, source, MAX, MAX), "invalid", 34);
+    for n in range(4) {
+        refused(frame_feed(subslice(output, 0, n), 0, source, 8, MAX), "full", 4 - n);
+        unchanged()
+    };
     for n in range(15) {
         reject(frame_write(subslice(output, 0, 1 + n), 1, source, 11), "full", 15 - n);
         unchanged();
@@ -201,8 +307,12 @@ fn limits() -> unit needs { native } {
         full
     );
     let n = accept(frame_read(page, 0, MAX), 0, 33554428);
+    let tail = packed_slice(33554428, 4);
+    let header = packed_slice(0, 4);
+    refused(frame_feed(tail, 0, header, 0, MAX), "full", 33554428);
     let low = packed_set(3, 253);
     reject(frame_read(page, 0, MAX), "malformed", 33554429);
+    refused(frame_feed(tail, 0, header, 0, MAX), "malformed", 33554429);
     reject(frame_write_within(page, 0, 0, 33554429, MAX), "malformed", 33554429);
     for i in range(4) {
         let high = packed_set(i, 255);

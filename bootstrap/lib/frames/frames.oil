@@ -3,6 +3,9 @@
 const FRAME_HEADER: u64 = 4;
 const FRAME_MAX_PAYLOAD: u64 = 33554432 - FRAME_HEADER;
 record FrameSpan(payload: u64, size: u64, next: u64);
+record FramePending(used: u64, missing: u64);
+record FrameReady(size: u64, next: u64);
+enum FrameFeed { Pending(FramePending), Ready(FrameReady) }
 enum FrameError {
     Invalid(u64), Incomplete(u64), Malformed(u64), Full(u64)
 }
@@ -41,9 +44,9 @@ private fn checked(access: result) -> result<u64, FrameError> {
     }
 }
 
-// Four base-256 digits fit in 32 bits.
-private fn read_length(borrow header: slice) -> result<u64, FrameError> needs { native } {
-    fold i in range(FRAME_HEADER) with state = ok(0) {
+// Accumulate up to four base-256 digits, possibly across two slices.
+private fn read_length(borrow header: slice, high: u64) -> result<u64, FrameError> needs { native } {
+    fold i in range(slice_len(header)) with state = ok(high) {
         let n = try state;
         let byte = try checked(slice_get(header, i));
         ok(wrap_mul(n, 256) | byte)
@@ -83,9 +86,78 @@ fn frame_read(
     if left < FRAME_HEADER {
         err(FrameError.Incomplete(wrap_sub(FRAME_HEADER, left)))
     } else {
-        let size = try read_length(subslice(data, at, FRAME_HEADER));
+        let size = try read_length(subslice(data, at, FRAME_HEADER), 0);
         fit(at, left, size, limit, false)
     }
+}
+
+// Call only with preflighted, disjoint slices of the same length.
+private fn copy_bytes(target: slice, borrow source: slice) -> result<u64, FrameError> needs { native } {
+    fold i in range(slice_len(source)) with state = ok(0) {
+        let previous = try state;
+        let byte = try checked(slice_get(source, i));
+        checked(slice_put(target, i, byte))
+    }
+}
+
+// Count bytes to the next boundary without appending even a partial
+// header. Once four bytes are visible, validate the entire frame first.
+private fn feed_need(
+    borrow buffer: slice,
+    used: u64,
+    borrow chunk: slice,
+    limit: u64
+) -> result<u64, FrameError> needs { native } {
+    let room = try remaining(buffer, used);
+    let target: result<u64, FrameError> = if wrap_add(used, slice_len(chunk)) < FRAME_HEADER {
+        ok(FRAME_HEADER)
+    } else {
+        let kept = if used < FRAME_HEADER { used } else { FRAME_HEADER };
+        let high = try read_length(subslice(buffer, 0, kept), 0);
+        let size = try read_length(subslice(chunk, 0, FRAME_HEADER - kept), high);
+        frame_size(size, limit)
+    };
+    let total = try target;
+    if used >= total {
+        // Only an unfinished prefix can be resumed. Never deliver twice.
+        err(FrameError.Invalid(34))
+    } else {
+        let need = total - used;
+        if need > room { err(FrameError.Full(need - room)) } else { ok(need) }
+    }
+}
+
+// Start with used = 0. Pending consumes the entire input suffix. Ready
+// leaves the next frame at next in input, with the payload at byte 4 in
+// buffer. As for frame_write, input and buffer must be disjoint.
+fn frame_feed(
+    buffer: slice,
+    used: u64,
+    borrow input: slice,
+    at: u64,
+    limit: u64
+) -> result<FrameFeed, FrameError> needs { native } {
+    let left = try remaining(input, at);
+    let chunk = subslice(input, at, left);
+    let need = try feed_need(buffer, used, chunk, limit);
+    let take = if left < need { left } else { need };
+    let copied = try copy_bytes(subslice(buffer, used, take), subslice(chunk, 0, take));
+    let end = wrap_add(used, take);
+    if left < need {
+        ok(FrameFeed.Pending(FramePending(used: end, missing: need - left)))
+    } else {
+        ok(FrameFeed.Ready(FrameReady(size: wrap_sub(end, FRAME_HEADER), next: wrap_add(at, take))))
+    }
+}
+
+// Check for truncation at EOF. An empty chunk alone never signals EOF.
+fn frame_finish(
+    borrow buffer: slice,
+    used: u64,
+    limit: u64
+) -> result<u64, FrameError> needs { native } {
+    let missing = try feed_need(buffer, used, subslice(buffer, 0, 0), limit);
+    if used == 0 { ok(0) } else { err(FrameError.Incomplete(missing)) }
 }
 
 // Preflight both complete spans before any store. Subsequent indices
@@ -127,12 +199,7 @@ fn frame_write(
 ) -> result<FrameSpan, FrameError> needs { native } {
     let span = try plan_write(data, at, payload, limit);
     let target = subslice(data, span.payload, span.size);
-    let copied: result<u64, FrameError> = fold i in range(span.size) with state = ok(0) {
-        let previous = try state;
-        let byte = try checked(slice_get(payload, i));
-        checked(slice_put(target, i, byte))
-    };
-    let done = try copied;
+    let copied = try copy_bytes(target, payload);
     write_header(data, at, span)
 }
 
