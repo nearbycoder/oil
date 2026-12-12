@@ -253,6 +253,33 @@ fn checked_element(slot: u64, n: u64) -> unit needs { native, stdout } {
     code("488b84c4"); word(payload_offset(slot)) // mov rax,[rsp+rax*8+offset]
 }
 
+fn pad_value(start: u64, words: u64) -> unit needs { native, stdout } {
+    if start < words {
+        code("31c0");
+        for i in range(sub(words, start)) { local(add(value_area(), add(start, i)), true, 1) }
+    }
+}
+
+// RAX holds the replacement. Reload the index only after all three
+// operands have run. Bound it before scaling and edit only the staged copy.
+fn checked_update(slot: u64, ty: u64) -> unit needs { native, stdout } {
+    let n = width(ty);
+    require(add(slot, n) < value_area(), "argument temporary limit");
+    code("4889c1"); // mov rcx,rax
+    local(add(slot, n), false, 1);
+    code("4883f8"); emit(n); // cmp rax,n
+    let miss = branch("0f83");
+    code("48898cc4"); word(payload_offset(slot)); // mov [rsp+rax*8+offset],rcx
+    local(slot, false, ty);
+    result_tag(false);
+    let done = branch("e9");
+    resolve(miss);
+    local(value_area(), true, 1);
+    pad_value(1, n);
+    result_tag(true);
+    resolve(done)
+}
+
 // The left operand is in a temporary slot. The right is in RAX.
 fn arithmetic(op: u64, slot: u64, signed: bool) -> unit needs { native, stdout } {
     code("488b8c24"); word(add(120, mul(slot, 8)));
@@ -1041,10 +1068,7 @@ fn try_jump(dest: u64, widths: u64) -> unit needs { native, stdout } {
         } else {
             if src == 0 { local(value_area(), true, 1) };
             let start = if src == 0 { 1 } else { src };
-            if start < out {
-                code("31c0");
-                for i in range(sub(out, start)) { local(add(value_area(), add(start, i)), true, 1) }
-            }
+            pad_value(start, out)
         };
         emit(233); relative(dest);
         resolve(success)
@@ -1069,6 +1093,7 @@ fn lower(i: u64) -> unit needs { native, stdout } {
     if op == 8 || op == 9 || op == 56 { local(value, op == 9, cell(add(d, 2))) };
     if op == 57 || op == 58 { array_transfer(value, cell(add(d, 2)), op == 58) };
     if op == 59 { checked_element(value, cell(add(d, 2))) };
+    if op == 99 { checked_update(value, cell(add(d, 2))) };
     if op == 53 || op == 54 {
         // The tag is part of the record, even in the untagged value area.
         require(add(value, 2) <= payload_slots(), "option field slot limit");

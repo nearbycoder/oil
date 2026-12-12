@@ -40,7 +40,7 @@ const SIGN_BIT: u64 = 9223372036854775808;
 // neither a nominal descriptor nor a source reference.
 const ARRAY_BASE: u64 = 128;
 // Typed results sit above source references and nominal descriptors.
-// Each nine-bit payload ID names a scalar or one of 256 nominal types.
+// Each nine-bit payload ID names a scalar, an array or one of 256 nominal types.
 const RESULT_BASE: u64 = 1048576;
 
 // Cells 0..6 track the cursor, input size, effects, operations, pool,
@@ -346,13 +346,13 @@ fn plain_width(ty: u64) -> u64 needs { native } {
     }
 }
 
-// A result with a nominal arm keeps either payload in the value area,
+// A result with an array or nominal arm keeps either payload in the value area,
 // even when the active arm is scalar. Zero denotes the scalar RAX ABI.
 fn result_words(ty: u64) -> u64 needs { native } {
     if ty < RESULT_BASE { 0 } else {
         let success = payload_type(ty, true);
         let error = payload_type(ty, false);
-        if is_nominal(success) || is_nominal(error) {
+        if is_array(success) || is_nominal(success) || is_nominal(error) {
             let a = plain_width(success);
             let b = plain_width(error);
             if a > b { a } else { b }
@@ -422,23 +422,43 @@ fn scalar_type() -> u64 needs { native } {
     }
 }
 
-fn result_payload() -> u64 needs { native, stdout } {
+fn array_annotation() -> u64 needs { native, stdout } {
+    require(eat("u64"), "array element type must be u64");
+    require(eat(";"), "expected ; before array length");
+    skip();
+    let at = cell(0);
+    let n = constant_expression(false);
+    require(eat("]"), "expected ] after array length");
+    require_at(n >= 1 && n <= 8, "array length must be 1..8", at);
+    array_type(n)
+}
+
+fn result_payload(success: bool) -> u64 needs { native, stdout } {
     skip();
     let start = cell(0);
     // Functions are indexed after all nominal declarations, across files.
-    let ty = if uppercase(start) { find_nominal(identifier()) } else { scalar_type() };
+    let ty = if success && eat("[") { array_annotation() } else {
+        if uppercase(start) { find_nominal(identifier()) } else { scalar_type() }
+    };
     skip();
     require_at(ty != 0 && plain_width(ty) <= 7 && peek(0) != 91, "invalid result payload type", start);
     if is_nominal(ty) { add(256, sub(ty, nominal_slot(0)) / 35) } else { ty }
 }
 
+fn result_type(success: u64, error: u64) -> u64 {
+    if success == 1 && error == 1 { 5 } else { add(RESULT_BASE, add(mul(success, 512), error)) }
+}
+
 fn result_annotation() -> u64 needs { native, stdout } {
     if eat("<") {
-        let success = result_payload();
+        skip();
+        let at = cell(0);
+        let success = result_payload(true);
         require(eat(","), "expected comma between result payload types");
-        let error = result_payload();
+        let error = result_payload(false);
+        require_at(!is_array(success) || error == 1, "invalid result payload type", at);
         require(eat(">"), "expected > after result payload types");
-        if success == 1 && error == 1 { 5 } else { add(RESULT_BASE, add(mul(success, 512), error)) }
+        result_type(success, error)
     } else { 5 }
 }
 
@@ -504,16 +524,7 @@ fn type_reference() -> u64 needs { native, stdout } {
     if uppercase(cell(0)) {
         add(1024, identifier())
     } else {
-        if eat("[") {
-            require(eat("u64"), "array element type must be u64");
-            require(eat(";"), "expected ; before array length");
-            skip();
-            let at = cell(0);
-            let n = constant_expression(false);
-            require(eat("]"), "expected ] after array length");
-            require_at(n >= 1 && n <= 8, "array length must be 1..8", at);
-            array_type(n)
-        } else { builtin_type() }
+        if eat("[") { array_annotation() } else { builtin_type() }
     }
 }
 
@@ -691,7 +702,7 @@ fn lookup(name: u64) -> u64 needs { native } {
 }
 
 // Scalar-only results keep their existing one-slot PE layout. Options
-// and results with a nominal arm also charge their separate tag byte
+// and results with an array or nominal arm also charge their separate tag byte
 // against the live-slot budget. Embedded tags are already in width().
 fn extra_tag_slot(ty: u64) -> bool needs { native } {
     is_option(ty) || result_words(ty) != 0

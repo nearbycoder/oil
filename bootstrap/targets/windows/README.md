@@ -39,6 +39,7 @@ bootstrap/seeds/oil-linux-x64 build "$p/source.oil" "$p/expressions.oil" "$p/sta
 "$d/oil-pe" build "$p/try.oil" -o "$d/pairs.exe"
 "$d/oil-pe" build "$p/wide-results.oil" -o "$d/wide-results.exe"
 "$d/oil-pe" build "$p/typed-results.oil" -o "$d/typed-results.exe"
+"$d/oil-pe" build "$p/array-set.oil" -o "$d/array-set.exe"
 "$d/oil-pe" build bootstrap/tests/portable/records.oil -o "$d/records.exe"
 "$d/oil-pe" build bootstrap/tests/portable/record-options.oil -o "$d/record-options.exe"
 "$d/oil-pe" build bootstrap/tests/portable/record-option-limits.oil -o "$d/record-option-limits.exe"
@@ -168,7 +169,7 @@ A helper returning `unit` accepts statements and is called as a statement.
 Immutable `let` bindings accept integers, `bool`, `bytes`, `slice`,
 `result`, `option`, arrays, records and enums, either inferred or declared. A function
 has 64 local slots, including parameters. An option counts as two live
-slots. A result carrying a record or enum uses its wider payload plus
+slots. A result carrying an array, record or enum uses its wider payload plus
 one tag. Scalar-only results retain the Windows target's one-slot
 layout. Other values use one slot per word. Binding a name
 twice, using an undeclared name or printing a boolean is a compile-time
@@ -381,9 +382,23 @@ fn lookup(a: [u64; 3], i: u64) -> result {
 
 For `[10, 20, 30]`, index 1 returns `ok(20)`. Every index from 3 through
 18446744073709551615 returns `err(i)` with the original index, including
-literal indices. Use `match` or `try` to handle the result. A visible
-helper named `array_get` or `array_with` takes precedence, even when
-declared after the call.
+literal indices. Use `match` or `try` to handle the result.
+
+Use `array_set(a, i, value)` to replace an element at a runtime `u64`
+index. It accepts one through seven elements because the result tag
+needs the eighth word at maximum width. The array, index and replacement
+run once each, in that order, even for an out-of-bounds index.
+
+```oil
+fn replace(a: [u64; 3], i: u64) -> result<[u64; 3], u64> {
+    array_set(a, i, 42)
+}
+```
+
+For `[10, 20, 30]`, index 1 returns `ok([10, 42, 30])`. A miss returns
+`err(i)` with all 64 bits of the index. The original and its aliases
+stay unchanged. A visible helper named `array_get`, `array_with` or
+`array_set` takes precedence, even when declared after the call.
 
 Each read has the full `u64` range. For division, bind the element first
 and guard the binding, as in `let d = a[0]; if d > 0 { print(42 / d) }`.
@@ -391,8 +406,7 @@ and guard the binding, as in `let d = a[0]; if d > 0 { print(42 / d) }`.
 Arrays can pass through helpers, branches, matches and folds. Each element
 counts as one word toward the 16 argument words and 64 live slots. Arrays
 use no record or enum descriptors. Compare elements individually. Nested
-arrays, array fields and array payloads in options, results and enums are
-unsupported.
+arrays, array fields and array payloads in options and enums are unsupported.
 
 ### Records
 
@@ -577,6 +591,8 @@ between options and results. A `try` binding requires a result.
 
 A `result<Success, Error>` carries either `ok(value)` or `err(problem)`.
 Each payload can be `u64`, `bool`, `bytes`, `slice`, a record or an enum.
+An array is allowed only as the success type in `result<[u64; N], u64>`.
+The length must match exactly, including for a one-element array.
 The limit is seven words per payload. When a result carries an enum,
 the enum's record payload has room for six words because both outer tags count.
 The [nested example](../../tests/record-options/pass/nested.oil) passes
@@ -680,8 +696,9 @@ including in a [nested guard or match arm](../../tests/match-guards/pass/loops.o
 or advances a range index once. Neither jump can cross a fold, a saved
 operand, an earlier array element or an earlier call argument. An
 `array_with` replacement has a saved operand when the array has two
-or more elements. An `array_get` index always has a saved array, even
-at length one. Calls and references to bindings named `break` or
+or more elements. The index in `array_get` and both later arguments of
+`array_set` always have a saved array, even at length one.
+Calls and references to bindings named `break` or
 `continue` retain their meaning.
 
 The [byte histogram](histogram.oil) shares state through `cell(i)` and
@@ -910,7 +927,7 @@ The tag is 0 for `ok` or `some` and 1 for `err` or `none`. Bare `none`
 clears RAX. RAX holds a full-width integer, boolean, stable string
 pointer or slice descriptor.
 Passing a slice preserves its alias to the shared workspace. Both `match`
-and `try` test EDX. If a result can carry a record or enum, both arms
+and `try` test EDX. If a result can carry an array, record or enum, both arms
 use the value area. The shorter payload is padded with zeros.
 The tag stays in RDX. When `try` changes the success type, its
 error path moves the payload between RAX and the value area as needed.
@@ -947,10 +964,13 @@ the same body. A lone wildcard skips the tag load and payload copy.
 Array operations, constructors and staged calls share a limit of
 128 live argument words across nested expressions. For `array_with` the
 compiler saves only the unchanged words (at most seven) while evaluating
-the replacement. For `array_get` the compiler saves all the words in
-index order while evaluating the index. An unsigned 64-bit comparison
-precedes the scaled load. A miss leaves the index in RAX and sets the
-error tag in EDX. A return using the value area copies the payload to a
+the replacement. Both checked operations save all the words in index
+order while evaluating the index. For `array_set` the compiler also saves
+the index while evaluating the replacement. An unsigned 64-bit comparison
+precedes the scaled load or store. A hit updates only the staged copy
+for `array_set`. A miss sets the error tag in EDX and returns the index
+in RAX for `array_get` or in the first word of the value area for `array_set`.
+A return using the value area copies the payload to a
 dedicated eight-word area in the caller, separate from pending arguments
 and locals.
 
@@ -1006,6 +1026,13 @@ offset would wrap to zero. The [read trace](array-get.oil) checks the
 order of effects, nested reads, unchanged aliases and `try` propagation
 into a result carrying a record. Additional cases check helper precedence,
 loop transfers, argument staging and result diagnostics.
+
+For `array_set` the verifier compares all 28 valid positions and 35 misses
+with `oarray`. The [update trace](array-set.oil) checks that a nested
+replacement runs once on both paths and that the original and its alias
+stay unchanged. The suite also tests `try` across result widths, helper
+precedence, the 16-word argument and 64-slot local limits, and the last
+staged index at word 128.
 
 The [private function example](../../tests/private-functions/main.oil)
 uses direct calls in the PE suite. Its two `adjust` helpers have different
@@ -1128,10 +1155,10 @@ compares JSON success and failure output byte for byte, then reproduces
 `oil-linux.exe` and both Linux ELF compilers. It compiles
 the temperature, rate, label and portable option field examples, guard
 and wildcard traces, imported protocol, private helpers and word counter.
-The third stage also rebuilds the 23 array programs, `singletons.oil`,
+The third stage also rebuilds the 31 array programs, `singletons.oil`,
 `controls.oil`, `operands.oil` and `differences.oil`. It compares diagnostics for
 119 standalone unsigned arithmetic cases, 39 guarded subtraction cases,
-159 array cases and 15 private function rejections, and tests exclusive output.
+203 array cases and 15 private function rejections, and tests exclusive output.
 It checks each exit code and uses `fc.exe` to compare executables and stdout
 against expected bytes. It exits with status 0 on success. On a mismatch it exits with
 status 1 and leaves the `actual` directory for inspection. Remove that

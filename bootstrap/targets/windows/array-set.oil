@@ -1,0 +1,46 @@
+const WIDTH: u64 = 3;
+
+fn note(n: u64) -> u64 needs { stdout } {
+    write(n);
+    write(" ");
+    n
+}
+
+fn row(a: [u64; WIDTH]) -> [u64; WIDTH] needs { stdout } {
+    write("row ");
+    [note(a[0]), note(a[1]), note(a[2])]
+}
+
+// Both later arguments overwrite the value area. Even a miss must
+// evaluate the nested update and print its replacement exactly once.
+fn revise(a: [u64; WIDTH], i: u64) -> result<[u64; WIDTH], u64> needs { stdout } {
+    array_set(
+        row(a),
+        note([1, 2, 3, 4, 5, 6, 7, i][7]),
+        match array_set([0, 0], 1, note(42)) {
+            ok(pair) { pair[1] }
+            err(e) { e }
+        },
+    )
+}
+
+fn middle(r: result<[u64; WIDTH], u64>) -> result {
+    let changed = try r;
+    ok(changed[1])
+}
+
+fn show(r: result) -> unit needs { stdout } {
+    match r {
+        ok(value) { write("hit "); print(value) }
+        err(index) { write("miss "); print(index) }
+    }
+}
+
+fn main() -> unit needs { stdout } {
+    let original = [10, 20, 30];
+    let alias = original;
+    show(middle(revise(original, 1)));
+    show(middle(revise(alias, 18446744073709551615)));
+    print(original[1]);
+    print(alias[1])
+}
