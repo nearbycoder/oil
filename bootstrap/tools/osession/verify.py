@@ -3,6 +3,7 @@
 import hashlib
 import json
 import os
+from contextlib import contextmanager
 from pathlib import Path
 from select import select
 import subprocess
@@ -130,6 +131,16 @@ def project_cases():
         assert filtered["declarations"] == expected and filtered["matched"] == len(expected)
     assert again == docs[0]
 
+    private = ["tests/private-functions/" + name + ".oil" for name in ("main", "right", "left")]
+    right, _, left, _ = compare(private, [
+        (position(1, 5, 33), None), (named("adjust", "deps"), "ambiguous_name"),
+        (position(2, 7, 32), None), (named("pick"), "ambiguous_name"),
+    ])
+    assert [r["id"] for r in right["declarations"]] == [1, 3, 4]
+    assert [r["id"] for r in left["declarations"]] == [7, 8]
+    assert batch(private, [{"mode": "deps", "file": 1, "byte": 67},
+                           {"mode": "deps", "file": 2, "byte": 245}]) == [right, left]
+
 
 def constant_cases():
     files = ["tests/const/protocol/" + name + ".oil" for name in ("units", "frame", "checksum", "main")]
@@ -213,13 +224,22 @@ def protocol_cases():
                             dict(SNAPSHOT, offset=0, limit=1), dict(TESTS, offset=-1, limit=1),
                             dict(TESTS, offset=16385, limit=1), dict(TESTS, offset=0, limit=0),
                             dict(TESTS, offset=0, limit=129), dict(TESTS, offset=0, limit=1.5),
-                            br'{"mode":"tests","limit":1,"offset":0,"o\u0066fset":1}',  dict(good, file=1), dict(position(0, 1, 1), name="f"),
+                            br'{"mode":"tests","limit":1,"offset":0,"o\u0066fset":1}',
+                            dict(good, file=1), dict(position(0, 1, 1), name="f"), dict(good, id=0),
+                            dict(position(0, 1, 1), byte=0), dict(good, file=0, byte=0),
+                            {"mode": "deps", "byte": 1}, {"mode": "impact", "file": 0, "id": 0},
+                            {"mode": "effect", "id": 0}, dict(TESTS, id=0), dict(SNAPSHOT, file=0, byte=0),
+                            br'{"mode":"impact","id":0,"\u0069d":1}',
+                            br'{"mode":"deps","file":0,"byte":1,"b\u0079te":2}',
                             br'{"mode":"tests","m\u006fde":"tests"}',
                             br'{"mode":"deps","name":"order","na\u006de":"main"}',
-                            br'{"mode":"tests","snapshot":null,"snap\u0073hot":null}'],
+                            br'{"mode":"tests","snapshot":null,"snap\u0073hot":null}'] +
+                           [{"mode": "deps", "id": x} for x in (None, True, "1", -1, 1.0, 10000000)],
+        "missing_root": [{"mode": "impact", "id": 8}],
         "invalid_name": [named(x) for x in ("", 3, True, "3a", "x!", "x\0", "é", "x" * 257)],
         "invalid_position": [position(0, 1, x) for x in (None, "1", -1, 0, 1.0, 10000000)] +
-                            [position(0, 0, 1), position(9999999, 1, 1),
+                            [{"mode": "deps", "file": 0, "byte": x} for x in (None, True, -1, 1.0, 10000000)] +
+                            [position(0, 0, 1), position(9999999, 1, 1), {"mode": "deps", "file": 3, "byte": 0},
                              b'{"mode":"deps","file":0,"line":1e0,"column":1}'],
         "invalid_snapshot": [dict(good, snapshot=x) for x in (None, 0, "", "a" * 63, "b" * 65, "A" * 64, "z" * 64)],
         "stale_snapshot": [dict(good, snapshot="0" * 64), dict(SNAPSHOT, snapshot=digest(STOCK[::-1]))],
@@ -242,13 +262,10 @@ def protocol_cases():
     assert batch(STOCK, [b"!" * 4097], eof=True)[0]["error"]["code"] == "request_limit"
 
 
-def live_session(path):
-    # Force a split record, wait for each reply before EOF, then edit
-    # and remove the file between queries. Only an explicit restart sees it.
-    path.write_bytes(b"fn value()->u64 { 1 }")
-    old = digest([path])
-    query = named("value")
-    with subprocess.Popen([*RUNNER, SESSION, path], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+@contextmanager
+def live_session(files):
+    old = digest(files)
+    with subprocess.Popen([*RUNNER, SESSION, *files], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                           stderr=subprocess.PIPE, env=dict(os.environ, PATH="")) as proc:
         def ask(q):
             proc.stdin.write(encode(q) + b"\n")
@@ -257,22 +274,7 @@ def live_session(path):
             return decode(proc.stdout.readline(), old)
 
         try:
-            proc.stdin.write(b'{"mode":')
-            proc.stdin.flush()
-            assert not select([proc.stdout], [], [], 0.05)[0]
-            assert ask(b'"snapshot"}')["files"] == [str(path)]
-            before = ask(query)
-            assert before["declarations"][0]["source"].encode() == path.read_bytes()
-            path.write_bytes(b"fn value()->u64 { 2 }")
-            new = digest([path])
-            assert new != old
-            assert ask(dict(query, snapshot=new))["error"]["code"] == "stale_snapshot"
-            assert ask(dict(query, snapshot=old)) == before
-            stale, after = batch([path], [dict(query, snapshot=old), dict(query, snapshot=new)])
-            assert stale["error"]["code"] == "stale_snapshot"
-            assert after["declarations"][0]["source"].encode() == path.read_bytes()
-            path.unlink()
-            assert ask(query) == before
+            yield proc, ask, old
             proc.stdin.close()
             assert proc.wait(timeout=10) == 0 and not proc.stdout.read() and not proc.stderr.read()
         finally:
@@ -280,9 +282,108 @@ def live_session(path):
                 proc.kill()
 
 
+def live_edits(path):
+    # Force a split record, wait for each reply before EOF, then edit
+    # and remove the file between queries. Only an explicit restart sees it.
+    path.write_bytes(b"fn value()->u64 { 1 }")
+    query = named("value")
+    with live_session([path]) as (proc, ask, old):
+        proc.stdin.write(b'{"mode":')
+        proc.stdin.flush()
+        assert not select([proc.stdout], [], [], 0.05)[0]
+        assert ask(b'"snapshot"}')["files"] == [str(path)]
+        before = ask(query)
+        assert before["declarations"][0]["source"].encode() == path.read_bytes()
+        path.write_bytes(b"fn value()->u64 { 2 }")
+        new = digest([path])
+        assert new != old
+        assert ask(dict(query, snapshot=new))["error"]["code"] == "stale_snapshot"
+        assert ask(dict(query, snapshot=old)) == before
+        stale, after = batch([path], [dict(query, snapshot=old), dict(query, snapshot=new)])
+        assert stale["error"]["code"] == "stale_snapshot"
+        assert after["declarations"][0]["source"].encode() == path.read_bytes()
+        path.unlink()
+        assert ask(query) == before
+
+
+def private_cases(tmp):
+    # The same callback starts at the same byte in both files. Its caller
+    # looks like a runnable test but is itself private.
+    sides = [(1, "west", 3), (2, "east", 7)]
+    files = [tmp / name for name in ("suite.oil", "west.oil", "east.oil")]
+    parts = [b"fn test_both()->bool { west() && east() }\n"
+             b"fn apply(f:fn()->bool)->bool { f() }\n"
+             b"fn outside()->bool { local() }\n"]
+    for i, side, _ in sides:
+        parts.append((f'fn {side}()->bool {{ test_bridge() }}\r\n'
+                      'private fn test_bridge()->bool { let s = "é"; apply(local) }\r\n'
+                      f'private fn local()->bool {{ {i} == {i} }}\r\n'
+                      f'fn test_{side}()->bool {{ {side}() }}\r\n').encode())
+    for path, data in zip(files, parts):
+        path.write_bytes(data)
+    site = parts[1].index(b"local")
+    column = site - parts[1].rindex(b"\n", 0, site)
+    with live_session(files) as (_, ask, guard):
+        def query(mode, **fields):
+            return ask(dict(mode=mode, snapshot=guard, **fields))
+
+        assert query("snapshot")["files"] == list(map(str, files))
+        suite = query("tests")
+        assert suite["tests"] == ["test_both", "test_west", "test_east"]
+        assert [r["id"] for r in suite["declarations"]] == [0, 6, 10]
+        both = query("deps", id=0)
+        assert both == query("deps", name="test_both")
+        assert [r["id"] for r in both["declarations"]] == [0, 1, 3, 4, 5, 7, 8, 9]
+        assert query("deps", name="outside")["matched"] == 1
+        assert query("deps", file=0, byte=parts[0].index(b"local"))["error"]["code"] == "unresolved_reference"
+        assert query("deps", file=0, byte=len(parts[0]))["error"]["code"] == "no_symbol"
+        # Without a file-local bounds check this would point at west's callback.
+        assert query("deps", file=0, byte=len(parts[0]) + 1 + site)["error"]["code"] == "invalid_position"
+
+        impacts = {}
+        for i, side, first in sides:
+            hit = query("impact", file=i, byte=site + 1)
+            assert hit == query("impact", file=i, line=2, column=column + 1)
+            cursor = hit.pop("cursor")
+            assert cursor["owner"] == first + 1 and cursor["kind"] == "reference"
+            assert cursor["location"]["file"] == i and cursor["location"]["byte"] == site
+            assert cursor["combinedByte"] == sum(len(p) + 1 for p in parts[:i]) + site + 1
+            rows = hit["declarations"]
+            assert [(r["id"], r["file"], r["name"], r["distance"]) for r in rows] == [
+                (0, 0, "test_both", 3), (first, i, side, 2), (first + 1, i, "test_bridge", 1),
+                (first + 2, i, "local", 0), (first + 3, i, "test_" + side, 3)]
+            assert hit["matched"] == 5 and hit["omitted"] == 6
+            assert hit["tests"] == ["test_both", "test_" + side]
+            root = rows[3]
+            assert root["source"].encode() == parts[i][root["start"]:root["end"]]
+            assert root["signature"] == "private fn local() -> bool"
+            definition = query("impact", file=i, byte=parts[i].rindex(b"local"))
+            assert definition.pop("cursor")["kind"] == "definition" and definition == hit
+            assert query("impact", id=root["id"]) == hit
+            deps = query("deps", id=first + 3)
+            assert [r["id"] for r in deps["declarations"]] == [1, first, first + 1, first + 2, first + 3]
+            assert deps["tests"] == ["test_" + side]
+            impacts[root["id"]] = hit
+
+        # Switch sides between pages, even after the files change on disk.
+        # Rejected queries must not leave either graph marked.
+        files[1].write_bytes(parts[2])
+        assert ask(dict(mode="impact", id=5, snapshot=digest(files)))["error"]["code"] == "stale_snapshot"
+        for offset in (0, 2, 4):
+            for symbol, hit in impacts.items():
+                for mode, name in (("deps", "test_bridge"), ("impact", "local")):
+                    bad = query(mode, name=name, offset=offset, limit=1)
+                    assert bad["error"]["code"] == "ambiguous_name"
+                page = query("impact", id=symbol, offset=offset, limit=2)
+                rows = hit["declarations"][offset:offset + 2]
+                tests = [r["name"] for r in rows if r["name"] in hit["tests"]]
+                assert page == dict(hit, offset=offset, nextOffset=offset + 2 if offset < 4 else None,
+                                    declarations=rows, tests=tests)
+
+
 def source_cases(tmp):
     path = tmp / 'café "quotes"\\\t\n.oil'
-    live_session(path)
+    live_edits(path)
     path.write_bytes(b"const A:u64[0..=missing]=absent;")
     compare([path], [(position(0, 1, 17), "unresolved_reference"), (position(0, 1, 10), "no_symbol"),
                      (position(0, 1, 26), "unresolved_reference"), (named("A"), None)])
@@ -377,6 +478,7 @@ if __name__ == "__main__":
     protocol_cases()
     with tempfile.TemporaryDirectory() as directory:
         source_cases(Path(directory))
+        private_cases(Path(directory))
         option_callback_cases(Path(directory) / "callbacks.oil")
         limits(Path(directory))
-    print("osession stream, snapshot, limits and one-shot parity tests passed")
+    print("osession stream, snapshot, private navigation, limits and one-shot parity tests passed")

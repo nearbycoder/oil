@@ -34,8 +34,7 @@ fn check_guard(digest: bytes) -> result<u64, bytes> needs { native } {
     }
 }
 
-fn request_name() -> result<u64, bytes> needs { native } {
-    let id = try request_field("name");
+fn request_name(id: u64) -> result<u64, bytes> needs { native } {
     let n = try request_value(json_decode(264000, id, 2115000, 256), "invalid_name");
     let valid = fold i in range(n) with yes = n != 0 {
         let c = decoded(i);
@@ -68,7 +67,9 @@ fn unlinked(i: u64, owner: u64) -> bool needs { native } {
                             payload_annotation(i) || first(wrap_add(i, 1)) == 46))
 }
 
-fn position_root() -> result<u64, bytes> needs { native } {
+fn position_root(at: u64) -> result<u64, bytes> needs { native } {
+    set(25, at);
+    set(34, 1);
     locate();
     let owner = cell(27);
     if cell(28) == 0 {
@@ -82,6 +83,16 @@ fn position_root() -> result<u64, bytes> needs { native } {
             visit(cell(26), 1, 0);
             ok(cell(26))
         }
+    }
+}
+
+// Validate against this file before adding its base. An out-of-range
+// byte must never select a token in a later input.
+fn request_byte() -> result<u64, bytes> needs { native } {
+    let index = try coordinate("file");
+    let offset = try coordinate("byte");
+    if index >= cell(15) || offset > get(file(index), 1) { err("invalid_position") } else {
+        position_root(wrap_add(cell(file(index)), offset))
     }
 }
 
@@ -104,9 +115,7 @@ fn request_position() -> result<u64, bytes> needs { native } {
         if wrap_add(cell(25), n) > stop || packed_count(cell(25), n, 10) != 0 {
             err("invalid_position")
         } else {
-            set(25, wrap_sub(wrap_add(cell(25), n), 8192));
-            set(34, 1);
-            position_root()
+            position_root(wrap_sub(wrap_add(cell(25), n), 8192))
         }
     }
 }
@@ -133,8 +142,8 @@ fn pagination(mode: u64) -> result<u64, bytes> needs { native } {
     match json_member(264000, 1, "limit") {
         err(code) { if json_error_code(code) == 15 { ok(0) } else { err("invalid_request") } }
         ok(id) {
-            let length = try request_value_page("limit");
-            let off = try request_value_page("offset");
+            let length = try request_index("limit");
+            let off = try request_index("offset");
             if mode == 0 || off > 16384 || length == 0 || length > 128 { err("invalid_request") } else {
                 set(43, off);
                 set(44, length);
@@ -144,15 +153,42 @@ fn pagination(mode: u64) -> result<u64, bytes> needs { native } {
     }
 }
 
-fn request_value_page(key: bytes) -> result<u64, bytes> needs { native } {
+fn request_index(key: bytes) -> result<u64, bytes> needs { native } {
     match coordinate(key) {
         ok(n) { ok(n) }
         err(reason) { err("invalid_request") }
     }
 }
 
-// Each shape requires every field exactly once. Counting the members in
-// addition to unique lookup also rejects extra or mixed selectors.
+// A declaration ID seeds one root in this snapshot. Leave the name length
+// zero so closure() cannot add another root with the same spelling.
+fn request_symbol(mode: u64) -> result<u64, bytes> needs { native } {
+    match json_member(264000, 1, "name") {
+        ok(id) { request_name(id) }
+        err(code) {
+            if mode < 5 || json_error_code(code) != 15 { err("invalid_request") } else {
+                let index = try request_index("id");
+                if index >= cell(8) { err("missing_root") } else {
+                    visit(decl(index), 1, 0);
+                    ok(index)
+                }
+            }
+        }
+    }
+}
+
+// Count the selector fields as well as requiring unique keys, so an
+// extra field or a mixture of two selectors cannot change the root.
+fn request_selector(mode: u64, fields: u64) -> result<u64, bytes> needs { native } {
+    if mode <= 1 && fields == 0 { ok(0) } else {
+        if mode >= 3 && fields == 1 { request_symbol(mode) } else {
+            if mode >= 5 && fields == 2 { request_byte() } else {
+                if mode >= 5 && fields == 3 { request_position() } else { err("invalid_request") }
+            }
+        }
+    }
+}
+
 fn request(size: u64, digest: bytes) -> result<u64, bytes> needs { native } {
     let tokens = try request_value(json_parse(264000, 32, 4, 2120000, size), "invalid_json");
     let count = try request_value(json_children(264000, 1), "invalid_request");
@@ -160,17 +196,8 @@ fn request(size: u64, digest: bytes) -> result<u64, bytes> needs { native } {
     let guarded = try check_guard(digest);
     let page_fields = try pagination(mode);
     let fixed = wrap_add(wrap_add(1, guarded), page_fields);
-    if mode <= 1 && count == fixed { ok(mode) } else {
-        if mode >= 3 && count == wrap_add(fixed, 1) {
-            let length = try request_name();
-            ok(mode)
-        } else {
-            if mode >= 5 && count == wrap_add(fixed, 3) {
-                let root = try request_position();
-                ok(mode)
-            } else { err("invalid_request") }
-        }
-    }
+    let selector = try request_selector(mode, wrap_sub(count, fixed));
+    ok(mode)
 }
 
 // Only the queue, marked declarations and query scratch change. Preserve

@@ -50,7 +50,7 @@ send requests so full pipes cannot block both ends.
 | `"mode":"impact"` plus selector | Root and transitive callers, including other resolved users such as type references |
 | `"mode":"deps"` plus selector | Root and transitive dependencies |
 | `"mode":"effect","name":"stdout"` | Functions explicitly declaring the given capability |
-| `"mode":"tests"` | All zero-argument `test_*` functions returning `bool` with no declared effects |
+| `"mode":"tests"` | Shared zero-argument `test_*` functions returning `bool` with no declared effects |
 
 To read a large result, add both `offset` (0–16,384) and `limit`
 (1–128) to a query other than `snapshot`. For example, start with
@@ -63,12 +63,43 @@ query. Results keep source order, so the root may appear on a later page.
 The reply byte limit still applies. Reduce `limit` and retry the same
 offset if necessary. A single large declaration can exceed the limit.
 
-For `impact` and `deps` supply either `name` or all three of `file`, `line`
-and `column`. File indexes start at zero. Lines and byte columns start at
-one. LF starts a new line, tabs and CR each count once. Use a position
-on a definition or resolved reference. Fields, constructor labels and
-variants select the owning type. Type parameters select their function.
-A local binding, comment or literal has no declaration link.
+For `impact` and `deps` supply exactly one selector.
+
+| Fields | Meaning |
+| --- | --- |
+| `name` | A unique declaration spelling across the snapshot |
+| `id` | The zero-based declaration ID from a row in this snapshot |
+| `file`, `byte` | Zero-based file index and byte offset within that file |
+| `file`, `line`, `column` | Zero-based file index, one-based line and byte column |
+
+LF starts a new line. Tabs and CR each count once. Use a position on a
+definition or resolved reference. Fields, constructor labels and variants
+select the owning type. Type parameters select their function. A local
+binding, comment or literal has no declaration link. A cursor at EOF
+gives `no_symbol`. An offset past EOF gives `invalid_position`.
+
+Two files can each define a `private fn` with the same spelling. A name
+query then gives `ambiguous_name` even on a one-row page. For example,
+start a session on the [private function example](../../tests/private-functions/)
+in this order.
+
+```sh
+out/osession bootstrap/tests/private-functions/main.oil \
+    bootstrap/tests/private-functions/right.oil \
+    bootstrap/tests/private-functions/left.oil <<'QUERIES'
+{"mode":"deps","file":1,"byte":67}
+{"mode":"impact","id":3,"offset":0,"limit":2}
+{"mode":"impact","id":3,"offset":2,"limit":2}
+QUERIES
+```
+
+The callback in `right.oil` selects its own `adjust` (ID 3). The two
+caller pages contain `main`, `right` and that `adjust`. For follow-up
+queries, take the target ID from the row at distance zero. The cursor's
+`owner` identifies the declaration containing the reference. Include the
+snapshot digest when reusing an ID because edits or file reordering can
+change its meaning. Private `test_*` helpers can appear along a call path
+but only shared tests appear in `tests`.
 
 Constant definitions and resolved reads select the constant. Queries
 follow references in initializers, range bounds and function bodies.
@@ -146,7 +177,7 @@ with the owner ID, spelling, kind and location. The context fields match
 | Index | 524,288 tokens, 16,384 declarations, 8,192 levels of nesting and the remaining oindex parser limits |
 | Request | 4,096 bytes excluding LF, including any CR, 32 JSON tokens counting keys, 4 container levels |
 | Name or capability | 1–256 decoded ASCII bytes matching `[A-Za-z_][A-Za-z_0-9]*` |
-| Coordinate | Unsigned JSON integer of up to seven digits, without decimal point or exponent |
+| Coordinate or declaration ID | Unsigned JSON integer of up to seven digits, without decimal point or exponent |
 | Reply | 65,536 bytes including LF, even for the file list |
 
 The process reuses fixed workspace for requests, traversal marks and
@@ -163,7 +194,7 @@ On a recoverable error, `ok` is false and `error.code` explains the failure.
 | `invalid_request`, `invalid_name` | Unsupported mode, invalid field set or invalid identifier |
 | `invalid_snapshot`, `stale_snapshot` | Malformed digest or well-formed digest for different input |
 | `invalid_position`, `no_symbol`, `unresolved_reference` | Invalid coordinate, unlinked text or missing target such as a builtin |
-| `missing_root`, `ambiguous_name` | No matching root or a model and function sharing a name |
+| `missing_root`, `ambiguous_name` | No declaration for this name or ID, or several declarations with the requested name |
 | `cross_file_declaration` | Selected declaration spans more than one file |
 
 Bad CLI arguments, input file errors and index failures exit 2 before
@@ -176,8 +207,9 @@ failure is fatal.
 Run [verify.sh](verify.sh) with Python 3. On Linux set `QEMU_AARCH64` or
 `QEMU_X86_64` to also execute the other target. Tests compare mixed
 requests with independent one-shot runs, verify digests, modify and
-remove a live input, check recovery after malformed and oversized records,
-and return over 8 MiB of source excerpts on the native host.
+remove a live input, alternate caller pages for same-named private helpers,
+check recovery after malformed and oversized records, and return over
+8 MiB of source excerpts on the native host.
 
 ```sh
 bootstrap/tools/osession/verify.sh --bench
