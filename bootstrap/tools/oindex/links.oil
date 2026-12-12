@@ -86,15 +86,16 @@ fn result_annotation(t: u64) -> bool needs { native } {
 }
 fn option_annotation(t: u64) -> bool needs { native } {
     t > 0 && typed_option_at(t) && (annotation_colon(wrap_sub(t, 1)) || is_name(wrap_sub(t, 1), "->") ||
-        (t > 2 && result_annotation(wrap_sub(t, 2))))
+        array_element_type(t) || (t > 2 && result_annotation(wrap_sub(t, 2))))
 }
-// In [u64; N] the element is a type even when a binding or constant
-// is named u64. The separator does not put a pending let into scope.
+// The element and its payload are types even when bindings or constants
+// use the same names. Neither separator puts a pending let into scope.
 fn array_element_type(i: u64) -> bool needs { native } {
-    i > 0 && first(wrap_sub(i, 1)) == 91 && first(wrap_add(i, 1)) == 59 && is_name(i, "u64")
+    i > 0 && first(wrap_sub(i, 1)) == 91 && array_width_start(wrap_sub(i, 1)) != 0
 }
 fn statement_end(i: u64) -> bool needs { native } {
-    first(i) == 59 && !array_element_type(wrap_sub(i, 1))
+    first(i) == 59 && !array_element_type(wrap_sub(i, 1)) &&
+        !(i >= 5 && first(wrap_sub(i, 1)) == 62 && array_width_start(wrap_sub(i, 5)) == wrap_add(i, 1))
 }
 fn payload_annotation(i: u64) -> bool needs { native } {
     // In result<option<T>,u64> the inner T and the error are both type
@@ -211,7 +212,9 @@ fn bound_sites(t: u64, caller: u64) -> unit needs { native } {
     let array = first(t) == 91;
     if cell(789) != 0 && (array || first(wrap_add(t, 1)) == 91) {
         let end = after_type(t);
-        if end > wrap_add(t, 1) { constant_sites(wrap_add(t, if array { 3 } else { 2 }), end, caller) }
+        if end > wrap_add(t, 1) {
+            constant_sites(if array { array_width_start(t) } else { wrap_add(t, 2) }, end, caller)
+        }
     }
 }
 fn type_site(i: u64, caller: u64) -> unit needs { native } {

@@ -133,6 +133,11 @@ fn typed_option_at(i: u64) -> bool needs { native } {
 fn option_scalar_at(i: u64) -> bool needs { native } {
     is_name(i, "u64") || is_name(i, "bool") || is_name(i, "bytes")
 }
+// An option inside a result or array needs a concrete scalar and its own closer.
+// Only the outer type in a local annotation can end with '>='.
+fn concrete_option_at(i: u64) -> bool needs { native } {
+    typed_option_at(i) && option_scalar_at(wrap_add(i, 2)) && is_name(wrap_add(i, 3), ">")
+}
 // An array or concrete option can occupy the success position only,
 // paired with a u64 index. Only the outer '>' can join a local '='.
 fn typed_result_end(i: u64) -> u64 needs { native } {
@@ -149,8 +154,7 @@ fn typed_result_end(i: u64) -> u64 needs { native } {
         if comma == 0 || wrap_add(comma, 2) >= cell(1) || first(comma) != 44 ||
             first(wrap_add(comma, 2)) != 62 { 0 } else {
             let valid = if array || optional {
-                is_name(error_type, "u64") && (!optional || (typed_option_at(value) &&
-                    is_name(wrap_add(value, 3), ">") && option_scalar_at(wrap_add(value, 2))))
+                is_name(error_type, "u64") && (!optional || concrete_option_at(value))
             } else {
                 alpha(first(value)) && alpha(first(error_type)) && !is_name(error_type, "option")
             };
@@ -312,13 +316,23 @@ fn range_separator(t: u64) -> u64 needs { native } {
             (!signed_type_at(t) || start(wrap_add(dots, 2)) == wrap_add(start(dots), 2)) { dots } else { 0 }
     }
 }
+// Return the first length token after '[u64;' or '[option<scalar>;'.
+// Consumers of the shared reader must skip the entire element type.
+fn array_width_start(t: u64) -> u64 needs { native } {
+    if t >= cell(1) || wrap_add(t, 4) >= cell(1) || first(t) != 91 { 0 } else {
+        let item = wrap_add(t, 1);
+        let sep = if is_name(item, "u64") { wrap_add(t, 2) } else {
+            if concrete_option_at(item) { wrap_add(t, 5) } else { 0 }
+        };
+        if sep != 0 && sep < cell(1) && first(sep) == 59 { wrap_add(sep, 1) } else { 0 }
+    }
+}
 // Keep the declared length expression, even when a module supplying a
 // constant is absent. Like ranges, this must work after odoc reuses links.
 fn array_type_end(t: u64) -> u64 needs { native } {
-    if wrap_add(t, 4) >= cell(1) || !is_name(wrap_add(t, 1), "u64") || first(wrap_add(t, 2)) != 59 {
-        0
-    } else {
-        let close = constant_expression_end(wrap_add(t, 3));
+    let width = array_width_start(t);
+    if width == 0 { 0 } else {
+        let close = constant_expression_end(width);
         if close != 0 && close < cell(1) && first(close) == 93 { wrap_add(close, 1) } else { 0 }
     }
 }
@@ -338,6 +352,20 @@ fn after_type(i: u64) -> u64 needs { native } {
         } else { wrap_add(i, wrap_add(2, wrap_mul(count, 2))) }
     }
 }
+// Each option uses two words. A result tag takes one of the eight
+// available words. Leave symbolic and computed widths to the compiler.
+fn check_array_literal(t: u64, close: u64, paired: bool) -> unit needs { native, stdout, args } {
+    let width = array_width_start(t);
+    let optional = is_name(wrap_add(t, 1), "option");
+    if (paired || optional) && close == wrap_add(width, 1) && digit(first(width)) {
+        let limit = if optional { if paired { 3 } else { 4 } } else { 7 };
+        let code = if paired { "array_result_width" } else { "array_width" };
+        match decimal_bound(width, limit) {
+            ok(n) { if n == 0 { syntax(width, code) } }
+            err(error) { syntax(width, code) }
+        }
+    }
+}
 fn check_array_payload(t: u64) -> unit needs { native, stdout, args } {
     let value = wrap_add(t, 2);
     let end = typed_result_end(t);
@@ -346,17 +374,14 @@ fn check_array_payload(t: u64) -> unit needs { native, stdout, args } {
     // reader itself also works after odoc reuses the links.
     let close = wrap_sub(end, 4);
     set(link(close), value);
-    // The result tag occupies one of eight words. Leave evaluation of
-    // symbolic and computed widths to the compiler, as for bare arrays.
-    let width = wrap_add(value, 3);
-    if close == wrap_add(width, 1) && digit(first(width)) {
-        match decimal_bound(width, 7) {
-            ok(n) { if n == 0 { syntax(width, "array_result_width") } }
-            err(code) { syntax(width, "array_result_width") }
-        }
-    }
+    check_array_literal(value, close, true)
 }
 fn check_annotation(t: u64) -> unit needs { native, stdout, args } {
+    if first(t) == 91 {
+        let end = array_type_end(t);
+        if end == 0 { syntax(t, "expected_array_type") };
+        check_array_literal(t, wrap_sub(end, 1), false)
+    };
     if signed_type_at(t) && first(wrap_add(t, 1)) == 91 && after_type(t) == wrap_add(t, 1) {
         syntax(t, "expected_signed_range")
     };
@@ -450,7 +475,6 @@ fn signature_type(d: u64) -> u64 needs { native, stdout, args } {
     let end = after_type(t);
     let pair = end > wrap_add(t, 1) && is_name(t, "result");
     if first(t) == 91 || (pair && first(wrap_add(t, 2)) == 91) {
-        if end == wrap_add(t, 1) { syntax(t, "expected_array_type") };
         if get(d, 10) == 2 { syntax(t, "unsupported_array_field") };
         if get(d, 8) != 0 { syntax(t, "unsupported_array_export") }
     };
@@ -634,13 +658,13 @@ fn body_colon(d: u64, i: u64) -> unit needs { native, stdout, args } {
         set(link(i), callee)
     } else {
         let t = wrap_add(i, 1);
-        if first(t) == 91 && array_type_end(t) == 0 { syntax(t, "expected_array_type") };
         check_annotation(t);
         if is_name(t, "option") && !typed_option_at(t) { syntax(t, "expected_option_type") };
         if is_name(t, "result") && !is_name(wrap_add(t, 1), "=") {
             let end = typed_result_end(t);
             if end == 0 { syntax(t, "expected_result_type") };
-            if typed_option_at(wrap_add(t, 2)) {
+            let value = wrap_add(t, 2);
+            if typed_option_at(value) || (first(value) == 91 && is_name(wrap_add(value, 1), "option")) {
                 let compact = is_name(wrap_sub(end, 1), ">=");
                 if !compact && !is_name(end, "=") { syntax(end, "expected_assignment") };
                 let rhs = if compact { end } else { wrap_add(end, 1) };
