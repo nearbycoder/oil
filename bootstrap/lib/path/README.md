@@ -89,6 +89,20 @@ parent survives in a relative path. An empty relative path becomes
 `.`, a drive alone stays `C:`, and a bare UNC volume gains its root
 separator. An output of 4097 cells covers every supported single input.
 
+## Joining
+
+Add [join.oil](join.oil) after normalization. Use
+`path_join(left, right, windows, work, start, capacity)` with the
+same buffer contract and `native` effect. The normalized result can
+occupy 8193 cells. Both inputs must be well formed.
+
+An absolute right side replaces the left. A Windows root-relative
+right side keeps the left volume. A drive-relative right side inherits
+the left components only on a matching drive, ignoring ASCII letter
+case. Thus joining `C:/a/b` with `c:../k` yields `c:\a\k`, while
+joining it with `D:k` yields `D:k`. Joining never consults the current
+directory or per-drive process state.
+
 ## Tests
 
 Run `./verify.sh` for differential tests. Use `QEMU_AARCH64` on x64

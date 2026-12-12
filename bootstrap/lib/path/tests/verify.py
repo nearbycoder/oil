@@ -56,7 +56,7 @@ def main():
         library = ['layout.oil', 'parts.oil']
         probes = builds(directory, 'probe', [*library, 'tests/probe.oil'])
         spans = builds(directory, 'spans', [*library, 'tests/spans.oil'])
-        library.append('normalize.oil')
+        library += ['normalize.oil', 'join.oil']
         bounds = builds(directory, 'bounds', [*library, 'tests/bounds.oil'])
         paths = builds(directory, 'paths', [*library, 'tests/paths.oil'])
         for cpu, command in probes.items():
@@ -70,6 +70,7 @@ def main():
                 raise AssertionError('wrong copied span')
             subprocess.run(bounds[cpu], timeout=15, check=True)
             checks += compare(paths[cpu], 'normalize', normalize.normalizations())
+            checks += compare(paths[cpu], 'join', normalize.joins())
             print(f'{checks} lexical path comparisons passed on linux-{cpu}')
         if GUEST not in RUNNERS:
             print(f'Built linux-{GUEST}. Set {KEY} to compare both seeds and run the other target.')

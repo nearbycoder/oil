@@ -11,7 +11,11 @@ fn path_test_write(start: u64, size: u64) -> unit needs { native, stdout } {
 }
 
 fn path_test_run(mode: bytes, a: bytes, b: bytes, windows: bool, work: u64, start: u64, capacity: u64) -> result needs { native } {
-    path_normalize(a, windows, work, start, capacity)
+    if equal(mode, "join") {
+        path_join(a, b, windows, work, start, capacity)
+    } else {
+        path_normalize(a, windows, work, start, capacity)
+    }
 }
 
 fn main() -> unit needs { args, native, stdout } {
