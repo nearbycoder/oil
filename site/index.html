@@ -215,10 +215,11 @@
             <div class="picker" id="metric" data-label="Metric"></div>
           </div>
         </div>
-        <p id="scope">
+        <p id="scope" role="status">
           Oil frontends with C engines, Blood and native commands. All outputs
           checked before timing. Run 3 of 3.
         </p>
+        <button class="link" id="retry-study" hidden>Retry loading this run</button>
         <div class="lab panel">
           <div class="lab-tools">
             <div
@@ -340,6 +341,7 @@
           </div>
         </div>
         <p>
+          <span id="timing-status" role="status"></span>
           The reference compiler checks 1,000 functions or rechecks a single
           edit. Both builds compile and link the same flight example.
         </p>

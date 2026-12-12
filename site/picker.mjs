@@ -251,5 +251,7 @@ export function picker(root, choices, change) {
     }
   };
   commit(0, false);
-  return () => selected;
+  const read = () => selected;
+  read.restore = (index) => commit(index, false);
+  return read;
 }

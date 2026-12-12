@@ -6,6 +6,7 @@ node tests/playground.mjs
 node tests/charts.mjs
 node tests/race.mjs
 node tests/picker.mjs
+node tests/requests.mjs
 mkdir -p out
 dir=$(mktemp -d "$PWD/out/pages.XXXXXX")
 cp site/* "$dir/"

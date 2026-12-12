@@ -309,3 +309,15 @@ const metric = mount("metric", "Metric", metrics, false);
   check();
   assert.equal(getEventListeners(view, "resize").length, 0);
 }
+
+// Revert a failed study load without firing a second fetch or stealing focus.
+{
+  const { selected, trigger, changes, check } = metric;
+  const before = [...changes], calls = trigger.focusCalls;
+  selected.restore(0);
+  assert.equal(selected(), 0);
+  assert.equal(trigger.focusCalls, calls);
+  assert.deepEqual(changes, before);
+  assert.equal(trigger.getAttribute("aria-label"), "Metric, " + metrics[0]);
+  check();
+}

@@ -162,23 +162,56 @@ if (editor.defaultValue === samples[0][2]) {
 } else load();
 import { metrics, laboratory, chartCsv } from "./charts.mjs";
 import { suites } from "./studies.mjs";
+import { onDemand } from "./requests.mjs";
 
-async function benchmarks() {
-  const studies = await Promise.all(suites.map(({ file }) => loadData(file)));
-  let { results, environment } = studies[0];
-  let suite = suites[0];
-  picker(
-    $("suite"),
-    suites.map(({ label }) => label),
-    (index) => {
-      suite = suites[index];
-      ({ results, environment } = studies[index]);
+function benchmarks() {
+  let study,
+    current = 0;
+  const selectStudy = onDemand((index) => loadData(suites[index].file), {
+    pending(index) {
+      $("chart").setAttribute("aria-busy", "true");
+      $("retry-study").hidden = true;
+      if (index !== current)
+        $("scope").textContent =
+          "Loading " +
+          suites[index].label +
+          "… Showing " +
+          suites[current].label +
+          ".";
+    },
+    display(index, data) {
+      // First paint is already in the document. Only redraw on a change.
+      chart(data, !!study || !$("chart").childElementCount);
+      study = data;
+      current = index;
+      const suite = suites[index];
       $("raw").href = suite.file;
       $("tool-source").href =
         "https://github.com/nearbycoder/oil/tree/" + suite.source;
       $("scope").textContent = suite.scope;
-      chart();
+      $("chart").setAttribute("aria-busy", "false");
+      for (const button of controls) button.disabled = false;
     },
+    failed(index) {
+      suitePicker.restore(current);
+      $("chart").setAttribute("aria-busy", "false");
+      $("scope").textContent =
+        "Couldn’t load " +
+        suites[index].label +
+        ". Showing " +
+        suites[current].label +
+        ".";
+      $("retry-study").hidden = false;
+      $("retry-study").onclick = () => {
+        suitePicker.restore(index);
+        selectStudy(index);
+      };
+    },
+  });
+  const suitePicker = picker(
+    $("suite"),
+    suites.map(({ label }) => label),
+    selectStudy,
   );
   let filter = "all";
   const filters = document.querySelectorAll("[data-tool]");
@@ -192,7 +225,7 @@ async function benchmarks() {
   let losses = false,
     spread = false,
     commands = false;
-  function chart() {
+  function chart({ results, environment } = study, redraw = true) {
     const rows = laboratory(
       results,
       metric(),
@@ -201,27 +234,31 @@ async function benchmarks() {
       filter,
       losses,
     );
-    $("chart").innerHTML =
-      rows ||
-      '<p class="empty-chart">Oil has no higher values than Blood in this selection. Turn off “Behind Blood” to see all results.</p>';
-    $("csv").disabled = !rows;
-    $("spread").hidden = metric() === 3;
-    $("measure").textContent =
+    const caption =
       metric() === 3
         ? "Executable sizes exclude shared libraries. Repeated tasks can use the same binary."
         : measurement(environment, spread);
+    if (redraw)
+      $("chart").innerHTML =
+        rows ||
+        '<p class="empty-chart">Oil has no higher values than Blood in this selection. Turn off “Behind Blood” to see all results.</p>';
+    $("csv").disabled = !rows;
+    $("spread").hidden = metric() === 3;
+    $("measure").textContent = caption;
   }
-  const metric = picker($("metric"), metrics, chart);
+  const metric = picker($("metric"), metrics, () => chart());
+  const controls = document.querySelectorAll(
+    "#metric button, [data-tool], #spread, #losses, #arguments",
+  );
   $("losses").onclick = () => {
     losses = !losses;
     $("losses").setAttribute("aria-pressed", losses);
     chart();
   };
-  $("csv").disabled = false;
   $("csv").onclick = () => {
-    const csv = chartCsv(results, metric(), filter, losses, spread);
+    const csv = chartCsv(study.results, metric(), filter, losses, spread);
     const download = document.createElement("a");
-    download.download = "oil-" + suite.id + "-" + filter + ".csv";
+    download.download = "oil-" + suites[current].id + "-" + filter + ".csv";
     download.href = URL.createObjectURL(
       new Blob([csv], { type: "text/csv;charset=utf-8" }),
     );
@@ -239,13 +276,10 @@ async function benchmarks() {
     $("spread").setAttribute("aria-pressed", spread);
     chart();
   };
-  if (!$("chart").childElementCount) chart();
+  for (const button of controls) button.disabled = true;
+  selectStudy(0);
 }
-benchmarks().catch(
-  () =>
-    ($("measure").textContent =
-      "Showing the most recent saved wall times. Interactive data unavailable."),
-);
+benchmarks();
 import { compiler } from "./charts.mjs";
 async function loadData(url) {
   const response = await fetch(url);
@@ -267,7 +301,9 @@ switchRun(["hosted-checks", "pure-checks"], (pure) => {
   $("check-scope").textContent = pure
     ? "Self-hosted Oil, using Linux system calls. Native x64 and emulated ARM64 matched the same number of cases. Includes expected errors."
     : hostedScope;
-  $("case-results").href = pure ? "./standalone-x64.json" : "./conformance.json";
+  $("case-results").href = pure
+    ? "./standalone-x64.json"
+    : "./conformance.json";
   $("arm-results").hidden = !pure;
 });
 const sources = [
@@ -275,16 +311,38 @@ const sources = [
   "./previous-compiler.json",
   "./initial-compiler.json",
 ];
-Promise.all(sources.map(loadData))
-  .then((data) => {
-    switchRun(["speed", "prior", "initial"], (index) => {
+const speedButtons = ["speed", "prior", "initial"];
+const firstPlot = $("latency").innerHTML;
+let plotted = 0;
+const getTimings = onDemand(
+  async (index) =>
+    index === 0 && firstPlot
+      ? firstPlot
+      : compiler(await loadData(sources[index])),
+  {
+    pending() {
+      $("latency").setAttribute("aria-busy", "true");
+      $("timing-status").textContent = "Loading samples…";
+    },
+    display(index, plot) {
       $("samples-link").href = sources[index];
-      $("latency").innerHTML = compiler(data[index]);
-    });
-  })
-  .catch(() => {
-    $("samples-link").textContent = "View samples";
-  });
+      $("latency").innerHTML = plot;
+      plotted = index;
+      $("latency").setAttribute("aria-busy", "false");
+      $("timing-status").textContent = "";
+    },
+    failed() {
+      speedButtons.forEach((id, i) =>
+        $(id).setAttribute("aria-pressed", i === plotted),
+      );
+      $("latency").setAttribute("aria-busy", "false");
+      $("timing-status").textContent =
+        "Couldn’t load samples. Choose the run again to retry.";
+    },
+  },
+);
+switchRun(speedButtons, getTimings);
+if (!firstPlot) getTimings(0);
 
 const x64 = $("commands").textContent;
 const arm64 = x64.replace("oil-linux-x64", "oil-linux-arm64");
