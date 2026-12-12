@@ -1313,6 +1313,37 @@ fn ae_split_pattern(text: u64, sep: u64, parts: u64, separators: u64) -> unit ne
     let at = cell(2300322);
     ae_part(parts,cell(2300321),wrap_add(p,at),wrap_sub(n,at))
 }
+// Two-argument split in CSV mode parses the provided string, not the
+// record's field table. Keep the table available to subsequent actions.
+fn ae_split_csv(p: u64, n: u64, parts: u64) -> unit needs { native } {
+    while cell(2300320) < n {
+        let mark = cell(2300012);
+        let quoted = ae_at(p,cell(2300320)) == 34;
+        if quoted { ae_inc(2300320) };
+        ae_begin();
+        ae_set(2300322,0);
+        while cell(2300320) < n && cell(2300322) == 0 {
+            let c = ae_at(p,cell(2300320));
+            let next = wrap_add(cell(2300320),1);
+            let following = if next < n { ae_at(p,next) } else { 256 };
+            if !quoted && c == 44 { ae_set(2300322,1) } else {
+                ae_inc(2300320);
+                if quoted && c == 34 && (following == 44 || following == 256) { ae_set(2300322,1) } else {
+                    ae_byte_out(c);
+                    if quoted && c == 34 && following == 34 { ae_inc(2300320) }
+                }
+            }
+        };
+        ae_inc(2300321);
+        ae_part(parts,cell(2300321),cell(2300090),cell(2300091));
+        ae_set(2300012,mark);
+        if cell(2300320) < n {
+            ae_inc(2300320);
+            if cell(2300320) == n { ae_inc(2300321); ae_part(parts,cell(2300321),p,0) }
+        }
+    }
+}
+
 fn ae_split_fn(args: u64, count: u64) -> u64 needs { native, stdout } {
     if count < 2 || count > 4 { ae_bad("oawk invalid split arguments at record") };
     let text = ae_text(ae_arg(args,0));
@@ -1326,16 +1357,18 @@ fn ae_split_fn(args: u64, count: u64) -> u64 needs { native, stdout } {
     let n = ae_len(text);
     ae_set(2300320,0); ae_set(2300321,0);
     if n > 0 {
-        if ae_len(sep) == 0 {
-            for i in range(n) {
-                ae_inc(2300321);
-                ae_part(parts,cell(2300321),wrap_add(p,i),1);
-                if i > 0 { ae_part(separators,i,p,0) }
+        if count == 2 && cell(330) != 0 { ae_split_csv(p,n,parts) } else {
+            if ae_len(sep) == 0 {
+                for i in range(n) {
+                    ae_inc(2300321);
+                    ae_part(parts,cell(2300321),wrap_add(p,i),1);
+                    if i > 0 { ae_part(separators,i,p,0) }
+                }
+            } else {
+                if cell(sep) != 5 && ae_len(sep) == 1 && cell(ae_ptr(sep)) == 32 {
+                    ae_split_space(p,n,parts,separators)
+                } else { ae_split_pattern(text,sep,parts,separators) }
             }
-        } else {
-            if cell(sep) != 5 && ae_len(sep) == 1 && cell(ae_ptr(sep)) == 32 {
-                ae_split_space(p,n,parts,separators)
-            } else { ae_split_pattern(text,sep,parts,separators) }
         }
     };
     ae_count(cell(2300321))
