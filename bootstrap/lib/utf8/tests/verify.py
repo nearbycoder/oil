@@ -289,6 +289,36 @@ def identifier_cases(folder):
     return [([path], b"", b"", 0, b"")]
 
 
+def find_cases(folder):
+    valid = folder / "text.bin"
+    text = "Aπ\0雪アーa\u0301🙂!"
+    valid.write_bytes(text.encode())
+    damaged = folder / "damaged.bin"
+    damaged.write_bytes(b"A\xc2")
+    large = folder / "large.bin"
+    large.write_bytes(b"x" * (4194304 - 2) + "π".encode())
+    oversize = folder / "oversize.bin"
+    oversize.write_bytes(b"x" * 4194305)
+    cases = [
+        (["gc"], b"", b"", 2, b"expected KIND VALUE FILE, got arguments 1\n"),
+        (["gc", "Lu", folder / "absent.bin"], b"", b"", 2, b"file read error 2\n"),
+        (["gc", "Lu", damaged], b"", b"", 2, b"invalid UTF-8 at byte 1\n"),
+        (["gc", "soup", valid], b"", b"", 2, b"invalid property argument 2\n"),
+        (["invalid", "Lu", valid], b"", b"", 2, b"invalid property argument 1\n"),
+        (["sc", "Greek", large], b"4194302\n", b"", 0, b""),
+        (["sc", "Greek", oversize], b"", b"", 2, b"file read error 27\n"),
+    ]
+    for kind, value, selected in (
+        ("", "M", "\u0301"), ("sc", "Hani", "雪"), ("scx", "Kana", "アー"),
+        ("", "Greek", "π"), ("gc", "Control", "\0"), ("", "Emoji", "🙂"),
+        ("XID_Start", "false", "\0\u0301🙂!"), ("", "Lu", "A"), ("sc", "Tibetan", ""),
+    ):
+        offsets = [len(text[:i].encode()) for i, c in enumerate(text) if c in selected]
+        expected = "".join(f"{offset}\n" for offset in offsets).encode()
+        cases.append(([kind, value, valid], expected, b"", 0 if offsets else 1, b""))
+    return cases
+
+
 def word_cases(folder):
     rng = random.Random(2402)
     data = bytearray()
@@ -404,6 +434,8 @@ def main():
         check_program(folder, "fold", ["unicode/fold_data"], [([], fold, b"", 0, b"")])
         check_program(folder, "identifier", ["codec", "validate", "unicode/technical", "identifier"],
                       identifier_cases(folder))
+        check_program(folder, "find", ["codec", "validate", "unicode/classify"] + QUERIES,
+                      find_cases(folder), "examples")
         check_program(folder, "names", NAMES, name_cases(folder))
         check_program(folder, "property", ["unicode/classify"] + QUERIES, [([], b"", b"", 0, b"")])
         extensions = (HERE / "unicode/extensions.sha256").read_text().strip()

@@ -1,0 +1,32 @@
+// find KIND VALUE FILE prints matching scalar offsets in bytes. Parse
+// the property once and reject malformed input before emitting matches.
+fn main() -> unit needs { native, args, fs, stdout } {
+    if argc() != 3 { let ignored = fault("expected KIND VALUE FILE, got arguments", argc()); };
+    let query = match utf8_property(arg(0), arg(1)) {
+        ok(key) { key }
+        err(code) { fault("invalid property argument", code) }
+    };
+    let size = match file_read(arg(2), 0, 4194304) {
+        ok(n) { n }
+        err(code) { fault("file read error", code) }
+    };
+    match utf8_validate(0, size) {
+        ok(count) {
+            let found = fold i in range(size) with any = false {
+                if utf8_continuation(cell(i)) { any } else {
+                    match utf8_decode(0, size, i) {
+                        ok(c) {
+                            if utf8_property_matches(c, query) {
+                                print(i);
+                                true
+                            } else { any }
+                        }
+                        err(code) { any }
+                    }
+                }
+            };
+            if !found { process_exit(1); }
+        }
+        err(offset) { let ignored = fault("invalid UTF-8 at byte", offset); }
+    }
+}
