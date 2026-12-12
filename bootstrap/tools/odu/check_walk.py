@@ -186,6 +186,24 @@ def lists(root):
     compare(root, "-bc", "--files0-from=-", stdin=(long_name + b"\0") * 2200)
 
 
+def pattern_records(root):
+    folder = root / "tree"
+    folder.mkdir()
+    (folder / "leaf").write_bytes(b"abc")
+    (folder / "leaf ").write_bytes(b"defg")
+    (root / "extra").write_bytes(b"xyz")
+    paths = ["missing/", "extra", "tree///", "tree"]
+    compare(root, "-abc", "--exclude=", *paths)
+    compare(root, "-abc", "--exclude", "", "--exclude=leaf", *paths)
+    # Only LF advances to another pattern. A NUL terminates the current
+    # pattern after whitespace is removed from the end of the entire line.
+    for data in [b"\n \r\n", b"\0\n", b"leaf\0extra\n", b"leaf \0\n",
+                 b"tree/\0extra\nleaf\0\nextra", b"le*\0extra", b"\0\nleaf\0\n"]:
+        (root / "patterns").write_bytes(data)
+        compare(root, "-abc", "-Xpatterns", *paths)
+        compare(root, "-abc", "--exclude-from=-", *paths, stdin=data)
+
+
 def lab_cases():
     sys.path.insert(0, str(REPO / "bench"))
     from fixtures import prepare
@@ -441,6 +459,7 @@ if __name__ == "__main__":
     with tempfile.TemporaryDirectory() as tmp:
         paths(Path(tmp))
         lists(Path(tmp))
+        pattern_records(Path(tmp))
         options(Path(tmp))
         deep(Path(tmp))
         packed_paths(Path(tmp))

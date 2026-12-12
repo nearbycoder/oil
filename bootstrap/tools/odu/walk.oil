@@ -257,6 +257,7 @@ fn du_load(path: bytes, start: u64, capacity: u64) -> result needs { native, fs,
 
 // Compile literal patterns once. The low half of each header preserves
 // the physical span, the high half stores a nonzero unescaped length.
+// A zero header represents an explicitly empty literal.
 // A trailing backslash escapes nothing when the whole pattern is literal.
 fn du_compile_pattern(slot: u64, size: u64) -> unit needs { native } {
     let first = wrap_add(slot, 1);
@@ -292,14 +293,12 @@ fn du_exclusion(text: bytes) -> unit needs { native, stderr } {
     if n > 4095 || next > odu_walk_base() {
         du_warn("exclusion workspace exhausted")
     } else {
-        if n != 0 {
-            odu_store(first, n);
-            for i in range(n) {
-                odu_store(wrap_add(wrap_add(first, 1), i), byte_or(text, i, 0))
-            };
-            du_compile_pattern(first, n);
-            odu_store(26, next)
-        }
+        odu_store(first, n);
+        for i in range(n) {
+            odu_store(wrap_add(wrap_add(first, 1), i), byte_or(text, i, 0))
+        };
+        du_compile_pattern(first, n);
+        odu_store(26, next)
     }
 }
 
@@ -308,11 +307,16 @@ fn du_pattern_line(start: u64, end: u64) -> unit needs { native, stderr } {
     while cell(51) > start && du_space(cell(wrap_sub(cell(51), 1))) {
         odu_store(51, wrap_sub(cell(51), 1))
     };
-    let n = wrap_sub(cell(51), start);
+    // Ignore physically blank lines. On a nonblank line GNU passes a
+    // NUL-terminated pattern to the matcher, even if its prefix is empty.
+    let size = wrap_sub(cell(51), start);
+    let n = fold i in range(size) with length = size {
+        if i < length && cell(wrap_add(start, i)) == 0 { i } else { length }
+    };
     if n > 4095 {
         du_warn("exclusion exceeds 4095 bytes")
     } else {
-        if n != 0 {
+        if size != 0 {
             let slot = cell(26);
             odu_store(slot, n);
             // Compaction always moves towards lower indexes or in place.
@@ -1299,7 +1303,7 @@ fn du_excluded(path_len: u64) -> bool needs { native } {
         let header = cell(cell(57));
         let end = wrap_add(first, header & 65535);
         let literal = header / 65536;
-        let matched = if literal != 0 {
+        let matched = if literal != 0 || header == 0 {
             let suffix = wrap_sub(limit, literal);
             if literal <= path_len && (literal == path_len || packed_get(wrap_sub(suffix, 1)) == 47) {
                 fold i in range(literal) with same = true {

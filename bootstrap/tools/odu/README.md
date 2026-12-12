@@ -69,7 +69,10 @@ rows while totals still include the measured descendants.
 
 `--files0-from=FILE` reads NUL-separated names, including an unterminated
 final name. `--exclude=PATTERN` and `-X FILE` skip matching path components
-before charging an inode. Exclusion files contain one pattern per line.
+before charging an inode. An empty `--exclude=` matches the empty final
+component of paths ending in `/`. Exclusion files contain one pattern per
+line. Trailing whitespace is trimmed and blank lines are skipped. An
+embedded NUL ends the pattern but does not start another line.
 Pass `-` for stdin. Operand lists stream through a 128 KiB input buffer
 and share the reusable path. Oversized names produce a diagnostic and the
 walk continues with the next name. Exclusions share the listing workspace. Patterns support literal
