@@ -93,6 +93,24 @@ its name. Each row gives the zero-based `file` index, `total`, `documented`
 and `missing`. With a minimum, each row also reports `passed`, and all rows
 must pass for the check to succeed. Markdown refers to numbered sources.
 
+## Save a reproducible API contract
+
+```sh
+out/odoc --contract bootstrap/lib/{ascii,parse}.oil > out/api.json
+out/odoc --contract --prefix ascii_ --signature 'u64->bool' bootstrap/lib/ascii.oil
+```
+
+`--contract` writes one compact `oil.doc.v1` JSON object with
+`mode: "contract"`, `scope`, `matched` and `functions`. Function names and each
+function's effect names are sorted by ASCII bytes. Rows preserve `name`,
+`exported`, ordered `parameterTypes`, `returns` and `effects`. File paths,
+declaration order, parameter names, documentation and bodies do not affect
+the bytes. A byte comparison detects additions and removals alike. Use
+`--diff` to distinguish compatible edits from breaking ones.
+
+This mode accepts `--json`, `--all`, an identifier selector and `--signature`.
+Text searches, Markdown, coverage checks and diff options are unavailable.
+
 ## Compare releases
 
 Try the executable [first](examples/v1.oil) and [second](examples/v2.oil)

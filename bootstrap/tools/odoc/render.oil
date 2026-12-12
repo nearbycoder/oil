@@ -153,3 +153,84 @@ fn docs_json() -> unit needs { native, args, stdout } {
     json_coverage();
     out("}\n")
 }
+
+// A source contract contains no paths, coordinates, parameter names, bodies
+// or comments. Sort once by function name, then sort each effect set. The
+// main arrays reuse file-count storage and are disjoint from effect scratch.
+// Keys are either declaration addresses (>= 3000000) or token IDs (< 524288).
+fn contract_token(key: u64) -> u64 needs { native } {
+    if key >= 3000000 { cell(key) } else { key }
+}
+fn contract_less(x: u64, y: u64) -> bool needs { native } {
+    let a = contract_token(x);
+    let b = contract_token(y);
+    let common = if size(a) < size(b) { size(a) } else { size(b) };
+    set(79, 0);
+    while cell(79) < common && src(wrap_add(start(a), cell(79))) == src(wrap_add(start(b), cell(79))) {
+        inc(79)
+    };
+    if cell(79) == common { size(a) < size(b) } else {
+        src(wrap_add(start(a), cell(79))) < src(wrap_add(start(b), cell(79)))
+    }
+}
+// Iterative merges avoid deep recursion or quadratic work for already
+// ordered input. Cells 80..83 hold run width, base, left and right cursors.
+fn sort_contract(keys: u64, scratch: u64, count: u64) -> unit needs { native } {
+    set(80, 1);
+    while cell(80) < count {
+        set(81, 0);
+        while cell(81) < count {
+            let right = wrap_add(cell(81), cell(80));
+            let limit = wrap_add(right, cell(80));
+            let mid = if right < count { right } else { count };
+            let end = if limit < count { limit } else { count };
+            set(82, cell(81));
+            set(83, mid);
+            for i in range(wrap_sub(end, cell(81))) {
+                let next = if cell(83) == end || (cell(82) < mid &&
+                    contract_less(get(keys, cell(82)), get(keys, cell(83)))) { 82 } else { 83 };
+                put(scratch, wrap_add(cell(81), i), get(keys, cell(next)));
+                inc(next)
+            };
+            set(81, end)
+        };
+        for j in range(count) { put(keys, j, get(scratch, j)) };
+        set(80, wrap_mul(cell(80), 2))
+    }
+}
+fn contract_function(d: u64) -> unit needs { native, stdout } {
+    out("{\"name\":");
+    name(cell(d));
+    out(",\"exported\":");
+    out(if get(d, 8) == 1 { "true" } else { "false" });
+    out(",\"parameterTypes\":[");
+    for j in range(get(d, 4)) {
+        comma(j);
+        name(wrap_add(cell(d), wrap_add(4, wrap_mul(j, 4))))
+    };
+    out("],\"returns\":");
+    name(get(d, 5));
+    out(",\"effects\":[");
+    let effects = get(d, 7);
+    for k in range(effects) { put(2976500, k, wrap_add(get(d, 6), wrap_mul(k, 2))) };
+    sort_contract(2976500, 2976800, effects);
+    for n in range(effects) { comma(n); name(get(2976500, n)) };
+    out("]}")
+}
+fn contract_json() -> unit needs { native, stdout } {
+    let count = fold i in range(cell(8)) with n = 0 {
+        let d = decl(i);
+        if doc_selected(d) {
+            put(2943000, n, d);
+            wrap_add(n, 1)
+        } else { n }
+    };
+    sort_contract(2943000, 2960000, count);
+    out("{\"schema\":\"oil.doc.v1\",\"ok\":true,\"mode\":\"contract\",\"scope\":\"");
+    out(if cell(40) == 1 { "all" } else { "exports" });
+    out("\",\"matched\":");
+    number(count);
+    out(",\"functions\":[");
+    for j in range(count) { comma(j); contract_function(get(2943000, j)) };
+    out("]}\n")
+}

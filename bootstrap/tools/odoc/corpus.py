@@ -43,6 +43,12 @@ for bundle in [["oil.oil"], project, ["lib/ascii.oil", "lib/parse.oil", "lib/hex
     actual = json.loads(output("--all", "--signature", "u64,...->bool", *bundle))
     assert actual["functions"] == [f for f in api["functions"] if f["returns"] == "bool"
                                    and f["parameters"] and f["parameters"][0]["type"] == "u64"]
+    contract = json.loads(output("--contract", "--all", *bundle))
+    expected = [{"name": f["name"], "exported": f["exported"],
+                 "parameterTypes": [p["type"] for p in f["parameters"]],
+                 "returns": f["returns"], "effects": sorted(f["effects"])}
+                for f in sorted(api["functions"], key=lambda f: f["name"])]
+    assert contract["functions"] == expected
     raw = b"\n".join(Path(p).read_bytes() for p in bundle)
     for f in api["functions"]:
         a, b = f["spans"]["returns"]

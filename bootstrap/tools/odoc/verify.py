@@ -168,6 +168,43 @@ with tempfile.TemporaryDirectory() as directory:
     filename.write_bytes(source)
     md = run(b"", "--markdown", filename).decode()
     assert "olé" in md and "\n# tricky" not in md and "\\# tricky" in md
+# A contract retains the caller-visible declaration, sorting only sets.
+first = (b"// before\nexport fn zz(a:bytes,b:u64)->bool needs{stdout,args}{true}\n"
+         b"fn ignored()->unit{} export fn z()->unit{}")
+second = b"export fn z()->unit{}\nexport fn zz(x:bytes, y:u64)->bool needs{args,stdout}{false}"
+contract = run(first, "--contract")
+assert contract == run(second, "--json", "--contract")
+assert json.loads(contract) == {
+    "schema": "oil.doc.v1", "ok": True, "scope": "exports", "mode": "contract", "matched": 2,
+    "functions": [
+        {"name": "z", "exported": True, "parameterTypes": [], "returns": "unit", "effects": []},
+        {"name": "zz", "exported": True, "parameterTypes": ["bytes", "u64"], "returns": "bool",
+         "effects": ["args", "stdout"]}]}
+assert run(first, "--contract", "--all") != run(second, "--contract", "--all")
+assert run(second.replace(b"x:bytes, y:u64", b"x:u64, y:bytes"), "--contract") != contract
+assert run(second.replace(b"stdout", b"stdin"), "--contract") != contract
+assert run(second.replace(b"bool", b"unit"), "--contract") != contract
+assert docs(first, "--contract", "--all", "--name", "ignored")["functions"][0]["exported"] is False
+assert docs(first, "--contract", "--effect", "args", "--signature", "*,u64->*")["matched"] == 1
+assert docs(first, "--contract", "--prefix", "absent")["functions"] == []
+with tempfile.TemporaryDirectory() as tmp:
+    left, right = Path(tmp)/"left", Path(tmp)/"right"
+    left.write_bytes(first.splitlines()[1])
+    right.write_bytes(first.splitlines()[2])
+    assert run(b"", "--contract", right, left) == run(b"", "--contract", left, right) == contract
+for args in [("--diff",), ("--search", "zz"), ("--missing",), ("--markdown",), ("--by-file",),
+             ("--require-docs",), ("--min-coverage", "80")]:
+    assert docs(first, "--contract", *args, status=2)["error"]["code"] == "incompatible_options"
+assert docs(b"", "--contract", "--contract", status=2)["error"]["code"] == "duplicate_option"
+assert docs(b"fn bad", "--contract", status=2)["error"]["code"] == "expected_parameters"
+effects = [f"cap{i}" for i in range(255, -1, -1)]
+caps = f"export fn all()->unit needs{{{','.join(effects)}}}{{}}".encode()
+assert docs(caps, "--contract")["functions"][0]["effects"] == sorted(effects)
+names = ["z", "A", "_", "a", "a0", "aa", "ab", "aaA", "x" * 65536 + "a", "x" * 65536]
+ordered = docs(b"".join(f"export fn {n}()->unit{{}}".encode() for n in names), "--contract")
+assert [f["name"] for f in ordered["functions"]] == sorted(names)
+
+
 def diff(old, new, *flags, status=0):
     with tempfile.TemporaryDirectory() as tmp:
         a = Path(tmp) / "old.oil"
@@ -338,6 +375,9 @@ assert renamed["reasons"] == ["renamed"]
 wide = b" " * 1048576 + b"".join(f"export fn f{i}()->unit{{}}".encode() for i in range(16384))
 last, = docs(wide, "--name", "f16383")["functions"]
 assert last["doc"] is None and last["location"]["byte"] == wide.index(b"f16383")
+largest = docs(wide, "--contract")
+assert largest["matched"] == 16384
+assert [f["name"] for f in largest["functions"]] == sorted(f"f{i}" for i in range(16384))
 err = docs(wide + b"fn extra()->unit{}", status=2)["error"]
 assert err["code"] == "declaration_limit" and err["byte"] == len(wide)
 tail = b"\nexport fn full()->unit{}"

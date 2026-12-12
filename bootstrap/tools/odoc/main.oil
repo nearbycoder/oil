@@ -10,9 +10,13 @@ fn main() -> unit needs { native, args, fs, stdin, stdout } {
     } else {
         inputs();
         parse();
-        comments();
-        coverage();
-        if cell(41) == 1 { docs_markdown() } else { docs_json() }
+        if cell(78) == 1 {
+            contract_json()
+        } else {
+            comments();
+            coverage();
+            if cell(41) == 1 { docs_markdown() } else { docs_json() }
+        }
     };
     flush();
     if cell(55) != 0 || cell(75) != 0 || cell(77) != 0 || (cell(45) == 1 && missing_docs() != 0) { process_exit(1) }
