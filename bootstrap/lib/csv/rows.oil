@@ -34,12 +34,12 @@ fn csv_emit_row(reader: u64, separator: u64, crlf: bool, force: bool, dest: u64)
         let start = wrap_add(csv_get(reader, 4), begin);
         let n = wrap_sub(csv_end(reader, i), begin);
         let quote = force || (fields == 1 && n == 0);
-        let quoted = csv_measure(start, n, separator, quote) > n;
+        let required = csv_measure(start, n, separator, quote);
         let next = if i == 0 { cursor } else {
             let delim = packed_set(cursor, separator);
             wrap_add(cursor, 1)
         };
-        wrap_add(next, csv_emit_field(start, n, quoted, next))
+        wrap_add(next, csv_emit_field(start, n, required, next))
     };
     csv_emit_line(end, crlf)
 }

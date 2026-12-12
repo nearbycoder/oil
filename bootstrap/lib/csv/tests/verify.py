@@ -89,6 +89,11 @@ def main():
                 stderr=b"CSV unclosed quoted field at byte 6\n")
             run(cmd, ["bad"], status=2, stderr=b"CSV invalid delimiter at argument 1\n")
             run(cmd, ["csv", "csv", "bad"], status=2, stderr=b"CSV invalid option at argument 3\n")
+            for length in (15, 16, 17, 31, 32, 33, 63, 64, 65, 256, 65536):
+                # Quotes at either edge exercise an empty prefix or tail.
+                one = b'"' + b"x" * (length - 1) + b'"""\n'
+                two = b'"""' + b"x" * (length - 2) + b'"""\n'
+                run(cmd, data=one + two, output=one + two)
             full = b"q" * (1 << 20)
             run(cmd, data=full + b"\n", output=full + b"\n")
             run(cmd, data=b'"' + full + b'abcdefgh"', status=2,

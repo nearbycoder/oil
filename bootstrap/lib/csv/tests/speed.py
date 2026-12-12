@@ -12,6 +12,7 @@ def fixtures():
     yield "short", b"11,22,33,44\n" * 65536
     yield "text", (b"id," + b"abcd" * 127 + b",n\n") * 2048
     yield "quoted", (b'id,"' + b"a,b\n" * 127 + b'",n\n') * 2048
+    yield "sparse", (b'1,"' + b'a' * 251 + b'""' + b'b' * 251 + b'"\n') * 2048
     yield "escapes", (b'1,"' + b'a""b' * 127 + b'"\n') * 2048
 
 
