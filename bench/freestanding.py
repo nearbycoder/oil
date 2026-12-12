@@ -28,6 +28,7 @@ SOURCES = {
     "ogrep": [
         "lib/utf8/unicode/fold_data.oil",
         "lib/utf8/unicode/classify.oil",
+        "lib/utf8/unicode/category.oil",
         "tools/ogrep/options.oil",
         "tools/ogrep/regex.oil",
         "tools/ogrep/search.oil",
