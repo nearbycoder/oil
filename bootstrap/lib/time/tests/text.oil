@@ -5,10 +5,33 @@ fn probe_text(value: result) -> unit needs { stdout } {
     }
 }
 
-fn main() -> unit needs { args, stdout } {
+fn probe_reader(text: bytes, start: u64) -> unit needs { native, stdout } {
+    let a = put_cell(4194301, 99);
+    let b = put_cell(4194302, 100);
+    let c = put_cell(4194303, 101);
+    match time_read_stamp(text, start) {
+        ok(stamp) {
+            print(stamp);
+            print(cell(4194303));
+            print(cell(4194302))
+        }
+        err(code) {
+            if cell(4194302) != 100 || cell(4194303) != 101 {
+                let unused = fault("partial timestamp", code);
+            };
+            for i in range(3) { write("e"); print(code) }
+        }
+    };
+    if cell(4194301) != 99 { let unused = fault("reader undershot", start); }
+}
+
+fn main() -> unit needs { args, stdout, native } {
     let test = arg(0);
     for i in range(sat_sub(argc(), 1)) {
         let text = arg(wrap_add(i, 1));
+        if equal(test, "read") { probe_reader(text, 4194302) };
+        if equal(test, "short") { probe_reader(text, 4194303) };
+        if equal(test, "huge") { probe_reader(text, 18446744073709551615) };
         if equal(test, "zone") { probe_text(time_parse_zone(text)) };
         if equal(test, "stamp") {
             probe_text(time_parse_stamp(text));

@@ -221,6 +221,10 @@ def main():
             checks += compare(text[cpu], 'clock', text_cases.clocks())
             checks += compare(text[cpu], 'zone', text_cases.zones())
             checks += compare(text[cpu], 'stamp', text_cases.stamps())
+            checks += compare(text[cpu], 'read', text_cases.stamps())
+            for kind in ('short', 'huge'):
+                bad_span = [(('2000-01-01T00:00:00Z',), ('e7',) * 3)]
+                checks += compare(text[cpu], kind, bad_span)
             for kind in ('date', 'week', 'ordinal', 'clock'):
                 checks += compare(fmt[cpu], kind, format_cases.civil(kind))
             checks += compare(fmt[cpu], 'zone', format_cases.zones())

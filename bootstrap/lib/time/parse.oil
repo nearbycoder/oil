@@ -118,24 +118,9 @@ fn time_nanos_before(text: bytes, zone_start: u64) -> result {
     }
 }
 
-fn time_stamp_field(text: bytes, zone_start: u64, local: u64, zone: u64, field: u64) -> result {
-    match time_nanos_before(text, zone_start) {
-        ok(nanos) {
-            match time_to_utc(local, zone) {
-                ok(stamp) {
-                    if field == 0 { ok(stamp) } else {
-                        if field == 1 { ok(zone & 4095) } else { ok(nanos) }
-                    }
-                }
-                err(code) { err(code) }
-            }
-        }
-        err(code) { err(code) }
-    }
-}
-
-// Validate the entire timestamp before returning any requested field.
-fn time_select_stamp(text: bytes, field: u64) -> result {
+// Keep the zone in the low 12 bits and the nanoseconds in the next
+// 30 bits. This lets the reader return both without reserving scratch.
+fn time_suffix(text: bytes) -> result {
     let size = len(text);
     let separator = byte_or(text, 10, 0);
     if size < 20 || size > 35 || (separator != 84 && separator != 116) {
@@ -144,15 +129,39 @@ fn time_select_stamp(text: bytes, field: u64) -> result {
         let last = byte_or(text, wrap_sub(size, 1), 0);
         let width = if last == 90 || last == 122 { 1 } else { 6 };
         let start = wrap_sub(size, width);
-        match time_wall_clock(text) {
-            ok(local) {
-                match time_zone_at(text, start, width) {
-                    ok(zone) { time_stamp_field(text, start, local, zone, field) }
+        match time_zone_at(text, start, width) {
+            ok(zone) {
+                match time_nanos_before(text, start) {
+                    ok(nanos) { ok((nanos & 1073741823) * 4096 + (zone & 4095)) }
                     err(code) { err(code) }
                 }
             }
             err(code) { err(code) }
         }
+    }
+}
+
+fn time_instant(text: bytes, suffix: u64) -> result {
+    match time_wall_clock(text) {
+        ok(local) { time_to_utc(local, suffix & 4095) }
+        err(code) { err(code) }
+    }
+}
+
+// Validate the entire timestamp before returning any requested field.
+fn time_select_stamp(text: bytes, field: u64) -> result {
+    match time_suffix(text) {
+        ok(suffix) {
+            match time_instant(text, suffix) {
+                ok(stamp) {
+                    if field == 0 { ok(stamp) } else {
+                        if field == 1 { ok(suffix & 4095) } else { ok((suffix / 4096) & 1073741823) }
+                    }
+                }
+                err(code) { err(code) }
+            }
+        }
+        err(code) { err(code) }
     }
 }
 
@@ -166,4 +175,26 @@ export fn time_parse_stamp_zone(text: bytes) -> result {
 
 export fn time_parse_nanos(text: bytes) -> result {
     time_select_stamp(text, 2)
+}
+
+// Read all three fields at once. Only a complete, valid timestamp can
+// modify the two caller-provided cells.
+fn time_read_stamp(text: bytes, start: u64) -> result needs { native } {
+    if start > 4194302 {
+        err(7)
+    } else {
+        match time_suffix(text) {
+            ok(suffix) {
+                match time_instant(text, suffix) {
+                    ok(stamp) {
+                        let nanos = put_cell(start, suffix / 4096);
+                        let zone = put_cell(wrap_add(start, 1), suffix & 4095);
+                        ok(stamp)
+                    }
+                    err(code) { err(code) }
+                }
+            }
+            err(code) { err(code) }
+        }
+    }
 }

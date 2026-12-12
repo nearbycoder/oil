@@ -84,6 +84,11 @@ All three projections check the entire input, including the
 UTC year after applying the offset. The local example above maps to
 February 29 at 18:30 UTC.
 
+Use `time_read_stamp(text, start)` when all three fields are needed.
+It requires `native`. On success it returns `ok(stamp)` and stores
+nanoseconds at `start` and the original zone at `start + 1`. Invalid
+text leaves the cells untouched. Code 7 means the two cells do not fit.
+
 ## Formatting
 
 Add [format.oil](format.oil) after the calendar and arithmetic files.
