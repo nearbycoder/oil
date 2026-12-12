@@ -185,6 +185,12 @@ def cases():
     stamps.extend(range(-1893456000, 4102444800, 31234567))
     for name in ("todateiso8601", "todate"):
         yield name, [[v] for v in values + calendar + stamps]
+    formats = ["%F %T %Z %z %s", "%Y %C %y %m %d %e %H %k %I %l %M %S %p %P",
+               "%A %a %B %b %h %c %x %X %r %R %D", "%j %w %u %U %W %G %g %V"]
+    yield "strftime", [[v, fmt] for v in values + calendar + stamps for fmt in formats]
+    yield "strftime", [[0, fmt] for fmt in ("", "%% %t%n", "%Q%", "%Y\0%M", "油 %F", None, False)]
+    # The first and last ISO weeks can spill into a neighboring year.
+    yield "strftime", [[[y, 0, d], "%F %G-W%V-%u %U %W"] for y in range(1996, 2025) for d in range(-3, 6)]
     yield "gmtime", [[v] for v in values + calendar + stamps + [
         -62.75, -1.875, -0.001, -0.00001, 0.00001, 1.125, 59.25, 60.5, 1000000000.125]]
 
@@ -209,7 +215,8 @@ def cases():
 
 
 def run(command, data):
-    result = subprocess.run(command, input=data, capture_output=True, timeout=40)
+    result = subprocess.run(command, input=data, capture_output=True, timeout=40,
+                            env=dict(os.environ, LC_ALL="C", TZ="UTC"))
     assert result.returncode == 0 and not result.stderr, (command, result.stderr)
     return result.stdout
 

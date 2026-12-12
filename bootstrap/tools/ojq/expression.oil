@@ -261,7 +261,8 @@ fn x_registered(name: u64, key: u64) -> bool needs { native } {
         || j_is(name, "index") || j_is(name, "split") || j_is(name, "inside")
         || j_is(name, "rindex") || j_is(name, "bsearch") || j_is(name, "indices")
         || j_is(name, "contains") || j_is(name, "endswith") || j_is(name, "startswith")
-        || j_is(name, "ltrimstr") || j_is(name, "rtrimstr") || j_is(name, "trimstr");
+        || j_is(name, "ltrimstr") || j_is(name, "rtrimstr") || j_is(name, "trimstr")
+        || j_is(name, "strftime");
     if key == 1 {
         let math = x_math_kind(name);
         (j_builtin_exists(name) && !one) || (math != 0 && math != 6 && math != 94)

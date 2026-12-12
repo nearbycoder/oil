@@ -532,6 +532,14 @@ def test_branches():
     compare(b'{"x":1,"y":2}', "-c", '(if (true,false) then .x else .y end) += 1')
 
 
+def test_strftime():
+    compare(b'0 -1 1609459200 1709251199', "-c",
+            '[strftime(("%F", "%H:%M:%S", "%G-W%V-%u")), (gmtime | strftime("%Y-%j"))]')
+    compare(b'{"created":"2024-02-29T13:05:07Z"}', "-r",
+            '.created | fromdate | strftime("%F %R %Z")')
+    compare(b'null 0 [] [2024,1,29]', "-c", 'try strftime("%F") catch "invalid"')
+
+
 def test_arithmetic():
     rng = random.Random(4590)
     pairs = [
@@ -870,6 +878,7 @@ if __name__ == "__main__":
     test_assignments()
     test_builtin_arguments()
     test_branches()
+    test_strftime()
     test_arithmetic()
     test_reachable()
     test_pipe()

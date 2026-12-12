@@ -137,6 +137,14 @@ evaluation of the first in `pow`, `atan2` and `setpath`.
 Likewise, `and` and `or` short-circuit independently for each left
 result. For example, `[(false,true) and empty]` returns `[false]`.
 
+`strftime` accepts Unix seconds or a broken-down UTC array like the
+result of `gmtime`. For example, `1609459200 | strftime("%G-W%V-%u")`
+returns `"2020-W53-5"`. Dates use UTC and English names. Supported
+directives include numeric dates and times, `%F`, `%T`, `%R`, `%j`,
+`%a`, `%A`, `%b`, `%B`, `%p`, `%s`, `%z`, `%Z` and ISO week dates.
+Locale and timezone settings, padding flags and width modifiers are
+unsupported. Unknown directives are copied literally.
+
 The evaluator uses bounded stacks for syntax and execution. General filters
 materialize intermediate results in the arena. A raw path can process an
 unbounded stream of small objects. Explicit `inputs`, including the summary

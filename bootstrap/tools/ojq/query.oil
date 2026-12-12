@@ -221,10 +221,9 @@ fn j_empty(tag: u64) -> u64 needs { native } {
     node
 }
 
-fn j_int(value: u64) -> u64 needs { native } {
+fn j_append_int(value: u64) -> unit needs { native } {
     let negative = value > 9223372036854775807;
     let n = if negative { wrap_sub(0, value) } else { value };
-    let start = j_alloc(1);
     if negative { j_append(45) };
     let ignored = fold i in range(19) with divisor = 1000000000000000000 {
         if divisor > 0 {
@@ -234,6 +233,11 @@ fn j_int(value: u64) -> u64 needs { native } {
         };
         divisor / 10
     };
+}
+
+fn j_int(value: u64) -> u64 needs { native } {
+    let start = j_alloc(1);
+    j_append_int(value);
     j_scalar(3, j_end_text(start))
 }
 
