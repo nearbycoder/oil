@@ -43,10 +43,12 @@ python3 "$script/tests/regex.py"
 python3 "$script/tests/check.py" "$tmp" "$host"
 python3 "$script/tests/contracts.py" "$tmp" "$host"
 python3 "$script/tests/stream.py" "$tmp" "$host"
+python3 -B "$script/tests/compatibility.py" "$tmp" "$host"
 if [[ -n "$emulator" ]]; then
     python3 "$script/tests/check.py" "$tmp" "$other" "$emulator"
     python3 "$script/tests/contracts.py" "$tmp" "$other" "$emulator"
     python3 "$script/tests/stream.py" "$tmp" "$other" "$emulator"
+    python3 -B "$script/tests/compatibility.py" "$tmp" "$other" "$emulator"
 else
     echo "Skipped $other execution (set QEMU_AARCH64 or QEMU_X86_64)"
 fi

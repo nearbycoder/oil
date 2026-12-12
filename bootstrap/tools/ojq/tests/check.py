@@ -403,6 +403,13 @@ def test_expressions():
         compare(refs, "-c", query)
     compare(b'{"a":{"b":{"x":1,"y":2}}}', "-c", ". * {a:{b:{x:false},z:null}}")
     compare(b'[{"a":1,"b":[2]},{"a":null}]', "-nc", "--stream", "fromstream(1|truncate_stream(inputs))")
+    compare(b'[1,2,3]', "-c", ". as [$a,$b] | [$b,$a]")
+    compare(b'{"k":{"v":1},"a":2}', "-c", ". as {k:{$v},$a} | [$v,$a]")
+    compare(b'[1] {"v":2}', "-c", ". as [$a] ?// {v:$b} | [$a,$b]")
+    compare(b'[0,1,2,3]', "-c", "[label $stop | .[] | if . == 2 then break $stop else . end]")
+    compare(b'[0,1,2]', "-c", "[label $x | .[] | if . == 9 then break $x else . end]")
+    compare(br'["true","{\"k\":0}","bad"]', "-c", "map(try fromjson catch false)")
+    compare(b'1\n{"k":}\n', "-nc", "[input, (try input catch type)]")
     for invalid in (". +", "(.missing", "{a:1, b = 2}", "[1,2}", "map("):
         run = subprocess.run([*RUNNER, OUT / f"ojq-{ARCH}", "-n", invalid], capture_output=True, timeout=5)
         assert run.returncode == 3 and not run.stdout, (invalid, run)
