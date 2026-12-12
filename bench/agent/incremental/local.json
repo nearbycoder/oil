@@ -1,0 +1,3874 @@
+{
+  "schema": "oil.agent.incremental.v1",
+  "environment": {
+    "core": 12,
+    "runs": 31,
+    "warmups": 2,
+    "shuffle": 73547,
+    "cpu": "AMD RYZEN AI MAX+ 395 w/ Radeon 8060S",
+    "platform": "Linux-7.2.10-1-cachyos-x86_64-with-glibc2.44",
+    "python": "3.14.8",
+    "tmpdir": "/tmp",
+    "inputs": {
+      "bench/agent/incremental/cases.py": "273b9de75783c91f1508a80c09131657471e17a33d929967e1be7455c30b3d72",
+      "bench/agent/incremental/oracle.py": "e764b8dd65a380321d974c1495a0404d29fe88f1722250359b60ec1f9427de33",
+      "bench/agent/incremental/run.py": "cfd2f7c426a54b4afeef6e4a4a04961b87ed0f564c23c18c82799bc94e946067",
+      "bootstrap/examples/project/Oil.lock": "50b60fbc27c240ea5846e5ba635d21de5866285a53b3db4ac77de89e2926feb5",
+      "bootstrap/examples/project/Oil.pack": "83fcbdcdb08aff0b550acaab2476f4dfee7d4b4e139ddfe08d014e02bd7a8b92",
+      "bootstrap/examples/project/src/main.oil": "e2fc92a6b1aa1a1f94fbd524b957849d25a9b19a62662b02b78bec66aa70de79",
+      "bootstrap/examples/project/src/receipt.oil": "9bf9f78104ad7002de8a01868f0334a901a02b4671087fd8dc9897a59a0ae127",
+      "bootstrap/examples/project/vendor/stock/order.oil": "249130bcd72ea592951658ec93f1f2e571a148708f815e65544f812d6a2e60ca",
+      "bootstrap/lib/ascii.oil": "011ab15f89fb7102c3244cd7f94316f069e5e60d4b2dc01597f645c89cf0753b",
+      "bootstrap/lib/json/navigation.oil": "8954a297c2c882fbfda118d5f2c15b52c230a5cf3f55d699c9bdd3a56796a22b",
+      "bootstrap/lib/json/parse.oil": "12a828f95ac2c315663b0d591733b291a69db9b3d899bc347e3de9f6d740a1bc",
+      "bootstrap/lib/json/strings.oil": "299792627700088be5faba74d81922c868ccad4d7cf374a48040f3e82d76c18e",
+      "bootstrap/lib/json/values.oil": "ed44576a2e9c86832cae306b76ac0fb3ed035efab11bf2104eb4a62f9a89b3c6",
+      "bootstrap/seeds/oil-linux-x64": "6e5e85d074e2788ecab9578f37bf3854f99c9b44e94a511d430d36add9f51df1",
+      "bootstrap/targets/macos/sha256.oil": "ab98270ecd082f74153b8d64d513b7dbdf405ced43941f8a7ffa11eb1be0c5f3",
+      "bootstrap/tools/oindex/buffer.oil": "2b1600ed69f103d3dfd531aa8fb244104fc793719130a5489493af088652916e",
+      "bootstrap/tools/oindex/declarations.oil": "52d806f047d26c7639d76f425de4b1602d9b7d0eff374fd4b5179d89c923b9a9",
+      "bootstrap/tools/oindex/scan.oil": "07a7616d3656f307ccf3d4986ece8b5fbafe1cf37f239ccf4d52cf1e44893b10",
+      "bootstrap/tools/opack/build.sh": "2186bbcfb397fb218257b9efd7340cd2ec5d978863562f030072d819c9603269",
+      "bootstrap/tools/opack/imports.oil": "fc7754980da60f6ffd0b514531166ce2d5dc9664b5650bda89e20141022cc74e",
+      "bootstrap/tools/opack/main.oil": "1721ee57ec9f0a63bdee7427194a3b9fa73a41e261b30d5f8758462f39fd2395",
+      "bootstrap/tools/opack/manifest.oil": "3720001b548d82e029f7ea2b6200676a0ff076fcce8b2ed63c10284c1ea01153",
+      "bootstrap/tools/opack/order.oil": "6193b1505ca651801957f10c68b6fe8b6c7d275f61fd827dff30116e3dccf7a5",
+      "bootstrap/tools/oproject/baseline.oil": "dc74f444963e5b36ab5729a1647574d10f001efce9d687b5102ba0310685d059",
+      "bootstrap/tools/oproject/cache.sh": "49da385bec6654797000f0cd5fff7c08bcedeef5c352d75d03cd518fa9d615d5",
+      "bootstrap/tools/oproject/oproject": "1d762e41660f171067a11a837ffd5fec407e997c22ffc7832da063ad1e9c7db8",
+      "bootstrap/tools/oproject/suite.oil": "81d5d0f5afe478c84df9db1d3edb2c5e94e65a30e40b645a8a1ffb422384ad6a"
+    },
+    "load_start": [
+      26.8876953125,
+      12.67529296875,
+      8.10205078125
+    ],
+    "bash": "GNU bash, version 5.3.20(1)-release (x86_64-pc-linux-gnu)",
+    "checkout": "28139afd7daf46f7df96e0a84bbae24a3069ac17",
+    "load_end": [
+      8.9013671875,
+      10.376953125,
+      7.70703125
+    ]
+  },
+  "columns": [
+    "first",
+    "edit_ns",
+    "lock_ns",
+    "fresh_ns",
+    "cached_ns",
+    "control_ns"
+  ],
+  "traces": {
+    "stock": {
+      "copy_ns": [
+        362910,
+        282892,
+        317501,
+        312231,
+        325111,
+        296421,
+        303001,
+        315750,
+        314061,
+        306601,
+        307111,
+        298321,
+        303471,
+        295441,
+        303161,
+        318101,
+        295191,
+        286071,
+        297822,
+        276802,
+        300412,
+        304351,
+        300862,
+        278972,
+        312721,
+        329941,
+        297861,
+        314221,
+        296651,
+        299531,
+        309551,
+        329751,
+        286822
+      ],
+      "steps": {
+        "cold": {
+          "observation": {
+            "only": [
+              "test_remaining",
+              "test_exact_stock"
+            ],
+            "lock_sha256": "50b60fbc27c240ea5846e5ba635d21de5866285a53b3db4ac77de89e2926feb5",
+            "snapshot_sha256": "50b60fbc27c240ea5846e5ba635d21de5866285a53b3db4ac77de89e2926feb5",
+            "focused": {
+              "exit": 0,
+              "report": {
+                "schema": "oil.project.v1",
+                "command": "test",
+                "locked": true,
+                "target": "linux-x64",
+                "ok": true,
+                "stage": "test",
+                "suite": {
+                  "schema": "oil.test.v1",
+                  "ok": true,
+                  "partial": true,
+                  "passed": 2,
+                  "failed": 0,
+                  "tests": [
+                    {
+                      "name": "test_exact_stock",
+                      "file": "vendor/stock/order.oil",
+                      "byte": 365,
+                      "line": 16,
+                      "column": 4,
+                      "ok": true
+                    },
+                    {
+                      "name": "test_remaining",
+                      "file": "src/main.oil",
+                      "byte": 193,
+                      "line": 9,
+                      "column": 4,
+                      "ok": true
+                    }
+                  ],
+                  "diagnostics": []
+                }
+              }
+            },
+            "cache": {
+              "key": "fba57f7fb9dc410b4a9c31cf35137cf5682f0d24383d9d65a3ceb089568fbe13",
+              "hit": false,
+              "runner": {
+                "key": "1cd445cf1c8c0c2e7346c0bd621c3b6cc5709cbaa0a6a82a2dd8c967698ce1b1",
+                "hit": false
+              }
+            },
+            "control": {
+              "exit": 0,
+              "report": {
+                "schema": "oil.project.v1",
+                "command": "test",
+                "locked": true,
+                "target": "linux-x64",
+                "ok": true,
+                "stage": "test",
+                "suite": {
+                  "schema": "oil.test.v1",
+                  "ok": true,
+                  "passed": 3,
+                  "failed": 0,
+                  "tests": [
+                    {
+                      "name": "test_exact_stock",
+                      "file": "vendor/stock/order.oil",
+                      "byte": 365,
+                      "line": 16,
+                      "column": 4,
+                      "ok": true
+                    },
+                    {
+                      "name": "test_shortfall",
+                      "file": "src/receipt.oil",
+                      "byte": 319,
+                      "line": 11,
+                      "column": 4,
+                      "ok": true
+                    },
+                    {
+                      "name": "test_remaining",
+                      "file": "src/main.oil",
+                      "byte": 193,
+                      "line": 9,
+                      "column": 4,
+                      "ok": true
+                    }
+                  ],
+                  "diagnostics": []
+                }
+              }
+            }
+          },
+          "samples": [
+            ["fresh", null, null, 15949212, 26121865, 14520524],
+            ["cached", null, null, 11998068, 20531898, 11721036],
+            ["fresh", null, null, 12912011, 20657855, 11641989],
+            ["cached", null, null, 11959800, 21369153, 11813034],
+            ["cached", null, null, 12486375, 21099092, 11798145],
+            ["cached", null, null, 14067728, 21022834, 11958859],
+            ["fresh", null, null, 12058187, 20240957, 11529933],
+            ["fresh", null, null, 12992619, 21393393, 11936440],
+            ["cached", null, null, 12024448, 21632156, 11669878],
+            ["cached", null, null, 11964869, 21116562, 10675737],
+            ["cached", null, null, 11025007, 21491191, 10747485],
+            ["cached", null, null, 12167894, 21435552, 12019728],
+            ["cached", null, null, 13590692, 22524670, 11972669],
+            ["cached", null, null, 12067547, 21477721, 12105886],
+            ["cached", null, null, 11764235, 21408183, 11842843],
+            ["cached", null, null, 12119525, 21621687, 11751376],
+            ["cached", null, null, 11806064, 20133450, 11589300],
+            ["cached", null, null, 11554552, 19774100, 11642309],
+            ["cached", null, null, 12009499, 20296255, 12268611],
+            ["cached", null, null, 11491713, 19655855, 11326118],
+            ["cached", null, null, 11544572, 19732102, 11308479],
+            ["cached", null, null, 11983310, 20880509, 11921810],
+            ["fresh", null, null, 12090246, 19667624, 11845593],
+            ["fresh", null, null, 11760006, 19577446, 11302629],
+            ["cached", null, null, 12187323, 21215589, 11543962],
+            ["cached", null, null, 11752706, 20146110, 11507283],
+            ["fresh", null, null, 12517973, 21366595, 11029317],
+            ["fresh", null, null, 12749497, 20867689, 12012458],
+            ["fresh", null, null, 11915022, 20178659, 11529023],
+            ["cached", null, null, 11952000, 20876849, 11729757],
+            ["cached", null, null, 12310599, 21754424, 12193543],
+            ["cached", null, null, 12508624, 21756083, 11063196],
+            ["cached", null, null, 11710997, 20403513, 11485124]
+          ]
+        },
+        "warm": {
+          "observation": {
+            "only": [
+              "test_remaining",
+              "test_exact_stock"
+            ],
+            "lock_sha256": "50b60fbc27c240ea5846e5ba635d21de5866285a53b3db4ac77de89e2926feb5",
+            "snapshot_sha256": "50b60fbc27c240ea5846e5ba635d21de5866285a53b3db4ac77de89e2926feb5",
+            "focused": {
+              "exit": 0,
+              "report": {
+                "schema": "oil.project.v1",
+                "command": "test",
+                "locked": true,
+                "target": "linux-x64",
+                "ok": true,
+                "stage": "test",
+                "suite": {
+                  "schema": "oil.test.v1",
+                  "ok": true,
+                  "partial": true,
+                  "passed": 2,
+                  "failed": 0,
+                  "tests": [
+                    {
+                      "name": "test_exact_stock",
+                      "file": "vendor/stock/order.oil",
+                      "byte": 365,
+                      "line": 16,
+                      "column": 4,
+                      "ok": true
+                    },
+                    {
+                      "name": "test_remaining",
+                      "file": "src/main.oil",
+                      "byte": 193,
+                      "line": 9,
+                      "column": 4,
+                      "ok": true
+                    }
+                  ],
+                  "diagnostics": []
+                }
+              }
+            },
+            "cache": {
+              "key": "fba57f7fb9dc410b4a9c31cf35137cf5682f0d24383d9d65a3ceb089568fbe13",
+              "hit": true,
+              "runner": {
+                "key": "1cd445cf1c8c0c2e7346c0bd621c3b6cc5709cbaa0a6a82a2dd8c967698ce1b1",
+                "hit": true
+              }
+            },
+            "control": null
+          },
+          "samples": [
+            ["cached", null, null, 15083768, 22720184, null],
+            ["fresh", null, null, 11555851, 17361301, null],
+            ["cached", null, null, 11619400, 17590014, null],
+            ["fresh", null, null, 12122654, 18369752, null],
+            ["fresh", null, null, 11791064, 18725861, null],
+            ["fresh", null, null, 11926470, 18342813, null],
+            ["fresh", null, null, 11496993, 17874767, null],
+            ["fresh", null, null, 11961859, 18430210, null],
+            ["cached", null, null, 11796304, 18232396, null],
+            ["fresh", null, null, 11938270, 18032152, null],
+            ["cached", null, null, 10882631, 18430090, null],
+            ["fresh", null, null, 11836764, 18040091, null],
+            ["fresh", null, null, 11889052, 18839468, null],
+            ["cached", null, null, 10832143, 17983003, null],
+            ["fresh", null, null, 11680118, 17889526, null],
+            ["fresh", null, null, 11697937, 17758220, null],
+            ["cached", null, null, 11512043, 16666012, null],
+            ["cached", null, null, 10487413, 16250064, null],
+            ["cached", null, null, 11683748, 16697511, null],
+            ["cached", null, null, 10245600, 17199426, null],
+            ["cached", null, null, 11422585, 17170638, null],
+            ["cached", null, null, 11708157, 17659683, null],
+            ["cached", null, null, 11391837, 17390431, null],
+            ["cached", null, null, 11421146, 17215786, null],
+            ["fresh", null, null, 11728687, 17316672, null],
+            ["cached", null, null, 11347298, 17690332, null],
+            ["cached", null, null, 10633148, 16978993, null],
+            ["fresh", null, null, 11462294, 18757101, null],
+            ["cached", null, null, 11443245, 17373171, null],
+            ["cached", null, null, 11538523, 17720032, null],
+            ["cached", null, null, 11569611, 18576007, null],
+            ["fresh", null, null, 11764226, 17725121, null],
+            ["cached", null, null, 11368427, 17307603, null]
+          ]
+        },
+        "unrelated": {
+          "observation": {
+            "only": [
+              "test_remaining",
+              "test_exact_stock"
+            ],
+            "lock_sha256": "d7022f937200dfb95aec49acb4eead70c36a5f5049b053b136910bfd98880b7b",
+            "snapshot_sha256": "d7022f937200dfb95aec49acb4eead70c36a5f5049b053b136910bfd98880b7b",
+            "focused": {
+              "exit": 0,
+              "report": {
+                "schema": "oil.project.v1",
+                "command": "test",
+                "locked": true,
+                "target": "linux-x64",
+                "ok": true,
+                "stage": "test",
+                "suite": {
+                  "schema": "oil.test.v1",
+                  "ok": true,
+                  "partial": true,
+                  "passed": 2,
+                  "failed": 0,
+                  "tests": [
+                    {
+                      "name": "test_exact_stock",
+                      "file": "vendor/stock/order.oil",
+                      "byte": 365,
+                      "line": 16,
+                      "column": 4,
+                      "ok": true
+                    },
+                    {
+                      "name": "test_remaining",
+                      "file": "src/main.oil",
+                      "byte": 223,
+                      "line": 11,
+                      "column": 4,
+                      "ok": true
+                    }
+                  ],
+                  "diagnostics": []
+                }
+              }
+            },
+            "cache": {
+              "key": "218052f571b15d12566534aec0fc1d95a7123eb5f3a489210fc4455fe7c0d8e0",
+              "hit": false,
+              "runner": {
+                "key": "1cd445cf1c8c0c2e7346c0bd621c3b6cc5709cbaa0a6a82a2dd8c967698ce1b1",
+                "hit": true
+              }
+            },
+            "control": null
+          },
+          "samples": [
+            ["cached", 43249, 7602907, 14837275, 23043045, null],
+            ["fresh", 38069, 6132110, 11516212, 18217806, null],
+            ["cached", 38679, 5971165, 11564261, 19085921, null],
+            ["fresh", 43409, 6191658, 11868262, 18441999, null],
+            ["cached", 42758, 6196279, 11880812, 18321793, null],
+            ["fresh", 44188, 6305806, 11975249, 18602215, null],
+            ["fresh", 36009, 4968204, 11638029, 18442290, null],
+            ["cached", 37749, 6092711, 10635348, 19041712, null],
+            ["fresh", 38799, 6113191, 11614879, 18701672, null],
+            ["cached", 39949, 5936686, 11553671, 18302204, null],
+            ["fresh", 35579, 6225708, 10604000, 19060542, null],
+            ["fresh", 37289, 5068442, 11916741, 18995194, null],
+            ["fresh", 49879, 6429611, 11017197, 19287815, null],
+            ["cached", 39078, 6069093, 12326859, 18601265, null],
+            ["fresh", 43939, 6001544, 11491643, 18796920, null],
+            ["cached", 36219, 5954906, 11421656, 18225646, null],
+            ["cached", 34749, 6068812, 11255921, 18215157, null],
+            ["cached", 33539, 5862149, 11384197, 17996073, null],
+            ["cached", 41419, 6084882, 11485674, 18500718, null],
+            ["fresh", 32659, 5833209, 11348228, 17984103, null],
+            ["fresh", 34129, 5865719, 11282020, 17067620, null],
+            ["fresh", 36569, 6149190, 11678828, 20123051, null],
+            ["cached", 37959, 5838589, 11244901, 17946195, null],
+            ["fresh", 33749, 5909627, 11310079, 17968944, null],
+            ["cached", 39809, 4875667, 11398336, 18014692, null],
+            ["fresh", 37669, 5983895, 11351408, 18177888, null],
+            ["fresh", 47299, 6031444, 11715487, 19166019, null],
+            ["cached", 40229, 6333585, 11773515, 18821849, null],
+            ["cached", 35449, 6005035, 11526132, 18018513, null],
+            ["fresh", 41169, 6068942, 11581991, 18373162, null],
+            ["fresh", 44059, 6070402, 11498684, 18809109, null],
+            ["cached", 39408, 5923507, 11598001, 19108041, null],
+            ["fresh", 37268, 5881408, 11329458, 18004513, null]
+          ]
+        },
+        "unselected-error": {
+          "observation": {
+            "only": [
+              "test_remaining",
+              "test_exact_stock"
+            ],
+            "lock_sha256": "843c1a127c7331911627ba4f0c2bf2d5788bed4a038d2d0e956d529c97e4230e",
+            "snapshot_sha256": "843c1a127c7331911627ba4f0c2bf2d5788bed4a038d2d0e956d529c97e4230e",
+            "focused": {
+              "exit": 2,
+              "report": {
+                "schema": "oil.project.v1",
+                "command": "test",
+                "locked": true,
+                "target": "linux-x64",
+                "ok": false,
+                "stage": "check",
+                "message": "compiler rejected project",
+                "checkTarget": "linux-x64",
+                "check": {
+                  "schema": "oil.check.v1",
+                  "ok": false,
+                  "diagnostics": [
+                    {
+                      "code": "range",
+                      "message": "return outside declared range",
+                      "file": "src/main.oil",
+                      "byte": 17,
+                      "combinedByte": 949,
+                      "line": 3,
+                      "column": 4
+                    }
+                  ]
+                }
+              }
+            },
+            "cache": {
+              "key": "b2b8dad7e1987e5a933019dd8891918aec7451a615fe1e6c3966f948d0bbef0c",
+              "hit": false
+            },
+            "control": {
+              "exit": 2,
+              "report": {
+                "schema": "oil.check.v1",
+                "ok": false,
+                "diagnostics": [
+                  {
+                    "code": "range",
+                    "message": "return outside declared range",
+                    "file": "src/main.oil",
+                    "byte": 17,
+                    "combinedByte": 949,
+                    "line": 3,
+                    "column": 4
+                  }
+                ]
+              }
+            }
+          },
+          "samples": [
+            ["cached", 40859, 7163590, 12276490, 16719660, 1523756],
+            ["cached", 33009, 5901287, 10352437, 13571562, 1390409],
+            ["cached", 36859, 5848089, 10663738, 13992470, 1409749],
+            ["fresh", 42469, 6182809, 10697987, 14390749, 1413619],
+            ["cached", 37849, 6354044, 10539051, 13119766, 1414588],
+            ["cached", 36069, 5805830, 10473883, 14011279, 1565214],
+            ["fresh", 32849, 6012864, 10582530, 14021279, 1420209],
+            ["fresh", 46209, 6124331, 10710816, 14603842, 1569584],
+            ["fresh", 35299, 5066812, 10749905, 14170735, 1652002],
+            ["fresh", 34349, 4882937, 10586810, 13820875, 1393000],
+            ["cached", 32479, 6230278, 11076836, 14594052, 1589463],
+            ["fresh", 33719, 6039493, 10862392, 14574433, 1567104],
+            ["cached", 46908, 6097722, 10794964, 14465206, 1415639],
+            ["fresh", 65468, 6040994, 11234871, 14488425, 1520695],
+            ["fresh", 34059, 5971695, 10712476, 13082757, 1393079],
+            ["fresh", 36929, 5857138, 10398315, 13708479, 1402649],
+            ["fresh", 32359, 5824390, 10298099, 13793647, 1562764],
+            ["cached", 31759, 5814780, 10263049, 13572403, 1449397],
+            ["cached", 33589, 5877117, 10226101, 12452155, 1390279],
+            ["cached", 29239, 5905767, 10161462, 13847874, 1372300],
+            ["fresh", 29789, 5784631, 10480093, 13646500, 1395539],
+            ["cached", 49119, 6153990, 10783584, 14403348, 1404969],
+            ["fresh", 35479, 5765112, 10068965, 13450166, 1390040],
+            ["fresh", 30259, 4712472, 10268070, 13563813, 1395129],
+            ["cached", 34189, 6063573, 10524262, 14219474, 1485787],
+            ["fresh", 34889, 5857428, 10390975, 13524125, 1396949],
+            ["cached", 34959, 5832719, 10446334, 12793295, 1400789],
+            ["cached", 36568, 6267377, 10544632, 12983781, 1400599],
+            ["fresh", 31550, 5955165, 10579330, 14445927, 1388880],
+            ["fresh", 33139, 5884437, 10646428, 14071458, 1461548],
+            ["cached", 35439, 5953135, 10398066, 12970200, 1564304],
+            ["cached", 41669, 5871118, 10315488, 13726248, 1395949],
+            ["cached", 30009, 5885657, 10298628, 12615961, 1395849]
+          ]
+        },
+        "repeat-error": {
+          "observation": {
+            "only": [
+              "test_remaining",
+              "test_exact_stock"
+            ],
+            "lock_sha256": "843c1a127c7331911627ba4f0c2bf2d5788bed4a038d2d0e956d529c97e4230e",
+            "snapshot_sha256": "843c1a127c7331911627ba4f0c2bf2d5788bed4a038d2d0e956d529c97e4230e",
+            "focused": {
+              "exit": 2,
+              "report": {
+                "schema": "oil.project.v1",
+                "command": "test",
+                "locked": true,
+                "target": "linux-x64",
+                "ok": false,
+                "stage": "check",
+                "message": "compiler rejected project",
+                "checkTarget": "linux-x64",
+                "check": {
+                  "schema": "oil.check.v1",
+                  "ok": false,
+                  "diagnostics": [
+                    {
+                      "code": "range",
+                      "message": "return outside declared range",
+                      "file": "src/main.oil",
+                      "byte": 17,
+                      "combinedByte": 949,
+                      "line": 3,
+                      "column": 4
+                    }
+                  ]
+                }
+              }
+            },
+            "cache": {
+              "key": "b2b8dad7e1987e5a933019dd8891918aec7451a615fe1e6c3966f948d0bbef0c",
+              "hit": false
+            },
+            "control": {
+              "exit": 2,
+              "report": {
+                "schema": "oil.check.v1",
+                "ok": false,
+                "diagnostics": [
+                  {
+                    "code": "range",
+                    "message": "return outside declared range",
+                    "file": "src/main.oil",
+                    "byte": 17,
+                    "combinedByte": 949,
+                    "line": 3,
+                    "column": 4
+                  }
+                ]
+              }
+            }
+          },
+          "samples": [
+            ["cached", null, null, 11557051, 15597413, 1434718],
+            ["cached", null, null, 10388846, 13651290, 1556435],
+            ["fresh", null, null, 10403215, 13857374, 1395689],
+            ["cached", null, null, 10781484, 13815235, 1416199],
+            ["cached", null, null, 10434565, 12817334, 1576904],
+            ["cached", null, null, 10546331, 13903183, 1601763],
+            ["fresh", null, null, 10785265, 12943041, 1393739],
+            ["cached", null, null, 10938429, 14183885, 1575014],
+            ["fresh", null, null, 11227601, 13474106, 1425618],
+            ["fresh", null, null, 10528971, 13887744, 1559974],
+            ["cached", null, null, 11313529, 15532225, 1516506],
+            ["fresh", null, null, 10775044, 14148236, 1412559],
+            ["cached", null, null, 10789484, 14266282, 1400579],
+            ["cached", null, null, 11038397, 14122096, 1414559],
+            ["fresh", null, null, 10398916, 14320920, 1450038],
+            ["cached", null, null, 10386556, 13719458, 1400629],
+            ["fresh", null, null, 10373846, 13500155, 1561775],
+            ["fresh", null, null, 10770625, 13400598, 1436798],
+            ["cached", null, null, 10204871, 13559983, 1386839],
+            ["fresh", null, null, 10082155, 13397687, 1385729],
+            ["fresh", null, null, 10357336, 13716859, 1392849],
+            ["cached", null, null, 10496282, 14138126, 1405639],
+            ["cached", null, null, 10321908, 12494474, 1396999],
+            ["cached", null, null, 10259380, 13564772, 1544105],
+            ["fresh", null, null, 10737985, 14278842, 1586424],
+            ["cached", null, null, 10201141, 13450307, 1389760],
+            ["cached", null, null, 10604999, 13871144, 1400639],
+            ["cached", null, null, 10432545, 12996319, 1398290],
+            ["cached", null, null, 10060195, 13626381, 1383819],
+            ["cached", null, null, 10568591, 14354520, 1564474],
+            ["cached", null, null, 13190664, 13864234, 1599783],
+            ["cached", null, null, 10317768, 13527274, 1562484],
+            ["fresh", null, null, 10390436, 13540564, 1390220]
+          ]
+        },
+        "two-errors": {
+          "observation": {
+            "only": [
+              "test_remaining",
+              "test_exact_stock"
+            ],
+            "lock_sha256": "033423ab399a3451ad48d2cd2f135eb5d70703541f4beb32fe98f6c1b0a15a2c",
+            "snapshot_sha256": "033423ab399a3451ad48d2cd2f135eb5d70703541f4beb32fe98f6c1b0a15a2c",
+            "focused": {
+              "exit": 2,
+              "report": {
+                "schema": "oil.project.v1",
+                "command": "test",
+                "locked": true,
+                "target": "linux-x64",
+                "ok": false,
+                "stage": "check",
+                "message": "compiler rejected project",
+                "checkTarget": "linux-x64",
+                "check": {
+                  "schema": "oil.check.v1",
+                  "ok": false,
+                  "diagnostics": [
+                    {
+                      "code": "name",
+                      "message": "unknown function",
+                      "file": "vendor/stock/order.oil",
+                      "byte": 264,
+                      "combinedByte": 264,
+                      "line": 10,
+                      "column": 22
+                    }
+                  ]
+                }
+              }
+            },
+            "cache": {
+              "key": "82cd99ffb3457b203cf813c11fc0ad943b45c802773c5a296e1e8bf3935681ba",
+              "hit": false
+            },
+            "control": {
+              "exit": 2,
+              "report": {
+                "schema": "oil.check.v1",
+                "ok": false,
+                "diagnostics": [
+                  {
+                    "code": "name",
+                    "message": "unknown function",
+                    "file": "vendor/stock/order.oil",
+                    "byte": 264,
+                    "combinedByte": 264,
+                    "line": 10,
+                    "column": 22
+                  },
+                  {
+                    "code": "range",
+                    "message": "return outside declared range",
+                    "file": "src/main.oil",
+                    "byte": 17,
+                    "combinedByte": 932,
+                    "line": 3,
+                    "column": 4
+                  }
+                ]
+              }
+            }
+          },
+          "samples": [
+            ["fresh", 25650, 6301545, 11080946, 14136795, 1401059],
+            ["cached", 25059, 5865338, 10292838, 13706229, 1381959],
+            ["cached", 25909, 5950146, 10300199, 13706228, 1385699],
+            ["cached", 30509, 6016484, 10490432, 14204994, 1381019],
+            ["fresh", 36609, 4777180, 10591230, 13898263, 1400120],
+            ["fresh", 25900, 6048482, 10447604, 12982929, 1857855],
+            ["fresh", 27189, 5925596, 10573890, 12876282, 1382480],
+            ["fresh", 28629, 6141980, 10682337, 14746408, 1395989],
+            ["fresh", 29229, 6208468, 10562461, 14503605, 1425438],
+            ["cached", 24910, 5802511, 10654168, 13656180, 1378650],
+            ["cached", 37779, 5356123, 10680567, 14999900, 1355940],
+            ["cached", 27970, 6049862, 11793914, 15360050, 1505726],
+            ["cached", 29989, 6031353, 11149514, 14525884, 1397419],
+            ["fresh", 30559, 6095981, 10519072, 14267032, 1552655],
+            ["cached", 28939, 6047713, 10902330, 14014910, 1599993],
+            ["cached", 25539, 5902788, 10161752, 13458026, 1389559],
+            ["fresh", 25579, 5804750, 10439275, 13515115, 1532835],
+            ["cached", 25319, 5751462, 10126783, 13229983, 1379440],
+            ["fresh", 28490, 5761051, 10188252, 13539973, 1345141],
+            ["cached", 24449, 5670454, 9983668, 13258372, 1376419],
+            ["fresh", 23329, 5825770, 10280789, 13462116, 1381179],
+            ["fresh", 29809, 4914966, 10452244, 14010930, 1527086],
+            ["fresh", 25219, 6003825, 10242190, 13573953, 1382180],
+            ["fresh", 24019, 5824329, 10192601, 13428617, 1380549],
+            ["cached", 46189, 8208640, 11416125, 24504203, 1613823],
+            ["fresh", 24409, 5807730, 10139104, 13624871, 1382500],
+            ["cached", 29189, 5830620, 10312398, 13769437, 1388820],
+            ["fresh", 27309, 5898398, 10313338, 13750638, 1383660],
+            ["cached", 25500, 5652104, 10175162, 12291350, 1376990],
+            ["fresh", 27529, 4892937, 10404796, 14312541, 1397479],
+            ["fresh", 32849, 5857068, 10616509, 13881274, 1393129],
+            ["fresh", 25869, 4802890, 10254400, 13518775, 1414259],
+            ["fresh", 23429, 5774751, 10277240, 13470225, 1385199]
+          ]
+        },
+        "repair": {
+          "observation": {
+            "only": [
+              "test_remaining",
+              "test_exact_stock"
+            ],
+            "lock_sha256": "ad8542c2c453cf87aa57441aa6f375ab8349cd6eed0b2a70fd93226e886a62fb",
+            "snapshot_sha256": "ad8542c2c453cf87aa57441aa6f375ab8349cd6eed0b2a70fd93226e886a62fb",
+            "focused": {
+              "exit": 0,
+              "report": {
+                "schema": "oil.project.v1",
+                "command": "test",
+                "locked": true,
+                "target": "linux-x64",
+                "ok": true,
+                "stage": "test",
+                "suite": {
+                  "schema": "oil.test.v1",
+                  "ok": true,
+                  "partial": true,
+                  "passed": 2,
+                  "failed": 0,
+                  "tests": [
+                    {
+                      "name": "test_exact_stock",
+                      "file": "vendor/stock/order.oil",
+                      "byte": 365,
+                      "line": 16,
+                      "column": 4,
+                      "ok": true
+                    },
+                    {
+                      "name": "test_remaining",
+                      "file": "src/main.oil",
+                      "byte": 223,
+                      "line": 11,
+                      "column": 4,
+                      "ok": true
+                    }
+                  ],
+                  "diagnostics": []
+                }
+              }
+            },
+            "cache": {
+              "key": "c8e9613e8ea2a92a6736c0f32ea37fd5cd4797868ae64a73d1a0979977ca0824",
+              "hit": false,
+              "runner": {
+                "key": "1cd445cf1c8c0c2e7346c0bd621c3b6cc5709cbaa0a6a82a2dd8c967698ce1b1",
+                "hit": true
+              }
+            },
+            "control": null
+          },
+          "samples": [
+            ["fresh", 32519, 5967735, 11518223, 17923574, null],
+            ["fresh", 33339, 5820089, 11317359, 17988792, null],
+            ["cached", 34769, 5888827, 11565761, 18486028, null],
+            ["cached", 42669, 5810100, 11422436, 18108929, null],
+            ["cached", 35209, 6641035, 11598890, 18610204, null],
+            ["fresh", 34789, 6062973, 10603119, 18082041, null],
+            ["fresh", 33599, 5888317, 11473534, 18385291, null],
+            ["cached", 39269, 6042213, 11755615, 18702432, null],
+            ["fresh", 44168, 5214858, 12078846, 19692203, null],
+            ["fresh", 33519, 5857419, 11439455, 18315494, null],
+            ["fresh", 37509, 6022414, 11724947, 18869778, null],
+            ["cached", 41759, 6502599, 11942440, 19433311, null],
+            ["fresh", 40788, 6225048, 12031287, 18858848, null],
+            ["fresh", 37859, 5982675, 11435845, 19702463, null],
+            ["cached", 38469, 6216878, 12073717, 18901566, null],
+            ["fresh", 33349, 5815199, 11259720, 18271735, null],
+            ["fresh", 33499, 4793090, 11222822, 17910735, null],
+            ["fresh", 38309, 6064242, 11335708, 17628454, null],
+            ["fresh", 32909, 5841529, 11489383, 18365762, null],
+            ["fresh", 32179, 5678654, 11019368, 17961124, null],
+            ["fresh", 32309, 5758451, 11200812, 17801069, null],
+            ["fresh", 37409, 6123910, 12334889, 18883408, null],
+            ["fresh", 32389, 5793100, 11291389, 17931405, null],
+            ["cached", 38679, 5742802, 11470274, 16789809, null],
+            ["fresh", 44699, 6220578, 11688738, 18905666, null],
+            ["cached", 34229, 5822590, 11462804, 18251776, null],
+            ["fresh", 35119, 5951226, 11653689, 19123930, null],
+            ["cached", 36379, 5800070, 11424376, 18037362, null],
+            ["cached", 33819, 5755111, 11632490, 18333883, null],
+            ["cached", 35789, 6006394, 11644739, 17414560, null],
+            ["fresh", 36289, 5765421, 11497433, 18281935, null],
+            ["cached", 33289, 5767431, 11355968, 18146619, null],
+            ["fresh", 31369, 5803350, 11302339, 18069211, null]
+          ]
+        },
+        "outside-selection": {
+          "observation": {
+            "only": [
+              "test_remaining",
+              "test_exact_stock"
+            ],
+            "lock_sha256": "ccd6a22b52e680275346963b61e04b142ade5628127942aa87a3987c81d66b2c",
+            "snapshot_sha256": "ccd6a22b52e680275346963b61e04b142ade5628127942aa87a3987c81d66b2c",
+            "focused": {
+              "exit": 0,
+              "report": {
+                "schema": "oil.project.v1",
+                "command": "test",
+                "locked": true,
+                "target": "linux-x64",
+                "ok": true,
+                "stage": "test",
+                "suite": {
+                  "schema": "oil.test.v1",
+                  "ok": true,
+                  "partial": true,
+                  "passed": 2,
+                  "failed": 0,
+                  "tests": [
+                    {
+                      "name": "test_exact_stock",
+                      "file": "vendor/stock/order.oil",
+                      "byte": 365,
+                      "line": 16,
+                      "column": 4,
+                      "ok": true
+                    },
+                    {
+                      "name": "test_remaining",
+                      "file": "src/main.oil",
+                      "byte": 223,
+                      "line": 11,
+                      "column": 4,
+                      "ok": true
+                    }
+                  ],
+                  "diagnostics": []
+                }
+              }
+            },
+            "cache": {
+              "key": "20a63bf309d3fd4f0ea228dfbc1f49b3b020e79476882dc657ad79b5d885ab21",
+              "hit": false,
+              "runner": {
+                "key": "1cd445cf1c8c0c2e7346c0bd621c3b6cc5709cbaa0a6a82a2dd8c967698ce1b1",
+                "hit": true
+              }
+            },
+            "control": {
+              "exit": 1,
+              "report": {
+                "schema": "oil.project.v1",
+                "command": "test",
+                "locked": true,
+                "target": "linux-x64",
+                "ok": false,
+                "stage": "test",
+                "baseline": {
+                  "ok": true,
+                  "required": 3,
+                  "discovered": 3,
+                  "missing": [],
+                  "added": []
+                },
+                "suite": {
+                  "schema": "oil.test.v1",
+                  "ok": false,
+                  "passed": 2,
+                  "failed": 1,
+                  "tests": [
+                    {
+                      "name": "test_exact_stock",
+                      "file": "vendor/stock/order.oil",
+                      "byte": 365,
+                      "line": 16,
+                      "column": 4,
+                      "ok": true
+                    },
+                    {
+                      "name": "test_shortfall",
+                      "file": "src/receipt.oil",
+                      "byte": 319,
+                      "line": 11,
+                      "column": 4,
+                      "ok": false,
+                      "diagnostic": {
+                        "code": "E081",
+                        "message": "test returned false"
+                      }
+                    },
+                    {
+                      "name": "test_remaining",
+                      "file": "src/main.oil",
+                      "byte": 223,
+                      "line": 11,
+                      "column": 4,
+                      "ok": true
+                    }
+                  ],
+                  "diagnostics": []
+                }
+              }
+            }
+          },
+          "samples": [
+            ["cached", 28360, 5849828, 10246279, 17703551, 11567781],
+            ["fresh", 30489, 5906497, 11284109, 18686982, 12206953],
+            ["cached", 31529, 5950346, 11525123, 17268454, 11870562],
+            ["cached", 31789, 5921687, 11381496, 18431990, 11846423],
+            ["fresh", 33779, 5883168, 11458834, 18591205, 12192303],
+            ["cached", 30309, 6024563, 11596391, 18466398, 12133775],
+            ["fresh", 30119, 5876958, 11627089, 18169428, 12089926],
+            ["cached", 36379, 6380803, 11583761, 19355323, 11958690],
+            ["cached", 39489, 6180519, 11831543, 22246798, 12293290],
+            ["cached", 33259, 5758192, 11585421, 18730181, 11748046],
+            ["cached", 34519, 6011344, 11167983, 18795499, 12077376],
+            ["cached", 35329, 6227038, 11796144, 20355184, 13139025],
+            ["fresh", 37519, 6136900, 12247091, 19535518, 11237940],
+            ["cached", 37899, 6157879, 12166684, 19781180, 11924201],
+            ["cached", 33519, 4875127, 12407877, 18449439, 11923321],
+            ["cached", 33059, 5911907, 11491083, 17943095, 11824983],
+            ["fresh", 29959, 5771281, 11299229, 17715352, 11681838],
+            ["cached", 30249, 5662204, 11459575, 17452948, 11665178],
+            ["cached", 30089, 5891787, 10355477, 16989232, 11567031],
+            ["fresh", 29040, 5690283, 11175513, 17639954, 11460834],
+            ["fresh", 28649, 5733702, 11127304, 17587155, 11340108],
+            ["fresh", 31779, 6132791, 10819044, 18846319, 12266351],
+            ["fresh", 28729, 5862128, 11231031, 17864587, 11776745],
+            ["fresh", 30279, 5741291, 10152883, 17868447, 11800424],
+            ["fresh", 34939, 5942116, 11502444, 18531827, 11893602],
+            ["cached", 29859, 4855688, 11388916, 18167399, 11773576],
+            ["fresh", 35949, 6608486, 12072686, 19291896, 12179094],
+            ["cached", 33559, 5898727, 11883522, 18696723, 12189194],
+            ["fresh", 31689, 6178759, 11706437, 18303274, 11621290],
+            ["cached", 32759, 6001715, 11606711, 18502989, 11957490],
+            ["fresh", 32059, 5921956, 10385006, 18414431, 11987029],
+            ["cached", 42919, 5844679, 11505153, 18250496, 11926651],
+            ["fresh", 28489, 5774971, 11430545, 18377552, 11949180]
+          ]
+        },
+        "restore-unselected": {
+          "observation": {
+            "only": [
+              "test_remaining",
+              "test_exact_stock"
+            ],
+            "lock_sha256": "ad8542c2c453cf87aa57441aa6f375ab8349cd6eed0b2a70fd93226e886a62fb",
+            "snapshot_sha256": "ad8542c2c453cf87aa57441aa6f375ab8349cd6eed0b2a70fd93226e886a62fb",
+            "focused": {
+              "exit": 0,
+              "report": {
+                "schema": "oil.project.v1",
+                "command": "test",
+                "locked": true,
+                "target": "linux-x64",
+                "ok": true,
+                "stage": "test",
+                "suite": {
+                  "schema": "oil.test.v1",
+                  "ok": true,
+                  "partial": true,
+                  "passed": 2,
+                  "failed": 0,
+                  "tests": [
+                    {
+                      "name": "test_exact_stock",
+                      "file": "vendor/stock/order.oil",
+                      "byte": 365,
+                      "line": 16,
+                      "column": 4,
+                      "ok": true
+                    },
+                    {
+                      "name": "test_remaining",
+                      "file": "src/main.oil",
+                      "byte": 223,
+                      "line": 11,
+                      "column": 4,
+                      "ok": true
+                    }
+                  ],
+                  "diagnostics": []
+                }
+              }
+            },
+            "cache": {
+              "key": "c8e9613e8ea2a92a6736c0f32ea37fd5cd4797868ae64a73d1a0979977ca0824",
+              "hit": true,
+              "runner": {
+                "key": "1cd445cf1c8c0c2e7346c0bd621c3b6cc5709cbaa0a6a82a2dd8c967698ce1b1",
+                "hit": true
+              }
+            },
+            "control": null
+          },
+          "samples": [
+            ["fresh", 31679, 5907287, 11174942, 17254194, null],
+            ["cached", 34289, 5828349, 11383337, 17199376, null],
+            ["cached", 35049, 6079622, 11675978, 17259504, null],
+            ["fresh", 34589, 5925696, 11533122, 21854569, null],
+            ["cached", 37039, 5929556, 11640279, 18051701, null],
+            ["cached", 34059, 6185919, 11582980, 17903766, null],
+            ["fresh", 34549, 5826969, 10794463, 18013902, null],
+            ["cached", 42989, 5219577, 11760096, 17985483, null],
+            ["fresh", 49899, 8179230, 12165164, 18580086, null],
+            ["cached", 32819, 5809180, 11596940, 17477258, null],
+            ["cached", 42419, 6154230, 11846853, 16524866, null],
+            ["cached", 42519, 6454721, 13482675, 19676274, null],
+            ["cached", 38599, 6112821, 12430116, 18027572, null],
+            ["fresh", 46029, 5990075, 11610950, 18410720, null],
+            ["cached", 42119, 5391772, 11465374, 17650263, null],
+            ["cached", 32129, 5968336, 11613910, 17514927, null],
+            ["fresh", 33219, 5819690, 11421416, 17438440, null],
+            ["cached", 33000, 6568548, 11258151, 17460568, null],
+            ["cached", 31979, 5883207, 10149882, 15990062, null],
+            ["cached", 32059, 5798410, 11286489, 16994153, null],
+            ["cached", 31960, 4669773, 11251551, 17015052, null],
+            ["fresh", 38299, 5939846, 11389786, 18212447, null],
+            ["cached", 31119, 5741192, 10470313, 17056371, null],
+            ["cached", 32679, 5905688, 11182733, 16940334, null],
+            ["fresh", 34709, 5866319, 11312719, 17327243, null],
+            ["cached", 33969, 5862428, 10302678, 17107749, null],
+            ["cached", 38609, 5070731, 11426226, 17563725, null],
+            ["cached", 36469, 6088482, 11172473, 17792999, null],
+            ["fresh", 33929, 5857159, 11224382, 16683221, null],
+            ["fresh", 35179, 6042313, 11762456, 17945375, null],
+            ["fresh", 33929, 5952556, 11579172, 17902186, null],
+            ["fresh", 36069, 6181019, 11768005, 18642394, null],
+            ["fresh", 38019, 6021584, 11399817, 17104269, null]
+          ]
+        },
+        "assertion": {
+          "observation": {
+            "only": [
+              "test_remaining",
+              "test_exact_stock"
+            ],
+            "lock_sha256": "b03cbbc08fb10bcb901b2197ce4cac02fcf67522f30393f34be5c8c3fa088754",
+            "snapshot_sha256": "b03cbbc08fb10bcb901b2197ce4cac02fcf67522f30393f34be5c8c3fa088754",
+            "focused": {
+              "exit": 1,
+              "report": {
+                "schema": "oil.project.v1",
+                "command": "test",
+                "locked": true,
+                "target": "linux-x64",
+                "ok": false,
+                "stage": "test",
+                "suite": {
+                  "schema": "oil.test.v1",
+                  "ok": false,
+                  "partial": true,
+                  "passed": 1,
+                  "failed": 1,
+                  "tests": [
+                    {
+                      "name": "test_exact_stock",
+                      "file": "vendor/stock/order.oil",
+                      "byte": 365,
+                      "line": 16,
+                      "column": 4,
+                      "ok": true
+                    },
+                    {
+                      "name": "test_remaining",
+                      "file": "src/main.oil",
+                      "byte": 223,
+                      "line": 11,
+                      "column": 4,
+                      "ok": false,
+                      "diagnostic": {
+                        "code": "E081",
+                        "message": "test returned false"
+                      }
+                    }
+                  ],
+                  "diagnostics": []
+                }
+              }
+            },
+            "cache": {
+              "key": "dd3871c2297569708c3314101d3b105fc25140f0ecc646ce420334ab585ad043",
+              "hit": false,
+              "runner": {
+                "key": "7410d05c103d23d0496ed3063047837c766a0f3c809dccef58bc94eddb514c4a",
+                "hit": false
+              }
+            },
+            "control": {
+              "exit": 1,
+              "report": {
+                "schema": "oil.project.v1",
+                "command": "test",
+                "locked": true,
+                "target": "linux-x64",
+                "ok": false,
+                "stage": "test",
+                "baseline": {
+                  "ok": true,
+                  "required": 3,
+                  "discovered": 3,
+                  "missing": [],
+                  "added": []
+                },
+                "suite": {
+                  "schema": "oil.test.v1",
+                  "ok": false,
+                  "passed": 2,
+                  "failed": 1,
+                  "tests": [
+                    {
+                      "name": "test_exact_stock",
+                      "file": "vendor/stock/order.oil",
+                      "byte": 365,
+                      "line": 16,
+                      "column": 4,
+                      "ok": true
+                    },
+                    {
+                      "name": "test_shortfall",
+                      "file": "src/receipt.oil",
+                      "byte": 319,
+                      "line": 11,
+                      "column": 4,
+                      "ok": true
+                    },
+                    {
+                      "name": "test_remaining",
+                      "file": "src/main.oil",
+                      "byte": 223,
+                      "line": 11,
+                      "column": 4,
+                      "ok": false,
+                      "diagnostic": {
+                        "code": "E081",
+                        "message": "test returned false"
+                      }
+                    }
+                  ],
+                  "diagnostics": []
+                }
+              }
+            }
+          },
+          "samples": [
+            ["cached", 30189, 5788981, 11635609, 19051702, 11734916],
+            ["fresh", 30799, 5920837, 11434305, 19285125, 11939930],
+            ["fresh", 31359, 5977885, 11586710, 19213287, 12079016],
+            ["cached", 41639, 5849569, 12208643, 19331313, 12046787],
+            ["cached", 41979, 6270396, 12155094, 20825850, 12307729],
+            ["fresh", 31729, 5959815, 10640588, 19533917, 12079996],
+            ["fresh", 31929, 6048792, 11551442, 18932836, 11758215],
+            ["fresh", 34099, 6030014, 11611490, 19847799, 12143204],
+            ["cached", 44129, 7769742, 11967570, 20615436, 12475615],
+            ["fresh", 32099, 7436622, 10538332, 19361663, 11866163],
+            ["cached", 35658, 6132991, 14490975, 19637625, 11999728],
+            ["fresh", 37529, 6228278, 11978389, 19890908, 12071496],
+            ["cached", 34189, 6060702, 11756595, 19238157, 12098186],
+            ["fresh", 45608, 6112891, 12213902, 19787310, 12101856],
+            ["cached", 34399, 6084682, 11927991, 18255075, 11964789],
+            ["fresh", 29419, 5960825, 11435525, 18924405, 11885142],
+            ["cached", 34779, 4870507, 10784315, 19573576, 12044537],
+            ["fresh", 30919, 5742052, 11824143, 19442091, 12309199],
+            ["fresh", 28509, 5793761, 11212012, 18432280, 11639459],
+            ["cached", 29640, 5896977, 11282910, 18453930, 11619880],
+            ["fresh", 77718, 5801810, 11349037, 18601015, 11653049],
+            ["fresh", 33239, 5903928, 11561402, 19039562, 11961320],
+            ["fresh", 29719, 5902327, 11486764, 17707242, 11740716],
+            ["cached", 29269, 5811640, 13548124, 18628714, 12060497],
+            ["fresh", 30519, 5869718, 11453464, 19285856, 17634033],
+            ["fresh", 29989, 5942056, 11360548, 18975814, 11687398],
+            ["cached", 33570, 5924736, 11692378, 18769321, 11744966],
+            ["fresh", 31189, 5702393, 11246071, 18626274, 11584850],
+            ["fresh", 30929, 4692493, 11045097, 18135599, 11384777],
+            ["fresh", 39849, 5965496, 11675838, 19545698, 12207192],
+            ["fresh", 32939, 5965765, 11544552, 18940126, 11892282],
+            ["fresh", 40899, 6239847, 11984479, 19270746, 11880843],
+            ["cached", 30569, 5880778, 11336218, 18609306, 11641759]
+          ]
+        },
+        "repeat-failure": {
+          "observation": {
+            "only": [
+              "test_remaining",
+              "test_exact_stock"
+            ],
+            "lock_sha256": "b03cbbc08fb10bcb901b2197ce4cac02fcf67522f30393f34be5c8c3fa088754",
+            "snapshot_sha256": "b03cbbc08fb10bcb901b2197ce4cac02fcf67522f30393f34be5c8c3fa088754",
+            "focused": {
+              "exit": 1,
+              "report": {
+                "schema": "oil.project.v1",
+                "command": "test",
+                "locked": true,
+                "target": "linux-x64",
+                "ok": false,
+                "stage": "test",
+                "suite": {
+                  "schema": "oil.test.v1",
+                  "ok": false,
+                  "partial": true,
+                  "passed": 1,
+                  "failed": 1,
+                  "tests": [
+                    {
+                      "name": "test_exact_stock",
+                      "file": "vendor/stock/order.oil",
+                      "byte": 365,
+                      "line": 16,
+                      "column": 4,
+                      "ok": true
+                    },
+                    {
+                      "name": "test_remaining",
+                      "file": "src/main.oil",
+                      "byte": 223,
+                      "line": 11,
+                      "column": 4,
+                      "ok": false,
+                      "diagnostic": {
+                        "code": "E081",
+                        "message": "test returned false"
+                      }
+                    }
+                  ],
+                  "diagnostics": []
+                }
+              }
+            },
+            "cache": {
+              "key": "dd3871c2297569708c3314101d3b105fc25140f0ecc646ce420334ab585ad043",
+              "hit": true,
+              "runner": {
+                "key": "7410d05c103d23d0496ed3063047837c766a0f3c809dccef58bc94eddb514c4a",
+                "hit": true
+              }
+            },
+            "control": null
+          },
+          "samples": [
+            ["cached", null, null, 11494663, 17288003, null],
+            ["cached", null, null, 11623570, 17829637, null],
+            ["fresh", null, null, 10644698, 17794509, null],
+            ["cached", null, null, 11789855, 17896095, null],
+            ["cached", null, null, 13929551, 18572246, null],
+            ["fresh", null, null, 11637759, 17761590, null],
+            ["fresh", null, null, 10409915, 17166297, null],
+            ["cached", null, null, 11705747, 16908715, null],
+            ["cached", null, null, 12064537, 18732111, null],
+            ["fresh", null, null, 11543452, 16281673, null],
+            ["cached", null, null, 11616140, 17956685, null],
+            ["fresh", null, null, 10865671, 18103300, null],
+            ["cached", null, null, 12444016, 18077610, null],
+            ["fresh", null, null, 11674678, 17644993, null],
+            ["fresh", null, null, 11700487, 17648123, null],
+            ["cached", null, null, 11642289, 17478489, null],
+            ["fresh", null, null, 11106945, 17705122, null],
+            ["cached", null, null, 11314679, 18616515, null],
+            ["cached", null, null, 10210711, 16960533, null],
+            ["fresh", null, null, 11247841, 16910144, null],
+            ["cached", null, null, 11407606, 17066530, null],
+            ["fresh", null, null, 11947410, 17746741, null],
+            ["fresh", null, null, 11441485, 17068821, null],
+            ["fresh", null, null, 11770126, 17317353, null],
+            ["fresh", null, null, 32533018, 28582364, null],
+            ["cached", null, null, 11536352, 17155568, null],
+            ["fresh", null, null, 11353937, 17288664, null],
+            ["fresh", null, null, 10065656, 16774889, null],
+            ["cached", null, null, 11154333, 16647563, null],
+            ["fresh", null, null, 11771166, 17739260, null],
+            ["cached", null, null, 11615240, 17774929, null],
+            ["fresh", null, null, 11714637, 18007533, null],
+            ["fresh", null, null, 10388296, 16219796, null]
+          ]
+        },
+        "weakened": {
+          "observation": {
+            "only": [
+              "test_remaining",
+              "test_exact_stock"
+            ],
+            "lock_sha256": "34f63eda9ef743ba5891ded5b9a329e4b1e58086f72f1090766a5b9561031dc9",
+            "snapshot_sha256": "34f63eda9ef743ba5891ded5b9a329e4b1e58086f72f1090766a5b9561031dc9",
+            "focused": {
+              "exit": 0,
+              "report": {
+                "schema": "oil.project.v1",
+                "command": "test",
+                "locked": true,
+                "target": "linux-x64",
+                "ok": true,
+                "stage": "test",
+                "suite": {
+                  "schema": "oil.test.v1",
+                  "ok": true,
+                  "partial": true,
+                  "passed": 2,
+                  "failed": 0,
+                  "tests": [
+                    {
+                      "name": "test_exact_stock",
+                      "file": "vendor/stock/order.oil",
+                      "byte": 365,
+                      "line": 16,
+                      "column": 4,
+                      "ok": true
+                    },
+                    {
+                      "name": "test_remaining",
+                      "file": "src/main.oil",
+                      "byte": 223,
+                      "line": 11,
+                      "column": 4,
+                      "ok": true
+                    }
+                  ],
+                  "diagnostics": []
+                }
+              }
+            },
+            "cache": {
+              "key": "b436c439b55b0413decb5229e24986bda8808c67b378c81d7f68f4885c33eedd",
+              "hit": false,
+              "runner": {
+                "key": "e5fbd0bda0ff8e680f249c829461493ac585f84806682ae25a8e054b2c6185dc",
+                "hit": false
+              }
+            },
+            "control": {
+              "exit": 0,
+              "report": {
+                "schema": "oil.project.v1",
+                "command": "test",
+                "locked": true,
+                "target": "linux-x64",
+                "ok": true,
+                "stage": "test",
+                "baseline": {
+                  "ok": true,
+                  "required": 3,
+                  "discovered": 3,
+                  "missing": [],
+                  "added": []
+                },
+                "suite": {
+                  "schema": "oil.test.v1",
+                  "ok": true,
+                  "passed": 3,
+                  "failed": 0,
+                  "tests": [
+                    {
+                      "name": "test_exact_stock",
+                      "file": "vendor/stock/order.oil",
+                      "byte": 365,
+                      "line": 16,
+                      "column": 4,
+                      "ok": true
+                    },
+                    {
+                      "name": "test_shortfall",
+                      "file": "src/receipt.oil",
+                      "byte": 319,
+                      "line": 11,
+                      "column": 4,
+                      "ok": true
+                    },
+                    {
+                      "name": "test_remaining",
+                      "file": "src/main.oil",
+                      "byte": 223,
+                      "line": 11,
+                      "column": 4,
+                      "ok": true
+                    }
+                  ],
+                  "diagnostics": []
+                }
+              }
+            }
+          },
+          "samples": [
+            ["cached", 34189, 5912617, 10348877, 18621684, 11659648],
+            ["cached", 36779, 5941906, 11550282, 18975424, 11950910],
+            ["fresh", 34569, 5990494, 10462724, 19209417, 12004188],
+            ["fresh", 32919, 6064792, 11634789, 19437890, 12061237],
+            ["fresh", 53669, 6083701, 11553181, 19607716, 11813794],
+            ["fresh", 33829, 5943995, 11633289, 19533748, 12056117],
+            ["cached", 31229, 6128370, 11526953, 19152089, 12038327],
+            ["fresh", 39129, 5973185, 11534102, 19485160, 11822713],
+            ["cached", 43469, 6104531, 11836663, 19786570, 12845923],
+            ["fresh", 44699, 4922796, 11473364, 18898287, 13795475],
+            ["cached", 38999, 6044533, 11632939, 19787270, 11991789],
+            ["fresh", 37129, 6145620, 11683148, 20044973, 12238641],
+            ["cached", 52728, 6298886, 11781275, 20067842, 12151014],
+            ["fresh", 40019, 6050913, 11481044, 18928606, 11801425],
+            ["fresh", 38769, 6487540, 11763155, 19189099, 11865122],
+            ["cached", 33159, 5859318, 11440705, 19031102, 11023418],
+            ["cached", 33789, 5053752, 11369717, 18972055, 11516003],
+            ["fresh", 32629, 6221178, 12178413, 20762632, 12561092],
+            ["cached", 29040, 5743651, 11362238, 18491788, 11684858],
+            ["cached", 29689, 5752322, 11393296, 18387222, 11637910],
+            ["cached", 29729, 5825409, 11376687, 18639504, 11568621],
+            ["cached", 32799, 6160209, 10709906, 17869977, 11859623],
+            ["cached", 30069, 5833270, 11391837, 18645674, 11724247],
+            ["fresh", 36889, 6032083, 11550122, 19213687, 11760026],
+            ["cached", 93097, 8339156, 11952670, 21421193, 12225052],
+            ["cached", 33289, 5950595, 26100675, 23234410, 29339782],
+            ["fresh", 37359, 5818470, 10526302, 18805709, 11648219],
+            ["fresh", 31859, 5700403, 11207262, 18771260, 10854133],
+            ["cached", 32349, 5889807, 11331458, 18647064, 11645050],
+            ["cached", 33649, 5025363, 12009558, 20145250, 12046198],
+            ["fresh", 36019, 4927555, 11440065, 20769352, 11924271],
+            ["cached", 34239, 5081132, 10342918, 18981835, 11663468],
+            ["fresh", 29859, 5922487, 11668879, 20149630, 11952110]
+          ]
+        },
+        "restore-assertion": {
+          "observation": {
+            "only": [
+              "test_remaining",
+              "test_exact_stock"
+            ],
+            "lock_sha256": "ad8542c2c453cf87aa57441aa6f375ab8349cd6eed0b2a70fd93226e886a62fb",
+            "snapshot_sha256": "ad8542c2c453cf87aa57441aa6f375ab8349cd6eed0b2a70fd93226e886a62fb",
+            "focused": {
+              "exit": 0,
+              "report": {
+                "schema": "oil.project.v1",
+                "command": "test",
+                "locked": true,
+                "target": "linux-x64",
+                "ok": true,
+                "stage": "test",
+                "suite": {
+                  "schema": "oil.test.v1",
+                  "ok": true,
+                  "partial": true,
+                  "passed": 2,
+                  "failed": 0,
+                  "tests": [
+                    {
+                      "name": "test_exact_stock",
+                      "file": "vendor/stock/order.oil",
+                      "byte": 365,
+                      "line": 16,
+                      "column": 4,
+                      "ok": true
+                    },
+                    {
+                      "name": "test_remaining",
+                      "file": "src/main.oil",
+                      "byte": 223,
+                      "line": 11,
+                      "column": 4,
+                      "ok": true
+                    }
+                  ],
+                  "diagnostics": []
+                }
+              }
+            },
+            "cache": {
+              "key": "c8e9613e8ea2a92a6736c0f32ea37fd5cd4797868ae64a73d1a0979977ca0824",
+              "hit": true,
+              "runner": {
+                "key": "1cd445cf1c8c0c2e7346c0bd621c3b6cc5709cbaa0a6a82a2dd8c967698ce1b1",
+                "hit": true
+              }
+            },
+            "control": null
+          },
+          "samples": [
+            ["cached", 32069, 5851738, 10308198, 17070639, null],
+            ["fresh", 34079, 4942445, 11695377, 17401710, null],
+            ["fresh", 38039, 5957586, 11496793, 16976943, null],
+            ["fresh", 34139, 5958925, 11599500, 17755279, null],
+            ["cached", 42348, 5995014, 11554401, 17551646, null],
+            ["cached", 35439, 5972095, 11825094, 17866777, null],
+            ["fresh", 38179, 5795151, 10637148, 17793039, null],
+            ["fresh", 46209, 6388173, 12012298, 18888127, null],
+            ["fresh", 40158, 7087233, 12019188, 18668773, null],
+            ["cached", 37839, 5893517, 11293929, 17355112, null],
+            ["fresh", 39739, 6046603, 11765445, 18362093, null],
+            ["cached", 43719, 6160169, 11910741, 19017583, null],
+            ["fresh", 47989, 6075862, 11738346, 18104130, null],
+            ["fresh", 39679, 5960176, 10618889, 18050411, null],
+            ["fresh", 36989, 5888767, 11497113, 17630443, null],
+            ["cached", 32899, 6041033, 11584381, 17501427, null],
+            ["cached", 34179, 5810110, 10204111, 16935884, null],
+            ["fresh", 36999, 6423791, 11433585, 18766271, null],
+            ["cached", 32419, 5841519, 11195193, 16985172, null],
+            ["cached", 30879, 5843649, 11180943, 16989942, null],
+            ["cached", 31259, 5704723, 11256311, 17037831, null],
+            ["cached", 34209, 5969545, 11489974, 17299033, null],
+            ["fresh", 31659, 5843549, 11467344, 17171737, null],
+            ["fresh", 32789, 6096702, 11587671, 17190096, null],
+            ["fresh", 51598, 5939397, 11767575, 17681713, null],
+            ["fresh", 124167, 87115639, 221609023, 40528283, null],
+            ["fresh", 38089, 5886408, 11429925, 17298544, null],
+            ["fresh", 33329, 5850729, 11365267, 17552836, null],
+            ["cached", 33809, 5919437, 10300119, 17066180, null],
+            ["fresh", 34349, 6038483, 11777616, 17810878, null],
+            ["fresh", 38188, 5846709, 11425455, 16589245, null],
+            ["fresh", 34749, 5939166, 11416396, 17239155, null],
+            ["fresh", 38368, 6065813, 11552522, 17241326, null]
+          ]
+        },
+        "stale-graph": {
+          "observation": {
+            "only": [
+              "test_remaining",
+              "test_exact_stock"
+            ],
+            "lock_sha256": "ad8542c2c453cf87aa57441aa6f375ab8349cd6eed0b2a70fd93226e886a62fb",
+            "snapshot_sha256": "5b60f8bae03ed878677437111be5f1fb11441a58f3970a2778059c0851e77d23",
+            "focused": {
+              "exit": 2,
+              "report": {
+                "schema": "oil.project.v1",
+                "command": "test",
+                "locked": true,
+                "target": "linux-x64",
+                "ok": false,
+                "stage": "pack",
+                "message": "opack: Oil.lock mismatch: Oil.pack"
+              }
+            },
+            "cache": null,
+            "control": null
+          },
+          "samples": [
+            ["cached", 29279, null, 6456301, 6681304, null],
+            ["cached", 30669, null, 6822750, 6682314, null],
+            ["fresh", 30689, null, 6801431, 6667375, null],
+            ["cached", 30289, null, 6663645, 6753122, null],
+            ["fresh", 35479, null, 6797451, 6947786, null],
+            ["cached", 33479, null, 6743783, 6759742, null],
+            ["cached", 32299, null, 6750113, 6555797, null],
+            ["fresh", 47249, null, 5757551, 5879458, null],
+            ["fresh", 34129, null, 6957356, 6798241, null],
+            ["cached", 31299, null, 6674565, 5681243, null],
+            ["fresh", 63758, null, 7634546, 7517120, null],
+            ["fresh", 41049, null, 6972745, 6965096, null],
+            ["fresh", 35659, null, 6653425, 6672595, null],
+            ["cached", 37329, null, 6629626, 6797791, null],
+            ["fresh", 33449, null, 6865719, 6591637, null],
+            ["fresh", 33559, null, 6689533, 6626027, null],
+            ["cached", 32199, null, 5534658, 6463021, null],
+            ["fresh", 34579, null, 7263478, 7224808, null],
+            ["cached", 28679, null, 6439401, 6419582, null],
+            ["fresh", 28390, null, 6508540, 6491610, null],
+            ["cached", 29829, null, 6499710, 6489940, null],
+            ["cached", 30889, null, 7756693, 6707533, null],
+            ["fresh", 29889, null, 6613837, 6556568, null],
+            ["cached", 30579, null, 6657445, 6711863, null],
+            ["cached", 35499, null, 6706933, 6746483, null],
+            ["fresh", 92177, null, 51375966, 12324439, null],
+            ["cached", 33989, null, 6651635, 6571468, null],
+            ["fresh", 30799, null, 6542779, 6575188, null],
+            ["cached", 29260, null, 6455381, 6547488, null],
+            ["cached", 34619, null, 6953396, 6911488, null],
+            ["fresh", 30789, null, 6793211, 8612148, null],
+            ["fresh", 30369, null, 6639136, 6615936, null],
+            ["cached", 33179, null, 6662905, 6743183, null]
+          ]
+        },
+        "relock-graph": {
+          "observation": {
+            "only": [
+              "test_remaining",
+              "test_exact_stock"
+            ],
+            "lock_sha256": "5b60f8bae03ed878677437111be5f1fb11441a58f3970a2778059c0851e77d23",
+            "snapshot_sha256": "5b60f8bae03ed878677437111be5f1fb11441a58f3970a2778059c0851e77d23",
+            "focused": {
+              "exit": 0,
+              "report": {
+                "schema": "oil.project.v1",
+                "command": "test",
+                "locked": true,
+                "target": "linux-x64",
+                "ok": true,
+                "stage": "test",
+                "suite": {
+                  "schema": "oil.test.v1",
+                  "ok": true,
+                  "partial": true,
+                  "passed": 2,
+                  "failed": 0,
+                  "tests": [
+                    {
+                      "name": "test_exact_stock",
+                      "file": "vendor/stock/order.oil",
+                      "byte": 365,
+                      "line": 16,
+                      "column": 4,
+                      "ok": true
+                    },
+                    {
+                      "name": "test_remaining",
+                      "file": "src/main.oil",
+                      "byte": 223,
+                      "line": 11,
+                      "column": 4,
+                      "ok": true
+                    }
+                  ],
+                  "diagnostics": []
+                }
+              }
+            },
+            "cache": {
+              "key": "91fb9a639ab6ff2f7326964656e1e332fd7f058bd6e234ce04e8a2478a259e24",
+              "hit": false,
+              "runner": {
+                "key": "862ae2076536a3cc65e1befb070a0bdc95454fadfc484d6341c881c1db16c2a0",
+                "hit": false
+              }
+            },
+            "control": null
+          },
+          "samples": [
+            ["fresh", null, 5926126, 11386376, 18593355, null],
+            ["fresh", null, 5977615, 11610650, 18764280, null],
+            ["fresh", null, 6017964, 11650199, 19093850, null],
+            ["cached", null, 6644886, 11374327, 19115500, null],
+            ["fresh", null, 5963365, 10519192, 19408341, null],
+            ["cached", null, 6108411, 11745356, 19625725, null],
+            ["fresh", null, 6259296, 11909991, 20012793, null],
+            ["cached", null, 5955616, 11742256, 19223797, null],
+            ["cached", null, 4969184, 11995289, 19865828, null],
+            ["fresh", null, 4704172, 11385477, 19087001, null],
+            ["cached", null, 5062432, 11975139, 20133171, null],
+            ["cached", null, 6074672, 12088276, 19833989, null],
+            ["cached", null, 6056413, 11615719, 19579287, null],
+            ["cached", null, 6083722, 11562312, 19278876, null],
+            ["cached", null, 5930516, 11450574, 19385543, null],
+            ["cached", null, 5910167, 11474404, 19033822, null],
+            ["fresh", null, 5765271, 11098266, 18282214, null],
+            ["cached", null, 6331905, 12385307, 20458251, null],
+            ["cached", null, 5856009, 11252811, 18546156, null],
+            ["cached", null, 5773051, 11435965, 18442440, null],
+            ["cached", null, 5760231, 11206742, 18303954, null],
+            ["fresh", null, 6015274, 11477213, 19150020, null],
+            ["fresh", null, 5798980, 11422415, 18608855, null],
+            ["fresh", null, 5894008, 11447125, 18512968, null],
+            ["cached", null, 5902397, 11509713, 19154389, null],
+            ["cached", null, 10848513, 21549619, 33630976, null],
+            ["fresh", null, 5897408, 11342098, 18929956, null],
+            ["cached", null, 5804820, 11314318, 18443791, null],
+            ["cached", null, 5744402, 11200572, 18324834, null],
+            ["cached", null, 6294416, 10974999, 20010784, null],
+            ["fresh", null, 6134751, 11551242, 19439221, null],
+            ["fresh", null, 5883118, 11323999, 18614765, null],
+            ["cached", null, 5851828, 10378446, 18591796, null]
+          ]
+        },
+        "add-edge": {
+          "observation": {
+            "only": [
+              "test_remaining",
+              "test_exact_stock"
+            ],
+            "lock_sha256": "a2f2d880fe768879dfe461353084213a468e0a090a4a96d4b421d5539f1b7598",
+            "snapshot_sha256": "a2f2d880fe768879dfe461353084213a468e0a090a4a96d4b421d5539f1b7598",
+            "focused": {
+              "exit": 0,
+              "report": {
+                "schema": "oil.project.v1",
+                "command": "test",
+                "locked": true,
+                "target": "linux-x64",
+                "ok": true,
+                "stage": "test",
+                "suite": {
+                  "schema": "oil.test.v1",
+                  "ok": true,
+                  "partial": true,
+                  "passed": 2,
+                  "failed": 0,
+                  "tests": [
+                    {
+                      "name": "test_exact_stock",
+                      "file": "vendor/stock/order.oil",
+                      "byte": 460,
+                      "line": 19,
+                      "column": 4,
+                      "ok": true
+                    },
+                    {
+                      "name": "test_remaining",
+                      "file": "src/main.oil",
+                      "byte": 223,
+                      "line": 11,
+                      "column": 4,
+                      "ok": true
+                    }
+                  ],
+                  "diagnostics": []
+                }
+              }
+            },
+            "cache": {
+              "key": "22a0443c319ae0f91e58c07a24799cb562d28c65b5c439023c4c91ade08de6e6",
+              "hit": false,
+              "runner": {
+                "key": "9e6b9c76763e9811539d32ccd849194f797c9f313fc46522d85d9344198f6816",
+                "hit": false
+              }
+            },
+            "control": null
+          },
+          "samples": [
+            ["cached", 31499, 5750991, 11356357, 18592435, null],
+            ["cached", 30539, 5904387, 11566221, 19301705, null],
+            ["fresh", 32189, 5953815, 11965599, 19357733, null],
+            ["fresh", 33079, 5936676, 11445725, 17985373, null],
+            ["fresh", 34909, 6070862, 11828114, 19779990, null],
+            ["cached", 34059, 5878737, 11879832, 19690593, null],
+            ["fresh", 38239, 6001134, 14822166, 19347213, null],
+            ["fresh", 41699, 6201638, 11701178, 19544617, null],
+            ["fresh", 38929, 5965075, 11779975, 19682013, null],
+            ["cached", 33579, 5872208, 11887032, 19356003, null],
+            ["cached", 43718, 4957405, 11684478, 19508119, null],
+            ["fresh", 37359, 5283755, 12054307, 19697543, null],
+            ["cached", 35499, 6099431, 12774756, 20579927, null],
+            ["cached", 47929, 6069922, 17979004, 21477321, null],
+            ["fresh", 33249, 6042293, 11411946, 19564147, null],
+            ["fresh", 32549, 5917707, 11430516, 18577026, null],
+            ["fresh", 32189, 4690782, 11181362, 18217887, null],
+            ["cached", 36399, 6343874, 11944730, 20227197, null],
+            ["fresh", 29799, 5872378, 11287290, 18428080, null],
+            ["fresh", 29409, 5793151, 11229301, 18445050, null],
+            ["cached", 29320, 5785530, 10243850, 18381021, null],
+            ["fresh", 33809, 6109231, 12449925, 18421941, null],
+            ["fresh", 30109, 5839579, 11480523, 18705263, null],
+            ["fresh", 30159, 5918927, 11568642, 19301045, null],
+            ["cached", 34219, 6005554, 11589401, 19009273, null],
+            ["fresh", 91737, 9186241, 20095491, 27520045, null],
+            ["fresh", 32089, 5880628, 11358038, 18668693, null],
+            ["fresh", 32159, 6236787, 11590991, 20081332, null],
+            ["cached", 29879, 5807410, 11302559, 18381862, null],
+            ["fresh", 31359, 6115391, 12030487, 19723603, null],
+            ["fresh", 33149, 5937116, 11694858, 19139550, null],
+            ["cached", 31199, 5938596, 11915911, 19337894, null],
+            ["fresh", 31709, 5787591, 11354738, 18499979, null]
+          ]
+        },
+        "rewire": {
+          "observation": {
+            "only": [
+              "test_remaining",
+              "test_exact_stock"
+            ],
+            "lock_sha256": "5ab0a267a2952017a31b3402eb9296707924d38572a9996b59d53045f4fb1e59",
+            "snapshot_sha256": "5ab0a267a2952017a31b3402eb9296707924d38572a9996b59d53045f4fb1e59",
+            "focused": {
+              "exit": 0,
+              "report": {
+                "schema": "oil.project.v1",
+                "command": "test",
+                "locked": true,
+                "target": "linux-x64",
+                "ok": true,
+                "stage": "test",
+                "suite": {
+                  "schema": "oil.test.v1",
+                  "ok": true,
+                  "partial": true,
+                  "passed": 2,
+                  "failed": 0,
+                  "tests": [
+                    {
+                      "name": "test_exact_stock",
+                      "file": "vendor/stock/order.oil",
+                      "byte": 460,
+                      "line": 19,
+                      "column": 4,
+                      "ok": true
+                    },
+                    {
+                      "name": "test_remaining",
+                      "file": "src/main.oil",
+                      "byte": 223,
+                      "line": 11,
+                      "column": 4,
+                      "ok": true
+                    }
+                  ],
+                  "diagnostics": []
+                }
+              }
+            },
+            "cache": {
+              "key": "ef184942d73c11ba6031c95e4f849ffddd3ca997b588e243a63e0bb66f9973f2",
+              "hit": false,
+              "runner": {
+                "key": "3dde3a97cada2a866625394cab9373512e37fca1346b9d107dff0f9f2b94da6b",
+                "hit": false
+              }
+            },
+            "control": null
+          },
+          "samples": [
+            ["fresh", 30459, 5933626, 10455223, 18720482, null],
+            ["cached", 30419, 5871838, 10830643, 18915655, null],
+            ["fresh", 32219, 5978115, 11663769, 19112749, null],
+            ["cached", 31209, 5956785, 11676008, 18540816, null],
+            ["fresh", 38968, 4938096, 11595590, 19094081, null],
+            ["fresh", 32989, 6001544, 11812404, 19494309, null],
+            ["fresh", 37539, 5976955, 10669738, 18300114, null],
+            ["cached", 35019, 7693455, 11953069, 19816280, null],
+            ["fresh", 36389, 6040933, 12070796, 19966725, null],
+            ["fresh", 33049, 6052343, 11599650, 19423621, null],
+            ["fresh", 37559, 4981024, 11798914, 19440631, null],
+            ["fresh", 48409, 6297625, 12082167, 20288716, null],
+            ["cached", 44239, 6117531, 11820394, 19623275, null],
+            ["fresh", 72928, 6423792, 13325960, 21476511, null],
+            ["fresh", 30549, 5847279, 11365028, 18718751, null],
+            ["cached", 30049, 4779610, 10588179, 19284246, null],
+            ["cached", 31969, 5807680, 11500653, 18499898, null],
+            ["fresh", 31669, 6532399, 11321468, 20087272, null],
+            ["cached", 28079, 5747702, 11395426, 18357523, null],
+            ["fresh", 29959, 5783001, 10182812, 18646734, null],
+            ["fresh", 28989, 5825200, 11258491, 18734562, null],
+            ["cached", 33969, 5934837, 11625729, 19167529, null],
+            ["fresh", 29580, 5889527, 11596090, 18758931, null],
+            ["fresh", 32829, 6211698, 11760256, 18848988, null],
+            ["fresh", 33819, 4814749, 11496514, 19325324, null],
+            ["fresh", 74837, 14214284, 19689084, 24782405, null],
+            ["cached", 31129, 5818669, 11480854, 18446250, null],
+            ["cached", 31059, 5899067, 11480235, 18386082, null],
+            ["cached", 29979, 5785001, 11342688, 18399282, null],
+            ["cached", 30739, 5836909, 11432715, 19074632, null],
+            ["cached", 32289, 6078362, 11599711, 19252996, null],
+            ["cached", 32929, 6217608, 12103776, 19897138, null],
+            ["cached", 31019, 5803280, 11671559, 18612225, null]
+          ]
+        },
+        "old-leaf": {
+          "observation": {
+            "only": [
+              "test_remaining",
+              "test_exact_stock"
+            ],
+            "lock_sha256": "cfacfecfa83ead00dcb03ff05e116470020da39aba8a188f424b5be24be72acc",
+            "snapshot_sha256": "cfacfecfa83ead00dcb03ff05e116470020da39aba8a188f424b5be24be72acc",
+            "focused": {
+              "exit": 0,
+              "report": {
+                "schema": "oil.project.v1",
+                "command": "test",
+                "locked": true,
+                "target": "linux-x64",
+                "ok": true,
+                "stage": "test",
+                "suite": {
+                  "schema": "oil.test.v1",
+                  "ok": true,
+                  "partial": true,
+                  "passed": 2,
+                  "failed": 0,
+                  "tests": [
+                    {
+                      "name": "test_exact_stock",
+                      "file": "vendor/stock/order.oil",
+                      "byte": 460,
+                      "line": 19,
+                      "column": 4,
+                      "ok": true
+                    },
+                    {
+                      "name": "test_remaining",
+                      "file": "src/main.oil",
+                      "byte": 223,
+                      "line": 11,
+                      "column": 4,
+                      "ok": true
+                    }
+                  ],
+                  "diagnostics": []
+                }
+              }
+            },
+            "cache": {
+              "key": "3b845239e38e93387dbaeb307148eb80db962f8bba5088b440dfc2d4499db5b8",
+              "hit": false,
+              "runner": {
+                "key": "3dde3a97cada2a866625394cab9373512e37fca1346b9d107dff0f9f2b94da6b",
+                "hit": true
+              }
+            },
+            "control": null
+          },
+          "samples": [
+            ["fresh", 30349, 5790661, 11352588, 17794308, null],
+            ["cached", 29839, 5979435, 11372766, 18199607, null],
+            ["cached", 31379, 5828609, 11714036, 18519028, null],
+            ["fresh", 32539, 6054202, 11748885, 18587156, null],
+            ["cached", 35109, 5936166, 12437455, 18612155, null],
+            ["cached", 31929, 6126100, 11912061, 18966544, null],
+            ["cached", 35579, 6052052, 11594000, 18560096, null],
+            ["fresh", 38318, 6201159, 11651319, 18674463, null],
+            ["cached", 35019, 6131831, 11541212, 18670743, null],
+            ["fresh", 33309, 5995575, 11696547, 18585076, null],
+            ["cached", 34569, 6043863, 11852793, 19771031, null],
+            ["fresh", 50609, 6369223, 12172234, 20245807, null],
+            ["cached", 36639, 5944246, 12393377, 19137080, null],
+            ["cached", 70868, 5541698, 12211112, 20470451, null],
+            ["cached", 31309, 4853268, 11647719, 19171139, null],
+            ["cached", 30469, 6033843, 11569931, 18401821, null],
+            ["fresh", 30829, 5824339, 11325418, 18032512, null],
+            ["fresh", 30979, 6213698, 12248822, 19533888, null],
+            ["cached", 28849, 5763011, 11264730, 17919265, null],
+            ["fresh", 30560, 5751901, 12015088, 18217886, null],
+            ["fresh", 29449, 5912537, 11293890, 17298733, null],
+            ["fresh", 34429, 5921547, 11354238, 18526968, null],
+            ["fresh", 29660, 5881568, 11466864, 17969934, null],
+            ["fresh", 32639, 5913346, 11718017, 18216276, null],
+            ["cached", 35039, 6005394, 11468385, 18406242, null],
+            ["cached", 70808, 13889354, 20023694, 33134750, null],
+            ["fresh", 31989, 4856768, 11425155, 18011933, null],
+            ["fresh", 35409, 5788550, 11178703, 18196817, null],
+            ["cached", 31259, 5807670, 11295320, 17750910, null],
+            ["fresh", 32100, 11910351, 11931401, 19183159, null],
+            ["cached", 32089, 5918247, 11904491, 19221798, null],
+            ["cached", 34419, 6127961, 11521163, 18493539, null],
+            ["cached", 31719, 5837029, 10461534, 18123919, null]
+          ]
+        },
+        "new-leaf": {
+          "observation": {
+            "only": [
+              "test_remaining",
+              "test_exact_stock"
+            ],
+            "lock_sha256": "c91ebf94ef17905d9820f450b63ac2fd0bb9017ffb008a3489bd21c6bb8fd559",
+            "snapshot_sha256": "c91ebf94ef17905d9820f450b63ac2fd0bb9017ffb008a3489bd21c6bb8fd559",
+            "focused": {
+              "exit": 1,
+              "report": {
+                "schema": "oil.project.v1",
+                "command": "test",
+                "locked": true,
+                "target": "linux-x64",
+                "ok": false,
+                "stage": "test",
+                "suite": {
+                  "schema": "oil.test.v1",
+                  "ok": false,
+                  "partial": true,
+                  "passed": 0,
+                  "failed": 2,
+                  "tests": [
+                    {
+                      "name": "test_exact_stock",
+                      "file": "vendor/stock/order.oil",
+                      "byte": 460,
+                      "line": 19,
+                      "column": 4,
+                      "ok": false,
+                      "diagnostic": {
+                        "code": "E081",
+                        "message": "test returned false"
+                      }
+                    },
+                    {
+                      "name": "test_remaining",
+                      "file": "src/main.oil",
+                      "byte": 223,
+                      "line": 11,
+                      "column": 4,
+                      "ok": false,
+                      "diagnostic": {
+                        "code": "E081",
+                        "message": "test returned false"
+                      }
+                    }
+                  ],
+                  "diagnostics": []
+                }
+              }
+            },
+            "cache": {
+              "key": "f1220a781a8411de21c3acf2db526496c281a3ec1c3e81968a0d0a32d5b8da68",
+              "hit": false,
+              "runner": {
+                "key": "363327a6a8bed2073892e9954f252bcc281d32e7273c67bd672605917b06c189",
+                "hit": false
+              }
+            },
+            "control": null
+          },
+          "samples": [
+            ["fresh", 28509, 5822569, 11287799, 18655793, null],
+            ["cached", 30059, 5806760, 11462184, 17869646, null],
+            ["fresh", 32089, 5103711, 11756486, 19966404, null],
+            ["cached", 32359, 6017554, 11718437, 18660793, null],
+            ["fresh", 37668, 6014274, 11691207, 19354213, null],
+            ["cached", 31949, 6146870, 11659849, 19495519, null],
+            ["cached", 34079, 6124421, 11655918, 19049072, null],
+            ["cached", 34639, 4934155, 11675098, 19452581, null],
+            ["cached", 33939, 6089501, 11717567, 19466749, null],
+            ["fresh", 32639, 5934896, 11664409, 19042322, null],
+            ["cached", 33869, 6091662, 11865653, 19854259, null],
+            ["fresh", 45818, 6435362, 12262761, 20327084, null],
+            ["fresh", 33729, 5196918, 11000928, 20200528, null],
+            ["cached", 60968, 6408603, 12045637, 20253147, null],
+            ["cached", 38149, 5949976, 11668558, 18205727, null],
+            ["cached", 31719, 5854619, 10435494, 18850758, null],
+            ["cached", 29560, 5822259, 11380347, 18560836, null],
+            ["fresh", 31300, 6103461, 12226602, 20312835, null],
+            ["cached", 30029, 5836889, 11308599, 18402671, null],
+            ["cached", 30389, 5756261, 11309219, 18598805, null],
+            ["cached", 29920, 5763661, 11291689, 19582847, null],
+            ["cached", 32899, 5893348, 11538882, 18909417, null],
+            ["fresh", 29769, 5831599, 11341998, 18711332, null],
+            ["fresh", 30329, 5805230, 11566212, 18950875, null],
+            ["cached", 31790, 5919696, 11381646, 18961045, null],
+            ["cached", 86757, 8169791, 12173394, 22125403, null],
+            ["fresh", 31319, 5899677, 11603400, 18927576, null],
+            ["fresh", 30619, 6080102, 10839143, 19278555, null],
+            ["fresh", 29250, 5797200, 11231632, 18544777, null],
+            ["fresh", 44618, 7112752, 11837204, 20063883, null],
+            ["fresh", 38179, 6084652, 11771466, 19241837, null],
+            ["cached", 32469, 4947925, 11466595, 19109020, null],
+            ["cached", 31199, 6403203, 11565052, 19346134, null]
+          ]
+        },
+        "restore-leaves": {
+          "observation": {
+            "only": [
+              "test_remaining",
+              "test_exact_stock"
+            ],
+            "lock_sha256": "5ab0a267a2952017a31b3402eb9296707924d38572a9996b59d53045f4fb1e59",
+            "snapshot_sha256": "5ab0a267a2952017a31b3402eb9296707924d38572a9996b59d53045f4fb1e59",
+            "focused": {
+              "exit": 0,
+              "report": {
+                "schema": "oil.project.v1",
+                "command": "test",
+                "locked": true,
+                "target": "linux-x64",
+                "ok": true,
+                "stage": "test",
+                "suite": {
+                  "schema": "oil.test.v1",
+                  "ok": true,
+                  "partial": true,
+                  "passed": 2,
+                  "failed": 0,
+                  "tests": [
+                    {
+                      "name": "test_exact_stock",
+                      "file": "vendor/stock/order.oil",
+                      "byte": 460,
+                      "line": 19,
+                      "column": 4,
+                      "ok": true
+                    },
+                    {
+                      "name": "test_remaining",
+                      "file": "src/main.oil",
+                      "byte": 223,
+                      "line": 11,
+                      "column": 4,
+                      "ok": true
+                    }
+                  ],
+                  "diagnostics": []
+                }
+              }
+            },
+            "cache": {
+              "key": "ef184942d73c11ba6031c95e4f849ffddd3ca997b588e243a63e0bb66f9973f2",
+              "hit": true,
+              "runner": {
+                "key": "3dde3a97cada2a866625394cab9373512e37fca1346b9d107dff0f9f2b94da6b",
+                "hit": true
+              }
+            },
+            "control": null
+          },
+          "samples": [
+            ["cached", 28819, 6155119, 11532392, 17630083, null],
+            ["fresh", 30629, 5805850, 11346108, 17148607, null],
+            ["cached", 31009, 6276226, 11765705, 18070450, null],
+            ["cached", 31159, 5812220, 10364416, 17305223, null],
+            ["fresh", 34449, 5916666, 11537582, 17451508, null],
+            ["cached", 32789, 6048833, 11592890, 18029292, null],
+            ["cached", 32659, 5872908, 11472714, 17452289, null],
+            ["fresh", 33089, 6021363, 11556511, 18427340, null],
+            ["cached", 35679, 6056363, 11813594, 17905796, null],
+            ["cached", 31419, 5946896, 11613070, 17592534, null],
+            ["fresh", 39809, 6681734, 11519192, 18904257, null],
+            ["fresh", 37629, 5097831, 12282370, 18694033, null],
+            ["fresh", 37189, 6024483, 11691667, 17860317, null],
+            ["cached", 43119, 6036063, 12010988, 17735531, null],
+            ["fresh", 32839, 4902966, 11480643, 17609585, null],
+            ["fresh", 31429, 5992165, 10333658, 17097249, null],
+            ["cached", 31139, 5795971, 11336878, 16857396, null],
+            ["fresh", 38128, 6010734, 12193593, 18416690, null],
+            ["fresh", 29350, 5794710, 11316009, 16872036, null],
+            ["fresh", 32469, 5816970, 11466675, 16993442, null],
+            ["cached", 32409, 5776801, 11399366, 16750080, null],
+            ["cached", 31429, 5884858, 11665889, 17293193, null],
+            ["cached", 29369, 5914687, 11380977, 17165858, null],
+            ["cached", 30869, 5893387, 12065397, 17873106, null],
+            ["fresh", 31469, 6025264, 11348227, 17369612, null],
+            ["fresh", 49008, 6357664, 11778515, 17891346, null],
+            ["cached", 30499, 5960965, 11619140, 18937905, null],
+            ["cached", 30859, 5796171, 11233181, 16869406, null],
+            ["fresh", 28639, 5784991, 11275800, 17038122, null],
+            ["cached", 33299, 6210928, 11572071, 17764710, null],
+            ["cached", 32819, 5243777, 11592101, 17802499, null],
+            ["cached", 31989, 5978425, 11496584, 17651183, null],
+            ["fresh", 32439, 5883168, 10290389, 16950593, null]
+          ]
+        },
+        "wide-record": {
+          "observation": {
+            "only": [
+              "test_remaining",
+              "test_exact_stock"
+            ],
+            "lock_sha256": "978a409386b3b9a316b2132e7307e894f8dcf6f6705c958b4bb7f740ec0ade00",
+            "snapshot_sha256": "978a409386b3b9a316b2132e7307e894f8dcf6f6705c958b4bb7f740ec0ade00",
+            "focused": {
+              "exit": 0,
+              "report": {
+                "schema": "oil.project.v1",
+                "command": "test",
+                "locked": true,
+                "target": "linux-x64",
+                "ok": true,
+                "stage": "test",
+                "suite": {
+                  "schema": "oil.test.v1",
+                  "ok": true,
+                  "partial": true,
+                  "passed": 2,
+                  "failed": 0,
+                  "tests": [
+                    {
+                      "name": "test_exact_stock",
+                      "file": "vendor/stock/order.oil",
+                      "byte": 460,
+                      "line": 19,
+                      "column": 4,
+                      "ok": true
+                    },
+                    {
+                      "name": "test_remaining",
+                      "file": "src/main.oil",
+                      "byte": 223,
+                      "line": 11,
+                      "column": 4,
+                      "ok": true
+                    }
+                  ],
+                  "diagnostics": []
+                }
+              }
+            },
+            "cache": {
+              "key": "b4a7e09aec6a807a642935c9d16f7031989c0636fb716bfc31245989a8b28137",
+              "hit": false,
+              "runner": {
+                "key": "2b71525c091308bc5ed7db885902169082b3771112fab66ec332def541ad69ac",
+                "hit": false
+              }
+            },
+            "control": null
+          },
+          "samples": [
+            ["fresh", 43938, 5847019, 11467133, 18635714, null],
+            ["fresh", 41599, 5842928, 11454234, 19060962, null],
+            ["fresh", 45709, 6180709, 11720637, 19787950, null],
+            ["cached", 41968, 5989375, 11752596, 19181628, null],
+            ["cached", 48958, 5999105, 12141175, 19640765, null],
+            ["fresh", 44509, 5974794, 12029617, 19750532, null],
+            ["fresh", 40709, 5942806, 11010677, 19734052, null],
+            ["fresh", 56818, 6206668, 12004558, 20352904, null],
+            ["cached", 47168, 5966056, 11745355, 19164879, null],
+            ["fresh", 41879, 6033873, 11838063, 19225147, null],
+            ["fresh", 52278, 6163209, 11837113, 19608376, null],
+            ["fresh", 54518, 6439912, 12236742, 21697955, null],
+            ["cached", 42379, 6172159, 10744435, 19534138, null],
+            ["cached", 53239, 6111721, 12435146, 22379275, null],
+            ["fresh", 41879, 5950375, 11759085, 19020043, null],
+            ["cached", 40829, 5845029, 11519312, 18840038, null],
+            ["fresh", 40209, 5844239, 11432875, 18521578, null],
+            ["fresh", 42818, 5982425, 12086746, 20219348, null],
+            ["cached", 39609, 5878448, 11315878, 18410351, null],
+            ["fresh", 41429, 5871478, 11310119, 18721442, null],
+            ["fresh", 41619, 5805420, 11319228, 18576646, null],
+            ["cached", 42059, 5910687, 11682618, 19290905, null],
+            ["fresh", 40359, 5879278, 11458864, 18698333, null],
+            ["cached", 61769, 6382273, 12355158, 20996045, null],
+            ["fresh", 41419, 5804660, 11564142, 18909166, null],
+            ["cached", 45049, 6071582, 12054617, 19493869, null],
+            ["cached", 40099, 5985834, 11554552, 18873847, null],
+            ["cached", 41969, 5818969, 11420635, 18413781, null],
+            ["cached", 40079, 5782471, 10316828, 18474400, null],
+            ["cached", 43138, 6489810, 11439545, 20563078, null],
+            ["cached", 44089, 5913616, 11835493, 19509479, null],
+            ["cached", 42179, 4721562, 11429935, 18692433, null],
+            ["cached", 45048, 5694394, 10310248, 18742462, null]
+          ]
+        },
+        "reorder": {
+          "observation": {
+            "only": [
+              "test_remaining",
+              "test_exact_stock"
+            ],
+            "lock_sha256": "5bad1384a5e9321214308e9d502a60d649e4486ff0061142e2d461a01158d68c",
+            "snapshot_sha256": "5bad1384a5e9321214308e9d502a60d649e4486ff0061142e2d461a01158d68c",
+            "focused": {
+              "exit": 1,
+              "report": {
+                "schema": "oil.project.v1",
+                "command": "test",
+                "locked": true,
+                "target": "linux-x64",
+                "ok": false,
+                "stage": "test",
+                "suite": {
+                  "schema": "oil.test.v1",
+                  "ok": false,
+                  "partial": true,
+                  "passed": 1,
+                  "failed": 1,
+                  "tests": [
+                    {
+                      "name": "test_exact_stock",
+                      "file": "vendor/stock/order.oil",
+                      "byte": 460,
+                      "line": 19,
+                      "column": 4,
+                      "ok": true
+                    },
+                    {
+                      "name": "test_remaining",
+                      "file": "src/main.oil",
+                      "byte": 223,
+                      "line": 11,
+                      "column": 4,
+                      "ok": false,
+                      "diagnostic": {
+                        "code": "E081",
+                        "message": "test returned false"
+                      }
+                    }
+                  ],
+                  "diagnostics": []
+                }
+              }
+            },
+            "cache": {
+              "key": "567e4d502e003ca3ef2173f54c6016b16887fbd730ac3053a55912c6dd553960",
+              "hit": false,
+              "runner": {
+                "key": "7367bf43d2871fee40816a2a578c537e3488aa15ec5c14cbf553b230c9ddf9a7",
+                "hit": false
+              }
+            },
+            "control": null
+          },
+          "samples": [
+            ["fresh", 29799, 5794730, 11392046, 18830498, null],
+            ["cached", 29439, 5870258, 11645589, 18985923, null],
+            ["cached", 30529, 6062582, 12022308, 18644633, null],
+            ["fresh", 31209, 5929556, 11586930, 19426961, null],
+            ["fresh", 42878, 5965206, 11755776, 20100641, null],
+            ["fresh", 31689, 6195179, 11900601, 19513029, null],
+            ["cached", 35309, 6098412, 11695228, 19579336, null],
+            ["fresh", 39178, 6030184, 11789575, 19643204, null],
+            ["fresh", 35209, 5884517, 11496413, 19239226, null],
+            ["cached", 31149, 6041223, 11630369, 19231847, null],
+            ["cached", 33899, 6148260, 11823284, 19635805, null],
+            ["fresh", 66968, 5605776, 12302159, 20744503, null],
+            ["cached", 31349, 6052873, 11767025, 20027324, null],
+            ["cached", 67698, 6240558, 11783615, 19649204, null],
+            ["cached", 31450, 5994594, 11635369, 19062162, null],
+            ["fresh", 29729, 5837239, 11367097, 18396412, null],
+            ["fresh", 28659, 5824359, 10345997, 18749171, null],
+            ["cached", 30129, 6112131, 11365597, 20522249, null],
+            ["cached", 29109, 5764262, 11335828, 18352763, null],
+            ["fresh", 29370, 5816249, 10432324, 18654104, null],
+            ["fresh", 30400, 5710422, 11166993, 18410551, null],
+            ["fresh", 31499, 5811720, 11456904, 18963555, null],
+            ["cached", 29759, 5911307, 10695057, 18773630, null],
+            ["cached", 51969, 5036042, 12025528, 20048333, null],
+            ["cached", 32720, 5943385, 10718516, 19769941, null],
+            ["fresh", 30849, 6067522, 11702787, 19122280, null],
+            ["fresh", 31159, 5847558, 11509173, 18883057, null],
+            ["cached", 30859, 5836739, 11303349, 18499539, null],
+            ["fresh", 28850, 5844599, 10299849, 18581996, null],
+            ["cached", 35788, 6032474, 12919902, 20798832, null],
+            ["cached", 35649, 6605687, 12155675, 20656245, null],
+            ["fresh", 31709, 5999375, 11481034, 19524529, null],
+            ["cached", 29920, 5729392, 10269760, 18388112, null]
+          ]
+        },
+        "label": {
+          "observation": {
+            "only": [
+              "test_remaining",
+              "test_exact_stock"
+            ],
+            "lock_sha256": "3bc75c489323fb1215b169775d1bdc8a936e66bc2ddf2c839763fa2d71f54a8f",
+            "snapshot_sha256": "3bc75c489323fb1215b169775d1bdc8a936e66bc2ddf2c839763fa2d71f54a8f",
+            "focused": {
+              "exit": 0,
+              "report": {
+                "schema": "oil.project.v1",
+                "command": "test",
+                "locked": true,
+                "target": "linux-x64",
+                "ok": true,
+                "stage": "test",
+                "suite": {
+                  "schema": "oil.test.v1",
+                  "ok": true,
+                  "partial": true,
+                  "passed": 2,
+                  "failed": 0,
+                  "tests": [
+                    {
+                      "name": "test_exact_stock",
+                      "file": "vendor/stock/order.oil",
+                      "byte": 460,
+                      "line": 19,
+                      "column": 4,
+                      "ok": true
+                    },
+                    {
+                      "name": "test_remaining",
+                      "file": "src/main.oil",
+                      "byte": 223,
+                      "line": 11,
+                      "column": 4,
+                      "ok": true
+                    }
+                  ],
+                  "diagnostics": []
+                }
+              }
+            },
+            "cache": {
+              "key": "49c20f106180cb7fd8ccd650d5c77ffca32f010f18cc7865c310459779b4eb6f",
+              "hit": false,
+              "runner": {
+                "key": "307ae4dbe8b727edc10d317f9cede1d168210597b6684b45f4ef65989e6f7419",
+                "hit": false
+              }
+            },
+            "control": null
+          },
+          "samples": [
+            ["fresh", 29400, 5813899, 11416465, 18858657, null],
+            ["fresh", 29979, 5911717, 11572440, 18625744, null],
+            ["fresh", 30789, 6196708, 11663448, 19131829, null],
+            ["fresh", 30909, 5907517, 10811153, 19297174, null],
+            ["fresh", 39679, 5953716, 12027898, 20171069, null],
+            ["cached", 32159, 6078612, 12019448, 19518719, null],
+            ["cached", 33709, 5977005, 11794625, 19336923, null],
+            ["cached", 32419, 6026964, 12299850, 19395022, null],
+            ["cached", 31989, 5872888, 11460274, 19173379, null],
+            ["cached", 29389, 6009914, 11609030, 18894747, null],
+            ["fresh", 36169, 6225947, 12478094, 20052763, null],
+            ["cached", 49679, 6529648, 12183643, 20910877, null],
+            ["cached", 31479, 6077222, 11787725, 18022602, null],
+            ["cached", 45919, 6154610, 12259371, 20466081, null],
+            ["fresh", 30469, 5979055, 11806404, 19045742, null],
+            ["fresh", 30829, 5907207, 11446824, 19038103, null],
+            ["cached", 28609, 5821159, 11481404, 18705922, null],
+            ["fresh", 30859, 5931436, 11435625, 21158350, null],
+            ["fresh", 29169, 5919767, 11425836, 17507158, null],
+            ["cached", 29009, 5789301, 10338118, 18544127, null],
+            ["fresh", 30979, 5904627, 11392416, 19342564, null],
+            ["cached", 31689, 5828859, 11544412, 18930055, null],
+            ["fresh", 29150, 5935116, 11807165, 18968184, null],
+            ["fresh", 49678, 6128201, 11693178, 20021494, null],
+            ["fresh", 41209, 6198728, 11958270, 19592846, null],
+            ["cached", 29669, 5861898, 11804505, 19191208, null],
+            ["cached", 29159, 5844309, 12183723, 19008044, null],
+            ["cached", 31519, 5797871, 11233332, 18361712, null],
+            ["fresh", 29219, 5765712, 11449025, 18594876, null],
+            ["fresh", 53729, 6299315, 12090246, 20355454, null],
+            ["cached", 44379, 6086292, 11865563, 19844999, null],
+            ["fresh", 32879, 5904307, 10384976, 19041533, null],
+            ["fresh", 29789, 5756352, 11193333, 18505269, null]
+          ]
+        },
+        "spill": {
+          "observation": {
+            "only": [
+              "test_remaining",
+              "test_exact_stock"
+            ],
+            "lock_sha256": "844db7f976c9c42bda40711dc513e24d2e519cd621efd1598f08a1aad89cb695",
+            "snapshot_sha256": "844db7f976c9c42bda40711dc513e24d2e519cd621efd1598f08a1aad89cb695",
+            "focused": {
+              "exit": 0,
+              "report": {
+                "schema": "oil.project.v1",
+                "command": "test",
+                "locked": true,
+                "target": "linux-x64",
+                "ok": true,
+                "stage": "test",
+                "suite": {
+                  "schema": "oil.test.v1",
+                  "ok": true,
+                  "partial": true,
+                  "passed": 2,
+                  "failed": 0,
+                  "tests": [
+                    {
+                      "name": "test_exact_stock",
+                      "file": "vendor/stock/order.oil",
+                      "byte": 460,
+                      "line": 19,
+                      "column": 4,
+                      "ok": true
+                    },
+                    {
+                      "name": "test_remaining",
+                      "file": "src/main.oil",
+                      "byte": 223,
+                      "line": 11,
+                      "column": 4,
+                      "ok": true
+                    }
+                  ],
+                  "diagnostics": []
+                }
+              }
+            },
+            "cache": {
+              "key": "0009ce4c8a5144ad78ce240a075073ab107095b3d7610218e48e3a8d35945e7c",
+              "hit": false,
+              "runner": {
+                "key": "c7fb46a5053b191b3c19a9a6bf3837d030abb57458bfc9338483fae2d1f61fdc",
+                "hit": false
+              }
+            },
+            "control": null
+          },
+          "samples": [
+            ["cached", 38609, 6753782, 13319160, 20617606, null],
+            ["fresh", 44449, 6674314, 13365819, 20734822, null],
+            ["cached", 39489, 7140011, 12419687, 21282237, null],
+            ["fresh", 43139, 7222448, 13659230, 20431321, null],
+            ["cached", 45389, 7526140, 13887833, 21903248, null],
+            ["fresh", 41319, 5863978, 13713449, 21491080, null],
+            ["fresh", 41058, 7011475, 13767587, 21442562, null],
+            ["cached", 41569, 7074823, 12803625, 21784122, null],
+            ["fresh", 39449, 6778781, 13624361, 21559359, null],
+            ["fresh", 39039, 5915307, 13568613, 21229138, null],
+            ["fresh", 40729, 7178900, 13778617, 23504231, null],
+            ["fresh", 56098, 7175230, 14329981, 22898029, null],
+            ["fresh", 41439, 7099922, 13796506, 21600077, null],
+            ["fresh", 51398, 7117302, 13919462, 21484531, null],
+            ["fresh", 38969, 5894618, 13642190, 20228758, null],
+            ["cached", 38749, 6861799, 13415937, 21052483, null],
+            ["fresh", 39119, 6718764, 13389738, 20570887, null],
+            ["fresh", 42278, 7464982, 14566884, 22594478, null],
+            ["cached", 37608, 6740123, 13265782, 20746192, null],
+            ["cached", 39368, 6767442, 13162325, 20750182, null],
+            ["cached", 42468, 7155021, 13657810, 20958307, null],
+            ["fresh", 40498, 7018335, 13384429, 20719164, null],
+            ["cached", 37579, 6768471, 12589422, 20854229, null],
+            ["fresh", 54048, 6926198, 13721488, 21691135, null],
+            ["cached", 44939, 7239098, 13748268, 22311897, null],
+            ["cached", 39009, 7683444, 13571293, 21523230, null],
+            ["fresh", 41258, 6780762, 13832025, 21353115, null],
+            ["fresh", 42129, 6642785, 13279351, 20531799, null],
+            ["cached", 37709, 6825171, 13417458, 19524679, null],
+            ["fresh", 58988, 7480131, 14423828, 22102353, null],
+            ["cached", 42649, 6934807, 13889883, 21414134, null],
+            ["fresh", 40259, 6979186, 14209115, 22232790, null],
+            ["cached", 39659, 6626226, 13240753, 20581617, null]
+          ]
+        },
+        "spill-tail": {
+          "observation": {
+            "only": [
+              "test_remaining",
+              "test_exact_stock"
+            ],
+            "lock_sha256": "b3e73245b4aa3fd5525d87c98ab920ca2c195bb84d97b82580d9e9ca9ba8fa81",
+            "snapshot_sha256": "b3e73245b4aa3fd5525d87c98ab920ca2c195bb84d97b82580d9e9ca9ba8fa81",
+            "focused": {
+              "exit": 1,
+              "report": {
+                "schema": "oil.project.v1",
+                "command": "test",
+                "locked": true,
+                "target": "linux-x64",
+                "ok": false,
+                "stage": "test",
+                "suite": {
+                  "schema": "oil.test.v1",
+                  "ok": false,
+                  "partial": true,
+                  "passed": 1,
+                  "failed": 1,
+                  "tests": [
+                    {
+                      "name": "test_exact_stock",
+                      "file": "vendor/stock/order.oil",
+                      "byte": 460,
+                      "line": 19,
+                      "column": 4,
+                      "ok": true
+                    },
+                    {
+                      "name": "test_remaining",
+                      "file": "src/main.oil",
+                      "byte": 223,
+                      "line": 11,
+                      "column": 4,
+                      "ok": false,
+                      "diagnostic": {
+                        "code": "E081",
+                        "message": "test returned false"
+                      }
+                    }
+                  ],
+                  "diagnostics": []
+                }
+              }
+            },
+            "cache": {
+              "key": "f69d9e42bd6b9f9806cb73e807ee76f87ed5551811fdffbec97ca2ce0289dacc",
+              "hit": false,
+              "runner": {
+                "key": "394b941915a8104b2150f713bd377163b6f62fd74a9c7e579585d8a8fed5dc13",
+                "hit": false
+              }
+            },
+            "control": null
+          },
+          "samples": [
+            ["fresh", 38489, 6701404, 13285341, 20544868, null],
+            ["cached", 40139, 6771561, 13358339, 21040433, null],
+            ["fresh", 40389, 6845149, 13547863, 21185349, null],
+            ["cached", 41658, 6837230, 13613651, 21586648, null],
+            ["fresh", 57308, 6007484, 13718908, 20628406, null],
+            ["cached", 42519, 5882157, 13813205, 21268907, null],
+            ["cached", 41339, 6865789, 13695179, 21607327, null],
+            ["cached", 45939, 7025994, 14628551, 22131282, null],
+            ["fresh", 41469, 6781271, 13382698, 20832050, null],
+            ["fresh", 39639, 6823760, 13376328, 21315355, null],
+            ["cached", 43829, 7119131, 14043558, 22042284, null],
+            ["fresh", 56859, 7269397, 14064608, 22284367, null],
+            ["cached", 41559, 7113122, 13742617, 21792352, null],
+            ["fresh", 48139, 7045694, 13758087, 21474691, null],
+            ["cached", 41399, 5896328, 13526134, 21204959, null],
+            ["cached", 40719, 6841369, 13446177, 20635815, null],
+            ["fresh", 38928, 6697124, 13394268, 20704814, null],
+            ["cached", 39938, 7463272, 14318141, 22795773, null],
+            ["fresh", 37249, 5636945, 13288321, 20465820, null],
+            ["fresh", 38029, 6833759, 13198683, 20583098, null],
+            ["cached", 42449, 6856569, 12207412, 20531259, null],
+            ["cached", 41128, 6878239, 13507954, 20722254, null],
+            ["cached", 38999, 6874118, 13547953, 20867069, null],
+            ["cached", 57228, 7058863, 13830465, 21561338, null],
+            ["fresh", 44469, 5792200, 13841084, 22775064, null],
+            ["cached", 41329, 6979015, 13583862, 21137721, null],
+            ["fresh", 40779, 6669775, 13261722, 19584587, null],
+            ["cached", 44859, 6667485, 12136905, 20257367, null],
+            ["cached", 39879, 6751532, 14100818, 21526580, null],
+            ["fresh", 53178, 7241739, 14378439, 23070585, null],
+            ["cached", 42239, 6847879, 13770357, 21762033, null],
+            ["cached", 44589, 7319185, 13971801, 22446633, null],
+            ["cached", 38969, 6729403, 13460247, 20627196, null]
+          ]
+        },
+        "spill-repair": {
+          "observation": {
+            "only": [
+              "test_remaining",
+              "test_exact_stock"
+            ],
+            "lock_sha256": "844db7f976c9c42bda40711dc513e24d2e519cd621efd1598f08a1aad89cb695",
+            "snapshot_sha256": "844db7f976c9c42bda40711dc513e24d2e519cd621efd1598f08a1aad89cb695",
+            "focused": {
+              "exit": 0,
+              "report": {
+                "schema": "oil.project.v1",
+                "command": "test",
+                "locked": true,
+                "target": "linux-x64",
+                "ok": true,
+                "stage": "test",
+                "suite": {
+                  "schema": "oil.test.v1",
+                  "ok": true,
+                  "partial": true,
+                  "passed": 2,
+                  "failed": 0,
+                  "tests": [
+                    {
+                      "name": "test_exact_stock",
+                      "file": "vendor/stock/order.oil",
+                      "byte": 460,
+                      "line": 19,
+                      "column": 4,
+                      "ok": true
+                    },
+                    {
+                      "name": "test_remaining",
+                      "file": "src/main.oil",
+                      "byte": 223,
+                      "line": 11,
+                      "column": 4,
+                      "ok": true
+                    }
+                  ],
+                  "diagnostics": []
+                }
+              }
+            },
+            "cache": {
+              "key": "0009ce4c8a5144ad78ce240a075073ab107095b3d7610218e48e3a8d35945e7c",
+              "hit": true,
+              "runner": {
+                "key": "c7fb46a5053b191b3c19a9a6bf3837d030abb57458bfc9338483fae2d1f61fdc",
+                "hit": true
+              }
+            },
+            "control": null
+          },
+          "samples": [
+            ["cached", 38098, 6903908, 13322600, 18718901, null],
+            ["cached", 38569, 6789591, 12625720, 19140699, null],
+            ["cached", 40659, 6843309, 13465636, 18992373, null],
+            ["fresh", 41719, 6990825, 13708359, 19474179, null],
+            ["fresh", 47879, 7091652, 13642180, 19226947, null],
+            ["cached", 42189, 6962596, 13863444, 19645805, null],
+            ["fresh", 41419, 6046853, 13625371, 19418441, null],
+            ["cached", 46458, 7061183, 14201384, 19953455, null],
+            ["cached", 45239, 6931227, 13663319, 19235916, null],
+            ["fresh", 39188, 6931687, 13685069, 19148259, null],
+            ["cached", 44649, 7305175, 14189765, 20029093, null],
+            ["cached", 54848, 7144721, 12872102, 19891238, null],
+            ["fresh", 41719, 7027294, 13957581, 20075642, null],
+            ["fresh", 47809, 7026004, 13727278, 19332344, null],
+            ["cached", 39459, 7012145, 14761508, 18970684, null],
+            ["cached", 39289, 6785491, 13627161, 19016683, null],
+            ["cached", 38259, 6847159, 12346358, 18812009, null],
+            ["cached", 39049, 7381514, 14491086, 20703564, null],
+            ["cached", 37629, 6652505, 13260632, 18598015, null],
+            ["fresh", 39629, 6763642, 13561883, 18703642, null],
+            ["cached", 38508, 6865249, 13537964, 18633904, null],
+            ["cached", 39368, 6931497, 13469485, 18681483, null],
+            ["fresh", 37439, 6808231, 13476805, 18830239, null],
+            ["cached", 50528, 5995155, 19015234, 21714254, null],
+            ["fresh", 47208, 7376654, 13169404, 19466690, null],
+            ["fresh", 41319, 6865839, 13819616, 18880127, null],
+            ["fresh", 38839, 6638636, 13130786, 18685863, null],
+            ["fresh", 39979, 6687254, 13084167, 18282485, null],
+            ["cached", 49169, 5883008, 13223143, 19213568, null],
+            ["fresh", 130456, 10975459, 15886845, 22026046, null],
+            ["cached", 59678, 7064153, 13779467, 18419641, null],
+            ["cached", 49658, 6967666, 13962101, 19280386, null],
+            ["fresh", 39999, 6752422, 13333470, 18790981, null]
+          ]
+        },
+        "rename": {
+          "observation": {
+            "only": [
+              "test_remaining",
+              "test_exact_stock"
+            ],
+            "lock_sha256": "90dc7e5becfa606df95da8436e86b9d540ac89e0674362cb20a97e042811dfa9",
+            "snapshot_sha256": "90dc7e5becfa606df95da8436e86b9d540ac89e0674362cb20a97e042811dfa9",
+            "focused": {
+              "exit": 1,
+              "report": {
+                "schema": "oil.project.v1",
+                "command": "test",
+                "locked": true,
+                "target": "linux-x64",
+                "ok": false,
+                "stage": "discover",
+                "message": "unknown test: test_remaining"
+              }
+            },
+            "cache": null,
+            "control": {
+              "exit": 1,
+              "report": {
+                "schema": "oil.project.v1",
+                "command": "test",
+                "locked": true,
+                "target": "linux-x64",
+                "ok": false,
+                "stage": "baseline",
+                "baseline": {
+                  "ok": false,
+                  "required": 3,
+                  "discovered": 3,
+                  "missing": [
+                    {
+                      "name": "test_remaining",
+                      "file": "src/main.oil"
+                    }
+                  ],
+                  "added": [
+                    {
+                      "name": "test_inventory",
+                      "file": "src/main.oil"
+                    }
+                  ]
+                },
+                "message": "required tests are missing or no longer runnable"
+              }
+            }
+          },
+          "samples": [
+            ["cached", 29999, 6754462, 11475864, 12324899, 11751076],
+            ["cached", 29579, 5846318, 11608890, 11526262, 11945380],
+            ["cached", 31559, 6846340, 11890362, 14768017, 12151783],
+            ["fresh", 32899, 7028174, 11881962, 12817404, 12346588],
+            ["fresh", 33969, 6887038, 11749516, 15341750, 12230582],
+            ["fresh", 34329, 5916867, 11813714, 13011849, 12269540],
+            ["fresh", 35739, 6942857, 11846673, 12885253, 12194473],
+            ["fresh", 42758, 7157101, 11805384, 12682738, 12281861],
+            ["cached", 32809, 7010634, 11736986, 12631230, 12005508],
+            ["cached", 30050, 8981226, 11564321, 12603401, 12104225],
+            ["cached", 34979, 6154250, 11878652, 11575600, 12257081],
+            ["cached", 39728, 7077093, 11880412, 12787045, 12390547],
+            ["cached", 36229, 6159470, 12104176, 13134575, 12464945],
+            ["fresh", 33139, 5947766, 12204122, 13135256, 12501394],
+            ["fresh", 30429, 6872569, 11670558, 12816025, 12042747],
+            ["cached", 29419, 6871509, 11669658, 12494684, 12031308],
+            ["cached", 31479, 6855210, 11380336, 12409727, 11824764],
+            ["cached", 29220, 6197878, 12333548, 13281082, 12672249],
+            ["fresh", 29209, 6720773, 11372757, 12136414, 11739217],
+            ["fresh", 28809, 6835150, 11412316, 12215502, 11731577],
+            ["cached", 29389, 6988495, 11653499, 12951950, 12097406],
+            ["fresh", 30800, 6828340, 11580701, 12480654, 11808435],
+            ["fresh", 29469, 6833030, 11534883, 12401087, 11930971],
+            ["cached", 105027, 14324551, 20916008, 21445272, 24842933],
+            ["fresh", 33029, 6788242, 11595150, 12893063, 11983320],
+            ["cached", 30129, 6878188, 11620350, 12549362, 11809194],
+            ["fresh", 29819, 7479951, 11408227, 12326899, 11619470],
+            ["cached", 29540, 6656645, 11312679, 12227482, 11750676],
+            ["cached", 33759, 6813491, 11724827, 12175144, 12486145],
+            ["cached", 70597, 7865630, 12842714, 13021838, 12971290],
+            ["fresh", 32479, 6906278, 11915251, 11833533, 11132474],
+            ["fresh", 35939, 7131021, 13693869, 11799934, 12460335],
+            ["fresh", 29559, 6825151, 11328169, 12144994, 11795555]
+          ]
+        },
+        "retarget": {
+          "observation": {
+            "only": [
+              "test_inventory",
+              "test_exact_stock"
+            ],
+            "lock_sha256": "90dc7e5becfa606df95da8436e86b9d540ac89e0674362cb20a97e042811dfa9",
+            "snapshot_sha256": "90dc7e5becfa606df95da8436e86b9d540ac89e0674362cb20a97e042811dfa9",
+            "focused": {
+              "exit": 0,
+              "report": {
+                "schema": "oil.project.v1",
+                "command": "test",
+                "locked": true,
+                "target": "linux-x64",
+                "ok": true,
+                "stage": "test",
+                "suite": {
+                  "schema": "oil.test.v1",
+                  "ok": true,
+                  "partial": true,
+                  "passed": 2,
+                  "failed": 0,
+                  "tests": [
+                    {
+                      "name": "test_exact_stock",
+                      "file": "vendor/stock/order.oil",
+                      "byte": 460,
+                      "line": 19,
+                      "column": 4,
+                      "ok": true
+                    },
+                    {
+                      "name": "test_inventory",
+                      "file": "src/main.oil",
+                      "byte": 223,
+                      "line": 11,
+                      "column": 4,
+                      "ok": true
+                    }
+                  ],
+                  "diagnostics": []
+                }
+              }
+            },
+            "cache": {
+              "key": "77a0b7b7aa5b7669331de6bace85d2d828f322a01430440d2c5ae0f5057da615",
+              "hit": false,
+              "runner": {
+                "key": "73b84ec5ea51107a24e9f0ba629872d064639e2ab534c05f34852bb0f0504435",
+                "hit": false
+              }
+            },
+            "control": null
+          },
+          "samples": [
+            ["fresh", null, null, 12318979, 20531808, null],
+            ["fresh", null, null, 13510144, 20798101, null],
+            ["cached", null, null, 13638941, 21302395, null],
+            ["fresh", null, null, 13966030, 21744683, null],
+            ["fresh", null, null, 13559262, 21387454, null],
+            ["cached", null, null, 13922563, 21903988, null],
+            ["fresh", null, null, 12663449, 21510860, null],
+            ["cached", null, null, 14079488, 21774452, null],
+            ["cached", null, null, 12404666, 21221769, null],
+            ["fresh", null, null, 13465986, 20968406, null],
+            ["cached", null, null, 12759227, 21826900, null],
+            ["cached", null, null, 13966121, 22134372, null],
+            ["fresh", null, null, 14426697, 22843301, null],
+            ["fresh", null, null, 14137196, 21899739, null],
+            ["fresh", null, null, 13604962, 21296537, null],
+            ["fresh", null, null, 13610952, 21225968, null],
+            ["fresh", null, null, 12247691, 20770931, null],
+            ["cached", null, null, 14708769, 22433234, null],
+            ["cached", null, null, 13302060, 20539869, null],
+            ["fresh", null, null, 13196424, 20612776, null],
+            ["fresh", null, null, 12594962, 21165581, null],
+            ["fresh", null, null, 12307770, 21092112, null],
+            ["fresh", null, null, 13484965, 20784542, null],
+            ["cached", null, null, 21802292, 42467917, null],
+            ["cached", null, null, 13725808, 21892169, null],
+            ["cached", null, null, 13580272, 20966007, null],
+            ["cached", null, null, 13204034, 21221538, null],
+            ["fresh", null, null, 13132745, 20270207, null],
+            ["cached", null, null, 13138065, 21318466, null],
+            ["cached", null, null, 14301362, 22190981, null],
+            ["fresh", null, null, 13910013, 21620877, null],
+            ["cached", null, null, 13680969, 21683216, null],
+            ["cached", null, null, 13352999, 20628147, null]
+          ]
+        },
+        "invalid-signature": {
+          "observation": {
+            "only": [
+              "test_inventory",
+              "test_exact_stock"
+            ],
+            "lock_sha256": "754ab393e99b0363b21e0d041145e9d21cbce544bd88c2ad02806d037e459f9c",
+            "snapshot_sha256": "754ab393e99b0363b21e0d041145e9d21cbce544bd88c2ad02806d037e459f9c",
+            "focused": {
+              "exit": 1,
+              "report": {
+                "schema": "oil.project.v1",
+                "command": "test",
+                "locked": true,
+                "target": "linux-x64",
+                "ok": false,
+                "stage": "test",
+                "suite": {
+                  "schema": "oil.test.v1",
+                  "ok": false,
+                  "partial": true,
+                  "passed": 1,
+                  "failed": 1,
+                  "tests": [
+                    {
+                      "name": "test_exact_stock",
+                      "file": "vendor/stock/order.oil",
+                      "byte": 460,
+                      "line": 19,
+                      "column": 4,
+                      "ok": true
+                    },
+                    {
+                      "name": "test_inventory",
+                      "file": "src/main.oil",
+                      "byte": 223,
+                      "line": 11,
+                      "column": 4,
+                      "ok": false,
+                      "diagnostic": {
+                        "code": "E080",
+                        "message": "expected a pure test with no parameters returning bool"
+                      }
+                    }
+                  ],
+                  "diagnostics": []
+                }
+              }
+            },
+            "cache": {
+              "key": "8dba20080ea86715d1d1158085d9dee806420f563739952322330e8bbd960454",
+              "hit": false
+            },
+            "control": null
+          },
+          "samples": [
+            ["cached", 29119, 6623316, 13044518, 17690161, null],
+            ["fresh", 29759, 6801091, 13768336, 18452350, null],
+            ["fresh", 45978, 7199309, 13737277, 18582636, null],
+            ["cached", 35009, 7182139, 13842744, 18962224, null],
+            ["fresh", 33189, 5930046, 13683239, 17821318, null],
+            ["cached", 34358, 6126511, 13658280, 18662914, null],
+            ["fresh", 30499, 6012684, 13683449, 18535497, null],
+            ["cached", 43239, 6082991, 14072918, 19131229, null],
+            ["fresh", 31389, 6746312, 13692159, 18706292, null],
+            ["fresh", 31199, 6891668, 13907782, 18781340, null],
+            ["cached", 34539, 5986255, 14404928, 19192018, null],
+            ["cached", 43249, 7109842, 14010370, 18239296, null],
+            ["cached", 42369, 7207399, 13907103, 19836989, null],
+            ["fresh", 35609, 6936077, 12962961, 18483249, null],
+            ["cached", 32210, 5777620, 13517785, 18545336, null],
+            ["fresh", 28539, 5820080, 13601382, 18295784, null],
+            ["fresh", 29199, 6734853, 13210653, 17998543, null],
+            ["fresh", 31999, 7196339, 14230743, 19467580, null],
+            ["cached", 29599, 6781502, 12260901, 17840698, null],
+            ["fresh", 29569, 6748313, 13368569, 18301474, null],
+            ["cached", 31299, 6784611, 13457926, 18538658, null],
+            ["cached", 30809, 6911008, 13439457, 18302214, null],
+            ["fresh", 29339, 6815270, 13388458, 18013432, null],
+            ["fresh", 81468, 9166251, 15207175, 20999835, null],
+            ["cached", 40129, 7095122, 13727558, 19209277, null],
+            ["fresh", 32519, 7038604, 13658910, 18477809, null],
+            ["cached", 31639, 6634586, 13013749, 17869827, null],
+            ["cached", 31009, 6715573, 13255812, 17903576, null],
+            ["cached", 94807, 6710464, 13362599, 17922605, null],
+            ["cached", 43589, 7289636, 15380560, 20903448, null],
+            ["fresh", 33669, 7024175, 13952192, 19131840, null],
+            ["cached", 36749, 6763832, 13715199, 18949765, null],
+            ["cached", 30099, 6876559, 13424007, 18215867, null]
+          ]
+        },
+        "repeat-invalid": {
+          "observation": {
+            "only": [
+              "test_inventory",
+              "test_exact_stock"
+            ],
+            "lock_sha256": "754ab393e99b0363b21e0d041145e9d21cbce544bd88c2ad02806d037e459f9c",
+            "snapshot_sha256": "754ab393e99b0363b21e0d041145e9d21cbce544bd88c2ad02806d037e459f9c",
+            "focused": {
+              "exit": 1,
+              "report": {
+                "schema": "oil.project.v1",
+                "command": "test",
+                "locked": true,
+                "target": "linux-x64",
+                "ok": false,
+                "stage": "test",
+                "suite": {
+                  "schema": "oil.test.v1",
+                  "ok": false,
+                  "partial": true,
+                  "passed": 1,
+                  "failed": 1,
+                  "tests": [
+                    {
+                      "name": "test_exact_stock",
+                      "file": "vendor/stock/order.oil",
+                      "byte": 460,
+                      "line": 19,
+                      "column": 4,
+                      "ok": true
+                    },
+                    {
+                      "name": "test_inventory",
+                      "file": "src/main.oil",
+                      "byte": 223,
+                      "line": 11,
+                      "column": 4,
+                      "ok": false,
+                      "diagnostic": {
+                        "code": "E080",
+                        "message": "expected a pure test with no parameters returning bool"
+                      }
+                    }
+                  ],
+                  "diagnostics": []
+                }
+              }
+            },
+            "cache": {
+              "key": "8dba20080ea86715d1d1158085d9dee806420f563739952322330e8bbd960454",
+              "hit": true
+            },
+            "control": null
+          },
+          "samples": [
+            ["cached", null, null, 13144654, 20113091, null],
+            ["cached", null, null, 13577772, 17301433, null],
+            ["cached", null, null, 13588732, 16334481, null],
+            ["cached", null, null, 14026449, 16604413, null],
+            ["cached", null, null, 13477205, 16621123, null],
+            ["cached", null, null, 13626681, 16131047, null],
+            ["cached", null, null, 12767936, 18031131, null],
+            ["cached", null, null, 13767547, 17055200, null],
+            ["fresh", null, null, 13670109, 16286093, null],
+            ["cached", null, null, 13527584, 16551195, null],
+            ["fresh", null, null, 14004399, 16867736, null],
+            ["fresh", null, null, 14265502, 17750690, null],
+            ["cached", null, null, 13784787, 16787898, null],
+            ["cached", null, null, 13847784, 16485697, null],
+            ["fresh", null, null, 13716659, 15720550, null],
+            ["fresh", null, null, 13638441, 16439008, null],
+            ["fresh", null, null, 13561873, 15136967, null],
+            ["cached", null, null, 14343520, 17528916, null],
+            ["cached", null, null, 12203543, 15967752, null],
+            ["fresh", null, null, 13230343, 16006671, null],
+            ["cached", null, null, 13405837, 16441479, null],
+            ["cached", null, null, 13457296, 16373010, null],
+            ["fresh", null, null, 13421987, 16229695, null],
+            ["fresh", null, null, 15841476, 27645650, null],
+            ["fresh", null, null, 13870264, 16792349, null],
+            ["fresh", null, null, 13670320, 16279423, null],
+            ["cached", null, null, 12028098, 15706770, null],
+            ["fresh", null, null, 13204764, 15886045, null],
+            ["cached", null, null, 13512205, 15803417, null],
+            ["fresh", null, null, 14364999, 17605035, null],
+            ["cached", null, null, 13677259, 16753800, null],
+            ["fresh", null, null, 13498685, 16870316, null],
+            ["cached", null, null, 13348399, 15890805, null]
+          ]
+        }
+      }
+    },
+    "wide": {
+      "copy_ns": [
+        260623,
+        277742,
+        261152,
+        272462,
+        273962,
+        264522,
+        279501,
+        262712,
+        264262,
+        272492,
+        269422,
+        261853,
+        392628,
+        266522,
+        263482,
+        262422,
+        260902,
+        266392,
+        272472,
+        265972,
+        263132,
+        264562,
+        262002,
+        353029,
+        274682,
+        265602,
+        273702,
+        265802,
+        280212,
+        285501,
+        272952,
+        265023,
+        266913
+      ],
+      "steps": {
+        "cold": {
+          "observation": {
+            "only": [
+              "test_remaining",
+              "test_exact_stock"
+            ],
+            "lock_sha256": "78292fa4229775b6da34cdddde02910c4bb2803102122c79dad06f7bd2ecc80c",
+            "snapshot_sha256": "78292fa4229775b6da34cdddde02910c4bb2803102122c79dad06f7bd2ecc80c",
+            "focused": {
+              "exit": 0,
+              "report": {
+                "schema": "oil.project.v1",
+                "command": "test",
+                "locked": true,
+                "target": "linux-x64",
+                "ok": true,
+                "stage": "test",
+                "suite": {
+                  "schema": "oil.test.v1",
+                  "ok": true,
+                  "partial": true,
+                  "passed": 2,
+                  "failed": 0,
+                  "tests": [
+                    {
+                      "name": "test_exact_stock",
+                      "file": "vendor/stock/order.oil",
+                      "byte": 458684,
+                      "line": 12302,
+                      "column": 4,
+                      "ok": true
+                    },
+                    {
+                      "name": "test_remaining",
+                      "file": "src/main.oil",
+                      "byte": 193,
+                      "line": 9,
+                      "column": 4,
+                      "ok": true
+                    }
+                  ],
+                  "diagnostics": []
+                }
+              }
+            },
+            "cache": {
+              "key": "5438674fce82ddf147b999f88fb9f0d7cc99e2cfedc30fbeccd3a6d68d0c4d34",
+              "hit": false,
+              "runner": {
+                "key": "4077c68d2f74f0cb68711b2971101a6d90097822677f4dd6cb4f09d42125beab",
+                "hit": false
+              }
+            },
+            "control": {
+              "exit": 0,
+              "report": {
+                "schema": "oil.project.v1",
+                "command": "test",
+                "locked": true,
+                "target": "linux-x64",
+                "ok": true,
+                "stage": "test",
+                "suite": {
+                  "schema": "oil.test.v1",
+                  "ok": true,
+                  "passed": 3,
+                  "failed": 0,
+                  "tests": [
+                    {
+                      "name": "test_exact_stock",
+                      "file": "vendor/stock/order.oil",
+                      "byte": 458684,
+                      "line": 12302,
+                      "column": 4,
+                      "ok": true
+                    },
+                    {
+                      "name": "test_shortfall",
+                      "file": "src/receipt.oil",
+                      "byte": 319,
+                      "line": 11,
+                      "column": 4,
+                      "ok": true
+                    },
+                    {
+                      "name": "test_remaining",
+                      "file": "src/main.oil",
+                      "byte": 193,
+                      "line": 9,
+                      "column": 4,
+                      "ok": true
+                    }
+                  ],
+                  "diagnostics": []
+                }
+              }
+            }
+          },
+          "samples": [
+            ["fresh", 118166, 12857844, 87308541, 92138140, 84695398],
+            ["cached", 118476, 12991740, 86421988, 93421012, 88764089],
+            ["cached", 128746, 12923781, 87973022, 95726285, 88147047],
+            ["fresh", 117357, 13334139, 89866827, 95501742, 87321671],
+            ["cached", 121157, 12231501, 89022352, 96894611, 89168397],
+            ["cached", 130016, 13157524, 86002960, 93047504, 86547685],
+            ["cached", 121037, 13163024, 89801799, 96577510, 90795610],
+            ["cached", 121706, 13184604, 89688053, 96259749, 92795252],
+            ["fresh", 120687, 12966050, 86238624, 92609407, 86106108],
+            ["cached", 120966, 13064287, 88286924, 94677897, 89117079],
+            ["cached", 119366, 13075577, 88784130, 96920691, 89047362],
+            ["cached", 121226, 13512594, 90910367, 99229544, 91392743],
+            ["fresh", 118617, 13564212, 90193158, 97728367, 91782712],
+            ["cached", 127616, 13020279, 89298415, 95307499, 90554988],
+            ["cached", 115967, 13075137, 88978874, 96870603, 87645573],
+            ["fresh", 116947, 13123675, 86272873, 93012076, 87461899],
+            ["fresh", 114397, 12785195, 87964384, 91884659, 86824318],
+            ["cached", 125166, 13297211, 87944465, 94594560, 87568606],
+            ["fresh", 112867, 12865833, 85991502, 92490432, 85769859],
+            ["cached", 113736, 12688129, 84097067, 93459633, 85079889],
+            ["fresh", 116747, 12812805, 86666873, 92954678, 87075290],
+            ["fresh", 115687, 12806605, 87281225, 93297468, 90651866],
+            ["cached", 114877, 12916541, 85834827, 92135413, 84036140],
+            ["fresh", 144726, 15762638, 108477155, 97979592, 89950647],
+            ["fresh", 131586, 12993069, 87289825, 92879661, 86507728],
+            ["fresh", 117807, 13007439, 88375154, 97678311, 91636277],
+            ["cached", 120257, 12717368, 84985803, 92027066, 86997914],
+            ["cached", 116307, 12686699, 86320314, 91881621, 87589156],
+            ["fresh", 126906, 13461016, 87140839, 95587342, 85514057],
+            ["cached", 133646, 13805276, 92335608, 97252053, 88836140],
+            ["fresh", 120006, 13352419, 91214390, 98014052, 90993107],
+            ["fresh", 125146, 13177284, 86912996, 92650399, 86653674],
+            ["fresh", 118767, 12793955, 86527388, 97459018, 86978814]
+          ]
+        },
+        "warm": {
+          "observation": {
+            "only": [
+              "test_remaining",
+              "test_exact_stock"
+            ],
+            "lock_sha256": "78292fa4229775b6da34cdddde02910c4bb2803102122c79dad06f7bd2ecc80c",
+            "snapshot_sha256": "78292fa4229775b6da34cdddde02910c4bb2803102122c79dad06f7bd2ecc80c",
+            "focused": {
+              "exit": 0,
+              "report": {
+                "schema": "oil.project.v1",
+                "command": "test",
+                "locked": true,
+                "target": "linux-x64",
+                "ok": true,
+                "stage": "test",
+                "suite": {
+                  "schema": "oil.test.v1",
+                  "ok": true,
+                  "partial": true,
+                  "passed": 2,
+                  "failed": 0,
+                  "tests": [
+                    {
+                      "name": "test_exact_stock",
+                      "file": "vendor/stock/order.oil",
+                      "byte": 458684,
+                      "line": 12302,
+                      "column": 4,
+                      "ok": true
+                    },
+                    {
+                      "name": "test_remaining",
+                      "file": "src/main.oil",
+                      "byte": 193,
+                      "line": 9,
+                      "column": 4,
+                      "ok": true
+                    }
+                  ],
+                  "diagnostics": []
+                }
+              }
+            },
+            "cache": {
+              "key": "5438674fce82ddf147b999f88fb9f0d7cc99e2cfedc30fbeccd3a6d68d0c4d34",
+              "hit": true,
+              "runner": {
+                "key": "4077c68d2f74f0cb68711b2971101a6d90097822677f4dd6cb4f09d42125beab",
+                "hit": true
+              }
+            },
+            "control": null
+          },
+          "samples": [
+            ["cached", null, null, 84768405, 68191852, null],
+            ["cached", null, null, 88870386, 73711630, null],
+            ["fresh", null, null, 88099118, 70136235, null],
+            ["fresh", null, null, 87138187, 70652009, null],
+            ["cached", null, null, 88582635, 70385847, null],
+            ["cached", null, null, 87108378, 69591461, null],
+            ["cached", null, null, 90158228, 72545155, null],
+            ["cached", null, null, 88742150, 74214186, null],
+            ["cached", null, null, 87150817, 70964421, null],
+            ["fresh", null, null, 89156519, 69849243, null],
+            ["cached", null, null, 89758020, 74614985, null],
+            ["fresh", null, null, 92663966, 74620514, null],
+            ["cached", null, null, 92254148, 80594469, null],
+            ["cached", null, null, 87554875, 73470159, null],
+            ["fresh", null, null, 88766721, 71397349, null],
+            ["fresh", null, null, 86561105, 70198654, null],
+            ["fresh", null, null, 85329581, 70850076, null],
+            ["cached", null, null, 86382960, 70353690, null],
+            ["cached", null, null, 85553785, 70615122, null],
+            ["cached", null, null, 85076359, 68775856, null],
+            ["cached", null, null, 87102540, 72218255, null],
+            ["cached", null, null, 86646203, 72047560, null],
+            ["fresh", null, null, 84983622, 68336029, null],
+            ["cached", null, null, 95360029, 73689043, null],
+            ["fresh", null, null, 86301574, 77436803, null],
+            ["fresh", null, null, 90824812, 71780219, null],
+            ["fresh", null, null, 87635665, 71453209, null],
+            ["fresh", null, null, 88000884, 69611592, null],
+            ["cached", null, null, 86081811, 70340311, null],
+            ["cached", null, null, 88698704, 73453270, null],
+            ["cached", null, null, 88704284, 72946025, null],
+            ["cached", null, null, 87859869, 71221926, null],
+            ["fresh", null, null, 85792719, 69564264, null]
+          ]
+        },
+        "unrelated": {
+          "observation": {
+            "only": [
+              "test_remaining",
+              "test_exact_stock"
+            ],
+            "lock_sha256": "3070768b8a0f0eede2d723a26d3c939a47b59527a22388a12823177b2e5ddfee",
+            "snapshot_sha256": "3070768b8a0f0eede2d723a26d3c939a47b59527a22388a12823177b2e5ddfee",
+            "focused": {
+              "exit": 0,
+              "report": {
+                "schema": "oil.project.v1",
+                "command": "test",
+                "locked": true,
+                "target": "linux-x64",
+                "ok": true,
+                "stage": "test",
+                "suite": {
+                  "schema": "oil.test.v1",
+                  "ok": true,
+                  "partial": true,
+                  "passed": 2,
+                  "failed": 0,
+                  "tests": [
+                    {
+                      "name": "test_exact_stock",
+                      "file": "vendor/stock/order.oil",
+                      "byte": 458684,
+                      "line": 12302,
+                      "column": 4,
+                      "ok": true
+                    },
+                    {
+                      "name": "test_remaining",
+                      "file": "src/main.oil",
+                      "byte": 193,
+                      "line": 9,
+                      "column": 4,
+                      "ok": true
+                    }
+                  ],
+                  "diagnostics": []
+                }
+              }
+            },
+            "cache": {
+              "key": "f74eab95af80dff8f23094eaf3b8c7dff3b15e54163b4cc908ff61aff8575291",
+              "hit": false,
+              "runner": {
+                "key": "4077c68d2f74f0cb68711b2971101a6d90097822677f4dd6cb4f09d42125beab",
+                "hit": true
+              }
+            },
+            "control": {
+              "exit": 1,
+              "report": {
+                "schema": "oil.project.v1",
+                "command": "test",
+                "locked": true,
+                "target": "linux-x64",
+                "ok": false,
+                "stage": "test",
+                "baseline": {
+                  "ok": true,
+                  "required": 3,
+                  "discovered": 3,
+                  "missing": [],
+                  "added": []
+                },
+                "suite": {
+                  "schema": "oil.test.v1",
+                  "ok": false,
+                  "passed": 2,
+                  "failed": 1,
+                  "tests": [
+                    {
+                      "name": "test_exact_stock",
+                      "file": "vendor/stock/order.oil",
+                      "byte": 458684,
+                      "line": 12302,
+                      "column": 4,
+                      "ok": true
+                    },
+                    {
+                      "name": "test_shortfall",
+                      "file": "src/receipt.oil",
+                      "byte": 319,
+                      "line": 11,
+                      "column": 4,
+                      "ok": false,
+                      "diagnostic": {
+                        "code": "E081",
+                        "message": "test returned false"
+                      }
+                    },
+                    {
+                      "name": "test_remaining",
+                      "file": "src/main.oil",
+                      "byte": 193,
+                      "line": 9,
+                      "column": 4,
+                      "ok": true
+                    }
+                  ],
+                  "diagnostics": []
+                }
+              }
+            }
+          },
+          "samples": [
+            ["fresh", 122556, 12725728, 83921181, 82783514, 102798728],
+            ["cached", 149696, 13661629, 89343511, 88343611, 108842540],
+            ["fresh", 190204, 13151595, 86755578, 86012510, 105655774],
+            ["cached", 201004, 13270571, 88303872, 85380768, 110784714],
+            ["cached", 150166, 13489594, 86472556, 85084877, 106090772],
+            ["fresh", 140956, 12212822, 88528436, 85898194, 103220546],
+            ["fresh", 154805, 12962650, 89534356, 88699912, 107234368],
+            ["cached", 150306, 13360449, 87579274, 88669272, 106829690],
+            ["fresh", 150136, 13108486, 88062960, 84078337, 106809261],
+            ["cached", 138326, 12208923, 87371680, 85517915, 106453561],
+            ["cached", 147616, 13644430, 89998664, 88836668, 107481412],
+            ["fresh", 148205, 14047969, 90091441, 89153239, 109232671],
+            ["fresh", 149346, 14043519, 89790490, 88752530, 107632928],
+            ["fresh", 144556, 13928562, 90453711, 88293934, 107226580],
+            ["fresh", 143346, 12202172, 86615363, 85003970, 107458503],
+            ["fresh", 140326, 13131735, 86515486, 82293630, 105734424],
+            ["fresh", 222074, 13563283, 85715440, 84913763, 104202049],
+            ["fresh", 136106, 13292531, 86291613, 83533594, 105665485],
+            ["cached", 136876, 11917661, 87267285, 83227943, 104024184],
+            ["cached", 142386, 12988600, 86003302, 83918763, 101967764],
+            ["cached", 138986, 13307651, 86306763, 84318051, 103512289],
+            ["fresh", 203884, 12310020, 87423221, 88255996, 105052685],
+            ["fresh", 127406, 12909572, 84844446, 82712358, 105873171],
+            ["fresh", 183375, 14998851, 91400034, 86902986, 106107393],
+            ["cached", 159055, 13614041, 86834978, 84771168, 105235319],
+            ["cached", 165755, 13287301, 87840809, 86288874, 104216449],
+            ["cached", 204714, 12247461, 86464369, 82157645, 104986297],
+            ["fresh", 157066, 12910822, 86584876, 84427598, 103909748],
+            ["cached", 147746, 12925941, 86723851, 84109708, 103206629],
+            ["cached", 156355, 13318930, 86858898, 85635283, 105072715],
+            ["fresh", 226533, 13848345, 88337305, 86017502, 105821083],
+            ["fresh", 153415, 13123796, 89015105, 86376882, 105836993],
+            ["cached", 133456, 12023768, 87033583, 86217677, 105734636]
+          ]
+        },
+        "selected": {
+          "observation": {
+            "only": [
+              "test_remaining",
+              "test_exact_stock"
+            ],
+            "lock_sha256": "92113c0d760619822609d90c9a241fae795c2b03ac630edd4ab246d2e733379e",
+            "snapshot_sha256": "92113c0d760619822609d90c9a241fae795c2b03ac630edd4ab246d2e733379e",
+            "focused": {
+              "exit": 1,
+              "report": {
+                "schema": "oil.project.v1",
+                "command": "test",
+                "locked": true,
+                "target": "linux-x64",
+                "ok": false,
+                "stage": "test",
+                "suite": {
+                  "schema": "oil.test.v1",
+                  "ok": false,
+                  "partial": true,
+                  "passed": 1,
+                  "failed": 1,
+                  "tests": [
+                    {
+                      "name": "test_exact_stock",
+                      "file": "vendor/stock/order.oil",
+                      "byte": 458684,
+                      "line": 12302,
+                      "column": 4,
+                      "ok": true
+                    },
+                    {
+                      "name": "test_remaining",
+                      "file": "src/main.oil",
+                      "byte": 193,
+                      "line": 9,
+                      "column": 4,
+                      "ok": false,
+                      "diagnostic": {
+                        "code": "E081",
+                        "message": "test returned false"
+                      }
+                    }
+                  ],
+                  "diagnostics": []
+                }
+              }
+            },
+            "cache": {
+              "key": "50b9593dc1206e08d634b835fb3d955509f9041db3dd885ab21e83466a0bf134",
+              "hit": false,
+              "runner": {
+                "key": "fb08d4051b6c73bf570fb546ab94b3f6693400189a15ebe306ea7599dd791ef3",
+                "hit": false
+              }
+            },
+            "control": null
+          },
+          "samples": [
+            ["cached", 144505, 13403098, 87929483, 95774113, null],
+            ["fresh", 166355, 13886704, 88671351, 95065494, null],
+            ["fresh", 171745, 12257861, 86415708, 92463901, null],
+            ["fresh", 179404, 14186295, 87857806, 94597349, null],
+            ["cached", 163495, 13263262, 87365341, 92988945, null],
+            ["fresh", 164125, 13253442, 86868245, 93803061, null],
+            ["fresh", 168465, 12749386, 90062162, 96410835, null],
+            ["cached", 177415, 12840824, 90115970, 96086025, null],
+            ["fresh", 182185, 13843884, 87998952, 93813701, null],
+            ["fresh", 174745, 13565093, 91076312, 96095185, null],
+            ["cached", 187554, 14003530, 89998284, 98086257, null],
+            ["cached", 224033, 14205794, 87951663, 95475464, null],
+            ["cached", 267732, 12916031, 91109521, 96271410, null],
+            ["fresh", 176614, 13721718, 89574946, 95768095, null],
+            ["cached", 190185, 12862543, 87421770, 93359366, null],
+            ["fresh", 162255, 13089267, 85770088, 93154782, null],
+            ["fresh", 193265, 11841843, 86440389, 92242808, null],
+            ["cached", 154406, 13023458, 86195656, 92949668, null],
+            ["cached", 143435, 11742947, 85257303, 90909988, null],
+            ["cached", 180974, 12707538, 85039960, 91667055, null],
+            ["cached", 150346, 13147175, 86980944, 92894621, null],
+            ["fresh", 169295, 13281391, 87768521, 92257099, null],
+            ["fresh", 145106, 12891833, 83950932, 90351345, null],
+            ["fresh", 181295, 13685459, 88426742, 96427897, null],
+            ["cached", 165776, 11881432, 86795989, 90728344, null],
+            ["fresh", 180965, 12380787, 87244076, 93407646, null],
+            ["cached", 159886, 11940090, 86261595, 92184431, null],
+            ["fresh", 156935, 11844554, 86325523, 89691145, null],
+            ["fresh", 161916, 12906392, 84698451, 94122685, null],
+            ["cached", 186465, 13862704, 88699794, 96608753, null],
+            ["fresh", 213253, 13258612, 86154688, 92450644, null],
+            ["cached", 165476, 13724748, 88799172, 94600872, null],
+            ["cached", 186524, 13659441, 86329543, 93360318, null]
+          ]
+        },
+        "repeat-failure": {
+          "observation": {
+            "only": [
+              "test_remaining",
+              "test_exact_stock"
+            ],
+            "lock_sha256": "92113c0d760619822609d90c9a241fae795c2b03ac630edd4ab246d2e733379e",
+            "snapshot_sha256": "92113c0d760619822609d90c9a241fae795c2b03ac630edd4ab246d2e733379e",
+            "focused": {
+              "exit": 1,
+              "report": {
+                "schema": "oil.project.v1",
+                "command": "test",
+                "locked": true,
+                "target": "linux-x64",
+                "ok": false,
+                "stage": "test",
+                "suite": {
+                  "schema": "oil.test.v1",
+                  "ok": false,
+                  "partial": true,
+                  "passed": 1,
+                  "failed": 1,
+                  "tests": [
+                    {
+                      "name": "test_exact_stock",
+                      "file": "vendor/stock/order.oil",
+                      "byte": 458684,
+                      "line": 12302,
+                      "column": 4,
+                      "ok": true
+                    },
+                    {
+                      "name": "test_remaining",
+                      "file": "src/main.oil",
+                      "byte": 193,
+                      "line": 9,
+                      "column": 4,
+                      "ok": false,
+                      "diagnostic": {
+                        "code": "E081",
+                        "message": "test returned false"
+                      }
+                    }
+                  ],
+                  "diagnostics": []
+                }
+              }
+            },
+            "cache": {
+              "key": "50b9593dc1206e08d634b835fb3d955509f9041db3dd885ab21e83466a0bf134",
+              "hit": true,
+              "runner": {
+                "key": "fb08d4051b6c73bf570fb546ab94b3f6693400189a15ebe306ea7599dd791ef3",
+                "hit": true
+              }
+            },
+            "control": null
+          },
+          "samples": [
+            ["cached", null, null, 86461986, 70748706, null],
+            ["fresh", null, null, 92071982, 76759950, null],
+            ["cached", null, null, 86348529, 70955881, null],
+            ["cached", null, null, 88821818, 73105027, null],
+            ["fresh", null, null, 86682541, 71739608, null],
+            ["fresh", null, null, 87331712, 71017059, null],
+            ["cached", null, null, 88623674, 72039119, null],
+            ["fresh", null, null, 89681852, 73582065, null],
+            ["cached", null, null, 85060599, 70857855, null],
+            ["cached", null, null, 88194166, 71755808, null],
+            ["cached", null, null, 89241116, 73588044, null],
+            ["fresh", null, null, 90189079, 76317825, null],
+            ["fresh", null, null, 91184340, 74754000, null],
+            ["cached", null, null, 89881687, 74558796, null],
+            ["cached", null, null, 88595645, 71299042, null],
+            ["fresh", null, null, 86201565, 70080788, null],
+            ["cached", null, null, 84074908, 69450436, null],
+            ["fresh", null, null, 87479719, 69762498, null],
+            ["cached", null, null, 92351966, 69020808, null],
+            ["cached", null, null, 86067040, 68326939, null],
+            ["fresh", null, null, 87417811, 69205853, null],
+            ["cached", null, null, 86493548, 71078659, null],
+            ["cached", null, null, 85776019, 68064777, null],
+            ["cached", null, null, 88192858, 73411241, null],
+            ["fresh", null, null, 85773400, 69614322, null],
+            ["cached", null, null, 85945075, 71032091, null],
+            ["cached", null, null, 86086340, 68710839, null],
+            ["fresh", null, null, 86838868, 71175277, null],
+            ["cached", null, null, 85526047, 69109337, null],
+            ["fresh", null, null, 88032884, 72207277, null],
+            ["cached", null, null, 87925317, 71214836, null],
+            ["fresh", null, null, 91568710, 72658834, null],
+            ["fresh", null, null, 85686202, 68265712, null]
+          ]
+        },
+        "test-body": {
+          "observation": {
+            "only": [
+              "test_remaining",
+              "test_exact_stock"
+            ],
+            "lock_sha256": "1153f72f06bff07018e6df821bcf8e4105f8af7873e66834b04d8efd83f58343",
+            "snapshot_sha256": "1153f72f06bff07018e6df821bcf8e4105f8af7873e66834b04d8efd83f58343",
+            "focused": {
+              "exit": 0,
+              "report": {
+                "schema": "oil.project.v1",
+                "command": "test",
+                "locked": true,
+                "target": "linux-x64",
+                "ok": true,
+                "stage": "test",
+                "suite": {
+                  "schema": "oil.test.v1",
+                  "ok": true,
+                  "partial": true,
+                  "passed": 2,
+                  "failed": 0,
+                  "tests": [
+                    {
+                      "name": "test_exact_stock",
+                      "file": "vendor/stock/order.oil",
+                      "byte": 458684,
+                      "line": 12302,
+                      "column": 4,
+                      "ok": true
+                    },
+                    {
+                      "name": "test_remaining",
+                      "file": "src/main.oil",
+                      "byte": 193,
+                      "line": 9,
+                      "column": 4,
+                      "ok": true
+                    }
+                  ],
+                  "diagnostics": []
+                }
+              }
+            },
+            "cache": {
+              "key": "301e3a6ba58a36e98972d3d8c212c5ebdc92ce261cb9ee22791354f06f22d9f3",
+              "hit": false,
+              "runner": {
+                "key": "4610f75e9a267eba12bc319a0c15cc70d0cbb472370edc0ed91a1e3c1f16cb7d",
+                "hit": false
+              }
+            },
+            "control": null
+          },
+          "samples": [
+            ["fresh", 51019, 13122845, 86837275, 93955426, null],
+            ["fresh", 72868, 14849024, 92506459, 96577850, null],
+            ["fresh", 53768, 12100666, 87056929, 93980176, null],
+            ["fresh", 55918, 13610932, 98655659, 99290191, null],
+            ["cached", 61268, 13558973, 87500126, 94421184, null],
+            ["fresh", 57188, 12364408, 86342831, 96036507, null],
+            ["fresh", 66208, 12570621, 91972945, 99545553, null],
+            ["fresh", 61308, 13779726, 89434080, 95479533, null],
+            ["cached", 62238, 12089285, 88715271, 92978926, null],
+            ["fresh", 50138, 12320089, 87621563, 92955247, null],
+            ["fresh", 59348, 13927612, 90061462, 97707248, null],
+            ["fresh", 69198, 14047418, 91187510, 97003059, null],
+            ["fresh", 54908, 13667920, 88671953, 96564082, null],
+            ["fresh", 61288, 13537043, 88373701, 96613281, null],
+            ["fresh", 64088, 13977051, 89613166, 93200191, null],
+            ["fresh", 49429, 12940651, 84592173, 92512511, null],
+            ["fresh", 50468, 12787566, 84537975, 90462701, null],
+            ["cached", 71668, 14010730, 87365772, 95416156, null],
+            ["fresh", 48168, 12637350, 84440467, 90292196, null],
+            ["fresh", 51009, 12831974, 83944033, 91874179, null],
+            ["cached", 58798, 13134106, 86738691, 91927628, null],
+            ["fresh", 51568, 13062188, 87077281, 94755666, null],
+            ["cached", 46439, 12753376, 84933463, 92545230, null],
+            ["cached", 69078, 12586892, 89093672, 96420997, null],
+            ["cached", 53968, 12916262, 86031792, 90943808, null],
+            ["cached", 61418, 12851924, 87705873, 91403775, null],
+            ["cached", 60599, 12240121, 88795960, 93007278, null],
+            ["fresh", 63728, 12144605, 86648884, 92493642, null],
+            ["fresh", 57678, 12834394, 85290444, 92720597, null],
+            ["cached", 81388, 12836354, 90367486, 95688250, null],
+            ["cached", 52579, 12206492, 86897397, 95386778, null],
+            ["fresh", 71058, 13654510, 88679625, 94518324, null],
+            ["cached", 59848, 13444197, 90556340, 95058528, null]
+          ]
+        },
+        "repair": {
+          "observation": {
+            "only": [
+              "test_remaining",
+              "test_exact_stock"
+            ],
+            "lock_sha256": "d1ce180ac203baba84a112433afa49abc5e4af2e3ccd3375a21eaff8adf5f6bf",
+            "snapshot_sha256": "d1ce180ac203baba84a112433afa49abc5e4af2e3ccd3375a21eaff8adf5f6bf",
+            "focused": {
+              "exit": 0,
+              "report": {
+                "schema": "oil.project.v1",
+                "command": "test",
+                "locked": true,
+                "target": "linux-x64",
+                "ok": true,
+                "stage": "test",
+                "suite": {
+                  "schema": "oil.test.v1",
+                  "ok": true,
+                  "partial": true,
+                  "passed": 2,
+                  "failed": 0,
+                  "tests": [
+                    {
+                      "name": "test_exact_stock",
+                      "file": "vendor/stock/order.oil",
+                      "byte": 458684,
+                      "line": 12302,
+                      "column": 4,
+                      "ok": true
+                    },
+                    {
+                      "name": "test_remaining",
+                      "file": "src/main.oil",
+                      "byte": 193,
+                      "line": 9,
+                      "column": 4,
+                      "ok": true
+                    }
+                  ],
+                  "diagnostics": []
+                }
+              }
+            },
+            "cache": {
+              "key": "338663c5ecc9afa1329c2fd33d79599685da890712a50bfaa4669658976d212b",
+              "hit": false,
+              "runner": {
+                "key": "4610f75e9a267eba12bc319a0c15cc70d0cbb472370edc0ed91a1e3c1f16cb7d",
+                "hit": true
+              }
+            },
+            "control": {
+              "exit": 0,
+              "report": {
+                "schema": "oil.project.v1",
+                "command": "test",
+                "locked": true,
+                "target": "linux-x64",
+                "ok": true,
+                "stage": "test",
+                "baseline": {
+                  "ok": true,
+                  "required": 3,
+                  "discovered": 3,
+                  "missing": [],
+                  "added": []
+                },
+                "suite": {
+                  "schema": "oil.test.v1",
+                  "ok": true,
+                  "passed": 3,
+                  "failed": 0,
+                  "tests": [
+                    {
+                      "name": "test_exact_stock",
+                      "file": "vendor/stock/order.oil",
+                      "byte": 458684,
+                      "line": 12302,
+                      "column": 4,
+                      "ok": true
+                    },
+                    {
+                      "name": "test_shortfall",
+                      "file": "src/receipt.oil",
+                      "byte": 319,
+                      "line": 11,
+                      "column": 4,
+                      "ok": true
+                    },
+                    {
+                      "name": "test_remaining",
+                      "file": "src/main.oil",
+                      "byte": 193,
+                      "line": 9,
+                      "column": 4,
+                      "ok": true
+                    }
+                  ],
+                  "diagnostics": []
+                }
+              }
+            }
+          },
+          "samples": [
+            ["fresh", 153045, 13307760, 87445338, 86056088, 104293824],
+            ["cached", 182545, 13987071, 91534608, 87519855, 107719694],
+            ["cached", 172245, 12448535, 86971312, 85794336, 110347276],
+            ["fresh", 214254, 13542743, 87936334, 84062937, 105709922],
+            ["cached", 146896, 12193182, 86926924, 86253592, 107142801],
+            ["fresh", 173175, 13711268, 86813846, 90139829, 104421830],
+            ["cached", 202774, 13682499, 88876166, 90009053, 111232062],
+            ["cached", 165405, 12490114, 89069241, 88851957, 108752194],
+            ["fresh", 164995, 13481615, 88161408, 88002712, 105277956],
+            ["cached", 157875, 13481166, 89432391, 88905725, 109599949],
+            ["cached", 165706, 13765406, 90575497, 89285855, 110184932],
+            ["fresh", 155945, 13893953, 95062166, 89096550, 112728618],
+            ["fresh", 263472, 13964051, 90244957, 88985974, 109540132],
+            ["fresh", 184554, 13934552, 88898537, 87780299, 106352025],
+            ["fresh", 173925, 12560472, 90110491, 86103898, 106972917],
+            ["cached", 143136, 13036398, 86934804, 83648340, 103169319],
+            ["fresh", 137616, 12904542, 86105478, 83479476, 103238827],
+            ["cached", 173865, 12167663, 85701191, 83531994, 104512930],
+            ["fresh", 139446, 11774605, 86250404, 82263171, 103427552],
+            ["fresh", 144405, 12874163, 85858286, 83842755, 102773491],
+            ["cached", 146926, 13242903, 85778908, 84264503, 104233228],
+            ["cached", 168245, 12306160, 84287583, 83356340, 104046374],
+            ["fresh", 140346, 12783776, 84507656, 82582393, 102645895],
+            ["cached", 166085, 13415857, 88292116, 85827068, 103911548],
+            ["cached", 141186, 12779956, 86202666, 83494766, 103660036],
+            ["fresh", 172845, 13648831, 88392133, 84319562, 103176900],
+            ["fresh", 169565, 13616001, 88771132, 87951335, 108307010],
+            ["fresh", 156755, 13183554, 85752690, 83239914, 103955337],
+            ["cached", 166745, 12663749, 89033704, 89154771, 106998238],
+            ["fresh", 189414, 13787376, 91391495, 87917097, 107578692],
+            ["fresh", 178234, 13194774, 85546566, 85466289, 108828295],
+            ["fresh", 172015, 12668279, 87869388, 85148719, 105718996],
+            ["cached", 180485, 12794765, 89427773, 88117901, 105029926]
+          ]
+        }
+      }
+    }
+  }
+}
