@@ -843,12 +843,43 @@ generic_field = b"record Entry<T>(note:option<bytes>,key:T);export fn key(e:Entr
 entry, = docs(generic_field, "--contract")["records"]
 assert entry["typeParameters"] == ["T"]
 assert entry["fields"] == [{"name": "note", "type": "option<bytes>"}, {"name": "key", "type": "T"}]
+shared = generic_field.replace(b"option<bytes>", b"option<T>")
+entry, = docs(shared, "--contract")["records"]
+assert [f["type"] for f in entry["fields"]] == ["option<T>", "T"]
+change, = diff(generic_field, shared, status=1)["changes"]
+assert change["reasons"] == ["field_type"]
 for invalid, error in [(b"option<U>", "expected_option_payload"),
                        (b"option<i64>", "unsupported_signed_payload"),
                        (b"option<bool,bytes>", "expected_option_type")]:
     broken = generic_field.replace(b"option<bytes>", invalid)
     assert docs(broken, "--markdown", status=2)["error"]["code"] == error
     assert diff(generic_field, broken, status=2)["error"]["code"] == error
+
+# Keep the declaration generic even when every use supplies a concrete
+# argument. Comments belong in spans but disappear from contract bytes.
+boxes = Path("tools/oindex/examples/optional-box.oil").read_bytes()
+expanded = b"option < // payload\n T >"
+spaced = boxes.replace(b"option<T>", expanded)
+box, = docs(spaced, "--all", "--search", "item:option<T>")["records"]
+assert [spaced[slice(*s)] for s in box["spans"]["typeParameters"]] == [b"T"]
+assert [spaced[slice(*s)] for s in box["spans"]["fieldTypes"]] == [expanded]
+assert b"record Box<T>(item: option<T>);" in run(spaced, "--all", "--markdown")
+assert run(spaced, "--all", "--contract") == run(boxes, "--all", "--contract")
+assert docs(boxes, "--all", "--contract")["records"] == [
+    {"name": "Box", "typeParameters": ["T"], "fields": [{"name": "item", "type": "option<T>"}]},
+    {"name": "Count", "fields": [{"name": "item", "type": "option<u64>"}]}]
+pattern = "Box<bool>, Box<bytes>, Box<u64> -> unit"
+show, = docs(boxes, "--all", "--contract", "--signature", pattern)["functions"]
+assert show["name"] == "show" and show["parameterTypes"] == ["Box<bool>", "Box<bytes>", "Box<u64>"]
+change, = diff(spaced, boxes.replace(b"<T>", b"<Value>"), "--all")["changes"]
+assert change["reasons"] == ["type_parameter_name"] and not change["breaking"]
+report = diff(boxes, boxes.replace(b"option<T>", b"T"), "--all", "--impact", status=1)
+change, = report["changes"]
+assert change["reasons"] == ["field_type"] and change["breaking"]
+assert [c["name"] for c in report["impact"]["callers"]] == ["enable", "show", "main"]
+pair = b"record Pair<A,B>(first:A,second:B,item:option<A>);"
+change, = diff(pair, pair.replace(b"option<A>", b"option<B>"), "--all", status=1)["changes"]
+assert change["reasons"] == ["field_type"]
 
 for invalid, error in [(b"option<bool,bytes>", "expected_option_type"),
                        (b"fn()->unit needs{stdout}", "expected_callback_type"),

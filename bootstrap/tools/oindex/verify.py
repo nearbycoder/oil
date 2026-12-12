@@ -717,6 +717,7 @@ assert [f["type"] for f in row["fields"]] == [f"option<{p}>" for p in "DACB"]
 assert [s["name"] for s in row["calls"]] == list("DACB")
 query(generic.replace(b");", b",extra:u64);"), error="record_word_limit")
 query(b"record R<T,U>(x:option<T>);", error="unused_type_parameter")
+query(b"fn f<T>(x:option<T>)->unit{}", error="unused_type_parameter")
 query(b"record R(x:option<T>);", error="expected_option_payload")
 query(b"record R<T>(x:option<T>=);", error="expected_option_type")
 for payload in (b"U", b"Missing", b"slice", b"u8", b"unit"):

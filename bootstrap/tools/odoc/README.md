@@ -211,8 +211,8 @@ Use `--all` for the [option](../../tests/option/) and
 to internal interfaces. In the [search example](../../tests/option/pass/find.oil),
 `--signature 'option<bool> -> option<bytes>'` selects `describe`.
 An option has one payload. Record fields accept `option<u64>`, `option<bool>`
-and `option<bytes>`, including in a generic record. The payload must be
-concrete. In a draft function parameter or return type the reader also
+and `option<bytes>`. A generic record can use its own type parameter
+as the payload. In a draft function parameter or return type the reader also
 accepts an unknown payload name, which creates no public dependency.
 
 Use `--search 'note:option<bytes>'` to find the [delivery record](examples/attempt.oil).
@@ -288,6 +288,17 @@ type (`return_type`) is breaking. The comparison distinguishes success
 and error positions even when a single argument supplies both types.
 
 ### Generic records
+
+In the [box example](../oindex/examples/optional-box.oil), the contract
+keeps one `Box` declaration with `item` of type `option<T>`. The signature of
+`show` records each concrete argument. Use `oil check` to verify that an
+optional payload resolves to `bool`, `bytes` or `u64`.
+
+```sh
+boxes=bootstrap/tools/oindex/examples/optional-box.oil
+out/odoc --all --search 'item:option<T>' "$boxes"
+out/odoc --all --contract --signature 'Box<bool>, Box<bytes>, Box<u64> -> unit' "$boxes"
+```
 
 Use `--all` to inspect [generic records](../../tests/generic-records/) and
 their functions. In the [update example](../../tests/generic-records/pass/updates.oil),

@@ -104,4 +104,45 @@ with tempfile.TemporaryDirectory() as folder:
             assert error["error"]["code"] == "rename_conflict" and "rename" not in error, error
         assert [path.read_bytes() for path in files] == [originals[0], draft]
 
-print("Verified optional field references, nested overrides and atomic rewrites")
+# The only occurrence of Box's parameter in a field is inside option<T>.
+# Keep its file-local position separate from both the combined offset and
+# the same name in the preceding file. Compact locals close with >=.
+with tempfile.TemporaryDirectory() as folder:
+    files = [Path(folder, name) for name in ("other.oil", "boxes.oil")]
+    other = b"record Other<T>(value:T);"
+    boxes = Path("tools/oindex/examples/optional-box.oil").read_bytes()
+    boxes = boxes.replace(b"> = ", b">=").replace(b"option<T>", b"option < // T\n T >")
+    files[0].write_bytes(other)
+    files[1].write_bytes(boxes)
+    doc = query(index, "--arguments", *files)
+    _, box, count, enable, show, main = doc["declarations"]
+    assert position(box["fields"][0]["location"]) == (1, 1, 15)
+    assert not any(edge["from"] == box["id"] for edge in query(index, "--graph", *files)["edges"])
+    payload, = box["calls"]
+    assert (payload["kind"], payload["name"], payload["target"]) == ("typeParameter", "T", box["id"])
+    loc = payload["location"]
+    assert position(loc) == (1, 2, 2) and loc["byte"] == boxes.index(b"T >")
+    assert loc["combinedByte"] == len(other) + 1 + loc["byte"]
+    hit = query(index, "--position", *position(loc), *files)
+    assert hit["cursor"]["kind"] == "reference" and hit["declarations"][0]["id"] == box["id"]
+    result = run(rewrite, "--rename-position", *position(loc), "Value", *files)
+    renamed = boxes.replace(b"Box<T>", b"Box<Value>").replace(b"T >", b"Value >")
+    assert result.split(b"\0")[1:-2:2] == [other, renamed]
+
+    # Each update has its own label and base. All three instantiations
+    # share one field, distinct from Count.item and the some(item) binding.
+    combined = other + b"\n" + boxes
+    outer, inner = [s for s in enable["calls"] if s["kind"] == "call"]
+    assert [combined[a:b] for a, b in outer["arguments"]] == [b"item: some(true)", b"..Box(item: old.item, ..old)"]
+    assert [combined[a:b] for a, b in inner["arguments"]] == [b"item: old.item", b"..old"]
+    assert [s["kind"] for s in main["calls"] if s["target"] == box["id"]] == [
+        "type", "call", "field", "type", "call", "type", "call"]
+    refs = [s for row in (enable, show, main) for s in row["calls"] if s["kind"] == "field"]
+    owners = [box, box, box, count, box, box, box, count, box]
+    assert [(s["name"], s["target"]) for s in refs] == [("item", owner["id"]) for owner in owners]
+    plan = query(index, "--rename-position", *position(refs[1]["location"]), "value", *files)["rename"]
+    assert plan["kind"] == "field"
+    assert [e["location"] for e in plan["edits"]] == [
+        box["fields"][0]["location"], *(s["location"] for s in refs if s["target"] == box["id"])]
+
+print("Verified concrete and generic optional fields, nested overrides and atomic rewrites")

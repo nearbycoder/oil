@@ -1,0 +1,20 @@
+record Box<T>(item: option<T>);
+record Count(item: option<u64>);
+
+fn enable(old: Box<bool>) -> Box<bool> {
+    Box(item: some(true), ..Box(item: old.item, ..old))
+}
+
+fn show(flag: Box<bool>, text: Box<bytes>, total: Box<u64>) -> unit needs { stdout } {
+    let count = Count(item: total.item);
+    match enable(flag).item { some(on) { if on { print("on") } } none { print("-") } };
+    match text.item { some(item) { print(item) } none { print("-") } };
+    match count.item { some(n) { print(n) } none { print(0) } }
+}
+
+fn main() -> unit needs { stdout } {
+    let flag: Box<bool> = Box(item: none);
+    let text: Box<bytes> = Box(some("ready"));
+    let total: Box<u64> = Box(some(42));
+    show(flag, text, total)
+}

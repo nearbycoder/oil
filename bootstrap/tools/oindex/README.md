@@ -389,8 +389,24 @@ The index prints [option](../../tests/option/) annotations as
 type, a draft such as `option<Missing>` preserves the spelling without
 creating a nominal reference. Neither `some(value)` nor `none` adds a call.
 
-Record fields require one of the three concrete option types, including
-in generic records. In `record Item<T>(note: option<bytes>, id: T);`,
+An optional field can also use a type parameter declared by its record.
+In the [box example](examples/optional-box.oil), `record Box<T>(item: option<T>);`
+binds `T` through the payload alone. Try these queries.
+
+```sh
+boxes=bootstrap/tools/oindex/examples/optional-box.oil
+out/oindex --refs T "$boxes"
+out/oindex --arguments --name enable "$boxes"
+out/oindex --rename-position 0 1 15 value "$boxes"
+```
+
+The first query links the payload to the record as a `typeParameter`.
+The rename reaches labels and projections of `Box<bool>`, `Box<bytes>` and
+`Box<u64>`, including the nested update. It leaves `Count.item` and the
+binding in `some(item)` alone. Use `oil check` to verify that every
+substitution for an optional payload is `bool`, `bytes` or `u64`.
+
+In `record Item<T>(note: option<bytes>, id: T);`,
 `note` uses two words but has one entry in `fields` and takes one
 constructor argument. Renaming it reaches the label in
 `Item(note: none, ..item)` and the projection in `item.note`. A nested
