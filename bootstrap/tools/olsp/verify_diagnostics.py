@@ -92,6 +92,8 @@ def stream(checker, regular, compiler):
         (unicode_param, 0), (unicode_param, 2), (unicode_param.replace("f(-2)", "f(-1)"), 1),
         (unicode_param.replace("f(-2)", "f(-3)"), None), (unicode_param, 0), (unknown, None),
     ]
+    edits.extend((text, result if isinstance(result, int) else None)
+                 for _, _, text, result in generic_option_edits())
     cases = [text for text, _ in edits] + [
         "", "fn", "use dep;" + valid, "model Demo{}", valid,
         "fn main()->unit{\0}", valid.ljust(65536), valid,
@@ -340,6 +342,15 @@ def array_get_edits():
     ]
 
 
+def marked_edits(edits):
+    # Pin the seed's first error byte independently of the LSP conversion.
+    for path, version, text, result in edits:
+        if isinstance(result, str):
+            before, after = text.split("@")
+            text, result = before + after, (result, len(before.encode()))
+        yield path, version, text, result
+
+
 def array_set_edits():
     def update(args):
         return ('fn main()->unit{\r\nlet s="α🌱";let a=[4/2,5];'
@@ -363,7 +374,7 @@ def array_set_edits():
     wrong_try = peer.replace("->result<[u64;2],u64>", "->result<u64,bool>").replace(
         "try r", "@try r").replace("ok(c)", "ok(c[0])")
 
-    for path, version, text, result in [
+    return marked_edits([
         # A local result permits reuse. A miss still checks the replacement.
         (uri, 1, hit, 0), (uri, 2, hit, 2), (uri, 3, miss, 1), (uri, 4, grown, 1),
         (uri, 5, grown.replace("8/2", "8@/0"), "possible division by zero"),
@@ -373,12 +384,12 @@ def array_set_edits():
         (uri, 8, both, "possible division by zero"), (uri, 9, both, "possible division by zero"),
         (uri, 10, update("a,18446744073709551615,9,"), 0),
         # Only the private forward declaration constrains the index to 0..=1.
-        (other_uri, 1, hit + shadow, 0), (other_uri, 2, hit + shadow, 0),
+        (other_uri, 1, hit + shadow, 0), (other_uri, 2, hit + shadow, 3),
         (uri, 11, miss, 0), (uri, 12, miss, 2),
         (other_uri, 3, update("a,@2,value(8/2)") + shadow, "argument outside declared range"),
         (uri, 13, miss, 0), (other_uri, 4, miss, 2),
         (uri, 14, miss.replace("b[1]", "b[@2]"), "array index out of bounds"),
-        (other_uri, 5, peer, 0), (other_uri, 6, peer, 0),
+        (other_uri, 5, peer, 0), (other_uri, 6, peer, 2),
         (uri, 15, hit, 0), (uri, 16, hit, 2),
         (uri, 17, hit.replace("e/1", "e@/0"), "possible division by zero"),
         # Preserve the exact payload through parameters, try and returns.
@@ -405,12 +416,62 @@ def array_set_edits():
         (uri, 27, extra, "expected ) after array operation"),
         (uri, 28, extra, "expected ) after array operation"),
         (other_uri, 16, hit + shadow, 0), (uri, 29, miss, 0), (uri, 30, miss, 2),
-    ]:
-        # Pin the seed's first error byte independently of the LSP conversion.
-        if isinstance(result, str):
-            before, after = text.split("@")
-            text, result = before + after, (result, len(before.encode()))
-        yield path, version, text, result
+    ])
+
+
+def generic_option_edits():
+    # The peer's second field binds T directly. Identical constructor text
+    # can be valid in one document and invalid in the other.
+    other_uri = uri.replace("🌱", "🌲")
+    pair = 'record Slot<T>(a:option<T>,b:option<T>);\r\nfn main()->unit{\rlet s="α🌱";'
+    peer = pair.replace("b:option<T>", "b:T")
+
+    def numeric(expr):
+        return pair + f'let row=Slot({expr},none);let x:option<u64>=row.a;}}'
+
+    number = numeric("if true{none}else{some(7)}")
+    absent = 'let row=Slot(a:if true{none}else{none},b:some(s));let x:option<bytes>=row.a;}'
+    plain = absent.replace("some(s)", "s")
+    flag = pair + 'let row:Slot<bool>=Slot(none,none);let x:option<bool>=row.a;}'
+    update = flag.replace("row.a", "Slot(a:if true{none}else{none},..row).a")
+    matched = numeric("match some(7){some(n){some(n)}none{none}}")
+    variant = "enum E{A(u64),B(u64),C(u64)}\n" + numeric(
+        "match E.A(7){E.A(n){none}E.B(n){some(n)}E.C(n){none}}")
+    unknown_payload = pair + 'let row=@Slot(if true{none}else{none},none);}'
+    inferred_slice = peer.replace("->unit", "->unit needs{native}") + plain.replace(
+        "b:s", "b:@packed_slice(0,1)")
+    unresolved = flag + '\nprivate fn keep<T>(v:T)->unit{let s="λ🍋";let row:Slot<@T>=Slot(none,none);}'
+    scalar = number.replace("some(7)", "@🍋")
+
+    return marked_edits([
+        # Prime the body cache. Generic records force full checks even on repeats.
+        (uri, 1, edit, 0), (uri, 2, edit, 2), (uri, 3, number, 0), (uri, 4, number, 0),
+        (other_uri, 1, peer + plain, 0),
+        # A later field, an annotation or the update base can resolve absent arms.
+        (uri, 5, pair + absent, 0),
+        (other_uri, 2, peer + absent.replace("some(s)", "@some(s)"), "invalid type argument"),
+        (uri, 6, pair + plain.replace("b:s", "b:@s"), "record field type mismatch"),
+        (other_uri, 3, peer + plain, 0), (uri, 7, flag, 0), (uri, 8, update, 0),
+        (uri, 9, update.replace("else{none},..row", "else{some(s)},..@row"),
+         "record update base type mismatch"),
+        (uri, 10, unknown_payload, "cannot infer option payload"),
+        (uri, 11, unknown_payload, "cannot infer option payload"),
+        (uri, 12, numeric("if true{some(7)}else{none}"), 0),
+        (uri, 13, numeric("if true{some(s)}else{some(7)}@"), "branches have different types"),
+        (uri, 14, matched, 0), (uri, 15, variant, 0),
+        # After a leading none the middle arm still constrains the final arm.
+        (uri, 16, variant.replace("C(n){none}", "C(n){some(false)}@"),
+         "match branches have different types"),
+        (uri, 17, pair + absent.replace("option<bytes>=row.a", "option<u64>=row.a@"),
+         "binding type mismatch"),
+        (uri, 18, flag.replace("Slot<bool>", "Slot<@slice>"), "invalid option payload type"),
+        (other_uri, 4, inferred_slice, "invalid option payload type"),
+        (uri, 19, flag.replace("Slot<bool>", "Slot<@u8>"), "invalid type argument"),
+        (uri, 20, flag.replace("none,none", "none,@some(7)"), "type argument mismatch"),
+        (uri, 21, unresolved, "invalid option payload type"), (other_uri, 5, peer + plain, 0),
+        (uri, 22, scalar, "expected expression"), (uri, 23, scalar, "expected expression"),
+        (uri, 24, number, 0), (uri, 25, edit, 0), (uri, 26, edit, 2),
+    ])
 
 
 def published_edits(server, checker, compiler, edits, encodings=("utf-16",)):
@@ -578,6 +639,7 @@ for target, runner in targets:
     assert wire == reference, "diagnostics differ between launcher and targets"
     published = (published_edits(server, stats_checker, compiler, document_edits()),
                  published_edits(server, checker, compiler, array_edits()),
+                 published_edits(server, stats_checker, compiler, generic_option_edits()),
                  published_edits(server, stats_checker, compiler, array_get_edits()),
                  published_edits(server, stats_checker, compiler, array_set_edits(),
                                  ("utf-16", "utf-8", "utf-32")))

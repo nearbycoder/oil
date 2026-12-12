@@ -251,7 +251,16 @@ They also exercise the launcher, all three position encodings, client
 opt-in, stale updates, size limits, retries, malformed traces and
 recovery after losing the checker.
 
-A second pair of interleaved documents exercises native array indices,
+Two documents declare `Slot<T>` with different fields. Both have an
+`option<T>` field. In one document a second option supplies the payload
+type and in the other a plain `T` can supply it. The replay changes
+between `u64`, `bool` and `bytes`, checks how `none` in `if` and `match`
+arms gets its type, and rejects conflicting or unsupported substitutions.
+It compares each JSON reply with a fresh compiler check and verifies
+the first error byte and published UTF-16 range, including a two-unit
+emoji. Even repeated generic records require full checks.
+
+Another pair of interleaved documents exercises native array indices,
 lengths, literals and calls. This replay uses the launcher's normal mode
 without `--stats` and compares each listener reply and published UTF-16
 range with a fresh compiler check, independent of body reuse.
@@ -263,8 +272,8 @@ argument. Repeated arity errors check the UTF-16 range of a closing
 parenthesis and an extra emoji argument, followed by successful repairs.
 
 The `array_set` replay interleaves two documents and compares the listener
-with `ocheck --stats` and fresh seed checks. It verifies body reuse for a
-local `result<[u64;N],u64>` and full checks when the type appears in a
+with `ocheck --stats` and fresh seed checks. It verifies body reuse when
+`result<[u64;N],u64>` appears in a local binding or an unchanged function
 signature. A private `array_set` restricts the index in one document.
 The tests mark the expected first error byte for each rejection, including
 errors in `try`, both match arms and updates to eight-element arrays.

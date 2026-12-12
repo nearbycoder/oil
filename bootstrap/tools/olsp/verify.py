@@ -263,13 +263,13 @@ def navigation():
 def declarations():
     text = ("const BASE: u64 = 4;\n"
             "const LIMIT: u64 = 2 * BASE;\n"
-            "record Box<T>(value:T);\n"
+            "record Box<T>(maybe:option<T>,value:T);\n"
             "fn identity(x:u64)->u64 { x }\n"
             "fn apply(f:fn(u64)->u64,x:u64)->u64 { f(x) }\n"
             "fn read(x:u64[0..=LIMIT])->option<u64> { some(apply(identity,x)) }\n"
             "fn read_limit()->option<u64> { read(LIMIT) }")
     sites = [("BASE;", "BASE"), ("LIMIT]", "LIMIT"), ("LIMIT)", "LIMIT"),
-             ("T);", "T"), ("identity,x", "identity"), ("f(x)", None)]
+             ("T>,value", "T"), ("T);", "T"), ("identity,x", "identity"), ("f(x)", None)]
     rows = session(opened(text) + query("symbols") +
                    b"".join(query(i, "definition", point(text, text.index(at)))
                             for i, (at, _) in enumerate(sites)) +
