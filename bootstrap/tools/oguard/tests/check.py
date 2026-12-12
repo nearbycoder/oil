@@ -15,6 +15,8 @@ seed = [Path(f"seeds/oil-linux-{host}")]
 machines = [(host, [], seed)]
 if emulator:
     machines.append((other, [emulator], [emulator, Path(f"seeds/oil-linux-{other}")]))
+rebuilt = [(cpu, prefix, [*prefix, scratch / f"current-{cpu}"]) for cpu, prefix, _ in machines]
+current_driver = ["env", f"OIL={scratch}/current-{host}", driver]
 
 
 def run(command, data=b"", status=0):
@@ -23,11 +25,11 @@ def run(command, data=b"", status=0):
     return proc.stdout
 
 
-def checked(paths, count, *, stdin=False):
+def checked(paths, count, *, stdin=False, targets=machines):
     data = [Path(p).read_bytes() for p in paths]
     assert not stdin or len(data) == 1
     outputs = []
-    for cpu, prefix, compiler in machines:
+    for cpu, prefix, compiler in targets:
         report = json.loads(run([*compiler, "check", "--json", "--detail", *paths]))
         assert report["ok"] and not report["diagnostics"], paths
         command = [*prefix, scratch / cpu]
@@ -283,25 +285,24 @@ fn read<T>(pair:Pair<T>, input:result<u64,bytes>)->result<u64,bytes>{input}
     print(f"{len(cases)} current syntax cases and callback shadowing passed")
 
 
-def compare_native(name, source, expected, native=None):
+def compare_native(name, source, expected, native=None, *, targets=machines):
     """Check binding bytes on each host, including deliberate differences."""
     path = scratch / f"{name}.oil"
     path.write_text(source)
-    report = checked([path], len(expected))
+    report = checked([path], len(expected), targets=targets)
     actual = [row["byte"] for row in report["diagnostics"]]
     assert actual == expected, (name, actual, expected)
     if native is None:
         native = expected
-    for cpu, prefix, _ in machines:
-        output = run([*prefix, scratch / f"current-{cpu}", "check", "--json", "--all", "--must-use", path],
-                     status=2 if native else 0)
+    for _, _, compiler in rebuilt:
+        output = run([*compiler, "check", "--json", "--all", "--must-use", path], status=2 if native else 0)
         rows = json.loads(output)["diagnostics"]
         assert all(row["code"] == "discarded-result" for row in rows), rows
         assert [row["byte"] for row in rows] == native, (name, rows, native)
     return report
 
 
-def marked_cases(name, header, cases):
+def marked_cases(name, header, cases, *, targets=machines):
     # @ marks an expected binding. Stay within the compiler's 32-report limit.
     assert len(cases) <= 32
     source = header
@@ -310,7 +311,7 @@ def marked_cases(name, header, cases):
         if "@" in case:
             offsets.append(len(source) + case.index("@"))
         source += case.replace("@", "") + "\n"
-    return compare_native(name, source + "fn main()->unit{}", offsets)
+    return compare_native(name, source + "fn main()->unit{}", offsets, targets=targets)
 
 
 def traced_paths(paths, suite, families):
@@ -532,6 +533,143 @@ fn gate(stop:bool)->u64 needs{native}{if stop{process_exit(23)};7}
     assert all(r["firstUse"] for r in report["diagnostics"])
     compare_seed(scratch / "array-bounds.oil", report)
     print(f"Native array examples, {len(cases)} evaluation orders, branches, names and conservative bounds passed")
+
+
+def checked_reads():
+    # The seeds predate array_get. Check the fixtures and run the public
+    # driver with the compiler built from this checkout.
+    header = """fn read(r:result)->u64{match r{ok(v){v}err(e){e}}}
+fn use(r:result)->unit{match r{ok(v){}err(e){}}}
+fn forward(r:result)->result{r}
+fn gate(stop:bool)->u64 needs{native}{if stop{process_exit(23)};0}
+"""
+    cases = [
+        "fn lost(i:u64)->unit{let @value:result<u64,u64>=array_get([1,2],i);}",
+        "fn copy(i:u64)->unit{let r=array_get([1],i);let @alias=((r));}",
+        "fn branch(i:u64,b:bool)->unit{let @r=array_get([1],i);if b{use(r)}}",
+        "fn nested(a:[u64;2],i:u64)->result{array_get(a,read(array_get(a,i)),)}",
+        "fn handled(i:u64)->u64{let r=array_get([1],i);read(r)}",
+        "fn discard()->unit{let _discard_probe=array_get([1],18446744073709551615);}",
+        "fn dead()->unit needs{native}{let r=array_get([1],gate(true));}",
+        "fn live(b:bool)->unit needs{native}{let @r=array_get([1],gate(b));}",
+        "fn init(i:u64)->result{fold j in range(2) with @acc=array_get([1],i){array_get([1],j)}}",
+        "fn foldRead(i:u64)->result{fold j in range(2) with acc=array_get([1],i){array_get([j],read(acc))}}",
+        "fn zero(i:u64)->unit{let @r=fold j in range(0) with acc=array_get([1],i){acc};}",
+        # Even known hits and misses leave both outcomes possible.
+        "fn hit(@p:result)->unit{match array_get([1],0){ok(n){use(p)}err(e){}}}",
+        "fn miss(@p:result)->unit{let r=array_get([1],1);match r{ok(n){}err(e){use(p)}}}",
+        "fn early(@p:result)->result{let n=try array_get([1],0);p}",
+        "fn before(p:result)->result{let n=try array_get([1],read(p));ok(n)}",
+        "fn bypass(p:result,b:bool)->result{let n=try if b{array_get([read(p)],0)}else{ok(1)};p}",
+        "fn skipped(@p:result,b:bool)->result{let n=try if b{array_get([1],0)}else{ok(read(p))};p}",
+        "fn known(p:result)->result{let r=if false{array_get([1],0)}else{ok(0)};let n=try r;p}",
+        "fn mixed(@p:result,b:bool)->result{let r=if b{array_get([1],0)}else{ok(0)};let n=try r;p}",
+        "fn index(@p:result,b:bool)->result{array_get([0],if b{read(p)}else{0})}",
+        "fn local(@array_get:result)->result{array_get([1],0)}",
+        "fn indirect(array_get:fn(u64)->u64,p:result)->unit{let x=array_get(read(p));}",
+    ]
+    report = marked_cases("get-bindings", header, cases, targets=rebuilt)
+    assert report["discards"] == 1
+    assert [(r["binding"], r["exit"]["kind"], bool(r["firstUse"])) for r in report["diagnostics"]] == [
+        ("value", "scope-end", False), ("alias", "scope-end", False), ("r", "scope-end", True),
+        ("r", "scope-end", False), ("acc", "scope-end", False), ("r", "scope-end", False),
+        ("p", "scope-end", True), ("p", "scope-end", True), ("p", "try", True),
+        ("p", "try", True), ("p", "try", True), ("p", "scope-end", True), ("array_get", "scope-end", False)]
+    assert report["diagnostics"][4]["kind"] == "accumulator"
+    assert json.loads(run([*current_driver, scratch / "get-bindings.oil"], status=1)) == report
+    invalid = b"fn main()->unit{let r=array_get([1],true);}"
+    error = json.loads(run(current_driver, invalid, 2))
+    assert error["schema"] == "oil.check.v1" and not error["ok"]
+    assert error["diagnostics"][0]["byte"] == invalid.index(b"true")
+
+    # The indexed arm can reach either tag. The other arm reaches just
+    # its constructor. A forwarding call must preserve these two masks.
+    tags = []
+    values = ("i", "read(p)")
+    bodies = ("", "use(p)")
+    for fallback, index, other_arm, ok, err in product(("ok", "err"), values, values, bodies, bodies):
+        indexed_drop = index == "i" and not (ok and err)
+        fallback_drop = other_arm == "i" and not (ok if fallback == "ok" else err)
+        choice = f"if b{{array_get([1],{index})}}else{{{fallback}({other_arm})}}"
+        tags.append(f"fn tag{len(tags)}({'@' if indexed_drop or fallback_drop else ''}p:result,b:bool,i:u64)->unit"
+                    f"{{match forward({choice}){{ok(n){{{ok}}}err(e){{{err}}}}}}}")
+    marked_cases("get-tags", header, tags, targets=rebuilt)
+
+    # Even the replaced element executes before the index. A conditional
+    # exit leaves a later read reachable. A definite exit suppresses it
+    # and prevents the discard binding from coming into scope.
+    orders = list(product(("0", "read(p)", "gate(b)", "gate(true)"), repeat=3))
+    for start in range(0, len(orders), 32):
+        batch, expected = [], []
+        discards = 0
+        for steps in orders[start:start + 32]:
+            first, replacement, index = steps
+            drop = next((s for s in steps if s != "0"), "0") != "read(p)"
+            if drop:
+                reachable = steps[:steps.index("gate(true)")] if "gate(true)" in steps else steps
+                expected.append(("gate" if any(s.startswith("gate") for s in steps) else None,
+                                 "read(p)" in reachable))
+            discards += "gate(true)" not in steps
+            batch.append(f"fn order{len(batch)}({'@' if drop else ''}p:result,b:bool)->unit needs{{native}}{{"
+                         f"let _discard_test=array_get(array_with([0,{first}],1,{replacement}),{index},);}}")
+        name = f"get-order-{start}"
+        report = marked_cases(name, header, batch, targets=rebuilt)
+        assert report["discards"] == discards
+        assert [(r["exit"].get("callee"), bool(r["firstUse"])) for r in report["diagnostics"]] == expected
+        source = (scratch / f"{name}.oil").read_text()
+        for row in report["diagnostics"]:
+            if row["exit"]["kind"] == "call":
+                assert row["exit"]["byte"] == source.index("gate(", row["byte"])
+            if row["firstUse"]:
+                assert row["firstUse"]["byte"] == source.index("read(p)", row["byte"]) + len("read(")
+    print(f"{len(cases)} array_get bindings, {len(tags)} conditional tags and {len(orders)} orders matched --must-use")
+
+
+def checked_read_names():
+    # A forward declaration can return a known tag. A pure callback
+    # parameter shadows even that declaration.
+    marked_cases("get-name", "", [
+        "fn hit(p:result)->result{let n=try array_get(true);p}",
+        "fn miss(@p:result)->result{let n=try array_get(false);p}",
+        "fn indirect(array_get:fn(u64)->u64)->unit{let n=array_get(1);}",
+        "fn array_get(b:bool)->result{if b{ok(1)}else{err(0)}}",
+    ], targets=rebuilt)
+
+    # Only the first file sees the scalar helper. The other must still
+    # track a real checked read, regardless of declaration order.
+    local, lookup = scratch / "get-private.oil", scratch / "get-lookup.oil"
+    local.write_text("""fn custom(p:result)->result needs{native}{let n=array_get(true);p}
+fn scalar()->unit needs{native}{let n=array_get(false);}
+private fn array_get(stop:bool)->u64 needs{native}{if stop{process_exit(23)};0}
+""")
+    lookup.write_text("""fn dropped(i:u64)->unit{let lost=array_get([0],i);}
+fn main()->unit{}
+""")
+    for paths in ([local, lookup], [lookup, local]):
+        report = checked(paths, 2, targets=rebuilt)
+        assert report["tracked"] == 2
+        rows = report["diagnostics"]
+        assert [(paths[r["file"]], r["binding"], r["exit"].get("callee")) for r in rows] == [
+            (path, "p", "array_get") if path == local else (path, "lost", None) for path in paths]
+        for _, _, compiler in rebuilt:
+            compare_locations(compiler, paths, rows)
+        assert json.loads(run([*current_driver, *paths], status=1)) == report
+
+    trace = scratch / "get-trace.oil"
+    trace.write_text("""fn mark(label:bytes,n:u64)->u64 needs{stdout}{write(label);n}
+fn probe(i:u64)->unit needs{stdout}{
+    let r=array_get(array_with([mark("A",10),mark("B",20)],1,mark("R",42)),mark("I",i));
+    match r{ok(n){write("K");write(n)}err(e){write("E");write(e)}}
+}
+fn main()->unit needs{stdout}{probe(1);probe(2)}
+""")
+    report = checked([trace], 0, targets=rebuilt)
+    assert report["tracked"] == 1 and json.loads(run([*current_driver, trace])) == report
+    for cpu, prefix, compiler in rebuilt:
+        image = scratch / f"get-trace-{cpu}"
+        run([*compiler, "build", "--must-use", trace, "-o", image, "--target", f"linux-{cpu}"])
+        assert run([*prefix, image]) == b"ABRIK42ABRIE2"
+    print("array_get shadowing, private calls in both file orders, hit and miss traces passed")
 
 
 def deferred_handlers():
@@ -968,6 +1106,8 @@ if __name__ == "__main__":
     loop_evidence()
     call_summaries()
     native_arrays()
+    checked_reads()
+    checked_read_names()
     deferred_handlers()
     private_calls()
     wildcards()
