@@ -80,8 +80,10 @@ fn main() -> unit needs { native, fs, args, stdin, stdout, stderr } {
             let value = glob_value(arg(cell(base)), cell(wrap_add(base, 1)));
             let key = cell(wrap_add(base, 2));
             if key == 103 || key == 256 { path_glob(value, key == 256 || cell(185) == 1) };
+            if key == 116 || key == 84 { path_select_type(value, key == 84) };
             if key == 260 && cell(186) == 0 { path_ignore_file(value) }
         };
+        path_types_ready();
         set(120, 1);
         if paths == 0 {
             if cell(126) == 1 { walk_paths("") } else { explicit_file("<stdin>", true) }

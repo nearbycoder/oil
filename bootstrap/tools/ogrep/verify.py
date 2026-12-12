@@ -229,6 +229,8 @@ def command_cases(modern):
                "--field-context-separator", sep, "--context-separator", sep, "foo"], sample
     for mode in ("-H", "-H0", "-Hc", "-nC1", "-nH --no-heading"):
         yield ["--heading", *mode.split(), "foo", "repo/a.txt", "repo/empty", "repo/b.txt"], sample
+    for mode in ("-trust", "-Trust", "--type=rust", "--type-not=rust"):
+        yield ["--files", "--sort=path", mode, "repo"], sample
     for flag in ("", "--binary", "-uuu", "-a"):
         for mode in ("-n", "-c", "-q", "-l", "--files-without-match", "--count-matches"):
             yield [*flag.split(), mode, "foo", "binary"], sample
