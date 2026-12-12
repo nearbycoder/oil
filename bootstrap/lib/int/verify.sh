@@ -26,6 +26,7 @@ build_program() {
 }
 
 build_program example arithmetic.oil division.oil bits.oil decimal.oil endian.oil example.oil
+build_program cast_bounds tests/cast_bounds.oil
 build_program numeric arithmetic.oil division.oil tests/probe.oil tests/numeric_probe.oil
 build_program bits bits.oil tests/probe.oil tests/bits_probe.oil
 build_program io decimal.oil endian.oil tests/io_probe.oil
@@ -36,6 +37,7 @@ verify_target() {
     echo "Checking signed integers on $target"
     "$@" "$d/example-$target" >"$d/output"
     cmp example.expected "$d/output"
+    "$@" "$d/cast_bounds-$target"
     for suite in numeric bits io; do
         python3 -B "tests/test_$suite.py" "$@" "$d/$suite-$target"
     done

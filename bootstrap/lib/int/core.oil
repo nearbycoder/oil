@@ -1,4 +1,4 @@
-// A signed word occupies the low w bits of a u64. Higher bits must be zero.
+// Signed and unsigned words occupy the low w bits of a u64. Higher bits must be zero.
 export fn int_mask(w: u64) -> u64 {
     if w == 8 { 255 } else {
         if w == 16 { 65535 } else {
@@ -88,20 +88,40 @@ fn int_extend(w: u64, x: u64) -> u64 {
     wrap_sub(x ^ sign, sign)
 }
 
+fn int_check_cast(from: u64, to: u64, x: u64, out: u64) -> result {
+    if !int_width(to) { err(1) } else { int_check(from, x, out) }
+}
+
 fn int_convert(from: u64, to: u64, x: u64, out: u64, checked: bool) -> result needs { native } {
-    if !int_width(to) { err(1) } else {
-        let dest = try int_check(from, x, out);
-        let extended = int_extend(from, x);
-        let word = extended & int_mask(to);
-        // A lossless cast recovers the exact same sign-extended value.
-        if checked && int_extend(to, word) != extended { err(2) } else {
-            int_put(dest, word)
-        }
+    let dest = try int_check_cast(from, to, x, out);
+    let extended = int_extend(from, x);
+    let word = extended & int_mask(to);
+    // A lossless cast recovers the exact same sign-extended value.
+    if checked && int_extend(to, word) != extended { err(2) } else {
+        int_put(dest, word)
     }
 }
 
 fn int_cast(from: u64, to: u64, x: u64, out: u64) -> result needs { native } {
     int_convert(from, to, x, out, true)
+}
+
+// Unsigned words already have zero high bits. Successful conversions
+// involving an unsigned width preserve the raw word as well as its value.
+fn int_cast_unsigned(from: u64, to: u64, x: u64, out: u64) -> result needs { native } {
+    let dest = try int_check_cast(from, to, x, out);
+    if x > int_mask(to) { err(2) } else { int_put(dest, x) }
+}
+
+fn int_from_unsigned(from: u64, to: u64, x: u64, out: u64) -> result needs { native } {
+    let dest = try int_check_cast(from, to, x, out);
+    if x > int_max(to) { err(2) } else { int_put(dest, x) }
+}
+
+fn int_to_unsigned(from: u64, to: u64, x: u64, out: u64) -> result needs { native } {
+    let dest = try int_check_cast(from, to, x, out);
+    // Reject a negative source even when its raw bits fit the destination.
+    if x >= int_min(from) || x > int_mask(to) { err(2) } else { int_put(dest, x) }
 }
 
 fn int_trunc(from: u64, to: u64, x: u64, out: u64) -> result needs { native } {

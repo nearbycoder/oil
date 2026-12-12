@@ -1,0 +1,47 @@
+// Each failing call reuses cell zero and must preserve the last success.
+fn cast_exact(r: result, expected: u64) -> unit needs { native } {
+    match r {
+        ok(i) {
+            if i != 0 || cell(0) != expected { let bad = fault("expected word", expected); }
+        }
+        err(code) { let bad = fault("unexpected cast error", code); }
+    }
+}
+
+fn cast_overflow(r: result, previous: u64) -> unit needs { native } {
+    match r {
+        ok(i) { let bad = fault("expected overflow in cell", i); }
+        err(code) {
+            if code != 2 { let bad = fault("wrong cast error", code); };
+            if cell(0) != previous { let bad = fault("lost word", previous); }
+        }
+    }
+}
+
+fn cast_bounds(w: u64, sign: u64, mask: u64) -> unit needs { native } {
+    let minimum = wrap_sub(0, sign);
+    let maximum = wrap_sub(sign, 1);
+    cast_exact(int_cast(64, w, minimum, 0), sign);
+    cast_overflow(int_cast(64, w, wrap_sub(minimum, 1), 0), sign);
+    cast_exact(int_cast(64, w, maximum, 0), maximum);
+    cast_overflow(int_cast(64, w, sign, 0), maximum);
+    cast_exact(int_from_unsigned(64, w, maximum, 0), maximum);
+    cast_overflow(int_from_unsigned(64, w, sign, 0), maximum);
+    cast_exact(int_cast_unsigned(64, w, mask, 0), mask);
+    cast_overflow(int_cast_unsigned(64, w, wrap_add(mask, 1), 0), mask);
+    cast_exact(int_to_unsigned(64, w, mask, 0), mask);
+    cast_overflow(int_to_unsigned(64, w, wrap_add(mask, 1), 0), mask);
+
+    // Widen the same bits in place. A signed all-ones word means -1.
+    cast_overflow(int_to_unsigned(w, 64, cell(0), 0), mask);
+    cast_exact(int_from_unsigned(w, 64, cell(0), 0), mask);
+    cast_exact(int_cast(w, 64, cell(0), 0), 18446744073709551615);
+    cast_overflow(int_to_unsigned(64, w, cell(0), 0), 18446744073709551615);
+    cast_exact(int_to_unsigned(64, w, 0, 0), 0)
+}
+
+fn main() -> unit needs { native } {
+    cast_bounds(8, 128, 255);
+    cast_bounds(16, 32768, 65535);
+    cast_bounds(32, 2147483648, 4294967295)
+}

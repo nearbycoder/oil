@@ -7,8 +7,9 @@ import sys
 from probe import BAD_WIDTHS, LAST, U64, WIDTHS, batches, compare
 
 PAIR = ('cmp', 'add', 'sub', 'mul', 'div', 'rem')
+CASTS = ('cast', 'cast_unsigned', 'from_unsigned', 'to_unsigned', 'trunc')
 SINGLE = ('width', 'min', 'max', 'mask', 'valid', 'negative', 'magnitude',
-          'neg', 'abs', 'cast', 'trunc', 'from_magnitude(+)', 'from_magnitude(-)')
+          'neg', 'abs', *CASTS, 'from_magnitude(+)', 'from_magnitude(-)')
 
 
 def signed(w, raw):
@@ -18,6 +19,10 @@ def signed(w, raw):
 def checked(w, value):
     limit = 1 << (w - 1)
     return value % (1 << w) if -limit <= value < limit else 'e2'
+
+
+def unsigned(w, value):
+    return value if 0 <= value < 1 << w else 'e2'
 
 
 def pair(w, a, b, out):
@@ -41,20 +46,24 @@ def pair(w, a, b, out):
 
 def single(w, a, to, out):
     if w not in WIDTHS:
-        return (0,) * 7 + ('e1',) * 6
+        return (0,) * 7 + ('e1',) * (len(SINGLE) - 7)
     limit = 1 << (w - 1)
     limits = (1, limit, limit - 1, (1 << w) - 1)
     # Constructors treat a as an unsigned magnitude, even when it would
     # be an invalid signed encoding at the requested width.
     created = (checked(w, a), checked(w, -a)) if out <= LAST else ('e6', 'e6')
     if a >= 1 << w:
-        return limits + (0,) * 3 + ('e1',) * 4 + created
+        return limits + (0,) * 3 + ('e1',) * (2 + len(CASTS)) + created
     x = signed(w, a)
     values = limits + (1, int(x < 0), abs(x))
     unary = (checked(w, -x), checked(w, abs(x))) if out <= LAST else ('e6', 'e6')
     if to not in WIDTHS:
-        return values + unary + ('e1', 'e1') + created
-    casts = (checked(to, x), x % (1 << to)) if out <= LAST else ('e6', 'e6')
+        casts = ('e1',) * len(CASTS)
+    elif out > LAST:
+        casts = ('e6',) * len(CASTS)
+    else:
+        # The same word encodes x as a signed input and a as an unsigned one.
+        casts = (checked(to, x), unsigned(to, a), checked(to, a), unsigned(to, x), x % (1 << to))
     return values + unary + casts + created
 
 
@@ -96,12 +105,13 @@ def singles():
     rng = Random(3827)
     for w, to in product(WIDTHS, repeat=2):
         limit = 1 << (to - 1)
-        # Every source/destination width pair, including sign extension,
-        # exact narrowing endpoints, and the nearest out-of-range values.
+        # Straddle both signed endpoints and the unsigned maximum for
+        # every width pair. Include unsigned inputs above the signed maximum.
         values = set(edges(w))
         values.update((-limit - 1, -limit, -limit + 1, limit - 1, limit, limit + 1))
+        values.update((2 * limit - 1, 2 * limit, 2 * limit + 1))
         for x in sorted(values):
-            if checked(w, x) != 'e2':
+            if -(1 << (w - 1)) <= x < 1 << w:
                 yield w, x % (1 << w), to, LAST
         for a in range(256) if w == 8 else (rng.getrandbits(w) for _ in range(128)):
             yield w, a, to, 7

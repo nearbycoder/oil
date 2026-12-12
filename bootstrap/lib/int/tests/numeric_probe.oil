@@ -21,6 +21,9 @@ fn numeric_single(w: u64, x: u64, to: u64, out: u64) -> unit needs { native, std
     probe_show(out, int_neg(w, x, out));
     probe_show(out, int_abs(w, x, out));
     probe_show(out, int_cast(w, to, x, out));
+    probe_show(out, int_cast_unsigned(w, to, x, out));
+    probe_show(out, int_from_unsigned(w, to, x, out));
+    probe_show(out, int_to_unsigned(w, to, x, out));
     probe_show(out, int_trunc(w, to, x, out));
     probe_show(out, int_from_magnitude(w, false, x, out));
     probe_show(out, int_from_magnitude(w, true, x, out))
