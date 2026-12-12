@@ -140,8 +140,28 @@ def cases(modern):
             data += b"x" * (boundary + 3 - len(partial) - len(data))
             data += literal + literal + b"\n" + partial + b"x\n"
         Path("boundary.txt").write_bytes(data + literal)
-        for flags in ("-c", "-vc", "-nb", "-vnb", "-nC1", "-cm2"):
+        for flags in ("-c", "-vc", "-nb", "-vnb", "-nC1", "-cm2", "-oc"):
             yield [flags, pattern, "boundary.txt"], b""
+        yield ["-nbo", "--column", pattern, "boundary.txt"], b""
+
+    # Hit masks include overlapping starts. Count all bits only for
+    # literals that cannot overlap. Check a split candidate, adjacent
+    # matches, a false prefix and a final hit without a separator.
+    for pattern, run in (("a", b"a" * 129), ("aa", b"a" * 129),
+                         ("aba", b"ab" * 65 + b"a"), ("abab", b"ab" * 65),
+                         ("a" * 31 + "b", b"a" * 128 + b"b")):
+        hit = pattern.encode()
+        for sep, flags in ((b"\n", []), (b"\0", ["--null-data"])):
+            data = b"xx" + sep + b"." * 4095 + hit + hit + sep + run + sep
+            data += hit[:-1] + b"!" + sep + hit * 3
+            Path("occurrences.txt").write_bytes(data)
+            for mode in ("--count-matches", "-ocm1", "-voc", "-nbo --column"):
+                yield [*flags, *mode.split(), pattern, "occurrences.txt"], b""
+    for mode in ("--count-matches", "-oc", "-nbo --column", "-r [$0]"):
+        yield [*mode.split(), "needle"], b"x" * 4097 + b"\nneedle" + b"x" * 8192 + b"needle"
+    yield ["--count-matches", "--include-zero", "needle"], b"x" * 4096 + b"needl"
+    yield ["--count-matches", "needle"], b"x" * 4096 + b"needle"
+    yield ["--count-matches", "--stop-on-nonmatch", "ab"], b"abab\nab\nx\nabab"
 
     # Check decimal width changes without emitting a million rows.
     # An unaligned second field must overwrite the first field's padding.
@@ -275,14 +295,14 @@ def command_cases(modern):
                   ["repo/a.txt", "missing", "repo/b.txt"],
                   ["repo/a.txt", "repo/b.txt", "repo/a.txt"], ["-", "repo/b.txt"],
                   ["repo/b.txt", "-"], ["repo", "-"]):
-        for mode in ("-n", "-c", "-vc", "-H0l", "-q", "-o --column", "-I", "-nC1",
+        for mode in ("-n", "-c", "-vc", "-H0l", "-q", "-o --column", "-I", "-nC1", "--count-matches",
                      "-nH --passthru", "-vnb", "-c --include-zero", "--files-without-match",
                      "-m1n", "-cm1"):
             yield ["-j1", "--sort", "path", *mode.split(), "foo", *paths], sample
     if modern:
         yield ["foo", "-", "repo/a.txt", "-"], sample
         for limit in (0, 1, 2, 3, 4, 9, 17):
-            for mode in ("-nb", "-c --include-zero", "-o", "-v", "--files-without-match"):
+            for mode in ("-nb", "-c --include-zero", "-o", "-oc", "-v", "--files-without-match"):
                 yield ["--max-bytes", str(limit), *mode.split(), "foo", "repo/a.txt", "repo/b.txt"], b""
             yield [f"--max-bytes={limit}", "-n", "."], b"\xff\xfe" + "foo".encode("utf-16le")
             yield [f"--max-bytes={limit}", "-n", "f.o"], b"\xef\xbb\xbffoo\nfoo"
@@ -424,6 +444,7 @@ def command_cases(modern):
         yield ["-E", encoding, "-nb", "cat"], data
     for encoding, mark in (("utf-16le", b"\xff\xfe"), ("utf-16be", b"\xfe\xff")):
         yield ["-n", "猫"], mark + ("a" * 4094 + "🌈猫").encode(encoding)
+        yield ["--count-matches", "猫"], mark + ("a" * 4094 + "猫猫\n猫").encode(encoding)
     yield ["-EUTF-8", "-a", "-n", "."], b"x\xc2\x80\xf1\x81"
     yield ["--encoding=latin1", "-a", "-n", "."], b"\x80\x82\x97\xff"
     yield ["-Elatin1", "--no-encoding", "-n", "foo"], b"\xef\xbb\xbffoo\n"
@@ -477,6 +498,8 @@ def live(command):
     # must finish without a further read or an EOF from the producer.
     cases = [
         (["-c", "-m1", "abcd"], b"1\n"),
+        (["--count-matches", "-m1", "abcd"], b"1\n"),
+        (["-o", "--column", "-m1", "abcd"], b"1:1:abcd\n"),
         (["--max-bytes=4", "-n", "abcd"], b"1:abcd\n"),
         (["-q", "abcd"], b""),
         (["-l", "abcd"], b"<stdin>\n"),
@@ -568,6 +591,7 @@ def verify(command):
         (["--files", "-g", "a" * 4096], b"", b"glob too long"),
         (["q"], b"q" * 4000001, b"record exceeds"),
         (["needle"], b"x" * 4000001 + b"\nneedle\n", b"record exceeds"),
+        (["--count-matches", "needle"], b"needle" + b"x" * 3999995, b"record exceeds"),
         (["-B4097", "x"], b"x", b"before-context exceeds"),
         (["--files", "--in", "-"], b"x\n" * 8193, b"more than 8192 expanded paths"),
         (["--files", "--in0", "-"], b"x" * 4096, b"path in list exceeds"),

@@ -10,6 +10,7 @@
 // 36 matches on this line, 37 first position, 38 first binary offset + 1,
 // 39 stopped, 40 fallback cursor, 41 leading space cursor, 42..43 read window,
 // 44 match at EOF without an output span.
+// 60 packed search mode (0 records, 1 inspect hits for spans, 2 count hits).
 fn upper(c: u64) -> bool {
     c >= 65 && c <= 90
 }
@@ -805,7 +806,7 @@ fn record(path: bytes, start: u64, size: u64, terminated: bool, tag: u64) -> uni
     let limit = cell(34) >= cell(8);
     let groups = cell(31) == 1;
     let keep_matching = !limit || (groups && cell(26) == 0);
-    if tag == 0 {
+    if tag == 0 || (tag == 2 && cell(60) == 1) {
         // Passthru turns trailing records into plain context at -m.
         // Explicit -A still highlights hits in the final context window.
         if keep_matching || cell(2) == 1 {

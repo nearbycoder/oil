@@ -5,6 +5,7 @@
 // assign 300..327 to other operators and keywords. Internal opcodes are
 // 501 field, 502 iteration, 503 subscript, 504 slice, 505 array, 506 object,
 // 507 member, 508 group, 509 negate, 510 extra arguments, 511 destructure.
+// x_call_opcode assigns 512..530 to builtin calls during arity checking.
 fn x_path(source: bytes) -> bool needs { native } {
     j_set(12197, 0);
     // A bracket expression or interpolated string needs the evaluator.
@@ -254,48 +255,68 @@ fn x_math_kind(name: u64) -> u64 needs { native } {
     cell(12227)
 }
 
-// Test arity before dispatch. A local definition can also supply a new
-// arity of a builtin. In that case it is checked with the other definitions.
-fn x_registered(name: u64, key: u64) -> bool needs { native } {
-    let one = j_is(name, "in") || j_is(name, "has") || j_is(name, "join")
-        || j_is(name, "index") || j_is(name, "split") || j_is(name, "inside")
-        || j_is(name, "rindex") || j_is(name, "bsearch") || j_is(name, "indices")
-        || j_is(name, "contains") || j_is(name, "endswith") || j_is(name, "startswith")
-        || j_is(name, "ltrimstr") || j_is(name, "rtrimstr") || j_is(name, "trimstr")
-        || j_is(name, "strftime");
-    if key == 1 {
+// Resolve arity and the fallback handler once per call site. The name
+// remains in the instruction so lexical definitions still take precedence.
+// 65 is an ordinary call. 512..525 select stream and collection handlers,
+// 526 a scalar builtin, and 527..530 select, getpath, setpath and delpaths.
+// Zero means validation must find a definition of this name and arity.
+fn x_call_opcode(name: u64, arity: u64) -> u64 needs { native } {
+    j_set(12236, 0);
+    if arity == 0 {
         let math = x_math_kind(name);
-        (j_builtin_exists(name) && !one) || (math != 0 && math != 6 && math != 94)
-            || j_is(name, "true") || j_is(name, "false") || j_is(name, "null")
-            || j_is(name, "input") || j_is(name, "inputs") || j_is(name, "input_filename")
-            || j_is(name, "input_line_number") || j_is(name, "fromjson") || j_is(name, "add")
-            || j_is(name, "modulemeta") || j_is(name, "tostream") || j_is(name, "paths")
-            || j_is(name, "halt") || j_is(name, "halt_error") || j_is(name, "error")
-            || j_is(name, "recurse") || j_is(name, "combinations")
-    } else {
-        let regex = j_is(name, "test") || j_is(name, "match") || j_is(name, "scan")
-            || j_is(name, "splits") || j_is(name, "capture");
-        let either = regex || j_is(name, "recurse") || j_is(name, "all") || j_is(name, "any")
-            || j_is(name, "INDEX") || j_is(name, "range") || j_is(name, "IN") || j_is(name, "nth");
-        if key == 2 {
-            one || either || j_is(name, "map") || j_is(name, "map_values") || j_is(name, "select")
-                || j_is(name, "first") || j_is(name, "last") || j_is(name, "isempty")
-                || j_is(name, "add") || j_is(name, "pick") || j_is(name, "format")
-                || j_is(name, "getpath") || j_is(name, "flatten") || j_is(name, "halt_error")
-                || j_is(name, "error") || j_is(name, "path") || j_is(name, "paths")
-                || j_is(name, "group_by") || j_is(name, "sort_by") || j_is(name, "unique_by")
-                || j_is(name, "min_by") || j_is(name, "max_by") || j_is(name, "walk")
-                || j_is(name, "combinations") || j_is(name, "delpaths")
-                || j_is(name, "fromstream") || j_is(name, "truncate_stream")
-        } else {
-            let sub = j_is(name, "sub") || j_is(name, "gsub");
-            (key == 3 && (either || sub || j_is(name, "atan2") || j_is(name, "pow")
-                || j_is(name, "while") || j_is(name, "until")
-                || j_is(name, "skip") || j_is(name, "setpath") || j_is(name, "limit") || j_is(name, "split")))
-                || (key == 4 && (sub || j_is(name, "range")))
-                || (key <= 5 && j_is(name, "JOIN"))
+        if (math != 0 && math != 6 && math != 94) || j_is(name, "add")
+                || jb_named(name, 4, "true null halt") || jb_named(name, 5, "false input")
+                || j_is(name, "inputs") || jb_named(name, 8, "fromjson tostream")
+                || j_is(name, "modulemeta")
+                || j_is(name, "input_filename") || j_is(name, "input_line_number") {
+            j_set(12236, 65)
         }
-    }
+    };
+    if arity == 1 {
+        if j_is(name, "format") || j_is(name, "trimstr") { j_set(12236, 65) };
+        if j_is(name, "select") { j_set(12236, 527) };
+        if j_is(name, "getpath") { j_set(12236, 528) };
+        if j_is(name, "delpaths") { j_set(12236, 530) };
+        if j_is(name, "path") { j_set(12236, 512) };
+        if jb_named(name, 4, "last pick") || j_is(name, "first") || j_is(name, "isempty") || j_is(name, "add") {
+            j_set(12236, 515)
+        };
+        if j_is(name, "walk") { j_set(12236, 521) };
+        if j_is(name, "truncate_stream") { j_set(12236, 522) };
+        if j_is(name, "fromstream") { j_set(12236, 523) };
+        if j_is(name, "map") || j_is(name, "map_values") || jb_named(name, 6, "min_by max_by")
+                || j_is(name, "group_by") || j_is(name, "sort_by") || j_is(name, "unique_by") {
+            j_set(12236, 524)
+        }
+    };
+    if arity == 2 {
+        if j_is(name, "atan2") || j_is(name, "pow") { j_set(12236, 65) };
+        if j_is(name, "setpath") { j_set(12236, 529) };
+        if jb_named(name, 5, "while until") { j_set(12236, 513) };
+        if j_is(name, "skip") || j_is(name, "limit") { j_set(12236, 515) };
+        if j_is(name, "split") { j_set(12236, 517) }
+    };
+    if arity <= 1 {
+        if j_is(name, "halt_error") || j_is(name, "error") { j_set(12236, 65) };
+        if j_builtin_exists(name, arity == 1) { j_set(12236, 526) };
+        if j_is(name, "paths") { j_set(12236, 512) };
+        if j_is(name, "combinations") { j_set(12236, 516) }
+    };
+    if arity <= 2 && j_is(name, "recurse") { j_set(12236, 513) };
+    if arity == 1 || arity == 2 {
+        if j_is(name, "IN") || j_is(name, "nth") { j_set(12236, 515) };
+        if jb_named(name, 4, "test scan") || j_is(name, "match") || j_is(name, "splits") || j_is(name, "capture") {
+            j_set(12236, 517)
+        };
+        if j_is(name, "INDEX") { j_set(12236, 519) };
+        if jb_named(name, 3, "all any") { j_set(12236, 525) }
+    };
+    if arity >= 1 && arity <= 3 && j_is(name, "range") { j_set(12236, 514) };
+    if arity == 2 || arity == 3 {
+        if j_is(name, "sub") || j_is(name, "gsub") { j_set(12236, 518) }
+    };
+    if arity >= 2 && arity <= 4 && j_is(name, "JOIN") { j_set(12236, 520) };
+    cell(12236)
 }
 
 // Check unresolved variables before consuming the first byte of stdin.
@@ -516,7 +537,7 @@ fn x_template(n: u64, text: u64, format: u64) -> unit needs { native, stdin } {
             };
             let first = x_lex(wrap_sub(end, source));
             let term = x_build(first, cell(12206));
-            let convert = if format == 0 { x_make(65, j_text("tostring"), 0, 0, 0) } else { x_make(64, format, 0, 0, 0) };
+            let convert = if format == 0 { x_make(526, j_text("tostring"), 0, 0, 0) } else { x_make(64, format, 0, 0, 0) };
             j_set(12235, x_make(43, cell(12235), x_make(124, term, convert, 0, 0), 0, 0));
             j_set(12234, wrap_add(end, 1))
         }
@@ -645,12 +666,12 @@ fn x_decode(n: u64, start: u64, end: u64) -> unit needs { native, stdin } {
                 }
             };
             if j_is(x_arg(start), "del") {
-                x_op(n, 319, x_right(n), x_make(65, j_text("empty"), 0, 0, 0), 0)
+                x_op(n, 319, x_right(n), x_make(526, j_text("empty"), 0, 0, 0), 0)
             };
             if j_is(x_arg(start), "with_entries") {
-                let entries = x_make(65, j_text("to_entries"), 0, 0, 0);
-                let apply = x_make(65, j_text("map"), x_right(n), 0, 0);
-                let collect = x_make(65, j_text("from_entries"), 0, 0, 0);
+                let entries = x_make(526, j_text("to_entries"), 0, 0, 0);
+                let apply = x_make(524, j_text("map"), x_right(n), 0, 0);
+                let collect = x_make(526, j_text("from_entries"), 0, 0, 0);
                 x_op(n, 124, entries, x_make(124, apply, collect, 0, 0), 0)
             }
         };
@@ -688,8 +709,11 @@ fn x_compile(filter: bytes) -> unit needs { native, stdin } {
             x_decode(node, x_arg(node), x_right(node));
             if cell(node) == 65 {
                 let key = x_signature(node);
-                if !x_registered(x_arg(node), key) {
+                let opcode = x_call_opcode(x_arg(node), wrap_sub(key, 1));
+                if opcode == 0 {
                     j_set(12207, x_make(cell(12207), x_arg(node), key, cell(12223), 0))
+                } else {
+                    j_set(node, opcode)
                 }
             }
         };
@@ -1722,7 +1746,7 @@ fn x_paths(f: u64, code: u64, input: u64, state: u64) -> unit needs { native } {
         let body = if nested {
             let all = x_make(313, 0, 0, 0, 0);
             if condition == 0 { all } else {
-                let predicate = x_make(65, j_text("select"), condition, 0, 0);
+                let predicate = x_make(527, j_text("select"), condition, 0, 0);
                 x_make(124, all, predicate, 0, 0)
             }
         } else { condition };
@@ -2272,40 +2296,22 @@ fn x_arguments(f: u64, code: u64, input: u64, state: u64) -> unit needs { native
         } else {
             let second = if b == 0 { 0 } else { x_arg(j_get(f, 6)) };
             let stream = cell(12208);
-            let select = j_is(name, "select");
-            let get = j_is(name, "getpath");
-            let set = j_is(name, "setpath");
-            let remove = j_is(name, "delpaths");
+            let op = cell(code);
             let unused = fold i in range(x_third(stream)) with at = x_arg(stream) {
                 let first = x_arg(at);
                 if cell(12209) == 0 {
-                    if select && cell(first) > 1 { x_emit(f, input) };
-                    if get { x_emit(f, x_getpath(input, first)) };
-                    if set { x_emit(f, x_setpath(input, first, second)) };
-                    if remove { x_emit(f, x_delete(input, first)) };
-                    if !select && !get && !set && !remove { x_basic(f, name, input, first, second) }
+                    if op == 65 { x_basic(f, name, input, first, second) };
+                    if op == 526 { x_emit(f, j_builtin(name, input, first, 0)) };
+                    if op == 527 && cell(first) > 1 { x_emit(f, input) };
+                    if op == 528 { x_emit(f, x_getpath(input, first)) };
+                    if op == 529 { x_emit(f, x_setpath(input, first, second)) };
+                    if op == 530 { x_emit(f, x_delete(input, first)) }
                 };
                 cell(at)
             };
             if b != 0 { j_put(f, 6, cell(j_get(f, 6))) }
         };
         if j_get(f, 6) != 0 && cell(12209) == 0 { x_eval(f, a, input, 2) }
-    }
-}
-
-fn x_call(f: u64, code: u64, input: u64, state: u64) -> unit needs { native, stdin, stdout, stderr, fs, args } {
-    let name = x_arg(code);
-    let a = x_right(code);
-    let b = x_third(code);
-    if a != 0 && (j_is(name, "map") || j_is(name, "map_values") || j_is(name, "group_by")
-            || j_is(name, "sort_by") || j_is(name, "unique_by") || j_is(name, "min_by") || j_is(name, "max_by")) {
-        x_map(f, name, input, a, state)
-    } else {
-        if a != 0 && (j_is(name, "all") || j_is(name, "any")) {
-            x_every(f, j_is(name, "any"), input, a, b, state)
-        } else {
-            if a == 0 { x_basic(f, name, input, 0, 0) } else { x_arguments(f, code, input, state) }
-        }
     }
 }
 
@@ -2510,51 +2516,38 @@ fn x_dispatch(f: u64, code: u64, input: u64, state: u64) -> unit needs { native,
     if closure != 0 {
         x_invoke(f, code, input, state, closure)
     } else {
-        j_set(12236, 0);
-        if j_is(name, "path") || j_is(name, "paths") { j_set(12236, 1) };
-        if j_is(name, "recurse") || j_is(name, "while") || j_is(name, "until") { j_set(12236, 2) };
-        if j_is(name, "range") { j_set(12236, 12) };
-        if x_right(code) != 0 && (j_is(name, "nth") || j_is(name, "skip") || j_is(name, "limit")
-                || j_is(name, "first") || j_is(name, "last") || j_is(name, "IN")
-                || j_is(name, "isempty") || j_is(name, "add") || j_is(name, "pick")) {
-            j_set(12236, 13)
+        let op = cell(code);
+        if op == 65 || op >= 526 {
+            if x_right(code) != 0 {
+                x_arguments(f, code, input, state)
+            } else {
+                if op == 526 { x_emit(f, j_builtin(name, input, 0, 0)) } else { x_basic(f, name, input, 0, 0) }
+            }
         };
-        if j_is(name, "combinations") { j_set(12236, 4) };
-        if j_is(name, "test") || j_is(name, "match") || j_is(name, "capture")
-                || j_is(name, "scan")
-                || j_is(name, "splits") || (j_is(name, "split") && x_third(code) != 0) {
-            j_set(12236, 5)
-        };
-        if j_is(name, "truncate_stream") { j_set(12236, 6) };
-        if j_is(name, "fromstream") { j_set(12236, 7) };
-        if j_is(name, "INDEX") { j_set(12236, 8) };
-        if j_is(name, "JOIN") { j_set(12236, 9) };
-        if j_is(name, "walk") { j_set(12236, 10) };
-        if j_is(name, "sub") || j_is(name, "gsub") { j_set(12236, 11) };
-        let kind = cell(12236);
-        if kind == 0 { x_call(f, code, input, state) };
-        if kind == 1 { x_paths(f, code, input, state) };
-        if kind == 2 { x_loop(f, code, input, state) };
-        if kind == 12 { x_ranges(f, code, input, state) };
-        if kind == 13 { x_stream_call(f, code, input, state) };
-        if kind == 4 {
+        if op == 524 { x_map(f, name, input, x_right(code), state) };
+        if op == 525 { x_every(f, j_is(name, "any"), input, x_right(code), x_third(code), state) };
+        if op == 512 { x_paths(f, code, input, state) };
+        if op == 513 { x_loop(f, code, input, state) };
+        if op == 514 { x_ranges(f, code, input, state) };
+        if op == 515 { x_stream_call(f, code, input, state) };
+        if op == 516 {
             if state == 0 && x_right(code) != 0 {
                 x_eval(f, x_right(code), input, 1)
             } else {
                 x_combinations(f, input, if state == 0 { 0 } else { x_first(cell(12208)) })
             }
         };
-        if kind == 5 { x_regex_call(f, code, input, state) };
-        if kind == 11 { x_sub(f, code, input, state) };
-        if kind == 8 { x_index(f, code, input, state) };
-        if kind == 9 { x_join(f, code, input, state) };
-        if kind == 10 { x_walk(f, code, input, state) };
-        if kind == 6 || kind == 7 {
+        if op == 517 { x_regex_call(f, code, input, state) };
+        if op == 518 { x_sub(f, code, input, state) };
+        if op == 519 { x_index(f, code, input, state) };
+        if op == 520 { x_join(f, code, input, state) };
+        if op == 521 { x_walk(f, code, input, state) };
+        if op == 522 || op == 523 {
             if state == 0 {
                 x_check(x_right(code) != 0);
                 x_eval(f, x_right(code), input, 1)
             } else {
-                if kind == 7 {
+                if op == 523 {
                     x_results(f, js_fromstream(cell(12208)))
                 } else {
                     if j_whole(input) && !x_negative(j_integer(input)) {
@@ -2641,7 +2634,8 @@ fn x_step(f: u64) -> unit needs { native, stdin, stdout, stderr, fs, args } {
                     x_error("invalid format")
                 }
             };
-            if op == 65 { x_dispatch(f, code, input, state) };
+            let call = op == 65 || op >= 512;
+            if call { x_dispatch(f, code, input, state) };
             let edit = x_assignment(op);
             if op == 319 { x_update(f, code, input, state) };
             if edit && op != 319 { x_assign(f, code, input, state) };
@@ -2664,7 +2658,7 @@ fn x_step(f: u64) -> unit needs { native, stdin, stdout, stderr, fs, args } {
                 };
                 x_check(cell(12239) != 0)
             };
-            if !edit && op != 46 && op != 48 && op != 36 && op != 64 && op != 65 && op != 506
+            if !edit && op != 46 && op != 48 && op != 36 && op != 64 && !call && op != 506
                     && op != 310 && op != 311 && op != 312 && op != 313 && op != 325 && !(op == 505 && x_arg(code) == 0) {
                 if state == 0 { x_eval(f, x_arg(code), input, 1) } else { x_resume(f, code, input, state) }
             }

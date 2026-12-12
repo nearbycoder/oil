@@ -97,9 +97,12 @@ The summary prints this single JSON value.
 The filter compiler supports pipelines, branching, dynamic keys, slices,
 string interpolation, destructuring, named filters and lexical variables.
 Definitions can capture other filters, accept multiple results per parameter
-and overload a name by argument count. Use `try … catch` to handle runtime
-errors. Uncaught errors go to stderr. `halt_error` exits with the supplied
-status and prints a raw string or compact JSON.
+and overload a name by argument count. The compiler selects a builtin handler
+once per call site. A local definition with the same name and argument count
+still takes precedence at runtime.
+
+Use `try … catch` to handle runtime errors. Uncaught errors go to stderr.
+`halt_error` exits with the supplied status and prints a raw string or compact JSON.
 
 Collection filters include `map`, `select`, `group_by`, `sort_by`, `INDEX`,
 `JOIN`, `walk`, `pick` and `combinations`. Stream operators include `first`,

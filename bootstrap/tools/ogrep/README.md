@@ -145,7 +145,17 @@ multiple hits. A pending match and up to 31 bytes of unfinished input
 carry across reads. The general matcher uses a Knuth–Morris–Pratt
 failure table and a record index.
 
-Count-only reads use up to 256 KiB. For two- to eight-byte literals the
+For these short literals, `-o`, `--column`, color and replacements use
+the masks to skip searching nonmatching records a second time. Matching
+records still go through the ordinary matcher to recover exact spans.
+For `--count-matches` and `-oc`, the scanner can count set bits directly
+when the literal has no nonempty proper prefix that is also a suffix.
+Such matches cannot overlap. A pattern like `aba` in `ababa` needs the
+ordinary matcher to count just one hit. Inversion, context, finite
+match limits and `--stop-on-nonmatch` also keep record-by-record
+selection.
+
+Line-count reads use up to 256 KiB. For two- to eight-byte literals the
 scanner can split a block at a record boundary and interleave two
 independent searches on one thread. Each pair of complete matches
 advances both cursors. A partial match, a false prefix or very frequent
@@ -171,9 +181,10 @@ test cases.
 
 Plain line counting, quiet mode and listing support unbounded record lengths
 when the literal is nonempty, case-sensitive and unanchored. For example,
-`-Fc needle` and `-Fvc needle` never need to save a full record. The `-o`
-and `--count-matches` count modes use the general reader, as does a
-finite match limit combined with after-context.
+`-Fc needle` and `-Fvc needle` never need to save a full record.
+`-oc` and `--count-matches` retain the general reader's 4 KiB reads and
+4,000,000-byte record limit, even when counting directly from masks.
+A finite match limit combined with after-context also uses this reader.
 
 An explicit `-A` or `-B` overrides `-C` for that direction, regardless of
 argument order. Overlapping groups share their output rows. The history
@@ -249,3 +260,11 @@ runs the standalone regex checks using both compilers. Run
 Run `python3 bench/standalone_parity.py --tool ogrep --gaps` from the
 repository root for the shared comparison suite. This executable is
 separate from the [hosted CLI](../../../tools/ogrep).
+
+For a local timing check, build both revisions with the same seed and
+run `python3 compare_counts.py ./ogrep-before ./ogrep-after` from this
+directory. It generates the two 500,000-line source inputs from
+[bench/run.py](../../../bench/run.py), checks the expected line and
+occurrence counts on every run and alternates the order of the builds.
+The reported wall times include process startup. The default is one
+warmup and eight measured runs per build, summarized by the median.

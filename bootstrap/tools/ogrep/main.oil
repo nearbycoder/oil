@@ -439,7 +439,8 @@ fn select_masks(path: bytes, base: u64, size: u64, length: u64, sep: u64, nul: u
     let all = cell(31) == 1 || cell(22) == 1 || cell(26) == 1 || cell(38) != 0;
     let invert = cell(2) == 1;
     set(63, start);
-    set(64, if !all && cell(11) == 0 && cell(23) == 0 && cell(191) == 0 && cell(200) == 0 { 1 } else { 0 });
+    set(64, if !all && cell(60) == 0 && cell(11) == 0 && cell(23) == 0 &&
+        cell(191) == 0 && cell(200) == 0 { 1 } else { 0 });
     set(65, 10485760);
     let from = if cell(64) == 1 && !invert {
         let cursor = if candidates >= 128 && length >= 2 && length <= 8 &&
@@ -454,6 +455,7 @@ fn select_masks(path: bytes, base: u64, size: u64, length: u64, sep: u64, nul: u
     let lines = cell(32);
     let valid = wrap_sub(wrap_add(first, candidates), from);
     let needle = cell(256) | wrap_mul(cell(257), 256);
+    let direct = cell(60) == 2;
     let state = fold i in range(wrap_add(valid, 63) / 64) with total = cell(61) {
         let pos = wrap_mul(i, 64);
         let at = wrap_add(from, pos);
@@ -469,9 +471,17 @@ fn select_masks(path: bytes, base: u64, size: u64, length: u64, sep: u64, nul: u
         let carry = total & 1;
         let remaining = wrap_sub(wrap_sub(ends, hits), carry);
         let selected = ends & (remaining ^ ends);
-        let wanted = if all { ends } else { if invert { ends ^ selected } else { selected } };
-        if wanted != 0 && cell(39) == 0 {
-            emit_rows(path, at, ends, selected, wanted, wrap_add(lines, total / 2), offset)
+        if direct {
+            // A hit and the separator closing its row can be in different words.
+            if (hits | selected) != 0 {
+                let occurrences = put_cell(35, wrap_add(cell(35), count_ones(hits)));
+                let records = put_cell(34, wrap_add(cell(34), count_ones(selected)));
+            }
+        } else {
+            let wanted = if all { ends } else { if invert { ends ^ selected } else { selected } };
+            if wanted != 0 && cell(39) == 0 {
+                emit_rows(path, at, ends, selected, wanted, wrap_add(lines, total / 2), offset)
+            }
         };
         if ends != 0 { set(63, wrap_sub(wrap_add(at, 64), leading_zeros(ends))) };
         let next = if hits > ends { 1 } else { if hits == ends { carry } else { 0 } };
@@ -726,8 +736,22 @@ fn scan(path: bytes) -> unit needs { native, stdin, stdout } {
             count_lines()
         }
     } else {
-        let length = if simple && cell(0) == 0 && cell(5) == 0 && cell(6) == 0 && cell(199) == 0 && cell(184) == 0 && cell(127) == 0 { cell(16) } else { 0 };
-        let block = if length > 0 && length <= 32 && cell(31) == 0 && cell(26) == 0 {
+        // A matching row may still need spans for counts, columns or
+        // rendering. Use the masks to discard misses, then let record
+        // inspect the hits. Keep the general reader's block boundaries.
+        let plain = cell(0) == 0 && cell(5) == 0 && cell(6) == 0 &&
+            cell(199) == 0 && cell(184) == 0 && cell(127) == 0;
+        let length = if simple && (plain || cell(16) <= 32) { cell(16) } else { 0 };
+        if !plain && length > 0 {
+            // A zero final KMP failure length rules out a shared nonempty
+            // prefix and proper suffix. Hits cannot overlap, so we can
+            // count set bits when the entire input will be searched.
+            let direct = (cell(0) == 2 || (cell(0) == 1 && cell(6) == 1)) && cell(2) == 0 &&
+                cell(8) == 18446744073709551615 && cell(26) == 0 && cell(31) == 0 &&
+                cell(wrap_add(8447, length)) == 0;
+            set(60, if direct { 2 } else { 1 })
+        };
+        let block = if plain && length > 0 && length <= 32 && cell(31) == 0 && cell(26) == 0 {
             if cell(97) == 0 && cell(2) == 0 && cell(8) == 18446744073709551615 { 262144 } else { 65536 }
         } else { 4096 };
         set(42, 5242880);
@@ -742,7 +766,12 @@ fn scan(path: bytes) -> unit needs { native, stdin, stdout } {
             }
         };
         if cell(39) == 0 && cell(43) > cell(42) {
-            record(path, cell(42), wrap_sub(cell(43), cell(42)), false, match_tag(cell(46), length))
+            if cell(60) == 2 {
+                // Hit starts were counted even without a final terminator.
+                set(34, wrap_add(cell(34), cell(61)))
+            } else {
+                record(path, cell(42), wrap_sub(cell(43), cell(42)), false, match_tag(cell(46), length))
+            }
         }
     }
 }

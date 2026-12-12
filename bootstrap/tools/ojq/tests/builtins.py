@@ -20,7 +20,11 @@ fn main() -> unit needs { native, stdin, stdout } {
     j_init();
     j_input(true, 0);
     j_set(8, 2);
-    j_require(!j_builtin_exists(j_text("unknowable")), "unexpected registration at byte");
+    j_require(!j_builtin_exists(j_text("unknowable"), false), "unexpected registration at byte");
+    j_require(!j_builtin_exists(j_text("has"), false) && !j_builtin_exists(j_text("length"), true),
+              "unexpected arity at byte");
+    j_require(!j_format_exists(j_text("sv ")) && !j_format_exists(j_text("uri ")),
+              "partial format name at byte");
     while j_nonspace() != 256 {
         let row = j_read(49152);
         let head = j_get(row, 1);
@@ -29,8 +33,9 @@ fn main() -> unit needs { native, stdin, stdout } {
         let b = if a == 0 { 0 } else { cell(a) };
         let name = j_get(jb_arg(head), 1);
         let format = j_format_exists(name);
-        j_require(format != j_builtin_exists(name), "missing or conflicting registration at byte");
         let chained = j_get(row, 3) == 5;
+        let registered = j_builtin_exists(name, !chained && a != 0);
+        j_require(format != registered, "missing or conflicting registration at byte");
         let prepared = if chained {
             j_builtin(j_get(jb_arg(cell(b)), 1), jb_arg(value), 0, 0)
         } else { jb_arg(value) };

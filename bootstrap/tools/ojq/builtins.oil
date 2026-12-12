@@ -1476,46 +1476,48 @@ fn j_format(name: u64, input: u64) -> u64 needs { native, stdout } {
     cell(12120)
 }
 
-// The direct tests check each dispatched name against the corresponding namespace.
-fn j_format_exists(name: u64) -> bool needs { native } {
-    let n = cell(name);
-    (n == 2 && j_is(name, "sh"))
-        || (n == 3 && (j_is(name, "csv") || j_is(name, "tsv") || j_is(name, "uri")))
-        || (n == 4 && (j_is(name, "html") || j_is(name, "json") || j_is(name, "text")
-            || j_is(name, "urid")))
-        || (n == 6 && j_is(name, "base64"))
-        || (n == 7 && j_is(name, "base64d"))
+// Each group is a space-separated list of fixed-width names. Compare
+// only whole names, including when a format comes from arbitrary JSON.
+fn jb_named(name: u64, width: u64, names: bytes) -> bool needs { native } {
+    let stride = wrap_add(width, 1);
+    if stride > 0 {
+        cell(name) == width && fold i in range(wrap_add(len(names), 1) / stride) with found = false {
+            let start = wrap_mul(i, stride);
+            found || fold k in range(width) with same = true {
+                same && jb_at(name, k) == byte_or(names, wrap_add(start, k), 0)
+            }
+        }
+    } else { false }
 }
 
-fn j_builtin_exists(name: u64) -> bool needs { native } {
-    let n = cell(name);
-    (n == 2 && j_is(name, "in"))
-        || (n == 3 && (j_is(name, "all") || j_is(name, "any") || j_is(name, "has")
-            || j_is(name, "max") || j_is(name, "min") || j_is(name, "nan")
-            || j_is(name, "not")))
-        || (n == 4 && (j_is(name, "join") || j_is(name, "keys") || j_is(name, "last")
-            || j_is(name, "sort") || j_is(name, "trim") || j_is(name, "type")))
-        || (n == 5 && (j_is(name, "empty") || j_is(name, "first") || j_is(name, "index")
-            || j_is(name, "isnan") || j_is(name, "ltrim") || j_is(name, "nulls")
-            || j_is(name, "rtrim") || j_is(name, "split")))
-        || (n == 6 && (j_is(name, "arrays") || j_is(name, "gmtime") || j_is(name, "inside")
-            || j_is(name, "length") || j_is(name, "mktime") || j_is(name, "rindex")
-            || j_is(name, "todate") || j_is(name, "tojson") || j_is(name, "unique")
-            || j_is(name, "values")))
-        || (n == 7 && (j_is(name, "bsearch") || j_is(name, "explode") || j_is(name, "finites")
-            || j_is(name, "flatten") || j_is(name, "implode") || j_is(name, "indices")
-            || j_is(name, "normals") || j_is(name, "numbers") || j_is(name, "objects")
-            || j_is(name, "reverse") || j_is(name, "scalars") || j_is(name, "strings")))
-        || (n == 8 && (j_is(name, "booleans") || j_is(name, "contains") || j_is(name, "endswith")
-            || j_is(name, "fromdate") || j_is(name, "infinite") || j_is(name, "isfinite")
-            || j_is(name, "isnormal") || j_is(name, "ltrimstr") || j_is(name, "rtrimstr")
-            || j_is(name, "strftime") || j_is(name, "tonumber") || j_is(name, "tostring")))
-        || (n == 9 && (j_is(name, "iterables") || j_is(name, "toboolean") || j_is(name, "transpose")))
-        || (n == 10 && (j_is(name, "isinfinite") || j_is(name, "startswith") || j_is(name, "to_entries")))
-        || (n == 12 && (j_is(name, "ascii_upcase") || j_is(name, "from_entries")))
-        || (n == 13 && (j_is(name, "keys_unsorted") || j_is(name, "todateiso8601")))
-        || (n == 14 && (j_is(name, "ascii_downcase") || j_is(name, "utf8bytelength")))
-        || (n == 15 && j_is(name, "fromdateiso8601"))
+fn j_format_exists(name: u64) -> bool needs { native } {
+    j_is(name, "sh") || jb_named(name, 3, "csv tsv uri") || jb_named(name, 4, "html json text urid")
+        || j_is(name, "base64") || j_is(name, "base64d")
+}
+
+// Keep the two arities separate. flatten, for example, accepts both.
+fn j_builtin_exists(name: u64, argument: bool) -> bool needs { native } {
+    if argument {
+        j_is(name, "in") || j_is(name, "has") || j_is(name, "join")
+            || jb_named(name, 5, "index split")
+            || jb_named(name, 6, "inside rindex")
+            || jb_named(name, 7, "bsearch flatten indices")
+            || jb_named(name, 8, "contains strftime endswith ltrimstr rtrimstr")
+            || j_is(name, "startswith")
+    } else {
+        jb_named(name, 3, "all any max min nan not")
+            || jb_named(name, 4, "keys last sort trim type")
+            || jb_named(name, 5, "empty first isnan ltrim nulls rtrim")
+            || jb_named(name, 6, "arrays gmtime length mktime todate tojson unique values")
+            || jb_named(name, 7, "explode finites flatten implode normals numbers objects reverse scalars strings")
+            || jb_named(name, 8, "booleans fromdate infinite isfinite isnormal tonumber tostring")
+            || jb_named(name, 9, "iterables toboolean transpose")
+            || jb_named(name, 10, "isinfinite to_entries")
+            || jb_named(name, 12, "ascii_upcase from_entries")
+            || jb_named(name, 13, "keys_unsorted todateiso8601")
+            || jb_named(name, 14, "ascii_downcase utf8bytelength")
+            || j_is(name, "fromdateiso8601")
+    }
 }
 
 fn j_builtin(name: u64, input: u64, first: u64, second: u64) -> u64 needs { native, stdin, stdout } {

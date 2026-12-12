@@ -352,6 +352,20 @@ def test_expressions():
     compare(b'[[1,2],["a","b"],[false,null]]', "-c", "[combinations]")
     compare(b'[1,2,3]', "-c", "[combinations(3)]")
     compare(b'[2,9,10]', "-c", "def mark($before): . + 1 | [$before,.]; map(mark(. * 10))")
+    # A call can use a different handler at each arity. Lexical bindings and
+    # filter parameters still shadow the matching builtin on every document.
+    for query in (
+        "[first,first(.[]),last,last(.[]),add,add(.[]),all,all(.[];.),any,any(.[];.)]",
+        "def first(f): [f]; [first, first(.[])]",
+        "def range(n): [n]; [range(3), range(2;5)]",
+        "def length(f): [f]; [length, length(.[])]",
+        "def length: 7; def count: length; def length: 12; [count,length]",
+        "def use(length): [length, length]; use(.[])",
+        "def map(f): [f,f]; map(length)",
+    ):
+        compare(b"[1,2,3] [4,5]", "-c", query)
+    compare(b'[1,[2,[3]]]', "-c", "[flatten, flatten(1), flatten(0)]")
+    compare(b'"A,b" "aA"', "-c", '[split("a"), split("a";"i")]')
     for query in (
         "def pair($x;$y): [$x,$y]; pair((1,2);(3,4))",
         "def f($x): [$x, (5|x)]; f(.+1)",
@@ -473,6 +487,7 @@ def test_expressions():
         "undeclared", "try undeclared catch .", "if false then missing else 1 end",
         "def f(x): x; f", "def name: .; name(1)", "length(1)", "map", "select(.;.)",
         'text', "sqrt(.)", "max_by", "regex(1;2;3;4;5)",
+        "has", "split", "flatten(.;.)", "test(.;.;.)", "range(.;.;.;.)", "JOIN(.)",
     ):
         for data in (b"", b"{bad", b"null"):
             ref = native(data, "-c", query)
