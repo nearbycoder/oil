@@ -43,3 +43,46 @@ def generate(count=125, seed=731):
             expected[row["line_number"] - 1] = f"{match['start']} {match['end'] - match['start']}"
         for text, output in zip(lines, expected):
             yield pattern, text, output, ""
+
+
+def capture_probes():
+    """Use rg for group contents and Python for independent byte coordinates."""
+    import re
+
+    expressions = [
+        r"([A-Z]+)-(\d+)", r"(a|ab)(b?)", r"(a)?(b+)", r"([ab])+",
+        r"(x(\d+))|(y(\d+))", r"(?P<lang>[a-z]+)-v(?P<rev>\d+)",
+        r"(é+)(λ?)", r"((?:ab|a)+)(b?)", r"(a.*?)(b+)", r"(a.*)(b+)",
+        r"(a(b)?)+", r"(?:(abc)|(ab)|(a))", r"((ab){1,3})(c?)",
+        r"([\w]+)=([^;]+)", r"(α(β|γ)?)", r"(\d+)(?:[.](\d+))?",
+        r"([A-Z])(?i:([a-z]+))", r"([^:]+):([^:]+)", r"(.)(.)",
+    ]
+    lines = ["oil-v12", "x-v3", "id=42;", "ababc", "aaa", "aba", "aabb", "bbb", "x42;y99",
+             "y4", "A-12", "9.135", "ééλ", "prefix αβ", "αγ", "XyZ", "óleo:油", "aa bbb"]
+    for expr in expressions:
+        compiled = re.compile(expr)
+        template = "|".join("$" + str(i + 1) for i in range(compiled.groups))
+        raw = subprocess.run(
+            [os.environ.get("RG", "rg"), "--no-config", "--text", "--json",
+             "-r", template, "-e", expr],
+            input=("\n".join(lines) + "\n").encode(), capture_output=True, check=True, timeout=5,
+        ).stdout
+        for event in map(json.loads, raw.splitlines()):
+            if event["type"] != "match":
+                continue
+            row = event["data"]
+            text = lines[row["line_number"] - 1]
+            match = compiled.search(text)
+            native = row["submatches"][0]
+            assert match and native["replacement"]["text"] == "|".join(match.groups("")), (expr, text)
+            for i in range(compiled.groups + 1):
+                start, end = match.span(i)
+                if start < 0:
+                    output = "error 1"
+                else:
+                    left = len(text[:start].encode())
+                    right = len(text[:end].encode())
+                    if i == 0:
+                        assert (left, right) == (native["start"], native["end"])
+                    output = f"{left} {right-left}"
+                yield expr, text, output, f"00000{i}"

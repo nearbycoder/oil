@@ -428,7 +428,8 @@ def verify():
 
 if __name__ == "__main__":
     if "--oracle" in sys.argv[1:]:
-        from oracle import generate
+        from oracle import capture_probes, generate
+        CASES.extend(capture_probes())
 
         CASES.extend(generate(int(os.environ.get("REGEX_PATTERNS", "125")),
                               int(os.environ.get("REGEX_SEED", "731"))))
