@@ -64,6 +64,13 @@ fn own_end(t: u64, h: u64) -> result needs { native } {
     ok(0)
 }
 
+// Keep try bindings inside the operation that supplies outcome. A failed
+// end takes precedence because the owner may still be locked.
+fn own_finish(t: u64, loan: u64, outcome: result) -> result needs { native } {
+    let ended = try own_end(t, loan);
+    outcome
+}
+
 // An exclusive loan can write but cannot transfer or destroy its owner.
 fn _own_unlent(t: u64, h: u64) -> result needs { native } {
     let d = try _own_owner(t, h);

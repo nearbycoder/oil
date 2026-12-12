@@ -75,26 +75,46 @@ numbers can impersonate a live handle.
 | `own_borrow(t, owner)` | New shared loan. Readers, including the owner, may coexist |
 | `own_borrow_mut(t, owner)` | New exclusive loan. Only this loan may read or write until it ends |
 | `own_end(t, loan)` | Zero after ending exactly this loan |
+| `own_finish(t, loan, outcome)` | Ends exactly this loan and returns the supplied `result`, including an error |
 | `own_move(t, owner)` | Fresh owner handle for the same contents, length and capacity |
 | `own_release(t, owner)` | Zero after freeing this allocation and its slot, in any order |
 | `own_reset(t)` | Zero after freeing all allocations. The table handle and generation counter survive |
 
 A loan covers one whole allocation. Shared loans block all writes to it.
 Only owners may lend. An owner with any loan cannot move, release or reserve.
-Any outstanding loan blocks reset of the entire table. Checked failures
-leave the state of that call unchanged. Earlier successful calls persist.
+Any outstanding loan blocks reset of the entire table. A failed access or
+allocation leaves the state unchanged. Earlier successful writes persist
+if a later operation fails.
 
-End loans even if the operation fails. Here the push result is saved until
-cleanup completes. Using `try` on the push itself would skip cleanup on error.
+### End a loan on success and failure
+
+Pass the operation's result directly to `own_finish`. For example, use
+`own_finish(t, loan, ovec_push(t, loan, value))` for a single push. Keep
+fallible `try` bindings inside a separate function so an early return
+delivers the error to `own_finish`.
 
 ```oil
-fn append_one(t: u64, owner: u64, value: u64) -> result needs { native } {
+fn write_word(t: u64, loan: u64, i: u64) -> result needs { native } {
+    let written = try own_set(t, loan, i, 42);
+    ok(written)
+}
+
+fn update(t: u64, owner: u64, i: u64) -> result needs { native } {
     let loan = try own_borrow_mut(t, owner);
-    let outcome = ovec_push(t, loan, value);
-    let ended = try own_end(t, loan);
-    outcome
+    own_finish(t, loan, write_word(t, loan, i))
 }
 ```
+
+For a one-word allocation, `update(t, owner, 1)` returns error 5 and
+`own_release(t, owner)` can immediately succeed. If `own_end` itself fails,
+`own_finish` returns the cleanup error instead, since the loan may still
+be live. To inspect both outcomes, save the operation's result and call
+`own_end` separately.
+
+Cleanup is explicit. A failing `try` in `update` between acquisition and
+`own_finish` would skip the call. Finish before `break` or `continue` and
+return cooperative cancellation as an error from the inner operation.
+Process exit and traps can bypass cleanup.
 
 ## Use packed vectors
 
@@ -154,7 +174,8 @@ and runs the host tests. Set `QEMU_AARCH64` on x64 or `QEMU_X86_64` on ARM64
 to the emulator executable to run the guest suite and compare binaries from
 both compiler seeds byte for byte.
 
-The suite covers [misuse](tests/misuse.oil), [workspace limits](tests/limits.oil),
+The suite covers [loan cleanup](tests/finish.oil), [misuse](tests/misuse.oil),
+[workspace limits](tests/limits.oil),
 [16,384 allocation and loan operations](tests/owner_model.oil),
 [7,168 packed vector operations](tests/vector_model.oil), the binary stream
 filter, signature drift and invalid callers. Both randomized traces use fixed

@@ -40,6 +40,7 @@ verify_program() {
 }
 
 verify_program misuse tests/check.oil tests/misuse.oil
+verify_program finish tests/check.oil tests/finish.oil
 verify_program limits tests/check.oil tests/limits.oil
 verify_program owner_model tests/model_helpers.oil tests/owner_model.oil
 verify_program vector_model tests/model_helpers.oil tests/vector_model.oil
@@ -72,8 +73,10 @@ reject_call() {
 }
 reject_call stdout 'own_new(0,100,3)' 'missing effect'
 reject_call stdout 'own_borrow_mut(0,0)' 'missing effect'
+reject_call stdout 'own_finish(0,0,ok(1))' 'missing effect'
 reject_call stdout 'ovec_at(0,0,0)' 'missing effect'
 reject_call native 'own_alloc(own_new(0,100,3),1)' 'invalid arguments'
 reject_call native 'ovec_push(0,0,false)' 'invalid arguments'
 reject_call native 'own_end(0)' 'invalid arguments'
+reject_call native 'own_finish(0,0,1)' 'invalid arguments'
 echo 'Verified public signatures, effects and argument checks'

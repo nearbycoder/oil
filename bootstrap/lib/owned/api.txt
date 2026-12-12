@@ -4,6 +4,7 @@ fn own_alloc(t: u64, words: u64) -> result needs { native }
 fn own_borrow(t: u64, h: u64) -> result needs { native }
 fn own_borrow_mut(t: u64, h: u64) -> result needs { native }
 fn own_end(t: u64, h: u64) -> result needs { native }
+fn own_finish(t: u64, loan: u64, outcome: result) -> result needs { native }
 fn own_move(t: u64, h: u64) -> result needs { native }
 fn own_release(t: u64, h: u64) -> result needs { native }
 fn own_reset(t: u64) -> result needs { native }

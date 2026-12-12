@@ -1,0 +1,62 @@
+// The failing try leaves write_word, so update still ends its loan.
+fn write_word(t: u64, loan: u64, i: u64) -> result needs { native } {
+    let written = try own_set(t, loan, i, 42);
+    ok(written)
+}
+
+fn update(t: u64, owner: u64, i: u64) -> result needs { native } {
+    let loan = try own_borrow_mut(t, owner);
+    own_finish(t, loan, write_word(t, loan, i))
+}
+
+fn test_early_return() -> unit needs { native } {
+    let t = take(own_new(0, 17, 2));
+    let h = take(own_alloc(t, 1));
+    reject(update(t, h, 1), 5);
+    expect(own_release(t, h), 0);
+
+    let next = take(own_alloc(t, 1));
+    expect(update(t, next, 0), 42);
+    expect(own_get(t, next, 0), 42);
+    expect(own_release(t, next), 0)
+}
+
+// The caller handles the result only after cleanup, even on cancellation.
+fn append(t: u64, loan: u64, cancelled: bool) -> result needs { native } {
+    if cancelled { err(125) } else { ovec_push(t, loan, 7) }
+}
+
+fn test_loop() -> unit needs { native } {
+    let t = take(own_new(32, 17, 2));
+    let v = take(ovec_new(t, 2, 8));
+    for i in range(3) {
+        let loan = take(own_borrow_mut(t, v));
+        let outcome = own_finish(t, loan, append(t, loan, i == 1));
+        reject(own_end(t, loan), 4);
+        if i == 0 { expect(outcome, 1); continue };
+        reject(outcome, 125);
+        break
+    };
+    expect(ovec_len(t, v), 1);
+    expect(own_release(t, v), 0)
+}
+
+fn test_cleanup_error() -> unit needs { native } {
+    let t = take(own_new(64, 17, 2));
+    let other = take(own_new(96, 17, 2));
+    let h = take(own_alloc(t, 1));
+    let loan = take(own_borrow(t, h));
+    reject(own_finish(other, loan, ok(17)), 4);
+    reject(own_finish(other, loan, err(5)), 4);
+    reject(own_release(t, h), 6);
+    reject(update(t, h, 0), 6);
+    expect(own_finish(t, loan, own_get(t, loan, 0)), 0);
+    reject(own_finish(t, loan, ok(17)), 4);
+    expect(own_release(t, h), 0)
+}
+
+fn main() -> unit needs { native } {
+    test_early_return();
+    test_loop();
+    test_cleanup_error()
+}
