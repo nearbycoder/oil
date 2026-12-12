@@ -218,3 +218,181 @@ fn ae_lex(program: bytes) -> u64 needs { native, stderr } {
     ae_set(ae_token(cell(2300001)),0);
     cell(2300001)
 }
+
+// Typed scalar values hold a kind, numeric value, string start and size.
+// 0 is unassigned, 1 numeric, 2 string, 3 numeric input retaining its
+// spelling. 4 denotes an array and 5 a regular expression literal.
+fn ae_allocate(cursor: u64, end: u64, count: u64) -> u64 needs { native } {
+    let start = cell(cursor);
+    if count > wrap_sub(end,start) { fail("oawk workspace exhausted at record",cell(6)) };
+    ae_set(cursor,wrap_add(start,count));
+    start
+}
+fn ae_syntax(n: u64) -> u64 needs { native } { ae_allocate(2300010,2432000,n) }
+fn ae_save(n: u64) -> u64 needs { native } { ae_allocate(2300011,3000000,n) }
+fn ae_temp(n: u64) -> u64 needs { native } { ae_allocate(2300012,3400000,n) }
+fn ae_reset() -> unit needs { native } { ae_set(2300012,3000000) }
+fn ae_value(k: u64, number: u64, start: u64, length: u64) -> u64 needs { native } {
+    let v = ae_temp(4);
+    ae_set(v,k);
+    ae_put(v,1,number);
+    ae_put(v,2,start);
+    ae_put(v,3,length);
+    v
+}
+fn ae_num(n: u64) -> u64 needs { native } { ae_value(1,n,0,0) }
+fn ae_count(n: u64) -> u64 needs { native } { ae_num(an_uint(n)) }
+fn ae_bool(b: bool) -> u64 needs { native } { ae_count(if b { 1 } else { 0 }) }
+fn ae_string(p: u64, n: u64) -> u64 needs { native } { ae_value(2,0,p,n) }
+fn ae_input(p: u64, n: u64) -> u64 needs { native } {
+    let number = an_parse(p,n);
+    ae_value(if an_strnum() { 3 } else { 2 },number,p,n)
+}
+fn ae_ptr(v: u64) -> u64 needs { native } { ae_at(v,2) }
+fn ae_len(v: u64) -> u64 needs { native } { ae_at(v,3) }
+fn ae_numeric(v: u64) -> bool needs { native } { cell(v) <= 1 || cell(v) == 3 }
+fn ae_number(v: u64) -> u64 needs { native } {
+    if ae_numeric(v) { ae_at(v,1) } else { an_parse(ae_ptr(v),ae_len(v)) }
+}
+fn ae_truth(v: u64) -> bool needs { native } {
+    if ae_numeric(v) { an_cmp(ae_at(v,1),0) != 1 } else { ae_len(v) != 0 }
+}
+fn ae_text(v: u64) -> u64 needs { native } {
+    if cell(v) == 1 {
+        let out = ae_temp(384);
+        let n = an_format(ae_at(v,1),out);
+        ae_set(2300012,wrap_add(out,n));
+        ae_string(out,n)
+    } else { v }
+}
+fn ae_clone(v: u64) -> u64 needs { native } {
+    let n = ae_len(v);
+    let start = ae_temp(n);
+    ae_copy(start,ae_ptr(v),n);
+    ae_value(cell(v),ae_at(v,1),start,n)
+}
+
+// Grow strings geometrically so a repeatedly updated variable keeps a
+// reusable buffer. The input and expression arenas can then be recycled.
+fn ae_store(dest: u64, v: u64) -> unit needs { native } {
+    if cell(dest) == 4 || cell(v) == 4 { fail("oawk array used as scalar at record",cell(6)) };
+    let size = ae_len(v);
+    if size > ae_at(dest,4) {
+        let doubled = wrap_mul(ae_at(dest,4),2);
+        let capacity = if doubled > size { doubled } else { size };
+        ae_put(dest,2,ae_save(capacity));
+        ae_put(dest,4,capacity)
+    };
+    ae_copy(ae_ptr(dest),ae_ptr(v),size);
+    ae_set(dest,cell(v));
+    ae_put(dest,1,ae_at(v,1));
+    ae_put(dest,3,size)
+}
+
+fn ae_compare(s: u64, n: u64, t: u64, m: u64) -> u64 needs { native } {
+    let first = fold i in range(if n < m { n } else { m }) with result = 1 {
+        if result != 1 || ae_at(s,i) == ae_at(t,i) { result } else {
+            if ae_at(s,i) < ae_at(t,i) { 0 } else { 2 }
+        }
+    };
+    if first != 1 || n == m { first } else { if n < m { 0 } else { 2 } }
+}
+
+fn ae_bucket(owner: u64, p: u64, n: u64) -> u64 needs { native } {
+    let hash = fold i in range(n) with h = owner {
+        wrap_add(wrap_mul(h,131),ae_at(p,i))
+    };
+    2460000 + (hash & 8191)
+}
+fn ae_lookup(owner: u64, p: u64, n: u64, create: bool) -> u64 needs { native } {
+    let bucket = ae_bucket(owner,p,n);
+    ae_set(2300013,cell(bucket));
+    ae_set(2300014,0);
+    while cell(2300013) != 0 && cell(2300014) == 0 {
+        let item = cell(2300013);
+        if ae_at(item,9) == owner && ae_at(item,8) == n && ae_compare(ae_at(item,7),n,p,n) == 1 {
+            ae_set(2300014,item)
+        };
+        ae_set(2300013,ae_at(item,6))
+    };
+    if cell(2300014) != 0 || !create { cell(2300014) } else {
+        let item = ae_save(13);
+        let key = ae_save(n);
+        ae_copy(key,p,n);
+        ae_put(item,6,cell(bucket));
+        ae_put(item,7,key);
+        ae_put(item,8,n);
+        ae_put(item,9,owner);
+        ae_put(item,12,n);
+        ae_set(bucket,item);
+        if owner != 0 {
+            ae_put(item,10,ae_ptr(owner));
+            ae_put(owner,2,item);
+            ae_inc(wrap_add(owner,3))
+        };
+        item
+    }
+}
+fn ae_symbol(name: bytes) -> u64 needs { native } {
+    let p = ae_temp(len(name));
+    ae_literal(p,name);
+    ae_lookup(0,p,len(name),true)
+}
+fn ae_builtin(index: u64) -> u64 needs { native } { ae_at(2300100,index) }
+fn ae_bind(name: bytes, index: u64) -> unit needs { native } {
+    let sym = ae_symbol(name);
+    ae_put(sym,11,index);
+    ae_put(2300100,index,sym)
+}
+fn ae_map(v: u64) -> u64 needs { native } {
+    if cell(v) != 0 && cell(v) != 4 { fail("oawk scalar used as array at record",cell(6)) };
+    ae_set(v,4);
+    v
+}
+fn ae_key(map: u64, key: u64, create: bool) -> u64 needs { native } {
+    let index = ae_text(key);
+    ae_lookup(ae_map(map),ae_ptr(index),ae_len(index),create)
+}
+
+fn ae_initialize() -> unit needs { native } {
+    if cell(2300011) == 0 {
+        ae_set(2300010,2332000);
+        ae_set(2300011,2470000);
+        ae_reset();
+        ae_bind("FS",1); ae_bind("RS",2); ae_bind("OFS",3); ae_bind("ORS",4); ae_bind("RT",5);
+        ae_bind("NR",6); ae_bind("NF",7); ae_bind("FNR",8); ae_bind("ARGIND",9); ae_bind("FILENAME",10);
+        ae_bind("ARGC",11); ae_bind("ARGV",12); ae_bind("PROCINFO",13); ae_bind("SUBSEP",14);
+        ae_bind("RSTART",15); ae_bind("RLENGTH",16); ae_bind("OFMT",17); ae_bind("CONVFMT",18);
+        ae_bind("IGNORECASE",19);
+        let argv = ae_map(ae_builtin(12));
+        let proc = ae_map(ae_builtin(13));
+        let p = ae_temp(1);
+        ae_set(p,28);
+        ae_store(ae_builtin(14),ae_string(p,1))
+    }
+}
+
+fn awk_assign(name: bytes, value: bytes) -> unit needs { native } {
+    ae_initialize();
+    ae_reset();
+    let p = ae_temp(len(value));
+    ae_literal(p,value);
+    ae_store(ae_symbol(name),ae_input(p,len(value)))
+}
+fn awk_argv(i: u64, value: bytes) -> unit needs { native } {
+    ae_initialize();
+    ae_reset();
+    let p = ae_temp(len(value));
+    ae_literal(p,value);
+    ae_store(ae_key(ae_builtin(12),ae_count(i),true),ae_input(p,len(value)));
+    ae_store(ae_builtin(11),ae_count(wrap_add(i,1)))
+}
+fn awk_argc() -> u64 needs { native } { an_index(ae_number(ae_builtin(11))) }
+fn awk_arg(i: u64) -> bytes needs { native } {
+    ae_reset();
+    let item = ae_key(ae_builtin(12),ae_count(i),false);
+    if item == 0 { "" } else {
+        let text = ae_text(item);
+        bytes_from_cells(ae_ptr(text),ae_len(text))
+    }
+}
