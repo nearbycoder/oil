@@ -60,7 +60,7 @@ are bounded at 384 KiB.
 
 With a longer RS, the byte regex matcher finds each nonempty terminator.
 For example, `-v 'RS=\r?\n'` accepts both LF and CRLF. Partial matches are
-retained between reads. The limit is 64 KiB per regex terminator and
+retained between reads. A script can switch between byte, paragraph and\nregex separators at record boundaries. The limit is 64 KiB per regex terminator and
 a little over 1 MiB of unresolved data including the record and any lookahead.
 Patterns accepting an empty string skip zero-length matches without dropping
 text. GNU awk 5.4.1 can duplicate delimiters in this case.

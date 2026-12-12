@@ -305,7 +305,7 @@ fn stage_text(offset: u64, start: u64, length: u64) -> u64 needs { native } {
     wrap_add(offset, length)
 }
 
-// A regex reader may have read past this record. Save only the unread
+// An input window can read past this record. Save only the unread
 // bytes a longer replacement would cover, and only once per action even
 // if it performs several assignments. The final 1 MiB is free in this mode.
 fn protect_tail(length: u64) -> unit needs { native } {
@@ -313,6 +313,7 @@ fn protect_tail(length: u64) -> unit needs { native } {
     let limit = if end < cell(365) { end } else { cell(365) };
     let first = cell(366);
     if first < limit {
+        if sep_size(4) > 262144 { fail("oawk RT overlaps modified record at record", cell(6)) };
         let base = wrap_add(32505856, wrap_sub(first, cell(364)));
         for i in range(wrap_sub(limit, first)) {
             let saved = packed_set(wrap_add(base, i), cell(wrap_add(first, i)));

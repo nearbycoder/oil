@@ -656,11 +656,7 @@ fn paragraph_byte(c: u64) -> unit needs { native, stdout } {
         if cell(336) == 1 { record_byte(10) };
         if cell(336) > 1 { emit_record(10, cell(336)) };
         store(336, 0);
-        // The action can exit, skip this file, or change RS. Do not
-        // overwrite the record that END or ENDFILE still needs.
-        if cell(351) == 0 {
-            if c == cell(1) { emit_record(c, 1) } else { record_byte(c) }
-        }
+        record_byte(c)
     }
 }
 
@@ -672,19 +668,6 @@ fn csv_byte(c: u64) -> unit needs { native, stdout } {
     if c != 13 {
         if c == 34 { store(341, cell(341) ^ 1) };
         if c == 10 && cell(341) == 0 { emit_record(10, 1) } else { record_byte(c) }
-    }
-}
-
-fn buffered_byte(c: u64) -> unit needs { native, stdout } {
-    if cell(330) != 0 {
-        csv_byte(c)
-    } else {
-        if cell(1) == 256 {
-            paragraph_byte(c)
-        } else {
-            if cell(1) == 257 { fail("oawk changing to regex RS at record", cell(6)) };
-            if c == cell(1) { emit_record(c, 1) } else { record_byte(c) }
-        }
     }
 }
 
@@ -701,8 +684,12 @@ fn scan_buffered() -> unit needs { native, stdin, stdout } {
                     if cell(8) != 0 { emit_record(10, cell(336)) };
                     store(9, 1)
                 } else {
-                    for i in range(count & 8191) {
-                        if cell(351) == 0 { buffered_byte(cell(4096 + i)) }
+                    if cell(330) != 0 {
+                        for i in range(count & 8191) {
+                            if cell(351) == 0 { csv_byte(cell(4096 + i)) }
+                        }
+                    } else {
+                        for i in range(count & 8191) { paragraph_byte(cell(4096 + i)) }
                     }
                 };
                 drain()
@@ -712,11 +699,11 @@ fn scan_buffered() -> unit needs { native, stdin, stdout } {
     }
 }
 
-// Regex streaming window. 360 is the pending record start, 361 is the
+// Streaming window for interpreted records and regular expressions. 360 is the pending record start, 361 is the
 // buffer length, 362 the next search offset and 363 the true EOF flag.
 // Preserve one consumed byte at a compaction boundary so ^ continues to
 // refer to file start. Never finalize a match that can grow on a later page.
-fn read_regex_page() -> unit needs { native, stdin, stdout } {
+fn read_window_page() -> unit needs { native, stdin, stdout } {
     drain();
     // Defer compaction until a read succeeds. EOF must preserve the last
     // fields for ENDFILE and END, even when the buffer ended on a separator.
@@ -742,9 +729,9 @@ fn read_regex_page() -> unit needs { native, stdin, stdout } {
     }
 }
 
-fn regex_record(stop: u64, next: u64) -> unit needs { native, stdout } {
+fn window_record(stop: u64, next: u64) -> unit needs { native, stdout } {
     let n = wrap_sub(next, stop);
-    if n > 65536 { fail("oawk regex terminator exceeds 64 KiB at record", wrap_add(cell(6), 1)) };
+    if cell(1) == 257 && n > 65536 { fail("oawk regex terminator exceeds 64 KiB at record", wrap_add(cell(6), 1)) };
     if wrap_sub(stop, cell(360)) > 1048576 { fail("oawk record exceeds 1 MiB at record", wrap_add(cell(6), 1)) };
     let end = wrap_add(65536, stop);
     set_sep(4, end, n);
@@ -757,25 +744,73 @@ fn regex_record(stop: u64, next: u64) -> unit needs { native, stdout } {
         store(wrap_add(unread, i), packed_get(wrap_add(32505856, i)))
     };
     store(364, 0);
+    store(367, 0);
     store(360, next);
     store(362, next)
 }
 
-fn scan_regex() -> unit needs { native, stdin, stdout } {
-    for i in range(4) { store(360 + i, 0) };
+fn window_more() -> unit needs { native, stdin, stdout } {
+    if cell(363) != 0 {
+        let end = cell(361);
+        if end > cell(360) { window_record(wrap_sub(end, cell(367)), end) };
+        store(9, 1)
+    } else {
+        read_window_page()
+    }
+}
+
+// Hold trailing newlines until the next byte or EOF determines whether
+// they are part of a paragraph or its complete terminator.
+fn window_paragraph(length: u64) -> unit needs { native, stdin, stdout } {
+    while cell(362) < length && cell(wrap_add(65536, cell(362))) == 10 && cell(362) == cell(360) {
+        advance(362);
+        advance(360);
+        if sep_size(4) != 0 { set_sep(4, 0, 0) }
+    };
+    store(368, 0);
+    while cell(362) < length && cell(368) == 0 {
+        let c = cell(wrap_add(65536, cell(362)));
+        if c == 10 {
+            advance(367);
+            advance(362)
+        } else {
+            if cell(367) >= 2 {
+                store(368, 1)
+            } else {
+                store(367, 0);
+                advance(362)
+            }
+        }
+    };
+    if cell(368) != 0 {
+        window_record(wrap_sub(cell(362), cell(367)), cell(362))
+    } else { window_more() }
+}
+
+fn scan_window() -> unit needs { native, stdin, stdout } {
+    for i in range(9) { store(360 + i, 0) };
     store(9, 0);
     while cell(9) == 0 && cell(351) == 0 {
         let length = cell(361);
-        let matched = next_separator(65536, length, 1, cell(362));
-        if matched && (!ar_pending() || cell(363) != 0) {
-            regex_record(ar_start(0), ar_end(0))
-        } else {
-            if cell(363) != 0 {
-                if length > cell(360) { regex_record(length, length) };
-                store(9, 1)
+        // An action can reassign RS at any boundary, even when the same
+        // read already contains bytes for the following record.
+        let rs = cell(1);
+        if rs == 257 {
+            let matched = next_separator(65536, length, 1, cell(362));
+            if matched && (!ar_pending() || cell(363) != 0) {
+                window_record(ar_start(0), ar_end(0))
             } else {
                 if !matched && !ar_pending() { store(362, length) };
-                read_regex_page()
+                window_more()
+            }
+        } else {
+            if rs == 256 {
+                window_paragraph(length)
+            } else {
+                while cell(362) < length && cell(wrap_add(65536, cell(362))) != rs { advance(362) };
+                if cell(362) < length {
+                    window_record(cell(362), wrap_add(cell(362), 1))
+                } else { window_more() }
             }
         }
     };
@@ -1051,10 +1086,10 @@ fn scan() -> unit needs { stdin, native, stdout } {
     let fs = cell(0);
     let rs = cell(1);
     let column = cell(64);
-    if cell(330) == 0 && rs == 257 {
-        scan_regex()
+    if cell(330) == 0 && (cell(4) == 3 || rs == 257) {
+        scan_window()
     } else {
-        if cell(4) == 3 || cell(330) != 0 || rs == 256 {
+        if cell(330) != 0 || rs == 256 {
             scan_buffered()
         } else {
             if cell(4) != 0 && cell(5) == 1 && column > 0 && column <= 1048577 && fs != 32 && fs < 256 && fs != rs {

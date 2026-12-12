@@ -316,6 +316,21 @@ def regex_edit_cases():
             yield [script], data, [script]
 
 
+def changing_rs_cases():
+    for first, second, third, data in [
+        ("-+", "|", ":+", b"one--two|three:::four"),
+        ("|", "-+", "", b"one|two---three\nfour\n\nfive\n"),
+        ("", "-+", "!", b"one\n\ntwo---three!four!five"),
+        ("-+", "", ":+", b"one---two\n\nthree::four"),
+        ("-+", "", ":+", b"one---\n\n\ntwo\n\n\nthree::four"),
+        ("", "|", ":+", b"one\n\ntwo|three:::four"),
+    ]:
+        script = (f'BEGIN{{RS="{first}"}} {{print NR,length($0),RT; '
+                  f'if(NR==1) RS="{second}"; if(NR==2) RS="{third}"}}')
+        for n in (0, 4093, 4095, 8190):
+            yield [script], b"x"*n + data, [script]
+
+
 def projection_cases():
     samples = [
         ([], b""),
@@ -581,7 +596,7 @@ def streaming():
 def main():
     streaming()
     count = 0
-    for cases in [regex_edit_cases, variable_cases, interpreter_cases, regex_record_cases, assignment_cases, regex_field_cases, metadata_cases, csv_cases, paragraph_cases, separator_cases, source_cases, option_cases, projection_cases, sum_cases, script_cases, paged_sums, packed_sums, digit_lanes, file_cases]:
+    for cases in [changing_rs_cases, regex_edit_cases, variable_cases, interpreter_cases, regex_record_cases, assignment_cases, regex_field_cases, metadata_cases, csv_cases, paragraph_cases, separator_cases, source_cases, option_cases, projection_cases, sum_cases, script_cases, paged_sums, packed_sums, digit_lanes, file_cases]:
         for args, data, expression in cases():
             reference(args, data, expression)
             count += 1
