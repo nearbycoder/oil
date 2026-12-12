@@ -98,6 +98,7 @@ def main():
         check(folder, "request", "core", "request")
         check(folder, "headers", "core", "request", "headers")
         check(folder, "etag", "core", "request", "headers", "etag")
+        check(folder, "encoding", *REQUEST, "encoding", "response", "emit")
         check(folder, "conditions", *CONDITIONS, "response", "emit", "chunk_writer")
         check(folder, "ranges", "core", "request", "headers", "ranges", "response", "emit", "range_writer")
         check(folder, "retrieval", *RETRIEVAL)

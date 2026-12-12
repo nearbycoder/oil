@@ -142,7 +142,7 @@ contain NUL.
 plus a packed buffer for the entire wire response.
 `http_response_init(out, status, closing, head, capacity)` writes the
 status line and optional close header. Supported statuses are 200, 201,
-204, 206, 304, 400, 404, 405, 409, 412, 413, 416, 431, 500, 501 and 503.
+204, 206, 304, 400, 404, 405, 406, 409, 412, 413, 416, 431, 500, 501 and 503.
 
 * `http_header_text(out, name, text)`, `http_header_span(out, name, span)`
   and `http_header_number(out, name, n)` append validated fields and
@@ -264,6 +264,32 @@ exact matching date. Set `strong_date` only when the timestamp uniquely
 identifies the representation at one-second resolution. Otherwise
 date-based If-Range always selects the full representation.
 
+### Choosing a content coding
+
+Add [encoding.oil](encoding.oil) after the request parser. Pass a packed
+span of comma-separated available codings, such as `br, gzip, identity`,
+to `http_select_encoding(req, offers)`. The result is a subspan of
+`offers` identifying the highest-weight acceptable coding. Server order
+breaks ties. Include `identity` to offer an unencoded body. The caller
+provides the corresponding bytes, an appropriate Content-Encoding field
+for encoded responses and `Vary: Accept-Encoding` for negotiated responses.
+Select the representation and its own ETag **before** evaluating
+preconditions or ranges. This module performs no compression.
+
+* `http_encoding_quality(req, coding)` takes a single packed token and
+  returns an integer weight from 0 (unacceptable) to 1000. Field lines
+  are combined. Repeated codings take their highest weight. Names are
+  case-insensitive and x-gzip and x-compress match gzip and compress.
+* A missing Accept-Encoding gives every coding weight 1000. An empty
+  field allows only identity. An explicit coding overrides `*`. An
+  unlisted identity defaults to 1000 unless a wildcard excludes it with
+  weight zero. Other unlisted codings require a wildcard.
+* Quality values permit zero to three fractional digits. Malformed
+  fields return error 25. Error 26 means no offered coding is acceptable,
+  for which the writer supports 406. The offer list allows 1–16 tokens
+  in at most 4096 bytes, with no wildcard or empty entries. Selection
+  scans the request fields once per offer and uses no scratch storage.
+
 ### Socket adapter
 
 [local.oil](local.oil) takes stream handles from the bootstrap local I/O
@@ -297,6 +323,7 @@ holds one socket byte up to 4096 bytes per call.
 | 21 | Invalid or unsupported HTTP date |
 | 22 | Malformed entity tag or tag list |
 | 23–24 | Unsupported or malformed range, unsatisfiable range |
+| 25–26 | Malformed Accept-Encoding, no acceptable content coding |
 | 256 + errno | Socket error, including 366 for an expired input wait |
 
 Run `bootstrap/lib/http/verify.sh` with Python 3 on Linux. Set
@@ -305,4 +332,5 @@ The verifier compares executable bytes from both compilers, checks
 valid and invalid messages across input splits, and exercises real
 Unix sockets in private temporary directories. It tests binary echo
 through 1 MiB, pipelined and sequential keep-alive, HEAD, and connection
-shutdown after 16 requests.
+shutdown after 16 requests. It also compares HTTP dates with Python's
+standard library and parses the partial GET example with its HTTP client.

@@ -1,0 +1,146 @@
+// Parse q=0, q=1 and their optional decimal forms, with at most three
+// fractional digits. Reserve 1001 for invalid syntax.
+fn http_encoding_weight(param: u64) -> u64 needs { native } {
+    let n = http_size(param);
+    let at = http_start(param);
+    if n < 3 || n > 7 || !http_matches(at, 2, "q=", true) { 1001 } else {
+        let whole = http_byte(at, 2);
+        if (whole != 48 && whole != 49) || (n > 3 && http_byte(at, 3) != 46) { 1001 } else {
+            let fraction = fold i in range(3) with value = 0 {
+                let pos = i + 4;
+                let digit = if pos < n { wrap_sub(http_byte(at, pos), 48) } else { 0 };
+                if digit > 9 || value > 999 { 1001 } else { wrap_add(wrap_mul(value, 10), digit) }
+            };
+            if whole == 48 { fraction } else { if fraction == 0 { 1000 } else { 1001 } }
+        }
+    }
+}
+
+fn http_encoding_name(span: u64) -> u64 needs { native } {
+    if http_ci(span, "x-gzip") || http_ci(span, "x-compress") {
+        http_pack(wrap_add(http_start(span), 2), wrap_sub(http_size(span), 2))
+    } else { span }
+}
+
+fn http_same_encoding(a: u64, b: u64) -> bool needs { native } {
+    let left = http_encoding_name(a);
+    let right = http_encoding_name(b);
+    if http_size(left) != http_size(right) { false } else {
+        fold i in range(http_size(left)) with same = true {
+            same && http_lower(http_byte(http_start(left), i)) == http_lower(http_byte(http_start(right), i))
+        }
+    }
+}
+
+// Pack wildcard and exact weights into the two span fields. Wildcard
+// zero means no field, one means no star, otherwise q + 2. The exact
+// field stores q + 1 or zero if absent. Repetitions take the maximum.
+fn http_encoding_item(item: u64, wanted: u64, state: u64) -> result needs { native } {
+    let at = http_start(item);
+    let n = http_size(item);
+    let end = wrap_add(at, n);
+    let semi = packed_find(at, n, 59);
+    let token = http_trim(at, wrap_sub(semi, at));
+    let weight = if semi == end { 1000 } else {
+        let tail = wrap_add(semi, 1);
+        http_encoding_weight(http_trim(tail, wrap_sub(end, tail)))
+    };
+    if weight > 1000 || !http_token(http_start(token), http_size(token)) { err(25) } else {
+        let star = http_start(state);
+        let exact = http_size(state);
+        if http_is(token, "*") && wrap_add(weight, 2) > star {
+            ok(http_pack(wrap_add(weight, 2), exact) & 4503599627370495)
+        } else {
+            if http_same_encoding(token, wanted) && wrap_add(weight, 1) > exact {
+                ok(http_pack(star, wrap_add(weight, 1)) & 4503599627370495)
+            } else { ok(state & 4503599627370495) }
+        }
+    }
+}
+
+fn http_encoding_field(field: u64, wanted: u64, state: u64) -> result needs { native } {
+    let start = http_start(field);
+    let n = http_size(field);
+    let initial = if state == 0 { http_pack(1, 0) } else { state };
+    fold i in range(n) with acc = ok(initial & 4503599627370495) {
+        let at = wrap_add(start, i);
+        if i == 0 || packed_get(wrap_sub(at, 1)) == 44 {
+            let end = packed_find(at, wrap_sub(n, i), 44);
+            let item = http_trim(at, wrap_sub(end, at));
+            if http_size(item) == 0 { acc } else {
+                match acc {
+                    ok(previous) { http_encoding_item(item, wanted, previous) }
+                    err(code) { acc }
+                }
+            }
+        } else { acc }
+    }
+}
+
+fn http_encoding_quality(req: u64, coding: u64) -> result needs { native } {
+    if !http_ready(req) { err(2) } else {
+        if !http_valid_span(coding) || !http_token(http_start(coding), http_size(coding)) ||
+            http_is(coding, "*") { err(1) } else {
+            let weights = fold i in range(http_fields(req)) with acc = ok(0) {
+                let slot = http_field_slot(i);
+                if http_ci(http_get(req, slot), "Accept-Encoding") {
+                    match acc {
+                        ok(state) { http_encoding_field(http_get(req, wrap_add(slot, 1)), coding, state) }
+                        err(code) { acc }
+                    }
+                } else { acc }
+            };
+            match weights {
+                ok(state) {
+                    let star = http_start(state);
+                    let exact = http_size(state);
+                    if exact != 0 { ok(wrap_sub(exact, 1) & 1023) } else {
+                        if star == 0 || (http_ci(coding, "identity") && star != 2) { ok(1000) } else {
+                            if star == 1 { ok(0) } else { ok(wrap_sub(star, 2) & 1023) }
+                        }
+                    }
+                }
+                err(code) { err(code) }
+            }
+        }
+    }
+}
+
+// Keep the offered span in the lower 52 bits and its quality above it.
+// Ties retain the earliest server offer. Continue checking later items.
+fn http_select_encoding(req: u64, offers: u64) -> result needs { native } {
+    let start = http_start(offers);
+    let n = http_size(offers);
+    if !http_valid_span(offers) || n == 0 || n > 4096 ||
+        packed_count(start, n, 44) >= 16 || http_byte(start, wrap_sub(n, 1)) == 44 {
+        err(1)
+    } else {
+        let scale = 4503599627370496;
+        let best = fold i in range(n) with acc = ok(0) {
+            let at = wrap_add(start, i);
+            if i == 0 || packed_get(wrap_sub(at, 1)) == 44 {
+                let end = packed_find(at, wrap_sub(n, i), 44);
+                let offer = http_trim(at, wrap_sub(end, at));
+                match acc {
+                    ok(previous) {
+                        match http_encoding_quality(req, offer) {
+                            ok(q) {
+                                if q > previous / 4503599627370496 {
+                                    ok(wrap_add(wrap_mul(q, scale), offer) & 9223372036854775807)
+                                } else { acc }
+                            }
+                            err(code) { err(code) }
+                        }
+                    }
+                    err(code) { acc }
+                }
+            } else { acc }
+        };
+        match best {
+            ok(selected) {
+                if selected == 0 { err(26) } else { ok(selected & 4503599627370495) }
+            }
+            err(code) { err(code) }
+        }
+    }
+}

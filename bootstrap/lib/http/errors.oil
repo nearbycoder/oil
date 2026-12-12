@@ -3,8 +3,12 @@ fn http_service_error(code: u64) -> bytes {
         if code == 22 { "invalid HTTP entity tag or list" } else {
             if code == 23 { "invalid or unsupported byte range" } else {
                 if code == 24 { "unsatisfiable byte range" } else {
-                    if code == 366 { "input wait timed out" } else {
-                        if code > 256 { "stream I/O failure" } else { "unknown HTTP error" }
+                    if code == 25 { "malformed Accept-Encoding" } else {
+                        if code == 26 { "no acceptable content coding" } else {
+                            if code == 366 { "input wait timed out" } else {
+                                if code > 256 { "stream I/O failure" } else { "unknown HTTP error" }
+                            }
+                        }
                     }
                 }
             }

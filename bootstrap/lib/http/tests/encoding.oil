@@ -1,0 +1,75 @@
+fn coding_request(text: bytes) -> u64 needs { native } {
+    let req = 128;
+    let wire = fixture(0, text);
+    let init = value(http_request_init(req, 8, 512, 0));
+    expect(value(http_feed(req, 0, http_size(wire), true)), len(text));
+    req
+}
+
+fn choose(text: bytes, offers: bytes, expected: bytes) -> unit needs { native } {
+    let req = coding_request(text);
+    let input = fixture(512, offers);
+    let selected = value(http_select_encoding(req, input));
+    require_true(http_is(selected, expected));
+    require_true(http_start(selected) >= 512 && http_start(selected) < wrap_add(512, len(offers)))
+}
+
+fn bad_weight(text: bytes) -> unit needs { native } {
+    expect(http_encoding_weight(fixture(0, text)), 1001)
+}
+
+fn main() -> unit needs { native } {
+    let gzip = fixture(900, "gzip");
+    let plain = fixture(920, "identity");
+    reject(http_encoding_quality(128, gzip), 2);
+    choose("GET / HTTP/1.1\r\nHost: t\r\n\r\n", "br, gzip, identity", "br");
+    choose("GET / HTTP/1.1\r\nHost: t\r\nAccept-Encoding: \t\r\n\r\n", "br, gzip, identity", "identity");
+    choose("GET / HTTP/1.1\r\nHost: t\r\nAccept-Encoding: GZip, Br\r\n\r\n", "br, gzip, identity", "br");
+    choose("GET / HTTP/1.1\r\nHost: t\r\nAccept-Encoding: Br;q=0.8, * ; Q=0.845\r\n\r\n", "br, gzip", "gzip");
+    choose("GET / HTTP/1.1\r\nHost: t\r\nAccept-Encoding: gzip;q=0, *\r\n\r\n", "gzip, br", "br");
+    choose("GET / HTTP/1.1\r\nHost: t\r\nAccept-Encoding: *;q=0, identity; q=0.01\r\n\r\n", "gzip, identity", "identity");
+    choose("GET / HTTP/1.1\r\nHost: t\r\nAccept-Encoding: *;q=0.4\r\n\r\n", "gzip, IDENTITY", "IDENTITY");
+    choose("GET / HTTP/1.1\r\nHost: t\r\nAccept-Encoding: ,x-gzip,,\r\n\r\n", "gzip, identity", "gzip");
+    let req = coding_request("GET / HTTP/1.1\r\nHost: t\r\nAccept-Encoding: ,x-gzip;q=0.125, identity;q=0, *;q=0.3,\r\naccept-encoding: gzip;q=0.9, *;q=0.002\r\n\r\n");
+    expect(value(http_encoding_quality(req, gzip)), 900);
+    expect(value(http_encoding_quality(req, plain)), 0);
+    expect(value(http_encoding_quality(req, fixture(600, "br"))), 300);
+    require_true(http_is(value(http_select_encoding(req, fixture(33554425, "br,gzip"))), "gzip"));
+    reject(http_select_encoding(req, fixture(512, "")), 1);
+    reject(http_select_encoding(req, fixture(512, "gzip,")), 1);
+    reject(http_select_encoding(req, fixture(512, "gzip,,br")), 1);
+    reject(http_select_encoding(req, fixture(512, "gzip, identity; q=1")), 1);
+    reject(http_select_encoding(req, fixture(512, "*")), 1);
+    reject(http_select_encoding(req, fixture(512, "a,b,c,d,e,f,g,h,i,j,k,l,m,n,o,p,q")), 1);
+    reject(http_select_encoding(req, 18446744073709551615), 1);
+    let forbidden = coding_request("GET / HTTP/1.1\r\nHost: t\r\nAccept-Encoding: *;q=0\r\n\r\n");
+    reject(http_select_encoding(forbidden, fixture(512, "gzip, identity")), 26);
+    let unknown = coding_request("GET / HTTP/1.1\r\nHost: t\r\nAccept-Encoding: br\r\n\r\n");
+    reject(http_select_encoding(unknown, gzip), 26);
+    let malformed = coding_request("GET / HTTP/1.1\r\nHost: t\r\nAccept-Encoding: gzip, br;q=.9\r\n\r\n");
+    reject(http_select_encoding(malformed, gzip), 25);
+    let twice = coding_request("GET / HTTP/1.1\r\nHost: t\r\nAccept-Encoding: gzip; q=1;q=0\r\n\r\n");
+    reject(http_encoding_quality(twice, gzip), 25);
+    let missing = coding_request("GET / HTTP/1.1\r\nHost: t\r\nAccept-Encoding: ;q=0.5\r\n\r\n");
+    reject(http_encoding_quality(missing, gzip), 25);
+    expect(http_encoding_weight(fixture(0, "Q=1.")), 1000);
+    expect(http_encoding_weight(fixture(0, "q=0.")), 0);
+    expect(http_encoding_weight(fixture(0, "q=1.000")), 1000);
+    let weight = fixture(0, "q=0.000");
+    for i in range(1000) {
+        let a = packed_set(4, wrap_add(48, i / 100));
+        let b = packed_set(5, wrap_add(48, i / 10 % 10));
+        let c = packed_set(6, wrap_add(48, i % 10));
+        expect(http_encoding_weight(weight), i)
+    };
+    bad_weight("q=1.001");
+    bad_weight("q=0.0000");
+    bad_weight("q=0.01z");
+    bad_weight("q =0");
+    bad_weight("q=01");
+    bad_weight("q=2");
+    bad_weight("q=-1");
+    let init = value(http_response_init(256, 406, false, false, 128));
+    expect(value(http_header_text(256, "Vary", "Accept-Encoding")), 23);
+    require_true(http_is(value(http_finish(256, 0)), "HTTP/1.1 406 Not Acceptable\r\nVary: Accept-Encoding\r\nContent-Length: 0\r\n\r\n"))
+}
