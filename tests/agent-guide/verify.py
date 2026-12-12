@@ -51,7 +51,9 @@ class AgentGuide(unittest.TestCase):
         blocks = re.findall(r"^    \(\n.*?^    \)$", guide, re.MULTILINE | re.DOTALL)
         self.assertEqual(len(blocks), 2)
         self.verify_program(self.run_block("sh", blocks[0]))
-        profile, allowed, binary = map(json.loads, self.run_block("sh", blocks[1]))
+        language, profile, allowed, binary = map(json.loads, self.run_block("sh", blocks[1]))
+        self.assertEqual(language["schema"], "oil.profile.language.v1")
+        self.assertEqual(language, json.loads(Path("bootstrap/agent/profile/language.json").read_bytes()))
         for report in (profile, allowed, binary):
             self.assertIs(report["ok"], True)
         self.assertEqual(profile["schema"], "oil.profile.v1")

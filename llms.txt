@@ -57,7 +57,9 @@ exit the process. Mark an intentional local discard with
 `let _discard_REASON = expr;`. Strict borrows track aliases of a loan.
 Pass distinct origins if a callee borrows one parameter while mutating
 another. This constraint follows direct calls, wrappers and fold state.
-Raw writes and independently formed overlapping views can bypass checks.
+Strict checking also rejects direct writes to known overlapping byte
+ranges. Dynamic offsets, helpers and captured output can bypass this
+check. Run oloan --deny-unknown on the same sources and review gaps.
 End the borrow before reusing a buffer. For a stable binary copy include
 bootstrap/lib/snapshot/snapshot.oil. snapshot_take_packed takes a start
 and size in bytes, then a scratch start and capacity in cells. Reserve
@@ -74,8 +76,9 @@ tokenSlots and a 16 MiB image.
 Find overloads, argument order, returns and effects in
 bootstrap/agent/builtins.json (published as builtins.json). The profile
 tool queries this inventory. odescribe reads a Linux compiler binary
-without running the binary being inspected. Both omit syntax such as
-array_get, array_set and array_with. Check the complete program for those forms.
+without running the binary being inspected. For syntax such as array_get,
+array_set and array_with use profile language. Its JSON describes this
+checkout's limits and flags by driver. Check the complete program too.
 
     (
       set -eu
@@ -86,6 +89,7 @@ array_get, array_set and array_with. Check the complete program for those forms.
       esac
       dir=$(mktemp -d)
       "$oil" build bootstrap/agent/profile/profile.oil -o "$dir/profile"
+      "$dir/profile" language
       "$dir/profile" lookup packed_read
       "$dir/profile" allows native stdin
       bootstrap/tools/odescribe/build.sh "$dir/odescribe"
@@ -132,7 +136,7 @@ Label each field once in any order. Positional calls risk silent swaps
 after reordering. Never mix forms. Updates evaluate labeled overrides
 in order, then the same-type base once, preserving its type arguments.
 Records hold eight words at most. Integer, bool and generic fields use
-one word each. Concrete option fields use two, even for none. Constructors
+one word each. Optional fields use two, even for none. Constructors
 infer type arguments. Spell them out in annotations. No nested records.
 
 Qualify enum constructors and patterns. Guards for the selected variant
@@ -181,8 +185,10 @@ Use option<u64>, option<bool> or option<bytes> for absence. Annotate
 let x: option<u64> = none; or infer from some(0). Match both arms
 exactly once, e.g. match x { some(n) { n } none { 7 } }.
 Use record Item(label: option<bytes>); and Item(label: none, ..item)
-to clear a field. Generic records can mix T with option<bool>, but
-option<T> is unsupported.
+to clear a field. A generic record can declare record Box<T>(item:option<T>);
+with T set to u64, bool or bytes. Box(some(false)) infers Box<bool>.
+Use let b: Box<bool> = Box(none); for an empty box. An unconstrained
+generic function cannot take option<T> or Box<T>.
 For callbacks use fn apply(f: fn(u64) -> u64, x: u64) -> u64 { f(x) }.
 Pass a named pure function or forward an identical callback parameter.
 

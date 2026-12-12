@@ -31,6 +31,11 @@ or `--target linux-x64` **after** `-o NEW`. Use the separate drivers for
 other platforms. The [platform matrix](docs/platform-bootstrap.md) records
 hardware, emulation and cross-build coverage.
 
+For a machine-readable summary, use [`profile language`](bootstrap/agent/profile/README.md)
+in a Linux checkout. It lists driver arguments, array operations and limits
+for that revision. Use `profile lookup NAME` for Linux builtin signatures.
+Run the target compiler to verify the combination you plan to use.
+
 ## Check and run a first program
 
 On Linux or Apple silicon the following uses a fresh directory. Expect
@@ -135,7 +140,11 @@ The workflow below assumes the Linux checkout unless a tool lists another host.
   `--must-use` and `--strict-borrows` where supported. Strict checking follows
   known origins. If a helper borrows one parameter while writing through
   another, pass [distinct origins](bootstrap/tests/borrow-conflicts/README.md).
-  Independent overlapping slices and raw workspace writes can still alias.
+  On Linux and Apple silicon, the compiler also checks [direct writes to
+  known byte ranges](bootstrap/tests/strict-spans/README.md). For example,
+  a loan of bytes 14 through 17 prevents a direct write to cell 2, which
+  covers bytes 16 through 23. Unknown offsets and writes inside helpers
+  can still slip through.
 - A borrow reads the current bytes. End it before reusing the buffer.
   For an immutable copy, include [snapshot.oil](bootstrap/lib/snapshot/snapshot.oil)
   and call `snapshot_take_packed(start, size, scratch, capacity)`.
@@ -143,9 +152,14 @@ The workflow below assumes the Linux checkout unless a tool lists another host.
   least two scratch cells per source byte in a disjoint range, handle
   the result and [budget the arena](bootstrap/lib/snapshot/README.md).
   Run [oloan](bootstrap/tools/oloan/README.md) after the compiler to check
-  for overlapping writes. Review unknown ranges. For example, a write to
-  cell 2 changes bytes 16 and 17 of a loan covering bytes 14 through 17
-  even when [strict checking passes](bootstrap/tests/loan-intervals/README.md).
+  for overlapping writes through helpers. Use `--deny-unknown` to stop
+  when it cannot establish the destination. Review those cases separately.
+- For an optional field in a [generic record](bootstrap/tests/generic-options/README.md),
+  declare `record Box<T>(item: option<T>);`. Use `Box(some(false))`
+  or supply a type for absence with `let b: Box<bool> = Box(none);`.
+  Only `u64`, `bool` and `bytes` can fill that parameter. This works with
+  the Linux and Apple silicon compilers. Use a concrete field on Windows
+  and Wasm.
 - On Linux, use `if end > start { 42 / (end - start) } else { 0 }` with
   the same unsigned locals. A weak `>=` guard admits zero. Choose signed
   types explicitly and handle out-of-range input.
@@ -169,6 +183,7 @@ The workflow below assumes the Linux checkout unless a tool lists another host.
   contain the name. Bump the revision when the meaning of events changes.
 - Start from a working [HTTP service with persistent storage](bootstrap/examples/notes/README.md),
   [binary event counter](bootstrap/examples/event-counts/README.md),
+  [recoverable frame reader](bootstrap/examples/framed-recovery/README.md),
   [framed sensor](bootstrap/examples/framed-sensor/README.md), [signed PCM mixer](bootstrap/examples/pcm/README.md)
   or [locked tile project](bootstrap/examples/tiles/README.md). Check the
   example's target before reusing its I/O code.
