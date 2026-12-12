@@ -80,6 +80,11 @@ def cases():
                "2\x003", "123456789012345678901234567890", "-0.00000001e-10"]
     yield "tonumber", [[v] for v in values + numbers]
     yield "toboolean", [[v] for v in values + ["true", "false", "0", "TRUE", "true\x00"]]
+    groups = [[], {}, {"x": False, "y": 0}, [False], [None], [True, False, None], [0, "", {}],
+              [2.0, 2, 2.0, 2], ["b", 1, "a", False, [], {}], [[2, 0], [2], [2, -1]],
+              [{"a": 1, "b": 2}, {"b": 2, "a": 1}], [-3.25, 2, -4, 3.5, 0, 42, -100]]
+    for name in ("any", "all", "first", "last", "min", "max"):
+        yield name, [[v] for v in values + groups]
 
 def run(command, data):
     result = subprocess.run(command, input=data, capture_output=True, timeout=40)

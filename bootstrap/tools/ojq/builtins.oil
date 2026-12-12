@@ -384,6 +384,35 @@ fn jb_number(text: u64) -> u64 needs { native } {
     }
 }
 
+fn jb_endpoint(input: u64, last: bool) -> u64 needs { native } {
+    if cell(input) == 0 { 24 } else {
+        if cell(input) != 5 { 0 } else {
+            let entry = j_get(input, if last { 2 } else { 1 });
+            if entry == 0 { 24 } else { j_get(entry, 1) }
+        }
+    }
+}
+
+fn jb_truth(input: u64, any: bool) -> u64 needs { native } {
+    j_set(12122, j_get(input, 1));
+    while cell(12122) != 0 && ((cell(j_get(cell(12122), 1)) > 1) != any) {
+        j_set(12122, cell(cell(12122)))
+    };
+    jb_bool((cell(12122) != 0) == any)
+}
+
+// Preserve the first minimum but the last maximum when values compare
+// equal. Ties can still differ in decimal spelling or object key order.
+fn jb_extreme(input: u64, maximum: bool) -> u64 needs { native } {
+    j_set(12122, j_get(input, 1));
+    fold i in range(j_get(input, 3)) with best = 24 {
+        let entry = cell(12122);
+        let node = j_get(entry, 1);
+        j_set(12122, cell(entry));
+        if i == 0 || ((j_cmp(node, best) != 0) == maximum) { node } else { best }
+    }
+}
+
 fn j_builtin(name: u64, input: u64, first: u64, second: u64) -> u64 needs { native, stdin, stdout } {
     j_set(12120, 0);
     if first == 0 && second == 0 {
@@ -448,6 +477,18 @@ fn j_builtin(name: u64, input: u64, first: u64, second: u64) -> u64 needs { nati
                 if j_is(j_get(input, 1), "true") { j_set(12120, 26) };
                 if j_is(j_get(input, 1), "false") { j_set(12120, 25) }
             }
+        }
+    };
+    if first == 0 && second == 0 {
+        if j_is(name, "first") { j_set(12120, jb_endpoint(input, false)) };
+        if j_is(name, "last") { j_set(12120, jb_endpoint(input, true)) };
+        if cell(input) >= 5 {
+            if j_is(name, "any") { j_set(12120, jb_truth(input, true)) };
+            if j_is(name, "all") { j_set(12120, jb_truth(input, false)) }
+        };
+        if cell(input) == 5 {
+            if j_is(name, "min") { j_set(12120, jb_extreme(input, false)) };
+            if j_is(name, "max") { j_set(12120, jb_extreme(input, true)) }
         }
     };
     cell(12120)
