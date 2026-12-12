@@ -60,10 +60,13 @@ another. This constraint follows direct calls, wrappers and fold state.
 On Linux and Apple silicon, strict checking also rejects direct writes
 when the compiler can prove that two byte ranges overlap. It tracks
 known slice fields, selected match and try payloads and decoded literal
-lengths through immutable locals. Direct helpers can expose one known
-fixed-width store. Further writes, dynamic offsets and captured output
-can still escape the check. Run oloan --deny-unknown on the same
-sources and review gaps.
+lengths through immutable locals. A helper can expose one fixed-width
+store or packed_copy. A result can carry a separate slice descriptor
+covering the same bytes. End loans before capture_end commits output
+or run invokes a deferred writer. Strict checks cover known local
+commits and the first unconditional handler. Dynamic offsets, later
+stores and captures spanning functions can still escape the check.
+Run oloan --deny-unknown on the same sources and review gaps.
 End the borrow before reusing a buffer. For a stable binary copy include
 bootstrap/lib/snapshot/snapshot.oil. snapshot_take_packed takes a start
 and size in bytes, then a scratch start and capacity in cells. Reserve
