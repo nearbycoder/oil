@@ -223,6 +223,12 @@ def timestamps(root):
                 "posix-locale", "bad", ""]:
         compare(root, "-bc", "--time", "stamps/first", env={"TIME_STYLE": env})
         compare(root, "-bc", "--time", "--time-style=+%s", "stamps/first", env={"TIME_STYLE": env})
+    # Many records in the same second exercise ISO prefix reuse while
+    # their nanoseconds change and the packed output buffer wraps.
+    repeated = b"stamps/first\0stamps/second\0" * 1300
+    for style in ["iso", "long-iso", "full-iso", "+%F %T.%N"]:
+        compare(root, "-b0l", "--time", "--time-style=" + style, "--files0-from=-",
+                stdin=repeated)
     compare(root, "-bc", "--time-style=", "stamps")
     compare(root, "-abc", "--time=atime", "--time-style=+%s.%N", "stamps", reset=reset)
     compare(root, "-ab", "--time-style", "+%s.%N", "--time", "stamps", "--time=access", reset=reset)

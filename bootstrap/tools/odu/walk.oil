@@ -8,6 +8,7 @@
 //   64..69 time source, grand timestamp, style and option state
 //   70..91 numeric scratch, 92..127 format cursor and zone
 //   128..4223 time format, 4224..4607 time zone scratch
+//   4608..4612 calendar cache, 4616..4871 directive set, 5120..5123 ISO prefix
 //   8192..16383 output buffer, 16384..32767 packed list input
 //   32768..65535 paired operand indexes, 65536..69999 current path
 //   70000..74095 --files0-from path, 74096..1194287 length-prefixed
@@ -385,6 +386,7 @@ fn du_style(text: bytes, from_env: bool) -> unit needs { native } {
             odu_store(68, wrap_add(cell(68), 6))
         };
         let i = cell(68);
+        odu_store(68, 0);
         if byte_or(text, i, 0) == 43 {
             let first = wrap_add(i, 1);
             let end = fold j in range(n) with last = n {
@@ -392,11 +394,12 @@ fn du_style(text: bytes, from_env: bool) -> unit needs { native } {
             };
             du_format(text, first, wrap_sub(end, first))
         };
-        if du_prefix(text, i, n, "iso") { du_format("%F", 0, 2) };
+        if du_prefix(text, i, n, "iso") { odu_store(68, 1) };
         if du_prefix(text, i, n, "long-iso") || (from_env && equal(text, "locale")) {
-            du_format("%F %R", 0, 5)
+            odu_store(68, 2)
         };
-        if du_prefix(text, i, n, "full-iso") { du_format("%F %T.%N %z", 0, 11) }
+        if du_prefix(text, i, n, "full-iso") { odu_store(68, 3) };
+        if cell(68) != 0 { odu_store(67, 128) }
     }
 }
 
@@ -561,7 +564,13 @@ fn du_options() -> unit needs { native, fs, stdin, stdout, stderr, args, env } {
         if cell(67) == 0 {
             if has_env("TIME_STYLE") { du_style(env("TIME_STYLE"), true) } else { du_style("long-iso", false) }
         };
-        if cell(67) == 1 { du_warn("invalid time style") }
+        if cell(67) == 1 { du_warn("invalid time style") };
+        if cell(68) == 0 {
+            let directives = "%ntFRTXNzZsYyCmqdeHkMSjuwVGgaAbBhcDxIlpPrUW";
+            for i in range(len(directives)) {
+                odu_store(wrap_add(4616, byte_or(directives, i, 0)), 1)
+            }
+        }
     };
     if cell(27) != 0 && cell(19) != 0 { du_warn("file operands conflict with --files0-from") };
     odu_store(28, cell(26));
@@ -877,12 +886,8 @@ fn du_field(k: u64, width: u64, colons: u64, source: u64, stamp: u64, fields: u6
     }
 }
 
-fn du_timestamp(source: u64) -> unit needs { native, stdout, stderr } {
-    du_zone_select(cell(source));
-    let stamp = du_calendar(time_from_unix(wrap_add(cell(source), cell(96))));
-    let fields = du_calendar(time_fields(stamp / 86400));
+fn du_custom_time(source: u64, stamp: u64, fields: u64) -> unit needs { native, stdout, stderr } {
     let end = cell(67);
-    let supported = "%ntFRTXNzZsYyCmqdeHkMSjuwVGgaAbBhcDxIlpPrUW";
     odu_store(92, 128);
     while cell(92) < end {
         let first = cell(92);
@@ -911,9 +916,7 @@ fn du_timestamp(source: u64) -> unit needs { native, stdout, stderr } {
             let index = cell(92);
             let colons = wrap_sub(index, from);
             let k = if index < end { cell(index) } else { 0 };
-            let valid = fold i in range(len(supported)) with yes = false {
-                yes || k == byte_or(supported, i, 0)
-            };
+            let valid = cell(wrap_add(4616, k)) != 0;
             if index < end { odu_store(92, wrap_add(index, 1)) };
             if valid && (colons == 0 || (colons <= 3 && k == 122)) {
                 du_field(k, cell(93), colons, source, stamp, fields)
@@ -921,6 +924,51 @@ fn du_timestamp(source: u64) -> unit needs { native, stdout, stderr } {
                 for i in range(wrap_sub(cell(92), first)) { du_byte(cell(wrap_add(first, i))) }
             }
         }
+    }
+}
+
+// Files commonly share a creation or modification second. Cache the
+// rendered date and clock for named ISO layouts. Never cache fractions.
+// A raw Unix second as key also invalidates the cache at DST boundaries.
+fn du_iso_time(source: u64, kind: u64, changed: bool) -> unit needs { native, stdout, stderr } {
+    if cell(63) > 65504 { du_flush() };
+    let start = cell(63);
+    let packed = wrap_add(65536, start);
+    if changed {
+        du_date(cell(4612));
+        if kind != 1 {
+            du_byte(32);
+            du_clock(cell(4611) % 86400, kind == 3)
+        };
+        let saved = packed_copy(40960, packed, wrap_sub(cell(63), start));
+        odu_store(4610, saved)
+    } else {
+        let copied = packed_copy(packed, 40960, cell(4610));
+        odu_store(63, wrap_add(start, copied))
+    };
+    if kind == 3 {
+        du_byte(46);
+        du_digits(cell(wrap_add(source, 1)), 9, 48);
+        du_byte(32);
+        du_zone(0)
+    }
+}
+
+fn du_timestamp(source: u64) -> unit needs { native, stdout, stderr } {
+    let raw = cell(source);
+    let changed = cell(4608) == 0 || cell(4609) != raw;
+    if changed {
+        du_zone_select(raw);
+        let stamp = du_calendar(time_from_unix(wrap_add(raw, cell(96))));
+        odu_store(4608, 1);
+        odu_store(4609, raw);
+        odu_store(4611, stamp);
+        odu_store(4612, du_calendar(time_fields(stamp / 86400)))
+    };
+    if cell(68) == 0 {
+        du_custom_time(source, cell(4611), cell(4612))
+    } else {
+        du_iso_time(source, cell(68), changed)
     }
 }
 
