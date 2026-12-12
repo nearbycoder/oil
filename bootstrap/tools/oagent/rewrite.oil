@@ -1,0 +1,75 @@
+// Run on the private opack snapshot. Like oproject/suite.oil, count even
+// test_* functions with invalid signatures, which produce failed test rows.
+fn test_name(t: u64) -> bool needs { native } {
+    size(t) >= 5 && fold i in range(5) with yes = true {
+        yes && src(wrap_add(start(t), i)) == byte_or("test_", i, 0)
+    }
+}
+
+// Validate every edit against the original bytes before starting the
+// binary response. Cell 40 counts candidate bytes including file separators.
+fn check_edits() -> unit needs { native, stdout, args } {
+    let owner = cell(26);
+    let key = cell(28);
+    if key == cell(owner) && get(owner, 10) == 0 && (test_name(key) || test_name(replacement())) {
+        rename_error("test_identity")
+    };
+    set(40, cell(4));
+    let last = fold i in range(cell(1)) with previous = 0 {
+        if rename_site(i) {
+            let f = file(get(token(i), 4));
+            let end = wrap_add(start(i), size(i));
+            if start(i) < previous || start(i) < cell(f) || end > wrap_add(cell(f), get(f, 1)) || !same_name(i, key) {
+                syntax(i, "invalid_edit")
+            };
+            set(40, wrap_add(wrap_sub(cell(40), size(i)), size(replacement())));
+            if cell(40) > 2097152 { syntax(i, "source_limit") };
+            end
+        } else { previous }
+    };
+    if last == 0 { rename_error("rename_not_found") }
+}
+
+fn source_bytes(at: u64, count: u64) -> unit needs { native, stdout } {
+    for j in range(count) { out_byte(src(wrap_add(at, j))) }
+}
+
+// Traverse the same immutable plan in source order. Cell 41 is the next
+// token, 42 the first uncopied byte. The file table excludes the scanner's
+// synthetic newlines, including for empty and unterminated final lines.
+fn candidate() -> unit needs { native, stdout, args } {
+    for n in range(cell(15)) {
+        out(arg(wrap_add(cell(6), n)));
+        out_byte(0);
+        let f = file(n);
+        set(42, cell(f));
+        while cell(41) < cell(1) && get(token(cell(41)), 4) == n {
+            let i = cell(41);
+            if rename_site(i) {
+                source_bytes(cell(42), wrap_sub(start(i), cell(42)));
+                source_bytes(start(replacement()), size(replacement()));
+                set(42, wrap_add(start(i), size(i)))
+            };
+            inc(41)
+        };
+        source_bytes(cell(42), wrap_sub(wrap_add(cell(f), get(f, 1)), cell(42)));
+        out_byte(0)
+    };
+    out_byte(0);
+    flush()
+}
+
+fn main() -> unit needs { native, fs, args, stdin, stdout } {
+    if !equal(arg(0), "--rename") && !equal(arg(0), "--rename-position") { rename_error("usage") };
+    set(2, 1);
+    set(3, 1);
+    options();
+    if cell(6) >= argc() { rename_error("usage") };
+    inputs();
+    if cell(34) != 0 { position_offset() };
+    parse();
+    references();
+    plan_rename();
+    check_edits();
+    candidate()
+}

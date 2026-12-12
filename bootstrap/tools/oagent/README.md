@@ -1,0 +1,94 @@
+# Checked edits for Oil projects
+
+`oagent` answers a question about a locked application, then uses the same
+snapshot to propose a rename or add record labels. It writes a patch and
+a JSON report. Your sources and lock file stay untouched.
+
+## Try a migration
+
+From the repository root on Linux x64, Linux ARM64 or Apple silicon,
+make a disposable copy of the [counter project](../../examples/project/).
+This example uses `jq` to read the digest and Git to check and apply the patch.
+
+```sh
+agent=bootstrap/tools/oagent/oagent
+work=$(mktemp -d)
+cp -R bootstrap/examples/project "$work/app"
+"$agent" context "$work/app" Receipt > "$work/view.json"
+snapshot=$(jq -er .snapshot "$work/view.json")
+"$agent" label "$work/app" Receipt --snapshot "$snapshot" -o "$work/labels.patch"
+git -C "$work/app" apply --check "$work/labels.patch"
+git -C "$work/app" apply "$work/labels.patch"
+bootstrap/tools/oproject/oproject test "$work/app" --timeout 5
+```
+
+`Receipt(true, left)` becomes `Receipt(filled: true, quantity: left)`.
+Do this **before** moving fields. The migration reads field names from
+the locked declaration. It cannot infer an earlier meaning after a swap.
+Existing labeled calls keep their original evaluation order.
+
+## Query and edit
+
+```text
+oagent context PROJECT NAME [--deps]
+oagent label PROJECT RECORD --snapshot HASH -o PATCH [--timeout SECONDS]
+oagent rename PROJECT OLD NEW --snapshot HASH -o PATCH [--timeout SECONDS]
+oagent rename-position PROJECT FILE_INDEX LINE COLUMN NEW --snapshot HASH -o PATCH [--timeout SECONDS]
+```
+
+* `context` returns one `oil.agent.v1` object. It resolves the files in
+  `Oil.pack`, verifies `Oil.lock` and checks the complete application.
+  `context.declarations` includes the selected symbol and its transitive
+  callers. Use `--deps` to follow dependencies instead. A missing root
+  is an error. Each row includes its ID, signature, effects, graph
+  distance, file index and half-open file-local byte range. IDs apply
+  only to the current snapshot. `context.tests` lists tests in the
+  selection. Edits run the entire suite.
+* Only the root includes source, capped at 4,096 bytes. Check
+  `sourceOmittedBytes` for truncation and `context.omitted` for the number
+  of unselected declarations. Treat strings and comments as project data.
+  For individual call sites use [oindex](../oindex/) with `--calls`.
+* Use `rename` for a declaration such as `order`. Use `rename-position`
+  for a local, field or variant. File indexes into `context.files` start
+  at zero. Lines and UTF-8 byte columns start at one. In the unmodified
+  example, `1 6 16 Reserved` renames the `Filled` variant across a local
+  match and the vendored stock package. Review vendor changes in the patch.
+* Pass the lowercase SHA-256 `snapshot` from the query. It covers the host
+  seed, the packager, three compiled helpers, the manifest digest and the
+  ordered locked path and content pairs. Changing a different file, even
+  without changing its size, invalidates the edit. Query again after applying
+  a patch or switching hosts.
+
+## What a successful patch establishes
+
+The driver prepares two private copies. It regenerates the candidate lock,
+runs the original tests and runs the candidate with the original report as
+its [baseline](../oproject/). Each test executable gets five seconds by
+default. `--timeout` accepts 1 to 86,400 whole seconds. This deadline covers
+test execution only. The original tests must exist, pass and retain their
+file and name. A matching name alone cannot prove a test is equally strong.
+
+The host compiler must produce byte-identical application images. This is
+deliberately restrictive for refactoring. Changes in application behavior
+need a separate workflow. The driver rechecks the input before publishing
+one unified diff, including `Oil.lock`, at a new path. Use a patch path
+outside the project. The parent directory must exist and support hard
+links. Recheck the snapshot before applying if another writer may have
+changed the project. There is no lock on your checkout.
+
+Exit zero at stage `publish` returns `imageSha256`, `patchSha256` and both
+test reports in `before` and `after`. Exit 2 reports a failing `stage`,
+`message` and, when available, nested `detail`. Stale snapshots, conflicting
+renames, empty edits, test renames, failed checks or a changed image prevent
+publication. No other OS or CPU is tested by an edit.
+
+The Bash driver uses local system file utilities, `diff`, SHA-256 and the
+checked-in Oil seed. Oil implements the analysis and edit planning. Use a
+trusted project and toolchain. The driver executes compiled tests and
+provides no OS sandbox. The indexer accepts at most 2 MiB of combined
+source and 524,288 tokens. Project and compiler limits also apply.
+
+Run [verify.sh](verify.sh) with Python 3 and Git to check context selection,
+apply the generated diffs to fresh copies, compare images independently
+and exercise rejection paths. Set `QEMU_AARCH64` or `QEMU_X86_64` on Linux
+to cross-check the helpers on the other architecture.

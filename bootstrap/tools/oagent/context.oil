@@ -1,0 +1,141 @@
+// Use oindex's resolver and closure unchanged. Keep the same declaration
+// IDs, but give each result a file-local, half-open byte range.
+fn context_options() -> unit needs { native, stdout, args } {
+    if argc() < 3 || (!equal(arg(0), "--impact") && !equal(arg(0), "--deps")) {
+        print("{\"schema\":\"oil.context.v1\",\"ok\":false,\"error\":{\"code\":\"usage\",\"message\":\"(--impact | --deps) NAME FILE ...\"}}");
+        process_exit(2)
+    };
+    options();
+    if cell(6) == argc() { usage() }
+}
+
+// Only parsed identifiers, numbers and signature punctuation can appear
+// here. Drop comments and normalize whitespace. Effects have their own list.
+fn context_signature(d: u64) -> unit needs { native, stdout } {
+    let begin = get(d, 1);
+    let end = if get(d, 10) == 0 { after_type(get(d, 5)) } else { wrap_add(get(d, 3), 1) };
+    out_byte(34);
+    for j in range(wrap_sub(end, begin)) {
+        let t = wrap_add(begin, j);
+        if j != 0 {
+            let prev = wrap_sub(t, 1);
+            if is_name(t, "->") || is_name(prev, "->") || is_name(prev, ":") || is_name(prev, ",") ||
+                is_name(prev, "{") || is_name(prev, ";") || is_name(t, "{") || is_name(t, "}") ||
+                (alpha(first(prev)) && (alpha(first(t)) || digit(first(t)))) { out(" ") }
+        };
+        for k in range(size(t)) { out_byte(src(wrap_add(start(t), k))) }
+    };
+    out_byte(34)
+}
+
+// Reuse the parser stack after resolution. At most 4096 source bytes per
+// root enter the indexer's JSON string encoder. Keep UTF-8 scalars whole.
+fn context_source(begin: u64, end: u64) -> unit needs { native, stdout, args } {
+    let n = wrap_sub(end, begin);
+    let length = if n <= 4096 { n } else {
+        fold i in range(3) with count = 4096 {
+            if path_tail(src(wrap_add(begin, count))) { wrap_sub(count, 1) } else { count }
+        }
+    };
+    for j in range(length) { put(4050000, j, src(wrap_add(begin, j))) };
+    out(",\"source\":");
+    flush();
+    json_string(bytes_from_cells(4050000, length));
+    if length < n {
+        out(",\"sourceOmittedBytes\":");
+        number(wrap_sub(n, length))
+    }
+}
+
+fn context_row(d: u64) -> unit needs { native, stdout, args } {
+    let index = get(token(get(d, 1)), 4);
+    let base = cell(file(index));
+    let begin = start(get(d, 1));
+    let end = wrap_add(start(get(d, 3)), 1);
+    out("{\"id\":");
+    number(symbol_id(d));
+    out(",\"name\":");
+    name(cell(d));
+    out(",\"kind\":\"");
+    if get(d, 10) == 0 { out("function") };
+    if get(d, 10) == 1 { out("model") };
+    if get(d, 10) == 2 { out("record") };
+    if get(d, 10) == 3 { out("enum") };
+    out("\",\"file\":");
+    number(index);
+    out(",\"start\":");
+    number(wrap_sub(begin, base));
+    out(",\"end\":");
+    number(wrap_sub(end, base));
+    out(",\"distance\":");
+    number(wrap_sub(get(d, 13), 1));
+    out(",\"signature\":");
+    context_signature(d);
+    out(",\"effects\":[");
+    for j in range(get(d, 7)) {
+        comma(j);
+        name(wrap_add(get(d, 6), wrap_mul(j, 2)))
+    };
+    out("]");
+    if get(d, 13) == 1 { context_source(begin, end) };
+    out("}")
+}
+
+fn main() -> unit needs { native, fs, args, stdin, stdout } {
+    set(2, 1);
+    set(3, 1);
+    context_options();
+    inputs();
+    parse();
+    references();
+    closure();
+    if cell(23) == 0 {
+        write("{\"schema\":\"oil.context.v1\",\"ok\":false,\"error\":{\"code\":\"missing_root\",\"name\":");
+        json_string(arg(1));
+        print("}}");
+        process_exit(2)
+    };
+    // The indexer accepts declarations spanning file boundaries. Such a
+    // declaration cannot be represented as a single editable file range.
+    for i in range(cell(23)) {
+        let d = get(4060000, i);
+        if get(token(get(d, 1)), 4) != get(token(get(d, 3)), 4) {
+            syntax(get(d, 1), "cross_file_declaration")
+        }
+    };
+    out("{\"schema\":\"oil.context.v1\",\"ok\":true,\"mode\":\"");
+    out(if cell(10) == 6 { "impact" } else { "deps" });
+    out("\",\"root\":");
+    name(cell(get(4060000, 0)));
+    out(",\"files\":[");
+    for i in range(cell(15)) {
+        comma(i);
+        flush();
+        path(i)
+    };
+    out("],\"total\":");
+    number(cell(8));
+    out(",\"matched\":");
+    number(cell(23));
+    out(",\"omitted\":");
+    number(wrap_sub(cell(8), cell(23)));
+    out(",\"declarations\":[");
+    for i in range(cell(8)) {
+        if selected(decl(i)) {
+            comma(cell(9));
+            context_row(decl(i));
+            inc(9)
+        }
+    };
+    out("],\"tests\":[");
+    let tests = fold i in range(cell(8)) with count = 0 {
+        let d = decl(i);
+        if selected(d) && project_test(d) {
+            comma(count);
+            name(cell(d));
+            wrap_add(count, 1)
+        } else { count }
+    };
+    out("]}\n");
+    flush()
+}

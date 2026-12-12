@@ -56,6 +56,7 @@ python3 -m unittest bench.levenshtein.test_study
 bench/levenshtein/oil/verify.sh
 python3 bootstrap/tests/slices.py
 python3 bootstrap/tests/diagnostics.py
+python3 -IB bootstrap/tests/call-diagnostics/verify.py bootstrap/seeds
 python3 bootstrap/tests/codegen.py
 python3 bootstrap/tests/directory/verify.py
 python3 bootstrap/tests/limits.py
@@ -75,7 +76,7 @@ bootstrap/examples/workers/verify.sh
 bootstrap/examples/kv/verify.sh
 for library in owned snapshot reactor int regions channel tasks fixed utf8 codec collections keymap csv raster time path arena inflate image http cli effect game json streams; do bootstrap/lib/"$library"/verify.sh; done
 for target in wasm windows macos; do bootstrap/targets/"$target"/verify.sh; done
-for command in opack oproject ogrep ofd odu ojq oawk ofmt oindex olint odoc owc ohead otail ocut ouniq opaste otr; do bootstrap/tools/"$command"/verify.sh; done
+for command in opack oproject oagent ogrep ofd odu ojq oawk ofmt oindex olint odoc owc ohead otail ocut ouniq opaste otr; do bootstrap/tools/"$command"/verify.sh; done
 bootstrap/reference/rebuild.sh
 dir=$(mktemp -d "$PWD/out/rebuild.XXXXXX")
 trap 'rm -rf "$dir"' EXIT

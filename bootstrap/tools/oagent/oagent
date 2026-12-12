@@ -1,0 +1,207 @@
+#!/usr/bin/env bash
+# Process driver. Oil resolves manifests, analyzes symbols, selects edits and
+# builds the test suites. Only private snapshots can become compiler inputs.
+set -euo pipefail
+export LC_ALL=C
+unset CDPATH
+umask 077
+
+usage() {
+    cat <<'HELP'
+Usage: oagent context PROJECT NAME [--deps]
+       oagent label PROJECT RECORD --snapshot HASH -o PATCH [--timeout SECONDS]
+       oagent rename PROJECT OLD NEW --snapshot HASH -o PATCH [--timeout SECONDS]
+       oagent rename-position PROJECT FILE_INDEX LINE COLUMN NEW --snapshot HASH -o PATCH [--timeout SECONDS]
+Context returns callers by default. Use --deps to follow dependencies.
+Positions use a zero-based file index and one-based lines and byte columns.
+Edits require a locked application with passing tests. Each test run gets
+5 seconds by default. A successful edit creates a new unified diff.
+HELP
+}
+
+tmp=
+publish=
+stage=usage
+snapshot=
+cleanup() {
+    if [[ -n $publish ]]; then rm -rf -- "$publish"; fi
+    if [[ -n $tmp ]]; then rm -rf -- "$tmp"; fi
+}
+trap cleanup EXIT
+fail() {
+    trap - ERR
+    # Messages and keys here are fixed strings. Nested reports come from
+    # the compiler and Oil tools, never from an application's stdout.
+    printf '{"schema":"oil.agent.v1","ok":false,"stage":"%s","message":"%s"' "$stage" "$1"
+    if [[ -n $snapshot ]]; then printf ',"snapshot":"%s"' "$snapshot"; fi
+    if [[ -n ${2:-} && -s $tmp/$2 ]] && IFS= read -r detail < "$tmp/$2" && [[ $detail == "{"*"}" ]]; then
+        printf ',"detail":%s' "$detail"
+    fi
+    printf '}\n'
+    exit 2
+}
+trap 'fail "agent driver failure"' ERR
+
+if [[ ${1:-} == --help && $# == 1 ]]; then usage; exit 0; fi
+[[ $# -ge 3 && -n $2 ]] || fail "expected a command, project and symbol"
+command=$1
+project=$2
+if [[ $project != /* ]]; then project=$PWD/$project; fi
+shift 2
+case $command in
+    context)
+        if [[ $# == 1 ]]; then query=(--impact "$1")
+        elif [[ $# == 2 && $2 == --deps ]]; then query=(--deps "$1")
+        else fail "expected NAME and optional --deps"; fi
+        shift "$#" ;;
+    label)
+        query=(--name "$1")
+        shift ;;
+    rename)
+        (( $# >= 2 )) || fail "expected OLD NEW"
+        query=(--rename "$1" "$2")
+        shift 2 ;;
+    rename-position)
+        (( $# >= 4 )) || fail "expected FILE_INDEX LINE COLUMN NEW"
+        query=(--rename-position "$1" "$2" "$3" "$4")
+        shift 4 ;;
+    *) fail "unknown command" ;;
+esac
+output=
+expected=
+timeout=
+while (( $# )); do
+    case $1 in
+        --snapshot)
+            [[ -z $expected && ${2:-} =~ ^[a-f0-9]{64}$ ]] || fail "expected one snapshot digest"
+            expected=$2 ;;
+        --timeout)
+            [[ -z $timeout && ${2:-} =~ ^[1-9][0-9]{0,4}$ && $2 -le 86400 ]] ||
+                fail "expected one timeout in whole seconds (1 to 86400)"
+            timeout=$2 ;;
+        -o)
+            [[ -z $output && -n ${2:-} && $2 != -* && $2 != */ ]] || fail "expected one new patch path"
+            output=$2
+            if [[ $output != /* ]]; then output=$PWD/$output; fi ;;
+        *) fail "unexpected option" ;;
+    esac
+    shift 2
+done
+if [[ $command != context ]]; then
+    [[ -n $expected && -n $output ]] || fail "edits require --snapshot HASH and -o PATCH"
+    [[ ! -e $output && ! -L $output ]] || fail "patch path already exists"
+fi
+stage=bootstrap
+case "$(uname -sm)" in
+    'Linux x86_64') host=linux-x64; sha=(sha256sum) ;;
+    'Linux aarch64') host=linux-arm64; sha=(sha256sum) ;;
+    'Darwin arm64') host=macos-arm64; sha=(shasum -a 256) ;;
+    *) fail "unsupported host" ;;
+esac
+tools=$(cd -- "$(dirname "$0")/.." && pwd -P)
+oproject=$tools/oproject/oproject
+scratch=${TMPDIR:-/tmp}
+if [[ $scratch != /* ]]; then scratch=$PWD/$scratch; fi
+# Keep nested oproject runs in the caller's temp directory after cd.
+export TMPDIR="$scratch"
+tmp=$(mktemp -d "$scratch/oagent.XXXXXXXX")
+cd -- "$tmp"
+cp "$tools/../seeds/oil-$host" seed
+"$tools/opack/build.sh" "$tmp/opack" "$host"
+index=("$tools"/oindex/{scan,declarations,links,query,buffer,json}.oil
+       "$tools/olint/builtins.oil" "$tools/oindex/rename.oil")
+for helper in context rewrite label; do
+    ./seed build "${index[@]}" "$tools/oagent/$helper.oil" -o "$helper" >&2 ||
+        fail "cannot compile agent helper"
+done
+
+# A single locked snapshot determines file order and contents for both
+# the resolver and compiler. Recheck its private manifest and lock copies.
+stage=pack
+./opack snapshot-locked "$project" --manifest-digest > input || fail "cannot verify locked project"
+mkdir a
+cp "$project/Oil.pack" "$project/Oil.lock" a/
+sources=()
+unpack() {
+    local dir=$1 path source i=0
+    while :; do
+        IFS= read -r -d '' path || fail "incomplete path list"
+        if [[ -z $path ]]; then break; fi
+        if [[ $dir == a ]]; then
+            sources+=("$path")
+        else
+            [[ $i -lt ${#sources[@]} && $path == "${sources[i]}" ]] || fail "candidate paths changed"
+        fi
+        IFS= read -r -d '' source || fail "incomplete source"
+        if [[ $path == */* ]]; then mkdir -p -- "$dir/${path%/*}"; fi
+        printf '%s' "$source" > "$dir/$path"
+        i=$((i + 1))
+    done
+    [[ $i -gt 0 && $i == ${#sources[@]} ]] || fail "incomplete project"
+}
+{
+    IFS= read -r manifest || fail "missing manifest digest"
+    unpack a
+} <input
+./opack snapshot-locked a --manifest-digest > replay && cmp -s input replay ||
+    fail "project changed during snapshot"
+
+# Hash stable filenames and the exact helper binaries as well as the seed.
+stage=snapshot
+fingerprint=$( "${sha[@]}" seed opack context rewrite label input | "${sha[@]}" )
+snapshot=${fingerprint%% *}
+if [[ $command != context && $snapshot != "$expected" ]]; then fail "stale snapshot"; fi
+stage=check
+(cd a && ../seed check --json "${sources[@]}") >check || fail "compiler rejected project" check
+if [[ $command == context ]]; then
+    stage=context
+    (cd a && ../context "${query[@]}" "${sources[@]}") >selection ||
+        fail "context unavailable" selection
+    printf '{"schema":"oil.agent.v1","ok":true,"stage":"context","target":"%s","snapshot":"%s","context":%s}\n' \
+        "$host" "$snapshot" "$(<selection)"
+    exit 0
+fi
+
+if [[ $command == label ]]; then
+    stage=label
+    editor=label
+else
+    stage=rename
+    editor=rewrite
+fi
+(cd a && "../$editor" "${query[@]}" "${sources[@]}") >candidate ||
+    fail "cannot plan edit" candidate
+mkdir b
+cp a/Oil.pack b/
+unpack b <candidate
+./opack lock b > b/Oil.lock || fail "invalid candidate"
+cmp -s a/Oil.lock b/Oil.lock && fail "empty change"
+
+stage=baseline
+"$oproject" test a --timeout "${timeout:-5}" > before || fail "original tests failed" before
+stage=test
+"$oproject" test b --timeout "${timeout:-5}" --baseline "$tmp/before" > after ||
+    fail "candidate tests failed" after
+stage=build
+for dir in a b; do
+    (cd "$dir" && ../seed build "${sources[@]}" -o "../$dir.image") >&2 ||
+        fail "cannot build application"
+done
+cmp -s a.image b.image || fail "edit changed the executable"
+image=$( "${sha[@]}" <b.image )
+
+stage=patch
+for path in "${sources[@]}" Oil.lock; do
+    # Stable headers omit file timestamps. File names have passed opack.
+    diff -u -L "a/$path" -L "b/$path" "a/$path" "b/$path" >>patch || [[ $? == 1 ]] || fail "cannot create diff"
+done
+[[ -s patch ]] || fail "empty patch"
+patch=$( "${sha[@]}" <patch )
+./opack snapshot-locked "$project" --manifest-digest >latest && cmp -s input latest ||
+    fail "project changed during verification"
+stage=publish
+publish=$(mktemp -d "${output%/*}/.oagent.XXXXXXXX")
+cp patch "$publish/patch"
+link "$publish/patch" "$output" || fail "cannot publish new patch"
+printf '{"schema":"oil.agent.v1","ok":true,"stage":"publish","target":"%s","snapshot":"%s","imageSha256":"%s","patchSha256":"%s","before":%s,"after":%s}\n' \
+    "$host" "$snapshot" "${image%% *}" "${patch%% *}" "$(<before)" "$(<after)"
