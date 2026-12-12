@@ -854,24 +854,18 @@ fn infer_component(expected: u64, actual: u64, message: bytes) -> unit needs { n
     }
 }
 
-fn check_argument(d: u64, expected: u64, actual: u64) -> unit needs { native, stdout } {
-    if type_variable(expected) { infer_argument(expected, actual) } else {
-    if option_variable(expected) {
-        if actual != PENDING_OPTION {
-            require_at(is_option(actual), "record field type mismatch", field(16));
-            infer_argument(sub(expected, 64), sub(actual, 64))
-        }
-    } else { if expected >= INSTANCE_SCALE && declaration(expected) == declaration(actual) {
+fn check_helper_argument(d: u64, expected: u64, actual: u64) -> unit needs { native, stdout } {
+    if expected >= INSTANCE_SCALE && declaration(expected) == declaration(actual) {
         // Even equal variable IDs belong to distinct declarations.
         for j in range(cell(type_scope(declaration(expected)))) {
             let v = add(10, j);
             infer_component(record_argument(expected, v), record_argument(actual, v), "record argument mismatch")
         }
-    } else { if is_result(expected) && is_result(actual) {
+    } else { if is_result(expected) && cell(type_scope(d)) != 0 {
+        require_at(is_result(actual), "result argument mismatch", field(4));
         infer_component(payload_type(expected, true), payload_type(actual, true), "result argument mismatch");
         infer_component(payload_type(expected, false), payload_type(actual, false), "result argument mismatch")
     } else { if expected != actual {
-        require_at(!is_nominal(d), "record field type mismatch", field(16));
         require_at(!is_array(expected) && !is_array(actual), "array argument mismatch", field(4));
         require_at(expected != I64, "expected i64 argument", field(16));
         require_at(actual != I64, "invalid arguments", field(4));
@@ -880,7 +874,20 @@ fn check_argument(d: u64, expected: u64, actual: u64) -> unit needs { native, st
         require(false, if is_result(expected) || is_result(actual) {
             "result argument mismatch"
         } else { "function argument type mismatch" })
-    } } } } }
+    } } }
+}
+
+fn check_argument(d: u64, expected: u64, actual: u64) -> unit needs { native, stdout } {
+    if type_variable(expected) { infer_argument(expected, actual) } else {
+        if is_nominal(d) {
+            if option_variable(expected) {
+                if actual != PENDING_OPTION {
+                    require_at(is_option(actual), "record field type mismatch", field(16));
+                    infer_argument(sub(expected, 64), sub(actual, 64))
+                }
+            } else { require_at(expected == actual, "record field type mismatch", field(16)) }
+        } else { check_helper_argument(d, expected, actual) }
+    }
 }
 
 fn stage_argument(d: u64, i: u64) -> bool needs { native, stdout } {

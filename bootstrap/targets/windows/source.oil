@@ -31,7 +31,7 @@ const OPERATIONS: u64 = 800000;
 const OP_SOURCES: u64 = OPERATIONS + OP_LIMIT * 3;
 const OP_ADDRESSES: u64 = OP_SOURCES + OP_LIMIT;
 // After the final operation address, one count and four name offsets per
-// nominal declaration and helper. Cell 84 selects the active scope.
+// nominal declaration, helper and main. Cell 84 selects the active scope.
 const TYPE_SCOPES: u64 = OP_ADDRESSES + OP_LIMIT + 1;
 const TYPE_SCOPE: u64 = 84;
 const IMAGE_BYTES: u64 = 2000000 * 8;
@@ -513,7 +513,11 @@ fn result_payload(success: bool) -> u64 needs { native, stdout } {
         if uppercase(start) {
             let name = identifier();
             let v = variable_type(name);
-            if v != 0 { v } else { find_nominal(name) }
+            if v != 0 { v } else {
+                let d = find_nominal(name);
+                require_at(d != 0, "unknown type", name);
+                d
+            }
         } else { scalar_type() }
     };
     skip();

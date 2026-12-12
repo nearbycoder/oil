@@ -43,6 +43,8 @@ bootstrap/seeds/oil-linux-x64 build "$p/source.oil" "$p/expressions.oil" "$p/sta
 "$d/oil-pe" build bootstrap/tests/portable/records.oil -o "$d/records.exe"
 "$d/oil-pe" build bootstrap/tests/portable/record-options.oil -o "$d/record-options.exe"
 "$d/oil-pe" build bootstrap/tests/portable/record-option-limits.oil -o "$d/record-option-limits.exe"
+"$d/oil-pe" build bootstrap/tests/generic-records/pass/imports/main.oil -o "$d/generic-imports.exe"
+"$d/oil-pe" build bootstrap/tests/generic-options/pass/inference.oil -o "$d/inference.exe"
 ```
 
 On an ARM64 Linux host use `oil-linux-arm64` to build the same generator.
@@ -494,13 +496,66 @@ swapped 9 42
 original 42 9
 ```
 
+### Generic records and helpers
+
+A [generic record](../../tests/generic-records/) declares one to four
+distinct type parameters. Each name begins with an uppercase ASCII letter
+and must appear in a field. Its scope ends with the declaration. A type
+parameter cannot shadow a constant, record or enum in any input file.
+
+```oil
+record Entry<Key, Value>(item: option<Value>, key: Key, count: u8[1..=4]);
+
+fn clear<K>(old: Entry<K, bytes>) -> Entry<K, bytes> {
+    Entry(item: none, ..old)
+}
+
+fn main() -> unit needs { stdout } {
+    let original = Entry(key: 7, count: 2, item: some("saved"));
+    let empty: Entry<u64, bytes> = Entry(none, 9, 1);
+    let copy = clear(original);
+    match copy.item { some(s) { print(s) } none { print(copy.key) } };
+    match original.item { some(s) { print(s) } none { print(empty.key) } }
+}
+```
+
+This prints `7` and `saved` on separate lines. An annotation names all
+arguments in declaration order. Constructors infer them from positional
+or labeled fields. Repeated occurrences must agree. An update keeps the
+base's declaration and all its arguments, even when it replaces every
+field. Both the declaration and the ordered arguments determine identity.
+One declaration uses one of the 256 nominal slots across all its instances.
+
+A field of type `T` occupies one word. Its argument can be `u64`, `bool`,
+`bytes` or `slice`. When `T` is `u64`, a projection has the full unsigned
+range until a guard narrows it. Write bounds on a concrete integer field
+such as `count`. Narrow, signed and ranged annotations cannot be type
+arguments.
+
+An [`option<T>` field](../../tests/generic-options/) occupies two
+words and restricts the parameter to `u64`, `bool` or `bytes` throughout
+the record. A present or typed option, another field or the update base
+can supply the payload type. In a field expression a typed `if` or `match`
+arm can resolve another arm's `none`. A fold needs the accumulator type
+before its body. If no field or base determines the type, supply a matching
+local, return or helper parameter annotation as for `empty` above.
+
+Helpers can declare up to four type parameters, each used in an input.
+The checker verifies one body with each parameter treated as an opaque
+word. A helper can pass that value through a plain field, local, result
+or another helper. The [import example](../../tests/generic-records/pass/imports/)
+uses `Pair<T>` and `result<T, bool>` in the same signature. An inline
+result constructor can infer its active type when the other type is
+known or the same parameter. An unconstrained helper parameter cannot
+fill an optional field's payload or a standalone `option<T>`.
+
 ### Enums
 
 An enum has one to eight variants. Each variant starts with an uppercase
 ASCII letter, has a unique name within the enum and takes exactly one
 payload. Use a qualified name such as `Reading.Rate(42)` to construct a
 value. A payload can be `u64`, `bool`, `bytes`, `slice` or a previously
-declared record with up to seven words.
+declared non-generic record with up to seven words.
 
 Use a record for narrow integers and ranges. In the [rate example](enums.oil),
 the checker verifies `seconds` on each construction and update. The
@@ -590,7 +645,8 @@ between options and results. A `try` binding requires a result.
 ### Results
 
 A `result<Success, Error>` carries either `ok(value)` or `err(problem)`.
-Each payload can be `u64`, `bool`, `bytes`, `slice`, a record or an enum.
+Each payload can be `u64`, `bool`, `bytes`, `slice`, a scalar type parameter,
+a non-generic record or an enum.
 An array is allowed only as the success type in `result<[u64; N], u64>`.
 The length must match exactly, including for a one-element array.
 The limit is seven words per payload. When a result carries an enum,
@@ -855,12 +911,12 @@ This mode stops at the first error. The Linux compiler's `--detail` and
 ## Limits
 
 Options carry only `u64`, `bool` or `bytes`. An enum or result can carry a
-record with option fields. Direct option or result payloads, borrowed
+non-generic record with option fields. Direct option or result payloads, borrowed
 slices, `unit`, narrow integers and range annotations such as
 `result<u64[0..=9], bool>` are unsupported.
 Native slice and stream operations keep their numeric result types.
 
-This target lacks generic records and functions, callbacks, `export`,
+This target lacks callbacks, `export`,
 deferred services (`defer`, `run`, `and_then` and `recover`), models,
 network APIs and filesystem operations beyond `file_read`, `file_info`,
 `redirect_input` and `redirect`. The only effects are `args`, `stdin`,
@@ -1067,6 +1123,17 @@ The verifier runs the concrete effects, updates, guards and nested
 payload cases, checks the 128th staged word and rejects word 129.
 The [portable limit case](../../tests/portable/record-option-limits.oil)
 fills all 64 local slots and uses a seven-word record in both result arms.
+
+The [generic record matrix](../../tests/generic-records/verify.py) uses
+the final nominal slot for all 256 ordered scalar substitutions. The
+[generic option matrix](../../tests/generic-options/verify.py) compares
+all 81 layouts with concrete declarations byte for byte. Each merge
+uses 16 argument words and 64 local slots. Further cases compare generic
+and concrete pairs, test staging words 128 and 129, and check plain and
+JSON errors against the native compiler's byte offsets. The verifier
+also runs the [result matrix](../../tests/parametric/verify.py) through
+generic helpers and checks both tags of all 16 scalar pairs.
+
 The [enum fixtures](../../tests/variants) cover scalar and record payloads,
 including [eight-word values](../../tests/variants/pass/wide.oil).
 Generated programs exercise one to eight arms in different orders and
@@ -1099,8 +1166,9 @@ images. A second test loads a chain of 2,048 files with one constant per
 file. Its PE must equal the one built from a single literal. The verifier
 replaces decimal operands in the
 [field guard matrix](../../tests/field-guards/verify.py) with named
-constants for the comparisons and bounds. It also supplies the
-concrete record types used by that matrix and the option interleave case.
+constants for the comparisons and bounds. Both that matrix and the
+[option interleave case](../../tests/option/pass/interleave.oil) retain
+their generic declarations.
 
 The [constant folding oracle](../../tests/constant-folding/) checks all
 468 valid combinations of the eight unsigned operators and operands from
@@ -1117,7 +1185,7 @@ The [option tests](../../tests/option) fill all 64 live slots, exercise
 register and staged arguments, and compare PE images with equivalent
 `ok(value)` and `err(0)` programs. The verifier compares rejection reasons
 and byte offsets with Linux for the supported syntax. Cases using
-borrowing, exports or generics fail earlier in the Windows parser.
+borrowing or exports fail earlier in the Windows parser.
 Python models bit counts, overlapping copies, scan results and slice mutations.
 When `/dev/full` is available, the suite forces output failures and
 checks the platform-specific error codes as well.
@@ -1131,8 +1199,8 @@ uses the last Windows stage to compile the packet example and to compile
 and run the temperature, rate, label and portable option field examples,
 [guard trace](../../tests/match-guards/pass/order.oil),
 [wildcard trace](../../tests/wildcards/pass/order.oil), imported protocol,
-private helpers, constant chain, word counter and host I/O test. It checks
-exclusive creation, Unicode paths, missing inputs,
+imported generic records, private helpers, constant chain, word counter
+and host I/O test. It checks exclusive creation, Unicode paths, missing inputs,
 later-file diagnostics and the combined source-size boundary.
 Both Linux hosts and the rebuilt Windows generator check JSON output
 for the generator itself, escaped paths, imports and later-file errors.
@@ -1154,11 +1222,13 @@ run `verify.cmd`. The script rebuilds the bundled `oil-pe.exe` twice,
 compares JSON success and failure output byte for byte, then reproduces
 `oil-linux.exe` and both Linux ELF compilers. It compiles
 the temperature, rate, label and portable option field examples, guard
-and wildcard traces, imported protocol, private helpers and word counter.
-The third stage also rebuilds the 31 array programs, `singletons.oil`,
-`controls.oil`, `operands.oil` and `differences.oil`. It compares diagnostics for
+and wildcard traces, imported protocol, imported generic records, private
+helpers and word counter. The third stage also rebuilds 16 standalone
+generic programs, the 31 array programs, `singletons.oil`, `controls.oil`,
+`operands.oil` and `differences.oil`. It compares diagnostics for
 119 standalone unsigned arithmetic cases, 39 guarded subtraction cases,
-203 array cases and 15 private function rejections, and tests exclusive output.
+203 array cases, 112 generic cases and 15 private function rejections.
+It also tests exclusive output.
 It checks each exit code and uses `fc.exe` to compare executables and stdout
 against expected bytes. It exits with status 0 on success. On a mismatch it exits with
 status 1 and leaves the `actual` directory for inspection. Remove that

@@ -25,6 +25,10 @@ FIELD_GUARDS = HERE / "../../tests/field-guards"
 OPTION_TESTS = HERE / "../../tests/option"
 RECORD_OPTIONS = HERE / "../../tests/record-options"
 RECORD_TESTS = HERE / "../../tests/records"
+GENERIC_RECORDS = HERE / "../../tests/generic-records"
+GENERIC_OPTIONS = HERE / "../../tests/generic-options"
+GENERIC_IMPORTS = GENERIC_RECORDS / "pass/imports"
+GENERIC_OUTPUT = (GENERIC_IMPORTS / "main.out").read_bytes()
 VARIANT_TESTS = HERE / "../../tests/variants"
 MATCH_GUARDS = HERE / "../../tests/match-guards"
 GUARD_TRACE = MATCH_GUARDS / "pass/order.oil"
@@ -980,20 +984,84 @@ def option_rejections(source):
         yield source, reason.encode()
 
 
-def nested_option_fields(extra):
+def nested_option_fields(extra, generic=False):
     # Eight calls save 15 words each. The final embedded tag occupies
     # word 128. Staging a one-word record first crosses the limit by one.
     last = b'Wide(none,some(false),some(""),some(18446744073709551615)).last'
     if extra:
         last = b"take(One(0)," + last + b")"
-    return (b"record One(x:u64);"
-            b"record Wide(a:option<u64>,b:option<bool>,c:option<bytes>,last:option<u64>);"
+    wide = (b"record Wide<T>(a:option<T>,b:option<bool>,c:option<bytes>,last:option<T>);"
+            if generic else b"record Wide(a:option<u64>,b:option<bool>,c:option<bytes>,last:option<u64>);")
+    ty = b"Wide<u64>" if generic else b"Wide"
+    return (b"record One(x:u64);" + wide +
             b"record Other(a:option<u64>,b:option<bool>,c:option<bytes>,d:u64);"
-            b"fn keep(a:Wide,b:Other,n:option<u64>)->option<u64>{n}"
+            b"fn keep(a:" + ty + b",b:Other,n:option<u64>)->option<u64>{n}"
             b"fn take(x:One,n:option<u64>)->option<u64>{n}"
-            b"fn main()->unit needs{stdout}{let a=Wide(none,none,none,none);"
+            b"fn main()->unit needs{stdout}{let a:" + ty + b"=Wide(none,none,none,none);"
             b"let b=Other(none,none,none,7);let x=" + b"keep(a,b," * 8 + last + b")" * 8 +
             b';match x{none{print("-")}some(n){print(n)}}}')
+
+
+def generic_cases(folder, explicit_sources):
+    programs = {}
+    for suite in (GENERIC_RECORDS, GENERIC_OPTIONS):
+        for path in sorted((suite / "pass").glob("*.oil")):
+            programs[f"{suite.name}-{path.stem}"] = path.read_bytes(), path.with_suffix(".out").read_bytes()
+    # Forwarding a result alongside a record binds the helper's type variables
+    # in either order. Exercise both the scalar and wide calling conventions.
+    for path in (FIELD_GUARDS / "pass/reply.oil", HERE / "../../tests/generics/pass/folds.oil",
+                 HERE / "../../tests/parametric/pass/constructors.oil",
+                 HERE / "../../tests/parametric/pass/nominal.oil"):
+        programs[f"generic-{path.stem}"] = path.read_bytes(), path.with_suffix(".out").read_bytes()
+    for suite in (GENERIC_RECORDS, HERE / "../../tests/parametric"):
+        path = folder / f"{suite.name}-matrix.oil"
+        expected = runpy.run_path(str(suite / "verify.py"))["matrix"](path)
+        programs[path.stem] = path.read_bytes(), expected
+    matrix = runpy.run_path(str(GENERIC_OPTIONS / "verify.py"))["matrix"]
+    generic, expected = matrix(True)
+    concrete, control = matrix(False)
+    assert expected == control
+    programs["generic-options-matrix"] = generic.encode(), expected
+    explicit_sources[generic.encode()] = concrete.encode()
+    staged = nested_option_fields(False, True)
+    programs["generic-staging"] = staged, b"18446744073709551615\n"
+    explicit_sources[staged] = nested_option_fields(False)
+    # Compare a shared generic body and a concrete helper byte for byte.
+    for kind, args, expected in (("u64", "1,42", b"42\n"), ("bool", "false,true", b"yes\n")):
+        def pair(decl, field, annotation):
+            output = "copy(p).a" if kind == "u64" else 'if copy(p).a{"yes"}else{"no"}'
+            return (f"record Pair{decl}(a:{field},b:{field});"
+                    f"fn copy{decl}(p:Pair{decl})->Pair{decl}{{Pair(a:p.b,..p)}}"
+                    f"fn main()->unit needs{{stdout}}{{let p:Pair{annotation}=Pair({args});print({output})}}").encode()
+        source = pair("<T>", "T", f"<{kind}>")
+        programs[f"generic-pair-{kind}"] = source, expected
+        explicit_sources[source] = pair("", kind, "")
+    return programs
+
+
+def generic_rejections():
+    # Borrow, deferred service and export syntax fail before type inference.
+    yield from match_rejections(GENERIC_RECORDS, {
+        "borrow.oil": b"unknown binding", "borrow-update.oil": b"unknown binding",
+        "effect.oil": b"unknown function", "export.oil": b"fn", "opaque.oil": b"operator requires u64",
+    })
+    yield from match_rejections(HERE / "../../tests/parametric", {
+        "loan.oil": b"unknown binding", "loan-repeat.oil": b"unknown binding",
+        "constructor-loan.oil": b"unknown binding",
+    })
+    for name, marked, reason, flags in runpy.run_path(str(GENERIC_OPTIONS / "errors.py"))["rejections"]():
+        if not flags:  # --strict-borrows and --must-use are Linux-only modes here.
+            yield marked.encode(), reason.encode(), b":" if name == "some-borrow" else reason.encode()
+    for marked, reason in [
+        ("record R<@A>(x:A);record A(n:u64);", "invalid type parameter"),
+        ("record R<@Key>(x:Key);const Key:u64=0;", "invalid type parameter"),
+        ("record R<@lower>(x:lower);", "invalid type parameter"),
+        ("record Box<T>(x:T);fn f(x:Box<@i64>)->unit{}", "invalid type argument"),
+        ("record Box<T>(x:T);fn f()->unit{let bad=Box(@some(1));}", "invalid type argument"),
+        ("record Box<T>(x:option<T>);fn f(x:Box<bool>)->unit{let a=Box(..x);"
+         "let b=Box(x:some(1),..@a);}", "record update base type mismatch"),
+    ]:
+        yield (marked + "fn main()->unit{}").encode(), reason.encode(), reason.encode()
 
 
 def record_option_cases(tests):
@@ -2280,6 +2348,7 @@ def verify_rebuild(folder, runners, host, wine, env, sources):
     for name in PORTABLE_OPTIONS:
         shutil.copyfile(PORTABLE / f"{name}.oil", work / f"{name}.oil")
     shutil.copytree(CONST_TESTS / "protocol", work / "protocol")
+    shutil.copytree(GENERIC_IMPORTS, work / "generic-imports")
 
     def run(command, status=0, data=b""):
         result = subprocess.run(command, cwd=work, env=env, input=data,
@@ -2337,6 +2406,9 @@ def verify_rebuild(folder, runners, host, wine, env, sources):
     invoke([seed, "build", root, "-o", "protocol-linux"])
     invoke(["./protocol-linux"], output=PROTOCOL_OUTPUT)
     private = verify_private(work, seed, runners, invoke, cross_build)
+    imported = cross_build("generic-imports", ["generic-imports/main.oil"])
+    invoke([seed, "build", "generic-imports/main.oil", "-o", "generic-linux"])
+    invoke(["./generic-linux"], output=GENERIC_OUTPUT)
     # Exercise the full file and constant tables together, with every
     # dependency active at once. The final read must lower to one literal.
     (work / "chain").mkdir()
@@ -2448,7 +2520,8 @@ def verify_rebuild(folder, runners, host, wine, env, sources):
     invoke([wine, "rebuilt-options.exe"], output=OPTION_OUTPUT)
     for name, output in PORTABLE_OPTIONS.items():
         invoke([wine, f"rebuilt-{name}.exe"], output=output)
-    for name, image, output in (("protocol", protocol, PROTOCOL_OUTPUT), ("private", private, PRIVATE_OUTPUT)):
+    for name, image, output in (("protocol", protocol, PROTOCOL_OUTPUT), ("private", private, PRIVATE_OUTPUT),
+                                ("generic-imports", imported, GENERIC_OUTPUT)):
         invoke([*rebuilt, "build", fr"{name}\main.oil", "-o", f"rebuilt-{name}.exe"])
         assert (work / f"rebuilt-{name}.exe").read_bytes() == image
         invoke([wine, f"rebuilt-{name}.exe"], output=output)
@@ -2506,6 +2579,8 @@ def verify_rebuild(folder, runners, host, wine, env, sources):
                               b"field outside declared range"),
                              (b"record R(x:option<u64>,y:option<bool>);\nfn f(r:R)->R{R(x:r.y,..r)}",
                               b"record field type mismatch"),
+                             (b"record R<T>(x:option<T>);\nfn f(r:R<bool>)->R<bool>{R(x:some(1),..r)}",
+                              b"record update base type mismatch"),
                              (b"// \0", b"NUL in source"),
                              (b" " * SOURCE_LIMIT, b"source read errno 27")]:
         if contents is not None:
@@ -2520,11 +2595,11 @@ def verify_rebuild(folder, runners, host, wine, env, sources):
     (work / part).write_bytes(b"")
     invoke([*rebuilt, "check", main, part])
     print("Two byte-identical Windows x64 self-rebuilds, signed and narrow integers, guarded enums, "
-          "wildcards, options, option fields, constants, private helpers, word counter and host I/O passed under Wine")
+          "wildcards, options, generic records, constants, private helpers, word counter and host I/O passed under Wine")
     return damaged
 
 
-def write_bundle(folder, cases, sources, proofs, proof_errors, arrays, array_errors):
+def write_bundle(folder, cases, sources, proofs, proof_errors, arrays, array_errors, generic, generic_errors):
     """Replay the portable cases with just cmd.exe and Windows file comparison."""
     commands = [
         "@echo off",
@@ -2538,6 +2613,9 @@ def write_bundle(folder, cases, sources, proofs, proof_errors, arrays, array_err
                  "oil.oil", "oil-linux.exe", "linux-x64.bin", "linux-arm64.bin"]:
         shutil.copyfile(folder.parent / "rebuild" / name, folder / name)
     shutil.copytree(CONST_TESTS / "protocol", folder / "protocol")
+    shutil.copytree(GENERIC_IMPORTS, folder / "generic-imports")
+    shutil.copyfile(folder.parent / "rebuild/generic-imports.exe", folder / "generic-imports.exe")
+    (folder / "generic-imports.bin").write_bytes(GENERIC_OUTPUT)
     (folder / "protocol.bin").write_bytes(PROTOCOL_OUTPUT)
     private_sources(folder)
     (folder / "private.bin").write_bytes(PRIVATE_OUTPUT)
@@ -2591,10 +2669,10 @@ def write_bundle(folder, cases, sources, proofs, proof_errors, arrays, array_err
         write_proof(folder, program)
     # The private array_with helper is visible only in its own module.
     shutil.copyfile(folder.parent / "owner.oil", folder / "owner.oil")
-    for name, (program, _) in arrays.items():
+    for name, (program, _) in [*arrays.items(), *generic.items()]:
         (folder / f"{name}.oil").write_bytes(program)
     for name in ("temperature", "samples", "enums", "guards", "wildcards", "options", "differences", *PORTABLE_OPTIONS,
-                 *arrays, *(p.name for p in proofs)):
+                 *arrays, *generic, *(p.name for p in proofs)):
         commands.extend([
             f"set test={name}",
             fr".\actual\stage3.exe build {name}.oil -o actual\{name}.exe",
@@ -2609,7 +2687,7 @@ def write_bundle(folder, cases, sources, proofs, proof_errors, arrays, array_err
     standalone = [(marked, message) for marked, message, caller in proof_errors if not caller]
     failures = [(paths, error) for paths, _, error in private_rejections(folder)]
     private_count = len(failures)
-    for i, (marked, message) in enumerate(standalone + array_errors):
+    for i, (marked, message) in enumerate(standalone + array_errors + generic_errors):
         name = f"invalid-{i}.oil"
         before, after = marked.encode().split(b"@")
         (folder / name).write_bytes(before + after)
@@ -2625,15 +2703,15 @@ def write_bundle(folder, cases, sources, proofs, proof_errors, arrays, array_err
         ])
     (folder / "errors.bin").write_bytes(errors)
     commands.extend([
-        "set test=private, unsigned and array diagnostics",
+        "set test=private, unsigned, array and generic diagnostics",
         fr'for %%F in (actual\errors.bin) do if not "%%~zF"=="{len(errors)}" goto failed',
         r"fc.exe errors.bin actual\errors.bin >nul",
         "if errorlevel 1 goto failed",
         r"del actual\errors.bin",
-        f"echo Checked {private_count} private, {len(standalone)} unsigned and "
-        f"{len(array_errors)} array rejections with stage three",
+        f"echo Checked {private_count} private, {len(standalone)} unsigned, "
+        f"{len(array_errors)} array and {len(generic_errors)} generic rejections with stage three",
     ])
-    for name in ("protocol", "private"):
+    for name in ("protocol", "private", "generic-imports"):
         commands.extend([
             f"set test={name}",
             fr".\actual\stage3.exe build {name}\main.oil -o actual\{name}.exe",
@@ -2714,6 +2792,7 @@ def run(folder, host, sources):
     proofs = unsigned_proofs(folding)
     option_fields = runpy.run_path(str(RECORD_OPTIONS / "cases.py"))
     signed, signed_failures, explicit_sources = signed_cases()
+    generic = generic_cases(folder, explicit_sources)
     array_tests = runpy.run_path(str(ARRAY_TESTS / "verify.py"))
     update_tests = runpy.run_path(str(ARRAY_WITH_TESTS / "verify.py"))
     checked_arrays = {**array_read_cases(), **array_set_cases()}
@@ -3201,6 +3280,7 @@ def run(folder, host, sources):
         good.append((program, [], output, 0))
         native_equivalents[program] = explicit_sources[program] = difference_reference(program)
     good.extend((program, [], output, 0) for program, output in arrays.values())
+    good.extend((program, [], output, 0) for program, output in generic.values())
     source = folder / "in file.oil"
     artifact = folder / "my program.exe"
 
@@ -3434,9 +3514,30 @@ def run(folder, host, sources):
             assert linux.split()[-1] == rejected.split()[-1], (program, linux, rejected)
             matched_fields += 1
         rejected_fields += 1
-    source.write_bytes(nested_option_fields(True))
-    check_source([seed], 0)
-    assert b"argument temporary limit" in reject_sources([source])
+    generic_errors = []
+    for marked, expected, message in generic_rejections():
+        program = marked.replace(b"@", b"")
+        source.write_bytes(program)
+        native = check_source([seed], 2)
+        rejected = reject_sources([source])
+        assert expected in native and message in rejected, (marked, native, rejected)
+        if message in (b"unknown binding", b"unknown function", b"fn", b":"):
+            continue  # Syntax outside the PE target.
+        at = int(native.split()[-1])
+        if b"@" in marked:
+            assert marked.index(b"@") == at, (marked, native)
+        before = program[:at]
+        reason = "function return type mismatch" if message == b"return type mismatch" else message.decode()
+        assert rejected == expected_diagnostic(source, before, reason), (marked, rejected)
+        for command in runners.values():
+            report = subprocess.run([*command, "check", "--json", source], capture_output=True, timeout=15)
+            assert report.returncode == 2 and not report.stderr, report
+            assert json.loads(report.stdout) == check_failure(str(source), reason, before), report
+        generic_errors.append(((before + b"@" + program[at:]).decode(), reason))
+    for instantiated in (False, True):
+        source.write_bytes(nested_option_fields(True, instantiated))
+        check_source([seed], 0)
+        assert b"argument temporary limit" in reject_sources([source])
     # Existing scalar results use a dedicated tag byte and only one PE
     # local slot. The native compiler charges two slots for these values.
     results = "".join(f"let r{i}=ok({i});" for i in range(64))
@@ -3473,6 +3574,7 @@ def run(folder, host, sources):
     examples.update({source: case.name for source, case in proofs.items()})
     array_names = {program: name for name, (program, _) in arrays.items()}
     examples.update(array_names)
+    examples.update({program: name for name, (program, _) in generic.items()})
     arg_example = (HERE / "args.oil").read_bytes()
     cases = []
     for index, (program, args, output, status, *streams) in enumerate(good):
@@ -3592,9 +3694,10 @@ def run(folder, host, sources):
     if suite.is_dir():
         assert {case[0] for case in cases} >= {
             "wide-results", "typed-results", "records", "quoted-args", "narrow", "temperature", "samples",
-            "enums", "guards", "wildcards", "options", "differences", *PORTABLE_OPTIONS, *arrays,
+            "enums", "guards", "wildcards", "options", "differences", *PORTABLE_OPTIONS, *arrays, *generic,
             *(p.name for p in proofs.values())}
-        write_bundle(suite, cases, sources, proofs.values(), proof_errors + difference_errors, arrays, array_errors)
+        write_bundle(suite, cases, sources, proofs.values(), proof_errors + difference_errors,
+                     arrays, array_errors, generic, generic_errors)
         if wine:
             replay = subprocess.run([wine, "cmd", "/d", "/c", "verify.cmd"], cwd=suite,
                                     env=env, capture_output=True, timeout=120)
@@ -3620,6 +3723,8 @@ def run(folder, host, sources):
           "diagnostics with matching reasons and byte offsets on Linux")
     print(f"Checked 79 option field layouts and scalar controls, {rejected_fields} rejections "
           f"and {matched_fields} matching reasons and byte offsets on Linux")
+    print(f"Checked 256 generic record substitutions, 81 concrete-equivalent option layouts, "
+          f"imports and {len(generic_errors)} generic rejections at matching Linux byte offsets")
     print(f"Checked 216 wildcard dispatch cases and {rejected_wildcards} wildcard rejections, "
           f"including {matched_wildcards} matching reasons and byte offsets on Linux")
     print(f"Rejected {damaged_host + sum(damaged.values())} damaged PE images without execution")
