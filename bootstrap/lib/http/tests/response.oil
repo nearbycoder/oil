@@ -1,0 +1,30 @@
+fn counter(n: u64, hex: bool, wanted: bytes) -> unit needs { native } {
+    let out = 4194291;
+    let init = value(http_response_init(out, 200, false, false, 40));
+    let start = http_position(out);
+    expect(http_digits(n, hex), len(wanted));
+    http_append_number(out, n, hex);
+    require_true(http_matches(start, len(wanted), wanted, false))
+}
+
+fn main() -> unit needs { native } {
+    let huge = 18446744073709551615;
+    reject(http_response(huge), 1);
+    reject(http_response_init(0, 100, false, false, 100), 1);
+    reject(http_response_init(0, 200, false, false, 16), 19);
+    reject(http_response_init(0, 200, false, false, huge), 1);
+    reject(http_response_init(huge, 200, false, false, 64), 1);
+    let init = value(http_response_init(0, 200, true, false, 36));
+    reject(http_response(0), 2);
+    require_true(http_matches(64, 36, "HTTP/1.1 200 OK\r\nConnection: close\r\n", false));
+    require_true(!http_room(0, 1));
+    counter(0, false, "0");
+    counter(1, false, "1");
+    counter(9, false, "9");
+    counter(10, false, "10");
+    counter(1000000, false, "1000000");
+    counter(huge, false, "18446744073709551615");
+    counter(15, true, "f");
+    counter(16, true, "10");
+    counter(huge, true, "ffffffffffffffff")
+}
