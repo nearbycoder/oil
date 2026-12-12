@@ -13,33 +13,33 @@
       property="og:image"
       content="https://nearbycoder.github.io/oil/current.webp"
     />
-    <link rel="icon" href="./icon.svg?v=048f3c538ccd" />
+    <link rel="icon" href="./icon.svg?v=c1368406e842" />
     <link
       rel="preload"
-      href="./dm-sans.woff2?v=048f3c538ccd"
+      href="./dm-sans.woff2?v=c1368406e842"
       as="font"
       type="font/woff2"
       crossorigin
     />
     <link
       rel="preload"
-      href="./instrument-serif.woff2?v=048f3c538ccd"
+      href="./instrument-serif.woff2?v=c1368406e842"
       as="font"
       type="font/woff2"
       crossorigin
     />
     <link
       rel="preload"
-      href="./geist-mono.woff2?v=048f3c538ccd"
+      href="./geist-mono.woff2?v=c1368406e842"
       as="font"
       type="font/woff2"
       crossorigin
     />
-    <link rel="stylesheet" href="./style.css?v=048f3c538ccd" />
-    <link rel="stylesheet" href="./graphs.css?v=048f3c538ccd" />
-    <link rel="stylesheet" href="./race.css?v=048f3c538ccd" />
-    <link rel="preload" href="./current.webp?v=048f3c538ccd" as="image" />
-    <script type="module" src="./app.mjs?v=048f3c538ccd"></script>
+    <link rel="stylesheet" href="./style.css?v=c1368406e842" />
+    <link rel="stylesheet" href="./graphs.css?v=c1368406e842" />
+    <link rel="stylesheet" href="./race.css?v=c1368406e842" />
+    <link rel="preload" href="./current.webp?v=c1368406e842" as="image" />
+    <script type="module" src="./app.mjs?v=c1368406e842"></script>
   </head>
   <body>
     <!-- graph art --><svg xmlns="http://www.w3.org/2000/svg" aria-hidden="true" style="position:absolute;width:0;height:0">
@@ -130,7 +130,7 @@
     <header>
       <nav class="wrap">
         <a class="brand" href="#" aria-label="Oil home"
-          ><img src="./logo.svg?v=048f3c538ccd" width="91" height="40" alt="Oil"
+          ><img src="./logo.svg?v=c1368406e842" width="91" height="40" alt="Oil"
         /></a>
         <a href="#playground">Playground</a><a href="#benchmarks">Benchmarks</a
         ><a class="nav-start" href="#start">Get started</a
@@ -350,7 +350,7 @@ fn demo() -&gt; u64 {
             href="https://github.com/nearbycoder/oil/tree/e3054759d8b0ba52b401adb38fde8b24b86e8359/bootstrap/tools"
             >Tool source <svg><use href="#out" /></svg
           ></a>
-          <a class="link" href="./freestanding.json?v=048f3c538ccd" id="raw" download
+          <a class="link" href="./freestanding.json?v=c1368406e842" id="raw" download
             >Raw samples <svg><use href="#download" /></svg
           ></a>
           <a class="link" href="#levenshtein"
@@ -358,6 +358,9 @@ fn demo() -&gt; u64 {
           ></a>
           <a class="link" href="#compiler"
             >Compiler speed <svg class="down"><use href="#arrow" /></svg
+          ></a>
+          <a class="link" href="#edit-study"
+            >Checking edits <svg class="down"><use href="#arrow" /></svg
           ></a>
           <a class="link" href="#command-study"
             >Five new workloads <svg class="down"><use href="#arrow" /></svg
@@ -402,7 +405,7 @@ fn demo() -&gt; u64 {
               These counts cover the three current Pure Oil runs. The filters
               above apply only to the main graph.
             </p>
-            <a class="link" href="./series.json?v=048f3c538ccd" download
+            <a class="link" href="./series.json?v=c1368406e842" download
               >Paired results <svg><use href="#download" /></svg></a>
           </div>
           <div id="pipe-rounds" hidden>
@@ -412,33 +415,73 @@ fn demo() -&gt; u64 {
               Ties count as zero wins.
             </p>
             <ol></ol>
-            <a class="link" href="./streams.json?v=048f3c538ccd" download
+            <a class="link" href="./streams.json?v=c1368406e842" download
               >Pipe results <svg><use href="#download" /></svg></a>
           </div>
         </details>
         <section class="build-study" id="command-study" aria-labelledby="command-title">
           <div class="heading">
             <h3 id="command-title">Five new workloads</h3>
-            <div class="runs" role="group" aria-label="Command comparison">
+            <div class="runs" role="group" aria-label="Command study">
+              <button id="followup-run" aria-controls="followup-run-view" aria-pressed="true">Follow-up</button>
+              <button id="original-run" aria-controls="original-run-view" aria-pressed="false">First run</button>
+            </div>
+          </div>
+          <div id="followup-run-view">
+            <div class="runs" role="group" aria-label="Follow-up comparison">
+              <button id="followup-changes" aria-controls="followup-changes-view" aria-pressed="true">Previous Oil</button>
+              <button id="followup-peers" aria-controls="followup-peers-view" aria-pressed="false">Other tools</button>
+            </div>
+            <div id="followup-changes-view">
+              <p>
+                From cfef96e to ea3d089, odu cut median time by 16.1% and
+                finished sooner in 25 of 31 pairs. It can skip excluded files
+                before reading their metadata. The other four changes are uncertain.
+              </p>
+              <div class="panel"><!-- followup changes --><div class="line"><strong>Match *.rs paths<small class="comparison uncertain">+14.0% · uncertain</small></strong><div><div class="bar oil"><span>ofd</span><div><i style="width:100%"><svg aria-hidden="true" viewBox="0 0 480 16" preserveAspectRatio="none"><use href="#stream"/></svg></i></div><span>2.4729 ms</span></div><div class="bar earlier"><span>before</span><div><i style="width:87.74575735199562%"><svg aria-hidden="true" viewBox="0 0 480 16" preserveAspectRatio="none"><use href="#stream"/></svg></i></div><span>2.1698 ms</span></div></div></div><div class="line"><strong>Count UTF-8 matches<small class="comparison uncertain">-13.5% · uncertain</small></strong><div><div class="bar oil"><span>ogrep</span><div><i style="width:86.52885206053121%"><svg aria-hidden="true" viewBox="0 0 480 16" preserveAspectRatio="none"><use href="#stream"/></svg></i></div><span>1.048 ms</span></div><div class="bar earlier"><span>before</span><div><i style="width:100%"><svg aria-hidden="true" viewBox="0 0 480 16" preserveAspectRatio="none"><use href="#stream"/></svg></i></div><span>1.2111 ms</span></div></div></div><div class="line"><strong>Sum column three<small class="comparison uncertain">+1.4% · uncertain</small></strong><div><div class="bar oil"><span>oawk</span><div><i style="width:100%"><svg aria-hidden="true" viewBox="0 0 480 16" preserveAspectRatio="none"><use href="#stream"/></svg></i></div><span>2.9256 ms</span></div><div class="bar earlier"><span>before</span><div><i style="width:98.6413352780103%"><svg aria-hidden="true" viewBox="0 0 480 16" preserveAspectRatio="none"><use href="#stream"/></svg></i></div><span>2.8858 ms</span></div></div></div><div class="line"><strong>Read .ok flags<small class="comparison uncertain">+1.0% · uncertain</small></strong><div><div class="bar oil"><span>ojq</span><div><i style="width:99.99999999999999%"><svg aria-hidden="true" viewBox="0 0 480 16" preserveAspectRatio="none"><use href="#stream"/></svg></i></div><span>3.3437 ms</span></div><div class="bar earlier"><span>before</span><div><i style="width:98.98111097154683%"><svg aria-hidden="true" viewBox="0 0 480 16" preserveAspectRatio="none"><use href="#stream"/></svg></i></div><span>3.3097 ms</span></div></div></div><div class="line"><strong>Exclude *.r? paths<small class="comparison ahead">-16.1% wall time</small></strong><div><div class="bar oil"><span>odu</span><div><i style="width:83.94628716877774%"><svg aria-hidden="true" viewBox="0 0 480 16" preserveAspectRatio="none"><use href="#stream"/></svg></i></div><span>6.6125 ms</span></div><div class="bar earlier"><span>before</span><div><i style="width:100%"><svg aria-hidden="true" viewBox="0 0 480 16" preserveAspectRatio="none"><use href="#stream"/></svg></i></div><span>7.8771 ms</span></div></div></div></div>
+            </div>
+            <div id="followup-peers-view" hidden>
+              <p>
+                At ea3d089, odu took 0.6% longer than du and 6.9% less time
+                than bdu by median. Both gaps are uncertain. The other four
+                Oil tools had lower medians than their native counterparts.
+              </p>
+              <div class="panel"><!-- followup peers --><div class="line"><strong>Match *.rs paths<svg class="workload" aria-hidden="true" viewBox="0 0 24 24"><path d="M2 6a2 2 0 0 1 2-2h5l3 3h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V6Zm0 4h20"/></svg><small class="comparison ahead">Oil · 66.3% below fd</small></strong><div><div class="bar oil"><span>ofd</span><div><i style="width:33.662246595511554%"><svg aria-hidden="true" viewBox="0 0 480 16" preserveAspectRatio="none"><use href="#stream"/></svg></i></div><span>2.4729 ms</span></div><div class="bar native"><span>fd</span><div><i style="width:100%"><svg aria-hidden="true" viewBox="0 0 480 16" preserveAspectRatio="none"><use href="#stream"/></svg></i></div><span>7.3461 ms</span></div></div></div><div class="line"><strong>Count UTF-8 matches<svg class="workload" aria-hidden="true" viewBox="0 0 24 24"><path d="M17 10a7 7 0 1 1-14 0 7 7 0 1 1 14 0Zm-2 5 6 6"/></svg><small class="comparison ahead">Oil · 45.7% below rg</small></strong><div><div class="bar oil"><span>ogrep</span><div><i style="width:54.33311109060349%"><svg aria-hidden="true" viewBox="0 0 480 16" preserveAspectRatio="none"><use href="#stream"/></svg></i></div><span>1.048 ms</span></div><div class="bar native"><span>rg</span><div><i style="width:100%"><svg aria-hidden="true" viewBox="0 0 480 16" preserveAspectRatio="none"><use href="#stream"/></svg></i></div><span>1.9288 ms</span></div></div></div><div class="line"><strong>Sum column three<svg class="workload" aria-hidden="true" viewBox="0 0 24 24"><path d="M19 7V4H5l8 8-8 8h14v-3"/></svg><small class="comparison ahead">Oil · 11.7% below Blood</small></strong><div><div class="bar oil"><span>oawk</span><div><i style="width:20.48259391921188%"><svg aria-hidden="true" viewBox="0 0 480 16" preserveAspectRatio="none"><use href="#stream"/></svg></i></div><span>2.9256 ms</span></div><div class="bar blood"><span>bawk</span><div><i style="width:23.205337585194695%"><svg aria-hidden="true" viewBox="0 0 480 16" preserveAspectRatio="none"><use href="#stream"/></svg></i></div><span>3.3145 ms</span></div><div class="bar native"><span>gawk</span><div><i style="width:100%"><svg aria-hidden="true" viewBox="0 0 480 16" preserveAspectRatio="none"><use href="#stream"/></svg></i></div><span>14.283 ms</span></div></div></div><div class="line"><strong>Read .ok flags<svg class="workload" aria-hidden="true" viewBox="0 0 24 24"><path d="M9 3H7a2 2 0 0 0-2 2v5l-3 2 3 2v5a2 2 0 0 0 2 2h2M15 3h2a2 2 0 0 1 2 2v5l3 2-3 2v5a2 2 0 0 1-2 2h-2"/></svg><small class="comparison ahead">Oil · 94.8% below jq</small></strong><div><div class="bar oil"><span>ojq</span><div><i style="width:5.242577017900387%"><svg aria-hidden="true" viewBox="0 0 480 16" preserveAspectRatio="none"><use href="#stream"/></svg></i></div><span>3.3437 ms</span></div><div class="bar native"><span>jq</span><div><i style="width:100%"><svg aria-hidden="true" viewBox="0 0 480 16" preserveAspectRatio="none"><use href="#stream"/></svg></i></div><span>63.78 ms</span></div></div></div><div class="line"><strong>Exclude *.r? paths<svg class="workload" aria-hidden="true" viewBox="0 0 24 24"><path d="M10 3a9 9 0 1 0 11 11H10V3Zm4 0v7h7a9 9 0 0 0-7-7Z"/></svg><small class="comparison uncertain">Oil · gap uncertain</small></strong><div><div class="bar oil"><span>odu</span><div><i style="width:93.06203880718677%"><svg aria-hidden="true" viewBox="0 0 480 16" preserveAspectRatio="none"><use href="#stream"/></svg></i></div><span>6.6125 ms</span></div><div class="bar blood"><span>bdu</span><div><i style="width:100%"><svg aria-hidden="true" viewBox="0 0 480 16" preserveAspectRatio="none"><use href="#stream"/></svg></i></div><span>7.1055 ms</span></div><div class="bar native"><span>du</span><div><i style="width:92.53135041534094%"><svg aria-hidden="true" viewBox="0 0 480 16" preserveAspectRatio="none"><use href="#stream"/></svg></i></div><span>6.5748 ms</span></div></div></div></div>
+            </div>
+            <p class="fine">
+              Percentages compare medians. An uncertain gap means the paired
+              95% interval for the time difference includes zero.
+            </p>
+            <div class="jump">
+              <a class="link" href="./command-followup.json?v=c1368406e842" download
+                >Follow-up samples <svg><use href="#download" /></svg></a>
+            </div>
+          </div>
+          <div id="original-run-view" hidden>
+            <div class="runs" role="group" aria-label="First run comparison">
               <button id="command-peers" aria-controls="command-peers-view" aria-pressed="true">Other tools</button>
               <button id="command-changes" aria-controls="command-changes-view" aria-pressed="false">Previous Oil</button>
             </div>
-          </div>
-          <div id="command-peers-view">
-            <p>
-              Oil recorded lower median times than four of the five native tools.
-              On the disk walk, both du and bdu had lower medians than odu.
-              The two available Blood builds were bawk and bdu.
-            </p>
-            <div class="panel"><!-- updates peers --><div class="line"><strong>Match *.rs paths<svg class="workload" aria-hidden="true" viewBox="0 0 24 24"><path d="M2 6a2 2 0 0 1 2-2h5l3 3h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V6Zm0 4h20"/></svg><small class="comparison ahead">Oil · 62.4% below fd</small></strong><div><div class="bar oil"><span>ofd</span><div><i style="width:37.63353926674462%"><svg aria-hidden="true" viewBox="0 0 480 16" preserveAspectRatio="none"><use href="#stream"/></svg></i></div><span>3.5614 ms</span></div><div class="bar native"><span>fd</span><div><i style="width:100%"><svg aria-hidden="true" viewBox="0 0 480 16" preserveAspectRatio="none"><use href="#stream"/></svg></i></div><span>9.4634 ms</span></div></div></div><div class="line"><strong>Count UTF-8 matches<svg class="workload" aria-hidden="true" viewBox="0 0 24 24"><path d="M17 10a7 7 0 1 1-14 0 7 7 0 1 1 14 0Zm-2 5 6 6"/></svg><small class="comparison ahead">Oil · 37.9% below rg</small></strong><div><div class="bar oil"><span>ogrep</span><div><i style="width:62.07276535344578%"><svg aria-hidden="true" viewBox="0 0 480 16" preserveAspectRatio="none"><use href="#stream"/></svg></i></div><span>1.3609 ms</span></div><div class="bar native"><span>rg</span><div><i style="width:100%"><svg aria-hidden="true" viewBox="0 0 480 16" preserveAspectRatio="none"><use href="#stream"/></svg></i></div><span>2.1925 ms</span></div></div></div><div class="line"><strong>Sum column three<svg class="workload" aria-hidden="true" viewBox="0 0 24 24"><path d="M19 7V4H5l8 8-8 8h14v-3"/></svg><small class="comparison ahead">Oil · 10.7% below Blood</small></strong><div><div class="bar oil"><span>oawk</span><div><i style="width:21.154117323808784%"><svg aria-hidden="true" viewBox="0 0 480 16" preserveAspectRatio="none"><use href="#stream"/></svg></i></div><span>3.0619 ms</span></div><div class="bar blood"><span>bawk</span><div><i style="width:23.700275460320512%"><svg aria-hidden="true" viewBox="0 0 480 16" preserveAspectRatio="none"><use href="#stream"/></svg></i></div><span>3.4305 ms</span></div><div class="bar native"><span>gawk</span><div><i style="width:100%"><svg aria-hidden="true" viewBox="0 0 480 16" preserveAspectRatio="none"><use href="#stream"/></svg></i></div><span>14.474 ms</span></div></div></div><div class="line"><strong>Read .ok flags<svg class="workload" aria-hidden="true" viewBox="0 0 24 24"><path d="M9 3H7a2 2 0 0 0-2 2v5l-3 2 3 2v5a2 2 0 0 0 2 2h2M15 3h2a2 2 0 0 1 2 2v5l3 2-3 2v5a2 2 0 0 1-2 2h-2"/></svg><small class="comparison ahead">Oil · 94.6% below jq</small></strong><div><div class="bar oil"><span>ojq</span><div><i style="width:5.351296183393569%"><svg aria-hidden="true" viewBox="0 0 480 16" preserveAspectRatio="none"><use href="#stream"/></svg></i></div><span>3.4142 ms</span></div><div class="bar native"><span>jq</span><div><i style="width:100%"><svg aria-hidden="true" viewBox="0 0 480 16" preserveAspectRatio="none"><use href="#stream"/></svg></i></div><span>63.801 ms</span></div></div></div><div class="line"><strong>Exclude *.r? paths<svg class="workload" aria-hidden="true" viewBox="0 0 24 24"><path d="M10 3a9 9 0 1 0 11 11H10V3Zm4 0v7h7a9 9 0 0 0-7-7Z"/></svg><small class="comparison behind">Oil · 11% above Blood</small></strong><div><div class="bar oil"><span>odu</span><div><i style="width:100%"><svg aria-hidden="true" viewBox="0 0 480 16" preserveAspectRatio="none"><use href="#stream"/></svg></i></div><span>9.8538 ms</span></div><div class="bar blood"><span>bdu</span><div><i style="width:90.06406847610148%"><svg aria-hidden="true" viewBox="0 0 480 16" preserveAspectRatio="none"><use href="#stream"/></svg></i></div><span>8.8748 ms</span></div><div class="bar native"><span>du</span><div><i style="width:86.17271940499899%"><svg aria-hidden="true" viewBox="0 0 480 16" preserveAspectRatio="none"><use href="#stream"/></svg></i></div><span>8.4913 ms</span></div></div></div></div>
-          </div>
-          <div id="command-changes-view" hidden>
-            <p>
-              Compare the same commands at 07b14d6 and cfef96e.
-              Each pair ran back to back in random order. Negative percentages
-              mean less time to finish.
-            </p>
-            <div class="panel"><!-- updates changes --><div class="line"><strong>Match *.rs paths<small>-85.6% wall time</small></strong><div><div class="bar oil"><span>ofd</span><div><i style="width:14.43280895554228%"><svg aria-hidden="true" viewBox="0 0 480 16" preserveAspectRatio="none"><use href="#stream"/></svg></i></div><span>3.5614 ms</span></div><div class="bar earlier"><span>before</span><div><i style="width:99.99999999999999%"><svg aria-hidden="true" viewBox="0 0 480 16" preserveAspectRatio="none"><use href="#stream"/></svg></i></div><span>24.676 ms</span></div></div></div><div class="line"><strong>Count UTF-8 matches<small>-98.0% wall time</small></strong><div><div class="bar oil"><span>ogrep</span><div><i style="width:1.9674500336667158%"><svg aria-hidden="true" viewBox="0 0 480 16" preserveAspectRatio="none"><use href="#stream"/></svg></i></div><span>1.3609 ms</span></div><div class="bar earlier"><span>before</span><div><i style="width:100%"><svg aria-hidden="true" viewBox="0 0 480 16" preserveAspectRatio="none"><use href="#stream"/></svg></i></div><span>69.172 ms</span></div></div></div><div class="line"><strong>Sum column three<small>-90.0% wall time</small></strong><div><div class="bar oil"><span>oawk</span><div><i style="width:10.03073678355162%"><svg aria-hidden="true" viewBox="0 0 480 16" preserveAspectRatio="none"><use href="#stream"/></svg></i></div><span>3.0619 ms</span></div><div class="bar earlier"><span>before</span><div><i style="width:100%"><svg aria-hidden="true" viewBox="0 0 480 16" preserveAspectRatio="none"><use href="#stream"/></svg></i></div><span>30.525 ms</span></div></div></div><div class="line"><strong>Read .ok flags<small>-98.2% wall time</small></strong><div><div class="bar oil"><span>ojq</span><div><i style="width:1.7715664240909785%"><svg aria-hidden="true" viewBox="0 0 480 16" preserveAspectRatio="none"><use href="#stream"/></svg></i></div><span>3.4142 ms</span></div><div class="bar earlier"><span>before</span><div><i style="width:100%"><svg aria-hidden="true" viewBox="0 0 480 16" preserveAspectRatio="none"><use href="#stream"/></svg></i></div><span>192.72 ms</span></div></div></div><div class="line"><strong>Exclude *.r? paths<small>-39.1% wall time</small></strong><div><div class="bar oil"><span>odu</span><div><i style="width:60.94042813885354%"><svg aria-hidden="true" viewBox="0 0 480 16" preserveAspectRatio="none"><use href="#stream"/></svg></i></div><span>9.8538 ms</span></div><div class="bar earlier"><span>before</span><div><i style="width:100%"><svg aria-hidden="true" viewBox="0 0 480 16" preserveAspectRatio="none"><use href="#stream"/></svg></i></div><span>16.17 ms</span></div></div></div></div>
+            <div id="command-peers-view">
+              <p>
+                Oil recorded lower median times than four of the five native tools.
+                On the disk walk, both du and bdu had lower medians than odu.
+                The two available Blood builds were bawk and bdu.
+              </p>
+              <div class="panel"><!-- updates peers --><div class="line"><strong>Match *.rs paths<svg class="workload" aria-hidden="true" viewBox="0 0 24 24"><path d="M2 6a2 2 0 0 1 2-2h5l3 3h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V6Zm0 4h20"/></svg><small class="comparison ahead">Oil · 62.4% below fd</small></strong><div><div class="bar oil"><span>ofd</span><div><i style="width:37.63353926674462%"><svg aria-hidden="true" viewBox="0 0 480 16" preserveAspectRatio="none"><use href="#stream"/></svg></i></div><span>3.5614 ms</span></div><div class="bar native"><span>fd</span><div><i style="width:100%"><svg aria-hidden="true" viewBox="0 0 480 16" preserveAspectRatio="none"><use href="#stream"/></svg></i></div><span>9.4634 ms</span></div></div></div><div class="line"><strong>Count UTF-8 matches<svg class="workload" aria-hidden="true" viewBox="0 0 24 24"><path d="M17 10a7 7 0 1 1-14 0 7 7 0 1 1 14 0Zm-2 5 6 6"/></svg><small class="comparison ahead">Oil · 37.9% below rg</small></strong><div><div class="bar oil"><span>ogrep</span><div><i style="width:62.07276535344578%"><svg aria-hidden="true" viewBox="0 0 480 16" preserveAspectRatio="none"><use href="#stream"/></svg></i></div><span>1.3609 ms</span></div><div class="bar native"><span>rg</span><div><i style="width:100%"><svg aria-hidden="true" viewBox="0 0 480 16" preserveAspectRatio="none"><use href="#stream"/></svg></i></div><span>2.1925 ms</span></div></div></div><div class="line"><strong>Sum column three<svg class="workload" aria-hidden="true" viewBox="0 0 24 24"><path d="M19 7V4H5l8 8-8 8h14v-3"/></svg><small class="comparison ahead">Oil · 10.7% below Blood</small></strong><div><div class="bar oil"><span>oawk</span><div><i style="width:21.154117323808784%"><svg aria-hidden="true" viewBox="0 0 480 16" preserveAspectRatio="none"><use href="#stream"/></svg></i></div><span>3.0619 ms</span></div><div class="bar blood"><span>bawk</span><div><i style="width:23.700275460320512%"><svg aria-hidden="true" viewBox="0 0 480 16" preserveAspectRatio="none"><use href="#stream"/></svg></i></div><span>3.4305 ms</span></div><div class="bar native"><span>gawk</span><div><i style="width:100%"><svg aria-hidden="true" viewBox="0 0 480 16" preserveAspectRatio="none"><use href="#stream"/></svg></i></div><span>14.474 ms</span></div></div></div><div class="line"><strong>Read .ok flags<svg class="workload" aria-hidden="true" viewBox="0 0 24 24"><path d="M9 3H7a2 2 0 0 0-2 2v5l-3 2 3 2v5a2 2 0 0 0 2 2h2M15 3h2a2 2 0 0 1 2 2v5l3 2-3 2v5a2 2 0 0 1-2 2h-2"/></svg><small class="comparison ahead">Oil · 94.6% below jq</small></strong><div><div class="bar oil"><span>ojq</span><div><i style="width:5.351296183393569%"><svg aria-hidden="true" viewBox="0 0 480 16" preserveAspectRatio="none"><use href="#stream"/></svg></i></div><span>3.4142 ms</span></div><div class="bar native"><span>jq</span><div><i style="width:100%"><svg aria-hidden="true" viewBox="0 0 480 16" preserveAspectRatio="none"><use href="#stream"/></svg></i></div><span>63.801 ms</span></div></div></div><div class="line"><strong>Exclude *.r? paths<svg class="workload" aria-hidden="true" viewBox="0 0 24 24"><path d="M10 3a9 9 0 1 0 11 11H10V3Zm4 0v7h7a9 9 0 0 0-7-7Z"/></svg><small class="comparison behind">Oil · 11% above Blood</small></strong><div><div class="bar oil"><span>odu</span><div><i style="width:100%"><svg aria-hidden="true" viewBox="0 0 480 16" preserveAspectRatio="none"><use href="#stream"/></svg></i></div><span>9.8538 ms</span></div><div class="bar blood"><span>bdu</span><div><i style="width:90.06406847610148%"><svg aria-hidden="true" viewBox="0 0 480 16" preserveAspectRatio="none"><use href="#stream"/></svg></i></div><span>8.8748 ms</span></div><div class="bar native"><span>du</span><div><i style="width:86.17271940499899%"><svg aria-hidden="true" viewBox="0 0 480 16" preserveAspectRatio="none"><use href="#stream"/></svg></i></div><span>8.4913 ms</span></div></div></div></div>
+            </div>
+            <div id="command-changes-view" hidden>
+              <p>
+                Compare the same commands at 07b14d6 and cfef96e.
+                Each pair ran back to back in random order. Negative percentages
+                mean less time to finish.
+              </p>
+              <div class="panel"><!-- updates changes --><div class="line"><strong>Match *.rs paths<small class="comparison ahead">-85.6% wall time</small></strong><div><div class="bar oil"><span>ofd</span><div><i style="width:14.43280895554228%"><svg aria-hidden="true" viewBox="0 0 480 16" preserveAspectRatio="none"><use href="#stream"/></svg></i></div><span>3.5614 ms</span></div><div class="bar earlier"><span>before</span><div><i style="width:99.99999999999999%"><svg aria-hidden="true" viewBox="0 0 480 16" preserveAspectRatio="none"><use href="#stream"/></svg></i></div><span>24.676 ms</span></div></div></div><div class="line"><strong>Count UTF-8 matches<small class="comparison ahead">-98.0% wall time</small></strong><div><div class="bar oil"><span>ogrep</span><div><i style="width:1.9674500336667158%"><svg aria-hidden="true" viewBox="0 0 480 16" preserveAspectRatio="none"><use href="#stream"/></svg></i></div><span>1.3609 ms</span></div><div class="bar earlier"><span>before</span><div><i style="width:100%"><svg aria-hidden="true" viewBox="0 0 480 16" preserveAspectRatio="none"><use href="#stream"/></svg></i></div><span>69.172 ms</span></div></div></div><div class="line"><strong>Sum column three<small class="comparison ahead">-90.0% wall time</small></strong><div><div class="bar oil"><span>oawk</span><div><i style="width:10.03073678355162%"><svg aria-hidden="true" viewBox="0 0 480 16" preserveAspectRatio="none"><use href="#stream"/></svg></i></div><span>3.0619 ms</span></div><div class="bar earlier"><span>before</span><div><i style="width:100%"><svg aria-hidden="true" viewBox="0 0 480 16" preserveAspectRatio="none"><use href="#stream"/></svg></i></div><span>30.525 ms</span></div></div></div><div class="line"><strong>Read .ok flags<small class="comparison ahead">-98.2% wall time</small></strong><div><div class="bar oil"><span>ojq</span><div><i style="width:1.7715664240909785%"><svg aria-hidden="true" viewBox="0 0 480 16" preserveAspectRatio="none"><use href="#stream"/></svg></i></div><span>3.4142 ms</span></div><div class="bar earlier"><span>before</span><div><i style="width:100%"><svg aria-hidden="true" viewBox="0 0 480 16" preserveAspectRatio="none"><use href="#stream"/></svg></i></div><span>192.72 ms</span></div></div></div><div class="line"><strong>Exclude *.r? paths<small class="comparison ahead">-39.1% wall time</small></strong><div><div class="bar oil"><span>odu</span><div><i style="width:60.94042813885354%"><svg aria-hidden="true" viewBox="0 0 480 16" preserveAspectRatio="none"><use href="#stream"/></svg></i></div><span>9.8538 ms</span></div><div class="bar earlier"><span>before</span><div><i style="width:100%"><svg aria-hidden="true" viewBox="0 0 480 16" preserveAspectRatio="none"><use href="#stream"/></svg></i></div><span>16.17 ms</span></div></div></div></div>
+            </div>
+            <div class="jump">
+              <a class="link" href="./updates-commands.json?v=c1368406e842" download
+                >First run samples <svg><use href="#download" /></svg></a>
+            </div>
           </div>
           <p class="fine">
             31 warm runs per command on Linux x64. The file tests used 16,384
@@ -448,8 +491,6 @@ fn demo() -&gt; u64 {
           <div class="jump">
             <a class="link" href="https://github.com/nearbycoder/oil/tree/main/bench/updates"
               >Reproduce the runs <svg><use href="#out" /></svg></a>
-            <a class="link" href="./updates-commands.json?v=048f3c538ccd" download
-              >Command samples <svg><use href="#download" /></svg></a>
           </div>
         </section>
       </section>
@@ -479,7 +520,7 @@ fn demo() -&gt; u64 {
       <div class="race-axis" aria-hidden="true"><span>Language</span><span class="race-scale"><span>Start</span><span>25%</span><span>50%</span><span>75%</span><svg aria-hidden="true" class="race-flag" viewBox="0 0 24 24"><path d="M4 21V4c5-4 11 4 16 0v10c-5 4-11-4-16 0"/></svg></span><span>Time</span></div>
       <ol aria-label="Oil measured separately alongside the original reported times"><li class="racer is-oil" data-origin="measured" data-ms="73.764029" style="--tint:#ffc459">
     <span class="race-id"><span class="race-rank" aria-hidden="true">01</span>
-    <span class="race-badge" aria-hidden="true"><img src="./icon.svg?v=048f3c538ccd" alt="" width="24" height="24"></span>oil</span>
+    <span class="race-badge" aria-hidden="true"><img src="./icon.svg?v=c1368406e842" alt="" width="24" height="24"></span>oil</span>
     <span class="race-path" aria-hidden="true" style="--done:1"><i><b></b></i></span>
     <span class="race-result">73.76 ms</span>
   </li><li class="racer" data-origin="reported" data-ms="304.9" style="--tint:#ff5a62">
@@ -575,7 +616,7 @@ fn demo() -&gt; u64 {
       <div class="race-axis" aria-hidden="true"><span>Language</span><span class="race-scale"><span>Start</span><span>25%</span><span>50%</span><span>75%</span><svg aria-hidden="true" class="race-flag" viewBox="0 0 24 24"><path d="M4 21V4c5-4 11 4 16 0v10c-5 4-11-4-16 0"/></svg></span><span>Median</span></div>
       <ol aria-label="Median time by language"><li class="racer is-oil" data-origin="measured" data-ms="73.764029" style="--tint:#ffc459">
     <span class="race-id"><span class="race-rank" aria-hidden="true">01</span>
-    <span class="race-badge" aria-hidden="true"><img src="./icon.svg?v=048f3c538ccd" alt="" width="24" height="24"></span>oil</span>
+    <span class="race-badge" aria-hidden="true"><img src="./icon.svg?v=c1368406e842" alt="" width="24" height="24"></span>oil</span>
     <span class="race-path" aria-hidden="true" style="--done:1"><i><b></b></i></span>
     <span class="race-result">73.76 ms</span>
   </li><li class="racer" data-origin="measured" data-ms="456.06123" style="--tint:#ffae46">
@@ -651,7 +692,7 @@ fn demo() -&gt; u64 {
       <div class="race-axis" aria-hidden="true"><span>Language</span><span class="race-scale"><span>Start</span><span>25%</span><span>50%</span><span>75%</span><svg aria-hidden="true" class="race-flag" viewBox="0 0 24 24"><path d="M4 21V4c5-4 11 4 16 0v10c-5 4-11-4-16 0"/></svg></span><span>Median</span></div>
       <ol aria-label="Median time by language"><li class="racer is-oil" data-origin="measured" data-ms="8.137882" style="--tint:#ffc459">
     <span class="race-id"><span class="race-rank" aria-hidden="true">01</span>
-    <span class="race-badge" aria-hidden="true"><img src="./icon.svg?v=048f3c538ccd" alt="" width="24" height="24"></span>oil</span>
+    <span class="race-badge" aria-hidden="true"><img src="./icon.svg?v=c1368406e842" alt="" width="24" height="24"></span>oil</span>
     <span class="race-path" aria-hidden="true" style="--done:1"><i><b></b></i></span>
     <span class="race-result">8.14 ms</span>
   </li><li class="racer" data-origin="measured" data-ms="42.586379" style="--tint:#f3996c">
@@ -702,20 +743,20 @@ fn demo() -&gt; u64 {
     <p class="fine">Oil’s 73.76 ms is the median of 3 full runs on 88 words. Blood’s 304.9 ms and the other reported times are shown as published. We couldn’t verify a Blood executable for this workload.</p>
     <div class="jump">
       <a class="link" href="https://github.com/nearbycoder/oil/tree/main/bench/levenshtein">Reproduce the race <svg><use href="#out"/></svg></a>
-      <a class="link" href="./levenshtein.json?v=048f3c538ccd" download>Full run samples <svg><use href="#download"/></svg></a>
+      <a class="link" href="./levenshtein.json?v=c1368406e842" download>Full run samples <svg><use href="#download"/></svg></a>
     </div>
   </div>
   <div class="race-description" data-note="legacy" hidden>
        <p class="fine">Medians from 3 runs on one AMD RYZEN AI MAX+ 395 w/ Radeon 8060S core. Oil computes up to 32 cells at once by packing the differences between neighboring distances into one 64-bit word.</p>
        <div class="jump">
       <a class="link" href="https://github.com/nearbycoder/oil/tree/main/bench/levenshtein">Reproduce the race <svg><use href="#out"/></svg></a>
-      <a class="link" href="./levenshtein.json?v=048f3c538ccd" download>Full run samples <svg><use href="#download"/></svg></a>
+      <a class="link" href="./levenshtein.json?v=c1368406e842" download>Full run samples <svg><use href="#download"/></svg></a>
     </div>
      </div><div class="race-description" data-note="modern" hidden>
        <p class="fine">Medians from 7 runs on one AMD RYZEN AI MAX+ 395 w/ Radeon 8060S core. Oil computes up to 32 cells at once by packing the differences between neighboring distances into one 64-bit word.</p>
        <div class="jump">
       <a class="link" href="https://github.com/nearbycoder/oil/tree/main/bench/levenshtein">Reproduce the race <svg><use href="#out"/></svg></a>
-      <a class="link" href="./levenshtein-kernel.json?v=048f3c538ccd" download>Kernel samples <svg><use href="#download"/></svg></a>
+      <a class="link" href="./levenshtein-kernel.json?v=c1368406e842" download>Kernel samples <svg><use href="#download"/></svg></a>
     </div>
      </div>
       </section>
@@ -736,10 +777,10 @@ fn demo() -&gt; u64 {
               href="https://github.com/nearbycoder/oil/tree/main/tests/cases"
               >Explore fixtures <svg><use href="#out" /></svg
             ></a>
-            <a class="link" id="case-results" href="./conformance.json?v=048f3c538ccd" download
+            <a class="link" id="case-results" href="./conformance.json?v=c1368406e842" download
               >x64 results <svg><use href="#download" /></svg
             ></a>
-            <a class="link" id="arm-results" href="./standalone-arm64.json?v=048f3c538ccd" download
+            <a class="link" id="arm-results" href="./standalone-arm64.json?v=c1368406e842" download
               >ARM64 results <svg><use href="#download" /></svg
             ></a>
           </div>
@@ -845,9 +886,70 @@ fn demo() -&gt; u64 {
           the median. Checks share one scale and builds share another. Lower is
           better.
         </p>
-        <a class="link" id="samples-link" href="./compiler.json?v=048f3c538ccd" download
+        <a class="link" id="samples-link" href="./compiler.json?v=c1368406e842" download
           >Raw samples <svg><use href="#download" /></svg
         ></a>
+        <section id="edit-study" class="build-study" aria-labelledby="edit-title">
+          <div class="heading">
+            <h3 id="edit-title">Four checks in one process</h3>
+            <div class="runs" role="group" aria-label="Response time by check">
+              <button id="edit-total" aria-controls="edit-total-view" aria-pressed="true">Total</button>
+              <button id="edit-cold" aria-controls="edit-cold-view" aria-pressed="false">First</button>
+              <button id="edit-warm" aria-controls="edit-warm-view" aria-pressed="false">Edit</button>
+              <button id="edit-invalid" aria-controls="edit-invalid-view" aria-pressed="false">Error</button>
+              <button id="edit-recovery" aria-controls="edit-recovery-view" aria-pressed="false">Repair</button>
+            </div>
+          </div>
+          <div id="edit-total-view">
+            <p>
+              Keeping ocheck open cut total response time by 26–40% across
+              three programs. It won all 93 paired sessions, though its first
+              response took 6.7% longer on the smallest program.
+            </p>
+            <div class="panel"><!-- edit total --><div class="line"><strong>Small program<small class="comparison ahead">-39.0% wall time</small></strong><div><div class="bar oil"><span>ocheck</span><div><i style="width:61.00582608714189%"><svg aria-hidden="true" viewBox="0 0 480 16" preserveAspectRatio="none"><use href="#stream"/></svg></i></div><span>572.35 µs</span></div><div class="bar earlier"><span>oil</span><div><i style="width:100%"><svg aria-hidden="true" viewBox="0 0 480 16" preserveAspectRatio="none"><use href="#stream"/></svg></i></div><span>938.19 µs</span></div></div></div><div class="line"><strong>Packet decoder<small class="comparison ahead">-39.7% wall time</small></strong><div><div class="bar oil"><span>ocheck</span><div><i style="width:60.31226312831399%"><svg aria-hidden="true" viewBox="0 0 480 16" preserveAspectRatio="none"><use href="#stream"/></svg></i></div><span>677.13 µs</span></div><div class="bar earlier"><span>oil</span><div><i style="width:100%"><svg aria-hidden="true" viewBox="0 0 480 16" preserveAspectRatio="none"><use href="#stream"/></svg></i></div><span>1,122.7 µs</span></div></div></div><div class="line"><strong>opaste<small class="comparison ahead">-26.2% wall time</small></strong><div><div class="bar oil"><span>ocheck</span><div><i style="width:73.76399331825985%"><svg aria-hidden="true" viewBox="0 0 480 16" preserveAspectRatio="none"><use href="#stream"/></svg></i></div><span>1,696.1 µs</span></div><div class="bar earlier"><span>oil</span><div><i style="width:100%"><svg aria-hidden="true" viewBox="0 0 480 16" preserveAspectRatio="none"><use href="#stream"/></svg></i></div><span>2,299.4 µs</span></div></div></div></div>
+          </div>
+          <div id="edit-cold-view" hidden>
+            <p>
+              Both tools start a new process. On the small program, ocheck
+              took 6.7% longer and lost 28 of 31 pairs. The packet decoder’s
+              95% interval includes zero, so its small difference is uncertain.
+            </p>
+            <div class="panel"><!-- edit cold --><div class="line"><strong>Small program<small class="comparison behind">+6.7% wall time</small></strong><div><div class="bar oil"><span>ocheck</span><div><i style="width:100%"><svg aria-hidden="true" viewBox="0 0 480 16" preserveAspectRatio="none"><use href="#stream"/></svg></i></div><span>253.67 µs</span></div><div class="bar earlier"><span>oil</span><div><i style="width:93.75968274116678%"><svg aria-hidden="true" viewBox="0 0 480 16" preserveAspectRatio="none"><use href="#stream"/></svg></i></div><span>237.84 µs</span></div></div></div><div class="line"><strong>Packet decoder<small class="comparison uncertain">+0.7% · uncertain</small></strong><div><div class="bar oil"><span>ocheck</span><div><i style="width:100%"><svg aria-hidden="true" viewBox="0 0 480 16" preserveAspectRatio="none"><use href="#stream"/></svg></i></div><span>291.8 µs</span></div><div class="bar earlier"><span>oil</span><div><i style="width:99.30123611639439%"><svg aria-hidden="true" viewBox="0 0 480 16" preserveAspectRatio="none"><use href="#stream"/></svg></i></div><span>289.76 µs</span></div></div></div><div class="line"><strong>opaste<small class="comparison ahead">-2.9% wall time</small></strong><div><div class="bar oil"><span>ocheck</span><div><i style="width:97.12697294518593%"><svg aria-hidden="true" viewBox="0 0 480 16" preserveAspectRatio="none"><use href="#stream"/></svg></i></div><span>561.15 µs</span></div><div class="bar earlier"><span>oil</span><div><i style="width:100%"><svg aria-hidden="true" viewBox="0 0 480 16" preserveAspectRatio="none"><use href="#stream"/></svg></i></div><span>577.75 µs</span></div></div></div></div>
+          </div>
+          <div id="edit-warm-view" hidden>
+            <p>
+              The second request changes an expression. Both tools check the
+              entire edited file. Only ocheck keeps the process open.
+            </p>
+            <div class="panel"><!-- edit warm --><div class="line"><strong>Small program<small class="comparison ahead">-73.1% wall time</small></strong><div><div class="bar oil"><span>ocheck</span><div><i style="width:26.860392598116817%"><svg aria-hidden="true" viewBox="0 0 480 16" preserveAspectRatio="none"><use href="#stream"/></svg></i></div><span>61.589 µs</span></div><div class="bar earlier"><span>oil</span><div><i style="width:100%"><svg aria-hidden="true" viewBox="0 0 480 16" preserveAspectRatio="none"><use href="#stream"/></svg></i></div><span>229.29 µs</span></div></div></div><div class="line"><strong>Packet decoder<small class="comparison ahead">-74.0% wall time</small></strong><div><div class="bar oil"><span>ocheck</span><div><i style="width:26.049930429588184%"><svg aria-hidden="true" viewBox="0 0 480 16" preserveAspectRatio="none"><use href="#stream"/></svg></i></div><span>71.518 µs</span></div><div class="bar earlier"><span>oil</span><div><i style="width:100%"><svg aria-hidden="true" viewBox="0 0 480 16" preserveAspectRatio="none"><use href="#stream"/></svg></i></div><span>274.54 µs</span></div></div></div><div class="line"><strong>opaste<small class="comparison ahead">-40.4% wall time</small></strong><div><div class="bar oil"><span>ocheck</span><div><i style="width:59.605092203966194%"><svg aria-hidden="true" viewBox="0 0 480 16" preserveAspectRatio="none"><use href="#stream"/></svg></i></div><span>334.44 µs</span></div><div class="bar earlier"><span>oil</span><div><i style="width:100%"><svg aria-hidden="true" viewBox="0 0 480 16" preserveAspectRatio="none"><use href="#stream"/></svg></i></div><span>561.09 µs</span></div></div></div></div>
+          </div>
+          <div id="edit-invalid-view" hidden>
+            <p>
+              The third request introduces a source error. Both tools had
+              to return the same diagnostic, including its position.
+            </p>
+            <div class="panel"><!-- edit invalid --><div class="line"><strong>Small program<small class="comparison ahead">-20.7% wall time</small></strong><div><div class="bar oil"><span>ocheck</span><div><i style="width:79.31579366509769%"><svg aria-hidden="true" viewBox="0 0 480 16" preserveAspectRatio="none"><use href="#stream"/></svg></i></div><span>189.23 µs</span></div><div class="bar earlier"><span>oil</span><div><i style="width:100%"><svg aria-hidden="true" viewBox="0 0 480 16" preserveAspectRatio="none"><use href="#stream"/></svg></i></div><span>238.58 µs</span></div></div></div><div class="line"><strong>Packet decoder<small class="comparison ahead">-33.6% wall time</small></strong><div><div class="bar oil"><span>ocheck</span><div><i style="width:66.3683776494974%"><svg aria-hidden="true" viewBox="0 0 480 16" preserveAspectRatio="none"><use href="#stream"/></svg></i></div><span>178.67 µs</span></div><div class="bar earlier"><span>oil</span><div><i style="width:100%"><svg aria-hidden="true" viewBox="0 0 480 16" preserveAspectRatio="none"><use href="#stream"/></svg></i></div><span>269.2 µs</span></div></div></div><div class="line"><strong>opaste<small class="comparison ahead">-17.4% wall time</small></strong><div><div class="bar oil"><span>ocheck</span><div><i style="width:82.56423107674316%"><svg aria-hidden="true" viewBox="0 0 480 16" preserveAspectRatio="none"><use href="#stream"/></svg></i></div><span>484.32 µs</span></div><div class="bar earlier"><span>oil</span><div><i style="width:100%"><svg aria-hidden="true" viewBox="0 0 480 16" preserveAspectRatio="none"><use href="#stream"/></svg></i></div><span>586.59 µs</span></div></div></div></div>
+          </div>
+          <div id="edit-recovery-view" hidden>
+            <p>
+              The fourth request undoes the error. Resetting the checker can
+              affect either adjacent response, so read error and repair times together.
+            </p>
+            <div class="panel"><!-- edit recovery --><div class="line"><strong>Small program<small class="comparison ahead">-80.4% wall time</small></strong><div><div class="bar oil"><span>ocheck</span><div><i style="width:19.646768320754457%"><svg aria-hidden="true" viewBox="0 0 480 16" preserveAspectRatio="none"><use href="#stream"/></svg></i></div><span>42.249 µs</span></div><div class="bar earlier"><span>oil</span><div><i style="width:100%"><svg aria-hidden="true" viewBox="0 0 480 16" preserveAspectRatio="none"><use href="#stream"/></svg></i></div><span>215.04 µs</span></div></div></div><div class="line"><strong>Packet decoder<small class="comparison ahead">-73.9% wall time</small></strong><div><div class="bar oil"><span>ocheck</span><div><i style="width:26.0863295155255%"><svg aria-hidden="true" viewBox="0 0 480 16" preserveAspectRatio="none"><use href="#stream"/></svg></i></div><span>68.738 µs</span></div><div class="bar earlier"><span>oil</span><div><i style="width:100%"><svg aria-hidden="true" viewBox="0 0 480 16" preserveAspectRatio="none"><use href="#stream"/></svg></i></div><span>263.5 µs</span></div></div></div><div class="line"><strong>opaste<small class="comparison ahead">-42.8% wall time</small></strong><div><div class="bar oil"><span>ocheck</span><div><i style="width:57.215657338514156%"><svg aria-hidden="true" viewBox="0 0 480 16" preserveAspectRatio="none"><use href="#stream"/></svg></i></div><span>314.82 µs</span></div><div class="bar earlier"><span>oil</span><div><i style="width:100%"><svg aria-hidden="true" viewBox="0 0 480 16" preserveAspectRatio="none"><use href="#stream"/></svg></i></div><span>550.23 µs</span></div></div></div></div>
+          </div>
+          <p class="fine">
+            One persistent ocheck session versus a fresh <code>oil check --json</code>
+            for each request. Medians cover 31 pairs per file on Linux x64, in
+            microseconds to the complete reply. Totals sum all four times in
+            each session before taking the median. Each row has its own scale.
+          </p>
+          <div class="jump">
+            <a class="link" href="https://github.com/nearbycoder/oil/tree/main/bench/agent/changes"
+              >Reproduce the checks <svg><use href="#out" /></svg></a>
+            <a class="link" href="./check-sessions.json?v=c1368406e842" download
+              >Session samples <svg><use href="#download" /></svg></a>
+          </div>
+        </section>
         <section id="scaling" class="build-study" aria-labelledby="scaling-title">
           <div class="heading">
             <h3 id="scaling-title">Compiling larger projects</h3>
@@ -877,7 +979,7 @@ fn demo() -&gt; u64 {
             <div class="jump">
               <a class="link" href="https://github.com/nearbycoder/oil/tree/main/bench/updates"
                 >Reproduce the study <svg><use href="#out" /></svg></a>
-              <a class="link" href="./updates-compiler.json?v=048f3c538ccd" download
+              <a class="link" href="./updates-compiler.json?v=c1368406e842" download
                 >Both source orders <svg><use href="#download" /></svg></a>
             </div>
           </div>
@@ -902,7 +1004,7 @@ fn demo() -&gt; u64 {
             <div class="jump">
               <a class="link" href="https://github.com/nearbycoder/oil/tree/main/bench/agent#compiler-speed"
                 >Reproduce the study <svg><use href="#out" /></svg></a>
-              <a class="link" href="./parser.json?v=048f3c538ccd" download
+              <a class="link" href="./parser.json?v=c1368406e842" download
                 >Raw samples for both orders <svg><use href="#download" /></svg></a>
             </div>
           </div>
@@ -927,7 +1029,7 @@ fn demo() -&gt; u64 {
             <div class="jump">
               <a class="link" href="https://github.com/nearbycoder/oil/tree/main/bench/order-followup#integrated-compiler"
                 >Reproduce the study <svg><use href="#out" /></svg></a>
-              <a class="link" href="./integrated.json?v=048f3c538ccd" download
+              <a class="link" href="./integrated.json?v=c1368406e842" download
                 >Raw samples for both orders <svg><use href="#download" /></svg></a>
             </div>
           </div>
@@ -970,11 +1072,11 @@ fn demo() -&gt; u64 {
             <div class="jump">
               <a class="link" href="https://github.com/nearbycoder/oil/tree/main/bench/language"
                 >Reproduce the study <svg><use href="#out" /></svg></a>
-              <a class="link" id="callers-samples" href="./callers.json?v=048f3c538ccd" download hidden
+              <a class="link" id="callers-samples" href="./callers.json?v=c1368406e842" download hidden
                 >Caller samples <svg><use href="#download" /></svg></a>
-              <a class="link" id="order-samples" href="./order.json?v=048f3c538ccd" download hidden
+              <a class="link" id="order-samples" href="./order.json?v=c1368406e842" download hidden
                 >Order samples <svg><use href="#download" /></svg></a>
-              <a class="link" id="build-samples" href="./language.json?v=048f3c538ccd" download
+              <a class="link" id="build-samples" href="./language.json?v=c1368406e842" download
                 >Build samples <svg><use href="#download" /></svg></a>
             </div>
           </div>
@@ -1000,7 +1102,7 @@ fn demo() -&gt; u64 {
             <div class="jump">
               <a class="link" href="https://github.com/nearbycoder/oil/tree/main/bench/updates"
                 >Reproduce the builds <svg><use href="#out" /></svg></a>
-              <a class="link" href="./updates-applications.json?v=048f3c538ccd" download
+              <a class="link" href="./updates-applications.json?v=c1368406e842" download
                 >Build samples <svg><use href="#download" /></svg></a>
             </div>
           </div>
@@ -1014,7 +1116,7 @@ fn demo() -&gt; u64 {
             <div class="jump">
               <a class="link" href="https://github.com/nearbycoder/oil/tree/main/bench/agent#compiler-speed"
                 >Reproduce the builds <svg><use href="#out" /></svg></a>
-              <a class="link" href="./parser-apps.json?v=048f3c538ccd" download
+              <a class="link" href="./parser-apps.json?v=c1368406e842" download
                 >Build samples <svg><use href="#download" /></svg></a>
             </div>
           </div>
@@ -1028,7 +1130,7 @@ fn demo() -&gt; u64 {
             <div class="jump">
               <a class="link" href="https://github.com/nearbycoder/oil/tree/main/bench/compile-apps"
                 >Reproduce the builds <svg><use href="#out" /></svg></a>
-              <a class="link" href="./applications.json?v=048f3c538ccd" download
+              <a class="link" href="./applications.json?v=c1368406e842" download
                 >Build samples <svg><use href="#download" /></svg></a>
             </div>
           </div>
@@ -1042,7 +1144,7 @@ fn demo() -&gt; u64 {
             <div class="jump">
               <a class="link" href="https://github.com/nearbycoder/oil/tree/main/bench/compile-apps"
                 >Reproduce the builds <svg><use href="#out" /></svg></a>
-              <a class="link" href="./applications-busy.json?v=048f3c538ccd" download
+              <a class="link" href="./applications-busy.json?v=c1368406e842" download
                 >Build samples <svg><use href="#download" /></svg></a>
             </div>
           </div>
@@ -1055,7 +1157,7 @@ fn demo() -&gt; u64 {
             <div class="jump">
               <a class="link" href="https://github.com/nearbycoder/oil/blob/main/bench/selfhost.md"
                 >Reproduce the builds <svg><use href="#out" /></svg></a>
-              <a class="link" href="./selfhost.json?v=048f3c538ccd" download
+              <a class="link" href="./selfhost.json?v=c1368406e842" download
                 >Build samples <svg><use href="#download" /></svg></a>
             </div>
           </div>
@@ -1079,7 +1181,7 @@ fn demo() -&gt; u64 {
               width="400"
               height="400"
               loading="lazy"
-              src="./droplet.webp?v=048f3c538ccd"
+              src="./droplet.webp?v=c1368406e842"
               alt=""
             />
           </div>
@@ -1123,8 +1225,8 @@ cmp ./oil ./second
                 >Crude UI framework</a>. Oil’s
               <a class="link" href="https://github.com/nearbycoder/oil/tree/main/bootstrap/targets/wasm"
                 >WebAssembly generator</a> supports scalar records and typed results.
-              The playground uses the <a class="link" href="./llms-reference.txt?v=048f3c538ccd">reference compiler</a>.
-              Agents can look up <a class="link" href="./builtins.json?v=048f3c538ccd">Linux builtin signatures</a>
+              The playground uses the <a class="link" href="./llms-reference.txt?v=c1368406e842">reference compiler</a>.
+              Agents can look up <a class="link" href="./builtins.json?v=c1368406e842">Linux builtin signatures</a>
               and use <a class="link" href="https://github.com/nearbycoder/oil/tree/main/bootstrap/tools/oagent">oagent</a>
               to generate tested patches for locked projects.
             </p>
@@ -1135,7 +1237,7 @@ cmp ./oil ./second
             href="https://github.com/nearbycoder/oil/blob/main/docs/language.md"
             >Language reference <svg><use href="#out" /></svg
           ></a>
-          <a href="./llms.txt?v=048f3c538ccd"
+          <a href="./llms.txt?v=c1368406e842"
             >Agent guide <svg><use href="#out" /></svg
           ></a>
           <a href="https://github.com/nearbycoder/oil/tree/main/examples"
@@ -1153,7 +1255,7 @@ cmp ./oil ./second
     </main>
     <footer class="wrap">
       <a class="brand" href="#"
-        ><img src="./logo.svg?v=048f3c538ccd" alt="Oil" width="74" height="32" /></a
+        ><img src="./logo.svg?v=c1368406e842" alt="Oil" width="74" height="32" /></a
       ><a href="https://github.com/nearbycoder/oil/blob/main/LICENSE"
         >MIT license</a
       ><a href="https://github.com/nearbycoder/oil"

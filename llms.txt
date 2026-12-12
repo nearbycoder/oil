@@ -1,13 +1,7 @@
-Oil 0.1 | Self-hosted Linux profile | Start here
+Oil 0.1 | Self-hosted Linux compiler
 
-Pick ONE compiler profile. This guide targets bootstrap/seeds/oil-linux-x64
-or bootstrap/seeds/oil-linux-arm64 on the matching Linux CPU. No C compiler,
-package manager or external runtime is needed to build or run an Oil program.
-For Apple silicon see bootstrap/targets/macos/README.md. The separate Windows
-and Wasm generators implement smaller subsets. For the Rust reference CLI
-(target/release/oil) and playground, read llms-reference.txt instead.
-
-From the repository root, using a fresh output directory on Linux x64
+From the repo root on Linux x64 (ARM64 uses oil-linux-arm64).
+No C compiler or external runtime needed.
 
     oil=bootstrap/seeds/oil-linux-x64
     dir=$(mktemp -d)
@@ -15,63 +9,79 @@ From the repository root, using a fresh output directory on Linux x64
     "$oil" build main.oil -o "$dir/app"
     "$dir/app"
 
-Pass file paths to check. A successful check reports counts and image size.
-Exit 2 reports the first diagnostic. Use file and byte (zero-based UTF-8).
-With --detail, call.missing, call.excess and call.type report argumentIndex
-(zero-based) and an exclusive endByte or combinedEndByte across files.
-Check again after each repair. Build a new path each time. For Linux ARM64
-output add --target linux-arm64 to build. Check reports the host target.
+Always build to a new path. Linux supports only --target linux-arm64 or
+--target linux-x64. For other drivers and unsupported features see
+docs/platform-bootstrap.md and bootstrap/targets/.
+The Rust CLI and playground use llms-reference.txt. The seed has no
+describe, serve, run or fmt command.
 
-Find exact Linux names, argument order, return types and required effects
-in bootstrap/agent/builtins.json, published as builtins.json beside this file.
-The seed has no describe, serve, run or fmt command. For a locked project
-use bootstrap/tools/oproject/oproject test PROJECT_DIR. An individual file
-may omit dependencies specified by the project. See bootstrap/README.md.
+Feedback loop
 
-For a locked application, use bootstrap/tools/oagent/oagent context PROJECT NAME
-to get the source, callers, tests and snapshot. Add --deps for dependencies.
-Before reordering record fields, use oagent label PROJECT RECORD --snapshot HASH
--o NEW_PATCH with the original declaration. See bootstrap/tools/oagent/README.md.
-For behavior changes, save a passing oproject test report and rerun with
---baseline REPORT --timeout 5 to catch missing tests. Run olint --must-use
-to flag dropped results and common empty error handlers.
+check --json FILE... prints one oil.check.v1 object. Exit 0 gives counts
+and host imageBytes. Exit 2 gives the first error by default. Optional
+flags after --json are mutually exclusive.
 
-Source is UTF-8. Use ASCII identifiers, // comments and immutable let bindings.
-A module can begin with use math; to load sibling math.oil. Declarations
-share one namespace. Declare records and enums before functions. Forward
-function calls are OK. Recursion and shadowing are rejected. Every executable
-needs fn main() -> unit. Declare all transitive effects with needs { ... }.
+    --detail   First error. Ordinary calls can report call.missing,
+               call.excess or call.type with zero-based argumentIndex.
+    --all      Up to 32 errors, one per function. Failed dependencies
+               suppress follow-on errors. Some errors stop the check.
 
-    record Step(delta: u64, visible: bool);
+Use file and zero-based byte. Lines and UTF-8 byte columns start at 1.
+endByte is exclusive. combinedEndByte spans files. Recheck after repairs.
+Limits in bootstrap/README.md include 4 MiB combined source, 1,048,576
+tokenSlots and a 16 MiB image.
+
+Find overloads, argument order, returns and effects in
+bootstrap/agent/builtins.json (published as builtins.json) or query locally.
+
+    "$oil" build bootstrap/agent/profile/profile.oil -o "$dir/profile"
+    "$dir/profile" lookup packed_read
+    "$dir/profile" allows native stdin
+
+Include library sources. Declare transitive effects in needs { ... }.
+Test stdout, stderr and exit status for normal inputs, boundaries and
+failures. Use a timeout for loops.
+
+Writing Oil
+
+UTF-8 source, ASCII identifiers, // comments, immutable let bindings.
+Leading `use math;` loads sibling math.oil. One namespace. Constants and
+types precede functions. Forward calls work. No recursion or shadowing.
+Each program needs one fn main() -> unit.
+
+    const LIMIT: u64 = 2 * 10;
+    record Step(delta: u8[0..=LIMIT], visible: bool);
+    record Pair<T>(first: T, second: T);
     enum Change { Move(Step), Reset(bytes) }
 
     fn display(c: Change) -> unit needs { stdout } {
         match c {
-            Change.Move(s) { print(s.delta) }
+            Change.Move(s) if s.visible { print(s.delta) }
+            Change.Move(s) { print("hidden") }
             Change.Reset(text) { print(text) }
         }
     }
 
     fn main() -> unit needs { stdout } {
-        display(Change.Move(Step(delta: 2, visible: true)));
-        display(Change.Reset("home"))
+        let names: Pair<bytes> = Pair(first: "home", second: "end");
+        let old = Step(delta: 1, visible: true);
+        display(Change.Move(Step(delta: 2, ..old)));
+        display(Change.Reset(names.first))
     }
 
-Use field labels in record calls. Supply each field once, in any order.
-Expressions run in written order. Positional calls remain valid but can
-change meaning when fields move. Never mix the forms. Always qualify enum
-constructors and patterns with the enum name. Match every variant once.
-Records have up to eight bool or u64 fields, optionally bounded u64[0..=100].
-An enum payload can be u64, bool, bytes, slice or an earlier record of up to
-seven fields. Every payload of result<T,E> must fit seven words including
-any enum tag. The shorthand result means result<u64,u64>.
+Label each field once in any order. Positional calls risk silent swaps
+after reordering. Never mix forms. Updates evaluate labeled overrides
+in order, then the same-type base once, preserving its type arguments.
+Records hold up to eight unsigned, bool or generic fields. Constructors
+infer type arguments. Spell them out in annotations. No nested records.
 
-The last expression is a block's value. Terminate nonfinal statements with
-a semicolon. Both arms of an if or match must return the same type. Omit
-else only for unit. Arithmetic must be proven safe. Guard a divisor with
-if divisor != 0. For two bounds use nested if statements with a single
-comparison per condition. Compound guards may lose the range proof.
-Use wrap_add, wrap_sub, wrap_mul, sat_add or sat_sub for explicit policies.
+Qualify enum constructors and patterns. Guards for the selected variant
+run in order until one succeeds. Give each variant one unguarded fallback
+after its guards. Payloads can be u64, bool, bytes, slice or an earlier
+nongeneric record of up to seven fields. Result arms cannot have guards.
+
+Blocks yield their last expression. End let and nonfinal statements with
+semicolons. Arm types must agree. Omit else only for unit.
 
     fn lower(x: u64) -> result<u64, bytes> {
         if x >= 10 { ok(x - 10) } else { err("too small") }
@@ -81,42 +91,92 @@ Use wrap_add, wrap_sub, wrap_mul, sat_add or sat_sub for explicit policies.
         match lower(14) { ok(n) { print(n) } err(e) { print(e) } }
     }
 
-Use ok and err without a qualifier. Annotate an ambiguous constructor, e.g.
-let r: result<bool,bytes> = err("bad");
-A let x = try r; binding forwards
-errors from the innermost block. Its final result must have the same error
-type. Explicitly handle every failure. A successful check cannot prove that
-a file exists, a loop terminates, a process exits successfully or an error
-was handled. Test outputs and exit codes on ordinary and failing inputs.
+Arithmetic uses checked u64. Parameters, returns, fields and locals accept
+u8, u16 and u32 as full words capped at 255, 65535 and 4294967295.
+Ranges like u8[1..=100] are inclusive. Prove bounds at compile time.
+No implicit truncation. Two u8 values can sum to 510, so return u16.
+Guard division with if d != 0. Nest single comparisons for multiple bounds.
+Explicit policies include wrap_add, wrap_sub, wrap_mul, sat_add and sat_sub.
+
+Declare const as u64 with optional bounds. Initializers and range endpoints
+accept decimal literals, earlier constants, parentheses and + - * / % & | ^.
+Each intermediate must fit u64. Calls and forward references fail.
+
+Bare result means result<u64,u64>. Each result<T,E> payload has at most
+seven words including enum tags. Wrap narrow payloads in records. Only
+nongeneric records qualify. Use unqualified ok and err. Resolve ambiguity
+with `let r: result<bool,bytes> = err("bad");`.
+
+    fn relay<T,E>(r: result<T,E>) -> result<T,E> {
+        let x = try r;
+        ok(x)
+    }
+
+A failed try exits its innermost block, skipping later cleanup. That block
+must return a result with the same error type. Generic functions and records
+infer up to four types from inputs, including result payloads for functions.
+Use u64, bool, bytes or an ordinary slice as type arguments.
+Deferred steps share result<u64,E>. Recovery takes E first.
+See bootstrap/tests/portable/readings.oil.
+
+Use for i in range(n) or while condition for unit loops. break and continue
+target the nearest loop and cannot cross folds or pending operands.
+A fold carries state, e.g. fold i in range(3) with n = 0 { sat_add(n,i) }.
+
+Text and binary data
 
 bytes is immutable NUL-free text. len(s) counts bytes. byte_or(s,i,256)
-returns a byte as u64 or the fallback. Compare strings with equal(a,b).
-print and write accept u64 or bytes and need stdout. Only print adds a
-newline. Convert bool explicitly with if flag { "yes" } else { "no" }.
-
-Use packed memory for binary input, including zero bytes. These signatures
-use the same packed byte offsets. Indices and lengths are u64.
+returns a byte as u64 or the fallback. Compare with equal(a,b). print and
+write accept u64 or bytes and need stdout. Only print adds LF. Convert
+bool explicitly with if flag { "yes" } else { "no" }.
 
     packed_read(start, capacity) -> result needs { native, stdin }
     packed_slice(start, length) -> slice
     slice_len(view) -> u64
     slice_get(view, index) -> result needs { native }
+    slice_put(view, index, byte) -> result needs { native }
 
-A read can be partial. Match ok(n) for bytes read, ok(0) means EOF on a
-positive-capacity read, and err(code) means failure. Build a slice only
-over the initialized span. Pass it to fn inspect(borrow data: slice) or
-use borrow view = packed_slice(start, n);. Borrowed views cannot escape
-or be written through. Other aliases can still mutate their storage.
-Use slice_get for binary data, byte_or for bytes. Do not mix these with
-the separate word-indexed cell workspace.
+Use u64 byte offsets and positive read capacity. Reads may be partial.
+Match ok(n) for bytes read, ok(0) at EOF, err(code) on failure. Slice
+only initialized bytes including NUL. Check length and values before
+multi-byte writes. Use fn inspect(borrow data: slice) or
+`borrow view = packed_slice(start, n);`. Loans cannot escape or write.
+Aliases can mutate data. Cell i shares packed bytes 8*i through 8*i+7
+in the 32 MiB workspace.
 
-Use for i in range(n) or while condition for unit loops. break and continue
-target the innermost loop and cannot cross a fold or pending operands.
-A fold carries a typed value, e.g. fold i in range(3) with n = 0 { sat_add(n,i) }.
-A deferred plan returns the same result<u64,E> in all steps. Recovery
-takes E as its first argument. See bootstrap/tests/portable/readings.oil.
+Editing existing code
 
-A generic function has up to four inferred input type parameters, including
-result payloads. Each can stand for u64, bool, bytes or an ordinary slice.
-For example, fn relay<T,E>(r:result<T,E>)->result<T,E>{let x=try r;ok(x)}.
-See bootstrap/examples/telemetry/ for a complete application.
+See bootstrap/tools/NAME/ for setup. For repeated single-file checks
+send ocheck a little-endian u32 byte count and up to 65536 source
+bytes per request. Read one JSON line per program. No imports or models.
+
+Start locked projects with a passing full suite.
+
+    bootstrap/tools/oproject/oproject test PROJECT --timeout 5 > before.json
+    bootstrap/tools/oagent/oagent context PROJECT NAME
+
+Context gives root source, callers, tests and snapshot. --deps follows
+dependencies. Before reordering fields run oagent label PROJECT RECORD
+--snapshot HASH -o NEW_PATCH. Review the diff including Oil.lock. Run
+oproject test PROJECT --baseline before.json --timeout 5 to catch lost
+tests. Use --only NAME separately.
+
+Build ocontext per oagent/native-context.md. Run ocontext --impact NAME
+FILE... for callers. Send osession FILE... JSON lines such as
+{"mode":"deps","name":"main"}. Restart after edits. Both index explicit
+files without type checking. For const declarations use the seed directly.
+
+olint --must-use --require-labels flags dropped results, swallowed errors
+and positional records. oguard checks result reads on modeled exits.
+oloan --deny-unknown flags possible alias writes during borrows and
+unresolved cases. Test that failed operations cannot print success.
+
+Take orepair snapshot FILE... before check --json --detail. Feed the report
+to orepair propose HASH FILE... for literal unquoting. Use ofield for one
+labeled field literal. Require status proposed. For multiple unquotes use
+ofix --snapshot HASH FILE... to recheck private copies after each edit.
+Exit 1 can include a partial patch that still fails.
+
+Keep a stable complete ordered file list. Verify snapshot, file SHA-256 and
+exact old bytes [byte,endByte). Edit a copy, recheck, build and test.
+See bootstrap/examples/telemetry/ for an application.

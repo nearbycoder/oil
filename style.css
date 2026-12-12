@@ -2,20 +2,20 @@
   font-family: DM Sans;
   font-weight: 100 1000;
   font-display: optional;
-  src: url(./dm-sans.woff2?v=048f3c538ccd) format("woff2");
+  src: url(./dm-sans.woff2?v=c1368406e842) format("woff2");
 }
 @font-face {
   font-family: Instrument Serif;
   font-weight: 400;
   font-style: italic;
   font-display: optional;
-  src: url(./instrument-serif.woff2?v=048f3c538ccd) format("woff2");
+  src: url(./instrument-serif.woff2?v=c1368406e842) format("woff2");
 }
 @font-face {
   font-family: Geist Mono;
   font-weight: 100 900;
   font-display: optional;
-  src: url(./geist-mono.woff2?v=048f3c538ccd) format("woff2");
+  src: url(./geist-mono.woff2?v=c1368406e842) format("woff2");
 }
 :root {
   color-scheme: dark;
@@ -279,7 +279,7 @@ footer {
     linear-gradient(to top, var(--bg), transparent 15%),
     linear-gradient(90deg, #070707 1%, #07070748 41%, transparent 67%),
     linear-gradient(180deg, #07070766, transparent 20%),
-    url(./current.webp?v=048f3c538ccd) calc(50% + clamp(0px, 30vw - 370px, 135px)) center/cover
+    url(./current.webp?v=c1368406e842) calc(50% + clamp(0px, 30vw - 370px, 135px)) center/cover
       no-repeat;
 }
 .release,
@@ -1212,6 +1212,7 @@ textarea::selection {
   white-space: normal;
   flex-grow: 1;
 }
+#command-study > div:not(.heading) > .runs,
 #scaling > div:not(.heading) > .runs {
   margin-bottom: 16px;
 }
@@ -1222,8 +1223,26 @@ textarea::selection {
   margin-top: 26px;
   background: linear-gradient(115deg, #201c16, var(--surface) 48%);
 }
+#command-study [id$="-changes-view"] strong,
 .build-study:not(#command-study) strong {
   padding-left: 0;
+}
+#edit-study .runs button {
+  white-space: nowrap;
+}
+#edit-study code {
+  font: 13px var(--mono);
+  color: var(--sub);
+}
+@media (max-width: 440px) {
+  #edit-study .runs {
+    display: grid;
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+  }
+  #edit-study .runs button {
+    padding-inline: 2px;
+    font-size: 12px;
+  }
 }
 .build-study small:not(.comparison) {
   display: block;
@@ -1511,7 +1530,7 @@ footer a:last-child {
     display: block;
     background:
       linear-gradient(#070707, transparent 30%, transparent 83%, var(--bg)),
-      url(./current.webp?v=048f3c538ccd) right 48%/141% auto no-repeat;
+      url(./current.webp?v=c1368406e842) right 48%/141% auto no-repeat;
     height: clamp(210px, 55vw, 335px);
     margin-top: 10px;
     z-index: -1;

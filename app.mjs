@@ -1,6 +1,6 @@
-import { initRaces } from "./replay.mjs?v=048f3c538ccd";
-import { picker } from "./picker.mjs?v=048f3c538ccd";
-import { samples } from "./samples.mjs?v=048f3c538ccd";
+import { initRaces } from "./replay.mjs?v=c1368406e842";
+import { picker } from "./picker.mjs?v=c1368406e842";
+import { samples } from "./samples.mjs?v=c1368406e842";
 const $ = (id) => document.getElementById(id);
 if ($("levenshtein")) initRaces($("levenshtein"));
 const editor = $("source");
@@ -9,7 +9,7 @@ const example = picker(
   samples.map(([label]) => label),
   load,
 );
-import { gutter, highlight, checked, measurement } from "./view.mjs?v=048f3c538ccd";
+import { gutter, highlight, checked, measurement } from "./view.mjs?v=c1368406e842";
 function color() {
   document.querySelector(".gutter").textContent = gutter(editor.value);
   $("color").innerHTML = highlight(editor.value);
@@ -60,7 +60,7 @@ function resetWorker() {
 function run(action = "eval", initial = false) {
   clearTimeout(timer);
   if (timer) resetWorker();
-  if (!worker) worker = new Worker("./worker.mjs?v=048f3c538ccd", { type: "module" });
+  if (!worker) worker = new Worker("./worker.mjs?v=c1368406e842", { type: "module" });
   if (!initial) $("status").textContent = "Checking…";
   const fail = (message) => {
     resetWorker();
@@ -160,9 +160,9 @@ if (editor.defaultValue === samples[0][2]) {
   editor.value = editor.defaultValue;
   run("eval", true);
 } else load();
-import { metrics, laboratory, chartCsv, chartControls, pipeRounds } from "./charts.mjs?v=048f3c538ccd";
-import { suites, requestedStudy } from "./studies.mjs?v=048f3c538ccd";
-import { onDemand } from "./requests.mjs?v=048f3c538ccd";
+import { metrics, laboratory, chartCsv, chartControls, pipeRounds } from "./charts.mjs?v=c1368406e842";
+import { suites, requestedStudy } from "./studies.mjs?v=c1368406e842";
+import { onDemand } from "./requests.mjs?v=c1368406e842";
 
 function benchmarks() {
   let study,
@@ -309,7 +309,7 @@ function benchmarks() {
   selectStudy(initial);
 }
 benchmarks();
-import { compiler } from "./charts.mjs?v=048f3c538ccd";
+import { compiler } from "./charts.mjs?v=c1368406e842";
 async function loadData(url) {
   const response = await fetch(url);
   if (!response.ok) throw new Error("Cannot load " + url);
@@ -332,7 +332,10 @@ function switchPanels(ids) {
     });
   });
 }
+switchPanels(["followup-run", "original-run"]);
+switchPanels(["followup-changes", "followup-peers"]);
 switchPanels(["command-peers", "command-changes"]);
+switchPanels(["edit-total", "edit-cold", "edit-warm", "edit-invalid", "edit-recovery"]);
 switchPanels(["updates-builds", "parser-builds", "latest-builds", "earlier-builds"]);
 switchPanels(["updates-callees", "updates-callers"]);
 switchPanels(["parser-callees", "parser-callers"]);
@@ -352,14 +355,14 @@ switchRun(["pure-checks", "hosted-checks"], (hosted) => {
     ? "Oil frontends with C engines. Each case compares stdout and exit status against a native command. Coverage is selective."
     : pureScope;
   $("case-results").href = hosted
-    ? "./conformance.json?v=048f3c538ccd"
-    : "./standalone-x64.json?v=048f3c538ccd";
+    ? "./conformance.json?v=c1368406e842"
+    : "./standalone-x64.json?v=c1368406e842";
   $("arm-results").hidden = !!hosted;
 });
 const sources = [
-  "./compiler.json?v=048f3c538ccd",
-  "./previous-compiler.json?v=048f3c538ccd",
-  "./initial-compiler.json?v=048f3c538ccd",
+  "./compiler.json?v=c1368406e842",
+  "./previous-compiler.json?v=c1368406e842",
+  "./initial-compiler.json?v=c1368406e842",
 ];
 const speedButtons = ["speed", "prior", "initial"];
 const firstPlot = $("latency").innerHTML;
