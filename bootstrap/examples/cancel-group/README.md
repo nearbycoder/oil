@@ -18,7 +18,7 @@ From the repository root in Bash on Linux x64 or ARM64, run
     esac
     d=$(mktemp -d)
     trap 'rm -rf -- "$d"' EXIT
-    "../../seeds/oil-$target" build --strict-borrows --map "$d/decode.map" \
+    "../../seeds/oil-$target" build --strict-borrows --must-use --map "$d/decode.map" \
         ../../lib/ascii.oil ../../lib/tasks/tasks.oil ../../lib/deadline/deadline.oil \
         ../../lib/schedule/schedule.oil ../../lib/owned/{table,owner}.oil \
         ../../lib/tasks/scope.oil ../../lib/schedule/scope.oil main.oil \

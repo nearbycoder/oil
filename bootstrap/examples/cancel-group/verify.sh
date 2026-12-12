@@ -15,7 +15,7 @@ sources=(../../lib/ascii.oil ../../lib/tasks/tasks.oil ../../lib/deadline/deadli
 build() {
     local image=$1
     shift
-    "$@" build --strict-borrows --map "$image.map" "${sources[@]}" -o "$image" --target "$target"
+    "$@" build --strict-borrows --must-use --map "$image.map" "${sources[@]}" -o "$image" --target "$target"
     test -s "$image.map"
 }
 

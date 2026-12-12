@@ -98,6 +98,7 @@ if [[ -n ${CRUDE_ROOT:-} ]]; then bootstrap/tests/gallery/verify.sh; fi
 bootstrap/examples/checked-config/verify.sh
 bootstrap/examples/telemetry/verify.sh
 bootstrap/examples/workers/verify.sh
+bootstrap/examples/cancel-group/verify.sh
 bootstrap/examples/kv/verify.sh
 python3 -IB bootstrap/examples/dispatch/verify.py
 python3 -IB bootstrap/tools/oilbox/verify.py
