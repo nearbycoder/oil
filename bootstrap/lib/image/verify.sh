@@ -26,6 +26,7 @@ build() {
 build probe tests/probe.oil
 build bounds tests/bounds.oil
 build courier examples/courier.oil
+build sheet examples/sheet.oil
 verify_output() {
     local arch=$1
     shift
@@ -33,6 +34,8 @@ verify_output() {
     "$@" "$d/courier-$arch" >"$d/courier-$arch.png"
     echo "8b01a6cd413a1aa4e0eaf646881319b299591e9bf82b121e993566804b372815  $d/courier-$arch.png" | sha256sum -c -
     "$@" "$d/probe-$arch" decode <"$d/courier-$arch.png" >"$d/pixels-$arch"
+    "$@" "$d/sheet-$arch" <"$d/courier-$arch.png" >"$d/sheet-$arch.png"
+    python3 -B tests/sheet.py "$d/courier-$arch.png" "$d/sheet-$arch.png"
     test "$(wc -c <"$d/pixels-$arch")" = 3072
     python3 -B tests/check.py "$@" "$d/probe-$arch"
 }
@@ -40,6 +43,7 @@ verify_output "$host"
 if [[ -n "$emulator" ]]; then
     verify_output "$guest" "$emulator"
     cmp "$d/courier-$host.png" "$d/courier-$guest.png"
+    cmp "$d/sheet-$host.png" "$d/sheet-$guest.png"
 else
     echo "Compiled linux-$guest. Set the guest QEMU path for cross-seed and execution checks."
 fi

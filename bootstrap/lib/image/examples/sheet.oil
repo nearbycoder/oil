@@ -1,0 +1,68 @@
+// Read one PNG and preview its eight sprite orientations on a checkerboard.
+// Own the workspace for this command. No external window or image library.
+fn checked(op: result) -> u64 needs { native } {
+    match op {
+        ok(n) { n }
+        err(code) { let ignored = fault("sheet", code); 0 }
+    }
+}
+
+fn paint(op: result) -> unit needs { native } { let n = checked(op); }
+
+fn read_asset() -> u64 needs { native, stdin } {
+    let reset = put_cell(4194303, 0);
+    while cell(4194303) < 4194304 {
+        let at = cell(4194303);
+        let n = checked(packed_read(at, wrap_sub(4194304, at)));
+        let next = if n == 0 { wrap_add(4194305, at) } else { wrap_add(at, n) };
+        let saved = put_cell(4194303, next);
+    };
+    let end = cell(4194303);
+    if end == 4194304 {
+        if checked(packed_read(4194304, 1)) != 0 { let ignored = fault("input limit", end); };
+        end
+    } else { wrap_sub(end, 4194305) }
+}
+
+fn draw_tile(dst: u64, src: u64, mode: u64) -> unit needs { native } {
+    let side = raster_width(dst);
+    let dark = checked(raster_argb(255, 36, 38, 57));
+    let light = checked(raster_argb(255, 48, 52, 74));
+    let edge = checked(raster_argb(255, 78, 80, 103));
+    let count = wrap_add(side, 7) / 8;
+    for y in range(count) {
+        for x in range(count) {
+            let ink = if (x & 1) == (y & 1) { light } else { dark };
+            paint(raster_fill(dst, wrap_mul(x, 8), wrap_mul(y, 8), 8, 8, ink))
+        }
+    };
+    paint(raster_stroke(dst, 0, 0, side, side, 1, edge));
+    let turn = (mode & 1) != 0;
+    let w = wrap_mul(4, if turn { raster_height(src) } else { raster_width(src) });
+    let h = wrap_mul(4, if turn { raster_width(src) } else { raster_height(src) });
+    paint(raster_sprite(dst, wrap_sub(side, w) / 2, wrap_sub(side, h) / 2, src, w, h, mode))
+}
+
+fn main() -> unit needs { native, stdin, stdout } {
+    let n = read_asset();
+    let src = checked(png_probe(0, n));
+    let w = raster_width(src);
+    let h = raster_height(src);
+    let dim = if w > h { w } else { h };
+    if dim > 128 { let ignored = fault("expected up to 128 pixels per side", dim); };
+    let pixels = checked(png_decode(0, n, src, 4194304, 29360128));
+    let pitch = wrap_add(wrap_mul(dim, 4), 24);
+    let width = wrap_mul(4, pitch);
+    let height = wrap_mul(2, pitch);
+    let sheet = checked(raster_surface(pixels, width, height, width));
+    paint(raster_fill(sheet, 0, 0, width, height, checked(raster_argb(255, 14, 15, 30))));
+    let side = wrap_sub(pitch, 8);
+    for i in range(8) {
+        let x = wrap_add(4, wrap_mul(i % 4, pitch));
+        let y = wrap_add(4, wrap_mul(i / 4, pitch));
+        let tile = checked(raster_view(sheet, x, y, side, side));
+        draw_tile(tile, src, i)
+    };
+    let out = checked(png_encode(sheet, 2, 0, 0, 8388608, 8388608, 8388608));
+    paint(packed_write(0, out))
+}
