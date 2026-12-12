@@ -1,6 +1,6 @@
 // Oil's freestanding compiler. Dependency-ordered declarations. All locations are
 // byte offsets and all patching happens before opening the destination.
-// Cell addresses: header 0..104, packed text 128..529999 (byte ranges
+// Cell addresses: header 0..105, packed text 128..529999 (byte ranges
 // 1024..9999 builtins, 10000..4204303 input, 4210000..4239997 driver),
 // nominal descriptors 530000..538703, parameters 539001..547192, enum flags 548000..548255,
 // tokens 550001..1598576, functions 1600000..1714687, locals 1720000..1720511,
@@ -26,19 +26,19 @@ fn set(i: u64, v: u64) -> unit needs { native } {
 }
 
 fn inc(i: u64) -> unit needs { native } {
-    set(i, add(cell(i), 1))
+    set(i, wrap_add(cell(i), 1))
 }
 
 fn dec(i: u64) -> unit needs { native } {
-    set(i, sub(cell(i), 1))
+    set(i, wrap_sub(cell(i), 1))
 }
 
 fn getn(base: u64, k: u64) -> u64 needs { native } {
-    cell(add(base, k))
+    cell(wrap_add(base, k))
 }
 
 fn put(base: u64, k: u64, v: u64) -> unit needs { native } {
-    set(add(base, k), v)
+    set(wrap_add(base, k), v)
 }
 
 // Valid source never contains a NUL. Store file boundaries as zero bytes,
@@ -248,7 +248,7 @@ fn emit(b: u64) -> unit needs { native, args, stdout } {
     let p = pc();
     require(p < 16777216, "output too large", p);
     image_byte(p, b);
-    set(1, add(p, 1))
+    set(1, wrap_add(p, 1))
 }
 
 fn digit(b: u64) -> u64 {
@@ -309,7 +309,7 @@ fn word(x: u64) -> unit needs { native, args, stdout } {
     let p = pc();
     require(p <= 16777212, "output too large", 16777216);
     image_word(p, x);
-    set(1, add(p, 4))
+    set(1, wrap_add(p, 4))
 }
 
 fn quad(x: u64) -> unit needs { native, args, stdout } {
@@ -528,19 +528,19 @@ fn elf() -> unit needs { native, args, stdout } {
 // Each token holds a source position, 3 bits of kind and 23 bits of
 // length. Even a single token spanning the entire input fits the low bits.
 fn token(i: u64) -> u64 {
-    add(550000, i)
+    wrap_add(550000, i)
 }
 
 fn pos(i: u64) -> u64 needs { native } {
-    cell(token(i)) / 67108864
+    cell(wrap_add(550000, i)) / 67108864
 }
 
 fn size(i: u64) -> u64 needs { native } {
-    cell(token(i)) & 8388607
+    cell(wrap_add(550000, i)) & 8388607
 }
 
 fn kind(i: u64) -> u64 needs { native } {
-    (cell(token(i)) / 8388608) & 7
+    (cell(wrap_add(550000, i)) / 8388608) & 7
 }
 
 fn tok(p: u64, n: u64, k: u64) -> unit needs { native, args, stdout } {
@@ -562,25 +562,35 @@ fn must(b: bool, s: bytes) -> unit needs { native, args, stdout } {
 }
 
 fn token_byte(t: u64, i: u64) -> u64 needs { native } {
-    packed_get(add(pos(t), i))
+    packed_get(wrap_add(pos(t), i))
 }
 
 fn is_at(i: u64, s: bytes) -> bool needs { native } {
-    if size(i) != len(s) {
-        false
-    } else {
-        fold j in range(len(s)) with yes = true {
-            yes && token_byte(i, j) == byte_or(s, j, 256)
+    let entry = cell(wrap_add(550000, i));
+    let n = entry & 8388607;
+    if n != len(s) { false } else {
+        let p = entry / 67108864;
+        if n == 1 {
+            packed_get(p) == byte_or(s, 0, 256)
+        } else {
+            fold j in range(n) with yes = true {
+                yes && packed_get(wrap_add(p, j)) == byte_or(s, j, 256)
+            }
         }
     }
 }
 
+// Check the whole name on a bucket hit. Hoist both source offsets out
+// of the byte loop, especially for long common prefixes.
 fn same(i: u64, j: u64) -> bool needs { native } {
-    if size(i) != size(j) {
-        false
-    } else {
-        fold k in range(size(i)) with yes = true {
-            yes && token_byte(i, k) == token_byte(j, k)
+    let left = cell(wrap_add(550000, i));
+    let right = cell(wrap_add(550000, j));
+    let n = left & 8388607;
+    if n != (right & 8388607) { false } else {
+        let p = left / 67108864;
+        let q = right / 67108864;
+        fold k in range(n) with yes = true {
+            yes && packed_get(wrap_add(p, k)) == packed_get(wrap_add(q, k))
         }
     }
 }
@@ -615,15 +625,15 @@ fn ident() -> u64 needs { native, args, stdout } {
 fn name_bucket(name: u64) -> u64 needs { native } {
     let start = pos(name);
     let hash = fold i in range(size(name)) with h = 2166136261 {
-        mul(h ^ packed_get(add(start, i)), 16777619)
+        wrap_mul(h ^ packed_get(wrap_add(start, i)), 16777619)
     };
-    add(4180000, mul(hash & 4095, 2))
+    wrap_add(4180000, wrap_mul(hash & 4095, 2))
 }
 
 // Descriptors contain name token, address, packed parameter types, result,
 // required effects, arity and the next descriptor in the same bucket.
 fn fnbase(id: u64) -> u64 {
-    add(1600000, mul(id, 7))
+    wrap_add(1600000, wrap_mul(id, 7))
 }
 
 fn register(name: u64, address: u64, params: u64, ret: u64, caps: u64, count: u64) -> unit needs { native, args, stdout } {
@@ -1125,7 +1135,7 @@ fn find_fn(name: u64) -> u64 needs { native } {
 }
 
 fn variable(i: u64) -> u64 {
-    add(1720000, mul(i, 5))
+    wrap_add(1720000, wrap_mul(i, 5))
 }
 
 fn lookup(name: u64) -> u64 needs { native } {
@@ -1485,7 +1495,7 @@ fn effects() -> u64 needs { native, args, stdout } {
 // Continuations make the parser iterative. A frame owns a state and its
 // scratch slots. Pop returns the expression type in cell 9 and range in 17..18.
 fn frame() -> u64 needs { native } {
-    add(1721000, mul(cell(8), 16))
+    wrap_add(1721000, wrap_mul(cell(8), 16))
 }
 
 fn f(k: u64) -> u64 needs { native } {
@@ -1528,7 +1538,10 @@ fn block() -> unit needs { native, args, stdout } {
 // exists at runtime. The compiler tracks handlers and their service types
 // in a bounded table and lowers run to ordinary calls and tag tests.
 fn special(t: u64) -> bool needs { native } {
-    is_at(t, "ok") || is_at(t, "err") || is_at(t, "defer") || is_at(t, "and_then") || is_at(t, "recover") || is_at(t, "run")
+    let c = token_byte(t, 0);
+    (c == 111 && is_at(t, "ok")) || (c == 101 && is_at(t, "err")) ||
+    (c == 100 && is_at(t, "defer")) || (c == 97 && is_at(t, "and_then")) ||
+    (c == 114 && (is_at(t, "recover") || is_at(t, "run")))
 }
 
 // 96 is 0 during ordinary compilation, 1 when a function needs a later
@@ -1846,25 +1859,25 @@ fn header() -> unit needs { native, args, stdout } {
     set(7, 0);
     set(73, 1);
     set(99, 0);
-    let signature = fold i in range(16) with sig = 0 {
-        if at_word(")") {
-            sig
-        } else {
-            let key = ident();
-            need(":");
-            let t = typename();
-            must(t != 4, "unit argument");
-            if exported { must(!is_record(t), "export requires scalar parameters") };
-            bind(key, t, 0);
-            put(variable(i), 3, cell(70));
-            put(variable(i), 4, cell(71));
-            record_bounds(cell(73));
-            set(73, mul(cell(73), 2));
-            if t == 5 { inc(99) };
-            if !at_word(")") { need(",") };
-            add(mul(sig, 10), if t <= 6 { t } else { parameter_digit(t) })
-        }
+    // Scratch is private to header parsing. Stop at the actual arity.
+    set(105, 0);
+    while cell(7) < 16 && !at_word(")") {
+        let i = cell(7);
+        let key = ident();
+        need(":");
+        let t = typename();
+        must(t != 4, "unit argument");
+        if exported { must(!is_record(t), "export requires scalar parameters") };
+        bind(key, t, 0);
+        put(variable(i), 3, cell(70));
+        put(variable(i), 4, cell(71));
+        record_bounds(cell(73));
+        set(73, mul(cell(73), 2));
+        if t == 5 { inc(99) };
+        if !at_word(")") { need(",") };
+        set(105, wrap_add(wrap_mul(cell(105), 10), if t <= 6 { t } else { parameter_digit(t) }))
     };
+    let signature = cell(105);
     need(")");
     need("->");
     let ret = typename();
@@ -3084,14 +3097,7 @@ fn loops(s: u64) -> unit needs { native, args, stdout } {
     }
 }
 
-fn step() -> unit needs { native, args, stdout } {
-    let s = f(0);
-    if s == 1 {
-        prefix()
-    };
-    if s == 2 {
-        infix()
-    };
+fn other_step(s: u64) -> unit needs { native, args, stdout } {
     if s == 3 {
         apply_operator()
     };
@@ -3135,18 +3141,10 @@ fn step() -> unit needs { native, args, stdout } {
     }
 }
 
-// Check the whole name on a bucket hit. Hoist both source offsets out
-// of the byte loop, especially for long common prefixes.
-fn graph_same(a: u64, b: u64) -> bool needs { native } {
-    let n = size(a);
-    if n != size(b) {
-        false
-    } else {
-        let p = pos(a);
-        let q = pos(b);
-        fold j in range(n) with yes = true {
-            yes && packed_get(wrap_add(p, j)) == packed_get(wrap_add(q, j))
-        }
+fn step() -> unit needs { native, args, stdout } {
+    let s = f(0);
+    if s == 1 { prefix() } else {
+        if s == 2 { infix() } else { other_step(s) }
     }
 }
 
@@ -3157,7 +3155,7 @@ fn graph_same(a: u64, b: u64) -> bool needs { native } {
 // for duplicates, but stop at the compiled prefix when looking for edges.
 fn graph_lookup(name: u64, bucket: u64, first: u64) -> u64 needs { native } {
     set(92, getn(bucket, 1));
-    while cell(92) >= first && !graph_same(cell(cell(92)), name) {
+    while cell(92) >= first && !same(cell(cell(92)), name) {
         set(92, getn(cell(92), 6))
     };
     if cell(92) >= first { cell(92) } else { 0 }
