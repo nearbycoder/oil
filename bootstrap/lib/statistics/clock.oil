@@ -1,0 +1,68 @@
+// Argument i is the observed clock minus its reference in microseconds.
+record ClockMagnitude(us: i64[0..=1000000]);
+
+// Oil keeps byte codes unsigned. The low four bits of an ASCII digit
+// give its decimal value.
+fn clock_digit(c: u64) -> i64[0..=15] {
+    let eight: i64[0..=8] = if (c & 8) == 0 { 0 } else { 8 };
+    let four: i64[0..=4] = if (c & 4) == 0 { 0 } else { 4 };
+    let two: i64[0..=2] = if (c & 2) == 0 { 0 } else { 2 };
+    let one: i64[0..=1] = if (c & 1) == 0 { 0 } else { 1 };
+    eight + four + two + one
+}
+
+fn clock_add(s: Stats, text: bytes) -> result<Stats, u64> {
+    let first = byte_or(text, 0, 0);
+    let start = if first == 45 || first == 43 { 1 } else { 0 };
+    let size = len(text);
+    if size <= start || size > start + 7 {
+        err(22)
+    } else {
+        let zero: result<ClockMagnitude, u64> = ok(ClockMagnitude(0));
+        let parsed = fold i in range(size) with state = zero {
+            let prefix = try state;
+            if i < start { ok(prefix) } else {
+                let c = byte_or(text, i, 0);
+                if c < 48 || c > 57 { err(22) } else {
+                    let n = prefix.us * 10 + clock_digit(c);
+                    if n > 1000000 { err(34) } else { ok(ClockMagnitude(n)) }
+                }
+            }
+        };
+        let magnitude = try parsed;
+        stats_push(s, if first == 45 { -magnitude.us } else { magnitude.us })
+    }
+}
+
+fn clock_report(s: Stats) -> unit needs { stdout } {
+    write("samples "); print(s.count);
+    write("min us "); print(s.low);
+    write("max us "); print(s.high);
+    match stats_mean(s) {
+        ok(m) { write("mean ns "); print(m.milli) }
+        err(code) { print("mean unavailable") }
+    };
+    match stats_trimmed_mean(s) {
+        ok(m) { write("trimmed mean ns "); print(m.milli) }
+        err(code) { print("trimmed mean unavailable") }
+    }
+}
+
+fn main() -> unit needs { args, native, stdout, stderr } {
+    let initial: result<Stats, u64> = ok(stats_empty());
+    let readings = fold i in range(argc()) with state = initial {
+        let s = try state;
+        clock_add(s, arg(i))
+    };
+    match readings {
+        ok(s) {
+            if s.count == 0 { usage() } else { clock_report(s) }
+        }
+        err(code) { usage() }
+    }
+}
+
+fn usage() -> unit needs { native, stderr } {
+    let _discard_usage = write_error("usage: clock OFFSET_US ... (-1000000..1000000)\n");
+    process_exit(2)
+}

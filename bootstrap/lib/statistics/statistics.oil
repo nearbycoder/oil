@@ -1,0 +1,82 @@
+// Equal-weight integer measurements. Keep the exact sum across batches.
+record Stats(
+    count: i64[0..=9000000000],
+    total: i64[-9000000000000000..=9000000000000000],
+    low: i64[-1000000..=1000000],
+    high: i64[-1000000..=1000000]
+);
+record StatsMean(milli: i64[-1000000000..=1000000000]);
+
+fn stats_empty() -> Stats {
+    // Neutral elements for min and max, even at the endpoints.
+    Stats(0, 0, 1000000, -1000000)
+}
+
+// A nonempty batch contains both extrema. The smallest possible total
+// uses one high and count - 1 lows. The largest uses the opposite mix.
+fn stats_valid(s: Stats) -> bool {
+    if s.count == 0 {
+        s.total == 0 && s.low == 1000000 && s.high == -1000000
+    } else {
+        let rest = s.count - 1;
+        s.low <= s.high && s.low * rest + s.high <= s.total &&
+            s.total <= s.high * rest + s.low
+    }
+}
+
+fn stats_merge(a: Stats, b: Stats) -> result<Stats, u64> {
+    let count = a.count + b.count;
+    let total = a.total + b.total;
+    if !stats_valid(a) || !stats_valid(b) {
+        err(22)
+    } else {
+        if count > 9000000000 { err(75) } else {
+            // Refine the sum separately from the count for the checker.
+            if total < -9000000000000000 { err(75) } else {
+                if total > 9000000000000000 { err(75) } else {
+                    let low = if a.low < b.low { a.low } else { b.low };
+                    let high = if a.high > b.high { a.high } else { b.high };
+                    ok(Stats(count, total, low, high))
+                }
+            }
+        }
+    }
+}
+
+fn stats_push(s: Stats, sample: i64) -> result<Stats, u64> {
+    if sample < -1000000 { err(34) } else {
+        if sample > 1000000 { err(34) } else {
+            stats_merge(s, Stats(1, sample, sample, sample))
+        }
+    }
+}
+
+// Include the independent bounds of both subtractions in a trimmed total.
+// Round once to the nearest thousandth, breaking exact ties toward even.
+fn _stats_average(total: i64[-9000000002000000..=9000000002000000],
+                  count: i64[1..=9000000000]) -> result<StatsMean, u64> {
+    let scaled = total * 1000;
+    let q = scaled / count;
+    let r = scaled % count;
+    let twice: i64[0..=17999999998] = if r < 0 { -r * 2 } else { r * 2 };
+    let rounded = if twice > count || (twice == count && q % 2 != 0) {
+        if r < 0 { q - 1 } else { q + 1 }
+    } else { q };
+    if rounded < -1000000000 { err(75) } else {
+        if rounded > 1000000000 { err(75) } else { ok(StatsMean(rounded)) }
+    }
+}
+
+fn stats_mean(s: Stats) -> result<StatsMean, u64> {
+    if !stats_valid(s) { err(22) } else {
+        if s.count == 0 { err(61) } else { _stats_average(s.total, s.count) }
+    }
+}
+
+fn stats_trimmed_mean(s: Stats) -> result<StatsMean, u64> {
+    if !stats_valid(s) { err(22) } else {
+        if s.count < 3 { err(61) } else {
+            _stats_average(s.total - s.low - s.high, s.count - 2)
+        }
+    }
+}

@@ -1,0 +1,103 @@
+fn mean(r: result<StatsMean, u64>) -> unit needs { stdout } {
+    match r {
+        ok(m) { write(m.milli) }
+        err(code) { write("e"); write(code) }
+    }
+}
+
+fn show(r: result<Stats, u64>) -> unit needs { stdout } {
+    match r {
+        ok(s) {
+            write(s.count); write(" "); write(s.total); write(" ");
+            write(s.low); write(" "); write(s.high); write(" ");
+            mean(stats_mean(s)); write(" "); mean(stats_trimmed_mean(s)); print("")
+        }
+        err(code) { write("e"); print(code) }
+    }
+}
+
+fn level(i: u64) -> i64 {
+    if i == 0 { -1000000 } else {
+        if i == 1 { -7 } else {
+            if i == 2 { 0 } else { if i == 3 { 11 } else { 1000000 } }
+        }
+    }
+}
+
+// Enumerate all ordered six-sample streams, combining batches of two
+// and four to expose premature rounding or equal weighting of batches.
+fn pair(i: u64) -> result<Stats, u64> {
+    let first = try stats_push(stats_empty(), level((i / 5) % 5));
+    stats_push(first, level(i % 5))
+}
+
+fn joined(i: u64) -> result<Stats, u64> {
+    let left = try pair(i / 625);
+    let middle = try pair(i / 25);
+    let last = try pair(i);
+    let right = try stats_merge(middle, last);
+    stats_merge(left, right)
+}
+
+// Reach the count limit through the API without storing a stream.
+fn full(sample: i64) -> result<Stats, u64> {
+    let initial: result<Stats, u64> = ok(stats_empty());
+    let block = fold i in range(1000000) with state = initial {
+        let s = try state;
+        stats_push(s, sample)
+    };
+    let million = try block;
+    fold i in range(9000) with state = initial {
+        let s = try state;
+        stats_merge(s, million)
+    }
+}
+
+fn boundary(sample: i64) -> unit needs { stdout } {
+    match full(sample) {
+        ok(s) {
+            show(stats_merge(stats_empty(), s));
+            show(stats_merge(s, stats_empty()));
+            show(stats_push(s, 0));
+            show(stats_merge(s, s))
+        }
+        err(code) { print(code) }
+    }
+}
+
+// Move the exact total by one unit on either side of a rounding tie.
+fn near_half(total: i64[0..=9000000000000000]) -> unit needs { stdout } {
+    show(ok(Stats(9000000000, total, 999999, 1000000)));
+    show(ok(Stats(9000000000, -total, -1000000, -999999)))
+}
+
+fn invalid(s: Stats) -> unit needs { stdout } {
+    show(ok(s));
+    show(stats_push(s, 0));
+    show(stats_merge(stats_empty(), s))
+}
+
+fn main() -> unit needs { stdout } {
+    show(ok(stats_empty()));
+    for i in range(5) { show(stats_push(stats_empty(), level(i))) };
+    for i in range(25) { show(pair(i)) };
+    for i in range(15625) { show(joined(i)) };
+    boundary(-1000000);
+    boundary(1000000);
+    let neg = Stats(4500000000, -4500000000000000, -1000000, -1000000);
+    let pos = Stats(4500000000, 4500000000000000, 1000000, 1000000);
+    show(stats_merge(neg, pos));
+    show(stats_push(Stats(8999999999, -8999999999000000, -1000000, -1000000), 1000000));
+    near_half(8999999995499999);
+    near_half(8999999995500000);
+    near_half(8999999995500001);
+    show(stats_push(stats_empty(), -9223372036854775808));
+    show(stats_push(stats_empty(), 9223372036854775807));
+    show(stats_push(stats_empty(), -1000001));
+    show(stats_push(stats_empty(), 1000001));
+    invalid(Stats(0, 0, 0, 0));
+    invalid(Stats(1, 0, -1, 1));
+    invalid(Stats(2, 0, 1, -1));
+    invalid(Stats(3, -2, -1, 1));
+    invalid(Stats(3, 2, -1, 1))
+}
