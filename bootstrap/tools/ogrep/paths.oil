@@ -30,6 +30,16 @@ fn path_text_before(a: u64, m: u64, b: u64, n: u64) -> bool needs { native } {
 
 // Compare directory entries as unsigned filename bytes, never path strings.
 // Entries start with a type byte and end with a NUL after the name.
+// Skip full eight-byte blocks shared by all entries in a directory.
+// An outlier can shorten the candidate prefix but never lengthen it.
+fn path_common_prefix(first: u64, second: u64, limit: u64) -> u64 needs { native } {
+    path_set(2600001, 0);
+    while wrap_add(cell(2600001), 8) <= limit && packed_word(wrap_add(first, cell(2600001))) == packed_word(wrap_add(second, cell(2600001))) {
+        path_set(2600001, wrap_add(cell(2600001), 8))
+    };
+    cell(2600001)
+}
+
 fn path_filename_before(a: u64, b: u64) -> bool needs { native } {
     let x = wrap_add(a & 33554431, 1);
     let y = wrap_add(b & 33554431, 1);
@@ -38,7 +48,7 @@ fn path_filename_before(a: u64, b: u64) -> bool needs { native } {
     let limit = if m < n { m } else { n };
     // The stack ends at byte 28000000, so the final unaligned word is
     // always in range. Ignore differences past the shorter filename.
-    path_set(2600002, 0);
+    path_set(2600002, cell(2600063));
     while cell(2600002) < limit && packed_word(wrap_add(x, cell(2600002))) == packed_word(wrap_add(y, cell(2600002))) {
         path_set(2600002, wrap_add(cell(2600002), 8))
     };
@@ -154,6 +164,7 @@ fn path_directory(n: u64, frame: u64, depth: u64) -> unit needs { native, fs } {
                 path_set(2600020, 0);
                 path_set(2600004, start);
                 path_set(2600005, list);
+                path_set(2600063, 0);
                 while cell(2600004) < stop && cell(2600005) < 3500000 {
                     let row = cell(2600004);
                     let name = wrap_add(row, 1);
@@ -161,7 +172,15 @@ fn path_directory(n: u64, frame: u64, depth: u64) -> unit needs { native, fs } {
                     let end = packed_find(name, wrap_sub(stop, name), 0);
                     // Low 25 bits hold the byte offset. Indexing the length
                     // here saves a second scan when visiting sorted entries.
-                    let index = row | wrap_mul(wrap_sub(end, name), 33554432);
+                    let width = wrap_sub(end, name);
+                    if row == start { path_set(2600063, width) } else {
+                        let common = cell(2600063);
+                        if common != 0 {
+                            let bound = if width < common { width } else { common };
+                            path_set(2600063, path_common_prefix(wrap_add(start, 1), name, bound))
+                        }
+                    };
+                    let index = row | wrap_mul(width, 33554432);
                     path_set(cell(2600005), index);
                     path_next(2600005);
                     path_set(2600004, wrap_add(end, 1))

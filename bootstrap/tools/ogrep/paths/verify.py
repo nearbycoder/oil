@@ -291,6 +291,10 @@ def verify(tmp):
         check("--files", "--iglob", rule, "src", files=suffixes)
     check("--files", "--ignore-file-case-insensitive", "src",
           files={**suffixes, "src/.ignore": b"*.rs\nname\n!x.rs\n"})
+    for width in (7, 8, 9, 64, 223):
+        same = {"same/" + "y" * width + suffix: b"" for suffix in ("", "x", "z", "xxx", "A", "â")}
+        check("--files", "same", files=same)
+        check("--files", "--sortr=path", "same", files={**same, "same/b": b""})
     # Exceed the old 800000-cell ceiling with one packed directory.
     large = {"large/" + "a" * 197 + f"{k:04d}.rs": b"" for k in range(4000)}
     large["large/nested/inner.rs"] = b"X"
