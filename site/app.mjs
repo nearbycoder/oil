@@ -380,8 +380,13 @@ switchPanels(["edit-total", "edit-cold", "edit-warm", "edit-invalid", "edit-reco
 switchPanels(["cost-default", "cost-steps", "cost-map", "cost-batch", "cost-reader", "cost-review"]);
 // Load the compact statistics only when the regression study is opened.
 const reviewButtons = [...document.querySelectorAll("#review-workloads button")];
-const reviewGroups = ["15cafea7", "1462112e", "earlier"];
-let reviewGroup = reviewGroups[0], review = "tools-x64";
+const reviewStudies = ["records", "first", "combined", "earlier"];
+const baselines = ["1462112e", "15cafea7"];
+let revision = reviewStudies[0], baseline = baselines[0], review = "tools-x64";
+function reviewGroup() {
+  if (revision === "earlier") return "earlier";
+  return revision === "combined" ? baseline : revision + "-" + baseline;
+}
 const loadReview = onDemand(async () => {
   const [module, data] = await Promise.all([import("./signed.mjs"), loadData("./signed-cost.json")]);
   return module.signedPlots(data);
@@ -391,7 +396,7 @@ const loadReview = onDemand(async () => {
     $("review-results").textContent = "Loading comparisons…";
   },
   display(_, plots) {
-    $("review-results").innerHTML = plots[reviewGroup][review];
+    $("review-results").innerHTML = plots[reviewGroup()][review];
   },
   failed() {
     $("review-results").textContent = "Couldn’t load the paired build results.";
@@ -403,23 +408,31 @@ $("cost-review").addEventListener("click", showReview);
 $("review-retry").onclick = showReview;
 switchRun(reviewButtons.map(b => b.id), index => {
   review = reviewButtons[index].id.slice("review-".length);
-  const note = reviewGroup !== "earlier" ? "combined" : review.includes("-") ? "default" : review;
+  const note = revision !== "earlier" ? "combined" : review.includes("-") ? "default" : review;
   for (const group of ["combined", "focus", "default", "steps", "signed"])
     $("review-" + group + "-note").hidden = group !== note;
   showReview();
 });
-switchRun(reviewGroups.map(id => "review-" + id), index => {
-  reviewGroup = reviewGroups[index];
-  const earlier = reviewGroup === "earlier";
-  for (const group of reviewGroups)
-    $("review-" + group + "-intro").hidden = group !== reviewGroup;
-  $("review-combined-links").hidden = earlier;
-  $("review-earlier-links").hidden = !earlier;
+function showComparison() {
+  const earlier = revision === "earlier";
+  $("review-baselines").hidden = earlier;
+  $("review-pairs").textContent = revision === "first" ? "61" : "201";
+  for (const id of reviewStudies) $("review-" + id + "-links").hidden = id !== revision;
+  for (const intro of document.querySelectorAll("#cost-review-view [id$='-intro']"))
+    intro.hidden = intro.id !== "review-" + reviewGroup() + "-intro";
   for (const id of ["review-focus", "review-steps", "review-signed"])
     $(id).hidden = !earlier;
-  // Preserve target and workload when switching between the two baselines.
+  // Keep the workload and target when switching candidates or baselines.
   const next = earlier ? "focus" : review.includes("-") ? review : "tools-x64";
   $("review-" + next).click();
+}
+switchRun(reviewStudies.map(id => "review-" + id), index => {
+  revision = reviewStudies[index];
+  showComparison();
+});
+switchRun(baselines.map(id => "review-" + id), index => {
+  baseline = baselines[index];
+  showComparison();
 });
 switchPanels(["reader-x64", "reader-arm64", "reader-check"]);
 switchPanels(["cost-tools-x64", "cost-tools-arm64", "cost-generated-x64", "cost-generated-arm64"]);

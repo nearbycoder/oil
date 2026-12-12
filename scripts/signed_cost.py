@@ -16,6 +16,9 @@ PINS = {
 }
 CANDIDATE = "1e15b7d97d62c6eced45703ae68a90f9b86b57bf"
 RECOVERY_SHA = "cac0158756d83865e89fcf35f1cb18fbc7b4bd02fac03f4a4940bacfa5f091d5"
+FIRST_SHA = "fbd08041141e7bb74dab525d7a75af609ba03f634ce2758268bcf8070d261f9f"
+RECORD_COMPILER = "b1a4951444b296f18ebd6a9e76b06e5aaf37b568"
+RECORD_SHA = "f38901725e8c032ae348272e420010da68799399ff3aca392445810be19b262a"
 
 
 def read_pinned(path, digest):
@@ -25,22 +28,22 @@ def read_pinned(path, digest):
     return json.loads(data, object_pairs_hook=check.compare.unique_keys)
 
 
-def build_rows(data, suite, jobs):
+def build_rows(data, suite, jobs, runs=run.RUNS):
     # The same checker as results.md verifies every shuffled round, both
     # warmups and each metric. Only unmodified compiler times go on the site.
-    results = check.analyze_suite(data, suite, jobs)["results"]
+    results = check.analyze_suite(data, suite, jobs, expected_runs=runs)["results"]
     columns = ("before_ms", "after_ms", "paired_median_pct", "interval_95_pct", "losses")
     return {job: {key: metrics["build"][key] for key in columns}
             for job, metrics in results.items()}
 
 
-def recovery_rows(data, earlier):
+def recovery_rows(data, earlier, candidate, runs=run.RUNS):
     # A Pages build may have no Git history. Pin the full report bytes,
     # verify the runner's own checksum, and match both previous compilers.
-    pairs = {base[:8]: [base, CANDIDATE] for base in recovery.run.BASELINES}
+    pairs = {base[:8]: [base, candidate] for base in recovery.run.BASELINES}
     recovery.check_host(data["environment"])
     if (data["schema"] != recovery.run.SCHEMA or data["smoke"] is not False
-            or data["failures"] != [] or data["candidate"] != CANDIDATE
+            or data["failures"] != [] or data["candidate"] != candidate
             or data["content_sha256"] != recovery.run.digest(data)
             or data["pairs"] != pairs or data["phases"] != list(run.integrated.PHASES)
             or any(data[k] != earlier[k] for k in ("inputs", "outputs", "source_revision", "original_sha256"))
@@ -48,8 +51,8 @@ def recovery_rows(data, earlier):
         raise ValueError("mismatched recovery evidence")
     # This run has the same timing fields and seed as the default suite.
     # Check one shuffled 68-job schedule before splitting the baselines.
-    results = build_rows(data, "default", recovery.run.matrix(data))
-    return {"candidate": CANDIDATE, "pairs": pairs, "results": results}
+    results = build_rows(data, "default", recovery.run.matrix(data), runs)
+    return {"candidate": candidate, "runs": runs, "pairs": pairs, "results": results}
 
 
 def charts():
@@ -72,7 +75,11 @@ def charts():
         "default": build_rows(raw["default"], "default", run.jobs(raw["inputs"])),
         "steps": build_rows(steps["steps"], "steps", [f"{step}/{key}" for step in run.STEPS for key in focus]),
         "signed": build_rows(raw["signed"], "signed", run.jobs(run.EXTRAS)),
-        "recovery": recovery_rows(read_pinned(ROOT / "recovery/raw.json", RECOVERY_SHA), raw),
+        "recovery": recovery_rows(read_pinned(ROOT / "recovery/raw.json", RECOVERY_SHA), raw, CANDIDATE),
+        "first": recovery_rows(read_pinned(ROOT / "recovery/record-checks-first.json", FIRST_SHA),
+                               raw, RECORD_COMPILER, 61),
+        "records": recovery_rows(read_pinned(ROOT / "recovery/record-checks.json", RECORD_SHA),
+                                 raw, RECORD_COMPILER),
     }
 
 

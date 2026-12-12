@@ -451,7 +451,7 @@ import { signedPlots } from "../site/signed.mjs";
 // Keep the browser payload bounded and check each derived value against the
 // measured pairs independently of the Python checker used for site generation.
 const reportData = execFileSync("python3", ["-B", "-m", "scripts.signed_cost"]);
-assert.ok(reportData.length < 24000);
+assert.ok(reportData.length < 53000);
 const reviewData = JSON.parse(reportData);
 const studies = signedPlots(reviewData);
 const reviewPlots = studies.earlier;
@@ -463,30 +463,31 @@ assert.deepEqual(Object.keys(reviewPlots).sort(), Object.keys(reviewFields).sort
 const reviewRows = Object.entries(reviewFields).flatMap(([id, count]) =>
   comparisonRows(reviewPlots[id], count));
 assert.equal(reviewRows.length, 56); // Three full-run cases appear alongside the repeats too.
-function verifyBuildRows(summary, results, rows, prior) {
+function verifyBuildRows(summary, results, rows, prior, runs = 201) {
+  const [lo, mid, hi] = runs === 201 ? [86, 100, 114] : [22, 30, 38];
   for (const [job, { before, after }] of Object.entries(results)) {
     const a = after.build.samples_ns, b = before.build.samples_ns;
-    assert.equal(a.length, 201);
-    assert.equal(b.length, 201);
+    assert.equal(a.length, runs);
+    assert.equal(b.length, runs);
     const ascending = (a, b) => a - b;
     const pct = a.map((ns, i) => 100 * (ns - b[i]) / b[i]).sort(ascending);
     const losses = a.filter((n, i) => n > b[i]).length;
-    const first = [...b].sort(ascending)[100] / 1e6;
-    const last = [...a].sort(ascending)[100] / 1e6;
+    const first = [...b].sort(ascending)[mid] / 1e6;
+    const last = [...a].sort(ascending)[mid] / 1e6;
     assert.deepEqual(summary[job], { before_ms: first, after_ms: last,
-      paired_median_pct: pct[100], interval_95_pct: [pct[86], pct[114]], losses });
+      paired_median_pct: pct[mid], interval_95_pct: [pct[lo], pct[hi]], losses });
     const row = rows.find(text => text.includes(microseconds.format(first) + " ms") &&
-      text.includes(microseconds.format(last) + " ms") && text.includes(pct[100].toFixed(2) + "%"));
+      text.includes(microseconds.format(last) + " ms") && text.includes(pct[mid].toFixed(2) + "%"));
     assert.ok(row, "Missing signed-cost graph " + job);
     assert.ok(row.includes('class="bar oil"><span>oil</span>'));
     assert.ok(row.includes('class="bar earlier"><span>' + prior + '</span>'));
     const [, newer, older] = row.split('<div class="bar ');
     assert.ok(newer.includes(microseconds.format(last) + " ms"));
     assert.ok(older.includes(microseconds.format(first) + " ms"));
-    assert.ok(row.includes("[" + pct[86].toFixed(2) + ", " + pct[114].toFixed(2) + "]"));
+    assert.ok(row.includes("[" + pct[lo].toFixed(2) + ", " + pct[hi].toFixed(2) + "]"));
     assert.ok(row.includes(" · " + losses + " loss"));
-    assert.equal(row.includes(" · flagged"), pct[86] > 5);
-    assert.equal(row.includes(" · uncertain"), pct[86] <= 0 && pct[114] >= 0);
+    assert.equal(row.includes(" · flagged"), pct[lo] > 5);
+    assert.equal(row.includes(" · uncertain"), pct[lo] <= 0 && pct[hi] >= 0);
   }
 }
 for (const [suite, { results }] of [["default", reviewFull.default],
@@ -494,27 +495,35 @@ for (const [suite, { results }] of [["default", reviewFull.default],
   assert.deepEqual(Object.keys(reviewData[suite]), Object.keys(results));
   verifyBuildRows(reviewData[suite], results, reviewRows, "prior");
 }
-const recoveryRaw = read("bench/agent/recovery/raw.json");
-const combined = reviewData.recovery;
-assert.equal(combined.candidate, recoveryRaw.candidate);
-assert.deepEqual(combined.pairs, recoveryRaw.pairs);
-assert.deepEqual(Object.keys(combined.results), Object.keys(recoveryRaw.results));
-assert.deepEqual(Object.keys(studies).sort(), ["1462112e", "15cafea7", "earlier"]);
-for (const [label, losses] of [["1462112e", 1281], ["15cafea7", 275]]) {
-  const views = studies[label];
-  const records = Object.entries(recoveryRaw.results).filter(([key]) => key.startsWith(label + "/"));
-  assert.equal(records.length, 34);
-  assert.equal(records.reduce((n, [key]) => n + combined.results[key].losses, 0), losses);
-  assert.deepEqual(Object.keys(views).sort(), ["generated-arm64", "generated-x64", "tools-arm64", "tools-x64"]);
-  for (const [name, html] of Object.entries(views)) {
-    const [kind, arch] = name.split("-");
-    const rows = comparisonRows(html, workloads[kind].length);
-    for (const [index, workload] of workloads[kind].entries()) {
-      const key = label + "/" + workload + "/linux-" + arch;
-      verifyBuildRows(combined.results, { [key]: recoveryRaw.results[key] }, [rows[index]], label);
+assert.deepEqual(Object.keys(studies).sort(),
+  ["1462112e", "15cafea7", "earlier", "first-1462112e", "first-15cafea7", "records-1462112e", "records-15cafea7"]);
+function checkCombined(recoveryRaw, combined, prefix, totals) {
+  assert.equal(combined.candidate, recoveryRaw.candidate);
+  assert.equal(combined.runs, recoveryRaw.runs);
+  assert.deepEqual(combined.pairs, recoveryRaw.pairs);
+  assert.deepEqual(Object.keys(combined.results), Object.keys(recoveryRaw.results));
+  for (const [label, losses] of totals) {
+    const views = studies[prefix + label];
+    const records = Object.entries(recoveryRaw.results).filter(([key]) => key.startsWith(label + "/"));
+    assert.equal(records.length, 34);
+    assert.equal(records.reduce((n, [key]) => n + combined.results[key].losses, 0), losses);
+    assert.deepEqual(Object.keys(views).sort(), ["generated-arm64", "generated-x64", "tools-arm64", "tools-x64"]);
+    for (const [name, html] of Object.entries(views)) {
+      const [kind, arch] = name.split("-");
+      const rows = comparisonRows(html, workloads[kind].length);
+      for (const [index, workload] of workloads[kind].entries()) {
+        const key = label + "/" + workload + "/linux-" + arch;
+        verifyBuildRows(combined.results, { [key]: recoveryRaw.results[key] }, [rows[index]], label, combined.runs);
+      }
     }
   }
 }
+checkCombined(read("bench/agent/recovery/record-checks-first.json"), reviewData.first, "first-",
+  [["1462112e", 719], ["15cafea7", 91]]);
+checkCombined(read("bench/agent/recovery/raw.json"), reviewData.recovery, "",
+  [["1462112e", 1281], ["15cafea7", 275]]);
+checkCombined(read("bench/agent/recovery/record-checks.json"), reviewData.records, "records-",
+  [["1462112e", 354], ["15cafea7", 81]]);
 assert.match(studies["1462112e"]["generated-x64"], /\+0\.27% \[0\.05, 0\.64\]/);
 assert.match(studies["1462112e"]["generated-arm64"], /\+0\.26% \[0\.02, 0\.54\]/);
 assert.equal(studies["1462112e"]["tools-arm64"].split(" · uncertain").length - 1, 2);
@@ -539,6 +548,12 @@ for (const change of [
   s => s.steps["7347f6fd/fanout-forward/linux-x64"].before_ms = 0,
   s => s.signed["guards/linux-x64"].losses = 202,
   s => s.default["oil/linux-x64"].interval_95_pct.reverse(),
+  s => s.first.runs = 201,
+  s => s.first.results["1462112e/ofd/linux-x64"].losses = 62,
+  s => s.records.candidate = s.recovery.candidate,
+  s => s.records.pairs["15cafea7"] = s.recovery.pairs["15cafea7"],
+  s => delete s.records.results["1462112e/records/linux-arm64"],
+  s => s.records.results["1462112e/ofd/linux-x64"].losses = -1,
   s => s.recovery.candidate = "1e15b7d9",
   s => s.recovery.pairs["1462112e"][0] = s.recovery.pairs["15cafea7"][0],
   s => s.recovery.pairs["15cafea7"].reverse(),

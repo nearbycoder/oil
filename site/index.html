@@ -1012,12 +1012,39 @@
             </div>
           </div>
           <div id="cost-review-view" hidden>
-            <div class="runs" id="review-baselines" role="group" aria-label="Compiler comparison">
-              <button id="review-15cafea7" aria-controls="review-results" aria-pressed="true">vs 15cafea7</button>
-              <button id="review-1462112e" aria-controls="review-results" aria-pressed="false">vs 1462112e</button>
+            <div class="runs" id="review-revisions" role="group" aria-label="Compiler revision">
+              <button id="review-records" aria-controls="review-results" aria-pressed="true">Record checks · 201 pairs</button>
+              <button id="review-first" aria-controls="review-results" aria-pressed="false">Record checks · 61 pairs</button>
+              <button id="review-combined" aria-controls="review-results" aria-pressed="false">Earlier fixes · 1e15b7d9</button>
               <button id="review-earlier" aria-controls="review-results" aria-pressed="false">Earlier study</button>
             </div>
-            <p id="review-15cafea7-intro">
+            <div class="runs" id="review-baselines" role="group" aria-label="Baseline compiler">
+              <button id="review-1462112e" aria-controls="review-results" aria-pressed="true">vs 1462112e</button>
+              <button id="review-15cafea7" aria-controls="review-results" aria-pressed="false">vs 15cafea7</button>
+            </div>
+            <p id="review-records-1462112e-intro">
+              Against 1462112e, b1a49514 compiled records 8.30% faster for x64
+              and 7.60% faster for ARM64. All 34 builds improved in this repeat.
+              The first run found nine slowdowns, including <code>ofd</code> and
+              <code>ojq</code>. Those two results changed direction between runs.
+            </p>
+            <p id="review-records-15cafea7-intro" hidden>
+              Against 15cafea7, all 34 builds improved in both runs. In this
+              repeat b1a49514 compiled records 12.10% faster for x64 and 11.37%
+              faster for ARM64. It lost 81 of 6,834 pairs.
+            </p>
+            <p id="review-first-1462112e-intro" hidden>
+              Against 1462112e, 19 builds improved, six were uncertain and
+              nine were slower. For x64, b1a49514 took 3.78% longer to build
+              <code>ofd</code> and 3.60% longer to build <code>ojq</code>.
+              Neither slowdown repeated in the longer run.
+            </p>
+            <p id="review-first-15cafea7-intro" hidden>
+              Against 15cafea7, b1a49514 compiled records 8.72% faster for x64
+              and 9.25% faster for ARM64. All 34 intervals favored b1a49514.
+              It lost 91 of 2,074 pairs.
+            </p>
+            <p id="review-15cafea7-intro" hidden>
               Against 15cafea7, the combined compiler (1e15b7d9) cut build
               time by 3.23–9.13% across 34 default builds. All 34 intervals
               favored 1e15b7d9. It lost 275 of 6,834 pairs.
@@ -1082,7 +1109,7 @@
             <button id="review-retry" class="link" hidden>Retry loading the study</button>
             <p class="fine">
               Bars give median build times in ms for <code>oil</code> and its
-              prior version. Changes are median percentages within 201 pairs
+              prior version. Changes are median percentages within <span id="review-pairs">201</span> pairs
               with 95% intervals in brackets. Positive means slower. Flagged
               intervals lie entirely above 5%. Uncertain intervals include zero.
               Losses count slower builds for the newer compiler.
@@ -1092,7 +1119,19 @@
               fresh compiler. ARM64 is a cross-build. Each row has its own scale.
               Separate instrumented builds are in the full tables.
             </p>
-            <div class="jump" id="review-combined-links">
+            <div class="jump" id="review-records-links">
+              <a class="link" href="https://github.com/nearbycoder/oil/tree/626dd29ccd82f3c5f6f63ca73ed07c66ab1e9704/bench/agent/recovery"
+                >Method and both runs <svg><use href="#out" /></svg></a>
+              <a class="link" href="https://raw.githubusercontent.com/nearbycoder/oil/626dd29ccd82f3c5f6f63ca73ed07c66ab1e9704/bench/agent/recovery/record-checks.json"
+                >Record check samples <svg><use href="#out" /></svg></a>
+            </div>
+            <div class="jump" id="review-first-links" hidden>
+              <a class="link" href="https://github.com/nearbycoder/oil/tree/626dd29ccd82f3c5f6f63ca73ed07c66ab1e9704/bench/agent/recovery"
+                >Method and both runs <svg><use href="#out" /></svg></a>
+              <a class="link" href="https://raw.githubusercontent.com/nearbycoder/oil/626dd29ccd82f3c5f6f63ca73ed07c66ab1e9704/bench/agent/recovery/record-checks-first.json"
+                >First run samples <svg><use href="#out" /></svg></a>
+            </div>
+            <div class="jump" id="review-combined-links" hidden>
               <a class="link" href="https://github.com/nearbycoder/oil/tree/1df06dfac7b58be1689f0c713383d33f15a09691/bench/agent/recovery"
                 >Method and tables <svg><use href="#out" /></svg></a>
               <a class="link" href="https://raw.githubusercontent.com/nearbycoder/oil/1df06dfac7b58be1689f0c713383d33f15a09691/bench/agent/recovery/raw.json"

@@ -104,7 +104,8 @@ const reader = readerCosts(builds);
 const review = signedPlots(JSON.parse(read("signed-cost.json")));
 const page = read("index.html");
 for (const [group, views] of Object.entries(review)) {
-  assert.ok(page.includes('id="review-' + group + '"'));
+  assert.ok(page.includes('id="review-' + group + '-intro"'));
+  assert.ok(page.includes('id="review-' + group.replace(/^(records|first)-/, "") + '"'));
   for (const [id, markup] of Object.entries(views)) {
     assert.ok(page.includes('id="review-' + id + '"'));
     for (const row of markup.split('<div class="line">').slice(1))

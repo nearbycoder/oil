@@ -53,9 +53,9 @@ def validate(report, replay):
     return suites
 
 
-def analyze_suite(data, suite, matrix):
+def analyze_suite(data, suite, matrix, *, expected_runs=run.RUNS):
     if (data["runs"], data["warmups"], data["random_seed"]) != (
-        run.RUNS, run.WARMUPS, run.RANDOM_SEEDS[suite]
+        expected_runs, run.WARMUPS, run.RANDOM_SEEDS[suite]
     ):
         raise ValueError(f"{suite}: wrong number of runs, warmups or shuffle seed")
     if set(data["results"]) != set(matrix):
@@ -76,7 +76,7 @@ def analyze_suite(data, suite, matrix):
                 if set(series) != {"warmups_ns", "samples_ns"}:
                     raise ValueError(f"{label}: expected only warmups and samples")
                 compare.check_times(series["warmups_ns"], run.WARMUPS, label + " warmups")
-                compare.check_times(series["samples_ns"], run.RUNS, label)
+                compare.check_times(series["samples_ns"], expected_runs, label)
         samples = {k: [pair[s][k]["samples_ns"] for s in compare.SIDES] for k in run.METRICS[suite]}
         if suite == "default":
             # The five durations are from one invocation, separate from the seed timing.
