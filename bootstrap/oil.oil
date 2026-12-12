@@ -1424,37 +1424,30 @@ fn header() -> unit needs { native, args, stdout } {
     block()
 }
 
+// The lexer already separates punctuation and recognizes every pair.
+// Most expression boundaries are commas or braces. Avoid rescanning
+// fourteen operator strings at every reduction.
 fn prec() -> u64 needs { native } {
-    if at_word("||") {
-        1
+    let t = cursor();
+    if kind(t) != 4 {
+        0
     } else {
-        if at_word("&&") {
-            2
+        let c = token_byte(t, 0);
+        if size(t) == 2 {
+            if c == 124 { 1 } else {
+                if c == 38 { 2 } else {
+                    if c == 33 || c == 61 { 3 } else {
+                        if c == 60 || c == 62 { 4 } else { 0 }
+                    }
+                }
+            }
         } else {
-            if at_word("==") || at_word("!=") {
-                3
-            } else {
-                if at_word("<") || at_word(">") || at_word("<=") || at_word(">=") {
-                    4
-                } else {
-                    if at_word("|") {
-                        5
-                    } else {
-                        if at_word("^") {
-                            6
-                        } else {
-                            if at_word("&") {
-                                7
-                            } else {
-                                if at_word("+") || at_word("-") {
-                                    8
-                                } else {
-                                    if at_word("*") || at_word("/") || at_word("%") {
-                                        9
-                                    } else {
-                                        0
-                                    }
-                                }
+            if c == 60 || c == 62 { 4 } else {
+                if c == 124 { 5 } else {
+                    if c == 94 { 6 } else {
+                        if c == 38 { 7 } else {
+                            if c == 43 || c == 45 { 8 } else {
+                                if c == 42 || c == 47 || c == 37 { 9 } else { 0 }
                             }
                         }
                     }
@@ -1724,6 +1717,7 @@ fn apply_operator() -> unit needs { native, args, stdout } {
         result_type(2)
     } else {
         compare_type(op, f(3));
+        let symbol = token_byte(op, 0);
         let lo = cell(17);
         let hi = cell(18);
         result_type(if priority <= 4 {
@@ -1731,33 +1725,33 @@ fn apply_operator() -> unit needs { native, args, stdout } {
         } else {
             1
         });
-        if is_at(op, "/") || is_at(op, "%") {
+        if symbol == 47 || symbol == 37 {
             require(lo > 0, "possible division by zero", sub(pos(op), 10000))
         };
-        if is_at(op, "+") {
+        if symbol == 43 {
             require(add(f(6), hi) >= hi, "possible addition overflow", sub(pos(op), 10000));
             set(17, add(f(5), lo));
             set(18, add(f(6), hi))
         };
-        if is_at(op, "-") {
+        if symbol == 45 {
             require(f(5) >= hi, "possible underflow", sub(pos(op), 10000));
             set(17, sub(f(5), hi));
             set(18, sub(f(6), lo))
         };
-        if is_at(op, "*") {
+        if symbol == 42 {
             if hi != 0 {
                 require(f(6) <= 18446744073709551615 / hi, "possible multiplication overflow", sub(pos(op), 10000))
             };
             set(17, mul(f(5), lo));
             set(18, mul(f(6), hi))
         };
-        if is_at(op, "/") {
+        if symbol == 47 {
             // Unsigned division increases with the dividend and decreases
             // with the divisor. The checks also prove this compiler safe.
             if hi != 0 { set(17, f(5) / hi) };
             if lo != 0 { set(18, f(6) / lo) }
         };
-        if is_at(op, "%") {
+        if symbol == 37 {
             if f(6) < lo {
                 set(17, f(5));
                 set(18, f(6))
@@ -1765,26 +1759,26 @@ fn apply_operator() -> unit needs { native, args, stdout } {
                 set(18, if f(6) < hi { f(6) } else { sub(hi, 1) })
             }
         };
-        if is_at(op, "&") {
+        if symbol == 38 {
             set(18, if f(6) < hi {
                 f(6)
             } else {
                 hi
             })
         };
-        if is_at(op, "|") || is_at(op, "^") {
+        if symbol == 124 || symbol == 94 {
             // Neither operand can introduce a bit above its highest set bit.
             set(18, bit_ceiling_mask(f(6) | hi));
-            if is_at(op, "|") {
+            if symbol == 124 {
                 set(17, if f(5) > lo { f(5) } else { lo })
             }
         };
         let one = priority >= 5 && cursor() == add(op, 2);
-        let divide = priority == 9 && (is_at(op, "/") || is_at(op, "%"));
+        let divide = priority == 9 && (symbol == 47 || symbol == 37);
         if !(one && (if divide {
             kind(add(op, 1)) == 2 && literal_division(op, lo)
         } else {
-            compact_operand(token_byte(op, 0), add(op, 1), lo, f(7))
+            compact_operand(symbol, add(op, 1), lo, f(7))
         })) {
             binary(op)
         }
@@ -1794,13 +1788,14 @@ fn apply_operator() -> unit needs { native, args, stdout } {
 
 // User functions and primitives use exactly the same call and capability checks.
 fn by_label(s: bytes) -> u64 needs { native } {
-    fold i in range(cell(6)) with value = 0 {
-        let d = fnbase(i);
-        if is_at(cell(d), s) {
-            d
-        } else {
-            value
-        }
+    // Resolve the generated print/write overloads and model driver through
+    // the same collision chains as source calls, even in large bundles.
+    let hash = fold i in range(len(s)) with h = 2166136261 {
+        mul(h ^ byte_or(s, i, 0), 16777619)
+    };
+    let bucket = add(4180000, mul(hash & 4095, 2));
+    fold i in range(cell(bucket)) with d = getn(bucket, 1) {
+        if is_at(cell(d), s) { d } else { getn(d, 6) }
     }
 }
 

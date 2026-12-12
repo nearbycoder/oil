@@ -19,6 +19,15 @@ def program():
         actions.append(f"print({expression});")
         expected.append(f"{value}\n")
 
+    # Same low twelve FNV bits as print1, print3, write1, write3.
+    for n in (3162, 3160, 2161, 2163):
+        functions.append(f"fn collision{n}()->u64{{{n}}}")
+        check(f"collision{n}()", n)
+    actions.append('write("ab");write(12);print("cd");print(34);')
+    expected.append("ab12cd\n34\n")
+    check("1 | 6 ^ 3 & 3 + 2 * 4", 1 | (6 ^ (3 & 11)))
+    check("if 3 + 4 == 7 || 6 > 7 && 1 < 0 {11} else {99}", 11)
+    check("if 1 >= 1 && 2 <= 3 && 3 != 1 {91} else {0}", 91)
     # Sizes straddling all immediate, frame access and stack cleanup encodings.
     for width in (1, 7, 8, 15, 16, 17, 31, 32, 33, 47, 48, 49, 63):
         for delta in (-1, 0, 1):
