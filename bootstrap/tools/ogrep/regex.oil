@@ -73,7 +73,13 @@ fn regex_emit(op: u64, value: u64, next: u64, alt: u64) -> u64 needs { native } 
 }
 
 fn regex_link(id: u64, next: u64) -> unit needs { native } {
-    regex_set(wrap_add(regex_pc(id), 2), next)
+    if cell(101) == 0 {
+        if id == 0 || id > cell(103) || next == 0 || next > cell(103) {
+            regex_set(101, 2)
+        } else {
+            regex_set(wrap_add(regex_pc(id), 2), next)
+        }
+    }
 }
 
 fn regex_word(c: u64) -> bool {
@@ -537,6 +543,7 @@ fn regex_compile() -> unit needs { native } {
 fn regex_prepare(pattern: bytes, skip: u64) -> unit needs { native } {
     regex_set(100, 0);
     regex_set(101, 2);
+    regex_set(119, 1);
     let length = len(pattern);
     let n = sat_sub(length, skip);
     if skip <= length && n <= 8192 {
@@ -551,7 +558,7 @@ fn regex_prepare(pattern: bytes, skip: u64) -> unit needs { native } {
 
 fn regex_find(start: u64, size: u64, from: u64) -> result needs { native } {
     regex_set(100, 0);
-    if cell(101) != 0 || !regex_input(start, size) {
+    if cell(119) != 1 || cell(101) != 0 || !regex_input(start, size) {
         err(2)
     } else {
         if from > size { err(1) } else {

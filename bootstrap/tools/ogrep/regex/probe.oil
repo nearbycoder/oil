@@ -1,6 +1,24 @@
 // Three arguments per probe. The last contains single-digit values for
 // the pattern skip, initial offset, case mode and boundary mode.
+fn probe_rejected(start: u64, size: u64) -> bool needs { native } {
+    match regex_find(start, size, 0) {
+        ok(position) { false }
+        err(code) { code == 2 }
+    }
+}
+
 fn main() -> unit needs { native, args, stdout } {
+    if !probe_rejected(5242883, 0) { print("uninitialized match") };
+    regex_prepare("a", 0);
+    if !probe_rejected(33554432, 1) || !probe_rejected(33554433, 0) ||
+       !probe_rejected(5242883, 18446744073709551615) || !probe_rejected(799, 2) ||
+       !probe_rejected(9599999, 2) || !probe_rejected(10399999, 1) {
+        print("invalid range accepted")
+    };
+    let prior = put_cell(99, 999);
+    let following = put_cell(120, 777);
+    let low = put_cell(1199999, 123);
+    let high = put_cell(1300000, 456);
     for i in range(argc() / 3) {
         let at = wrap_mul(i, 3);
         let pattern = arg(at);
@@ -18,6 +36,9 @@ fn main() -> unit needs { native, args, stdout } {
         match regex_find(start, len(text), from) {
             ok(offset) { write(offset); write(" "); print(cell(100)) }
             err(code) { write("error "); print(code) }
+        };
+        if cell(99) != 999 || cell(120) != 777 || cell(1199999) != 123 || cell(1300000) != 456 {
+            print("matcher memory changed outside its workspace")
         }
     }
 }
