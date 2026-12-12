@@ -66,6 +66,9 @@ def cases():
         yield name, [[chr(c) + "  🪔  " + chr(c)] for c in space] + [[""], [" \t\n "], [False]]
     yield "split", [[s, sep] for s in strings + ["aaa", "aaaaa", ",a,,b,", "ababcabab", ",,"]
                     for sep in ("", "aa", ",", "ab", "abab", "\x00", "🪔")]
+    for name in ("index", "rindex", "indices"):
+        yield name, [[s, key] for s in strings + ["🍀aaa", "🥳🍀🍀🍀", "e\u0301az", "ababa", "aaaab"]
+                     for key in ("", "\x00", "aa", "a", "🍀🍀", "aba", "aab", "z", s)]
 
 def run(command, data):
     result = subprocess.run(command, input=data, capture_output=True, timeout=40)

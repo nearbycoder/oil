@@ -265,6 +265,43 @@ fn jb_split(text: u64, pattern: u64) -> u64 needs { native } {
     array
 }
 
+fn jb_search_mode(name: u64) -> u64 needs { native } {
+    if j_is(name, "index") { 1 } else {
+        if j_is(name, "rindex") { 2 } else {
+            if j_is(name, "indices") { 3 } else { 0 }
+        }
+    }
+}
+
+// Index results are Unicode scalar offsets. Unlike split, indices counts
+// overlapping matches, so resume at the longest proper suffix.
+fn jb_string_index(text: u64, pattern: u64, mode: u64) -> u64 needs { native } {
+    let result = if mode == 3 { j_empty(5) } else { 24 };
+    let width = cell(pattern);
+    j_set(12122, 0);
+    if width != 0 && width <= cell(text) {
+        let points = jb_count(pattern, width);
+        let table = jb_prefix(pattern);
+        j_set(12123, 0);
+        j_set(12124, 0);
+        j_set(12125, 0);
+        while cell(12123) < cell(text) && (mode != 1 || cell(12122) == 0) {
+            let c = jb_at(text, cell(12123));
+            if (c & 192) != 128 { j_inc(12124) };
+            let n = jb_extend(pattern, table, cell(12125), c);
+            if n == width {
+                let index = wrap_sub(cell(12124), points);
+                if mode == 3 { j_attach(result, 0, j_int(index)) };
+                j_set(12122, wrap_add(index, 1));
+                j_set(12125, j_get(table, wrap_sub(n, 1)))
+            } else { j_set(12125, n) };
+            j_inc(12123)
+        };
+        if mode != 3 { j_set(4, table) }
+    };
+    if mode == 3 || cell(12122) == 0 { result } else { j_int(wrap_sub(cell(12122), 1)) }
+}
+
 fn j_builtin(name: u64, input: u64, first: u64, second: u64) -> u64 needs { native, stdin, stdout } {
     j_set(12120, 0);
     if first == 0 && second == 0 {
@@ -304,6 +341,10 @@ fn j_builtin(name: u64, input: u64, first: u64, second: u64) -> u64 needs { nati
     };
     if first != 0 && second == 0 && cell(input) == 4 && cell(first) == 4 && j_is(name, "split") {
         j_set(12120, jb_split(j_get(input, 1), j_get(first, 1)))
+    };
+    if first != 0 && second == 0 && cell(input) == 4 && cell(first) == 4 {
+        let mode = jb_search_mode(name);
+        if mode != 0 { j_set(12120, jb_string_index(j_get(input, 1), j_get(first, 1), mode)) }
     };
     cell(12120)
 }
