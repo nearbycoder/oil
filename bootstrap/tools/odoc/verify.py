@@ -750,6 +750,22 @@ for invalid in ("result<option,u64>", "result<option<>,u64>", "result<option<u64
                 "result<option<option<u64>>,u64>", "result<u64,option<bool>>", "result<option<*>,u64>"):
     assert docs(b"", "--signature", "->" + invalid, status=2)["error"]["code"] == "invalid_signature"
 
+# Both spellings of the numeric pair have the same source interface.
+# Keep selectors exact and make sure no other pair loses its payloads.
+bare = b"fn relay(r:result)->result{r}fn use_it()->result{relay(ok(1))}"
+explicit = bare.replace(b"result", b"result< u64, // error\n u64 >", 2)
+assert run(bare, "--all", "--contract") != run(explicit, "--all", "--contract")
+for original, other, pattern in [(bare, explicit, "result->result"),
+                                 (explicit, bare, "result<u64,u64>->result<u64,u64>")]:
+    assert docs(original, "--all", "--signature", pattern)["matched"] == 1
+    assert not docs(other, "--all", "--signature", pattern)["matched"]
+    report = diff(original, other, "--all", "--impact")
+    assert report["compatible"] and not report["changes"] and not report["impact"]["callers"]
+for pair in (b"result<option<u64>,u64>", b"result<bool,u64>", b"result<u64,bool>", b"result<[u64;1],u64>"):
+    changed = bare.replace(b"result", pair, 2)
+    change, = diff(bare, changed, "--all", status=1)["changes"]
+    assert change["reasons"] == ["parameter_type", "return_type"]
+
 # Forward declarations override native array operations. Both direct calls
 # and named callback arguments reach the changed function, but the calls
 # through the same-named parameters of apply do not.

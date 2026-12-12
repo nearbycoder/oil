@@ -1,0 +1,16 @@
+// Accept readings up to 100 and propagate lookup errors.
+private fn read(key: u64) -> result<u64, u64> {
+    let n = try value_or(lookup(key), 42);
+    if n > 100 { err(key) } else { ok(n) }
+}
+
+// Display a reading or the key that failed.
+export fn display(key: u64) -> u64 {
+    match read(key) { ok(n) { n } err(code) { code } }
+}
+
+fn main() -> unit needs { stdout } {
+    print(display(0));
+    print(display(1));
+    print(display(18446744073709551615))
+}

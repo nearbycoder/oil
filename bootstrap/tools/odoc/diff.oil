@@ -69,6 +69,12 @@ fn same_integer_range(x: u64, y: u64) -> result<bool, u64> needs { native } {
     let other_high = try doc_bound(y, true);
     ok(low <= high && low == other_low && high == other_high)
 }
+// Bare result is shorthand for exactly result<u64,u64>. Keep the source
+// spelling for contracts and selectors, just as for integer ranges.
+fn numeric_result(t: u64) -> bool needs { native } {
+    is_name(t, "result") && (!typed_result_at(t) ||
+        (is_name(annotation_argument(t, 0), "u64") && is_name(annotation_argument(t, 1), "u64")))
+}
 // Compare payloads, record arguments and callback types by position.
 // Equal endpoints never make signed and unsigned interfaces interchangeable.
 fn same_annotation(a: u64, x: u64, b: u64, y: u64) -> bool needs { native } {
@@ -78,7 +84,7 @@ fn same_annotation(a: u64, x: u64, b: u64, y: u64) -> bool needs { native } {
     let exact = count == signature_length(y, right) && fold i in range(count) with same = true {
         same && same_type_name(a, signature_token(x, i, left), b, signature_token(y, i, right))
     };
-    if exact { true } else {
+    if exact || (numeric_result(x) && numeric_result(y)) { true } else {
         if (unsigned_type_at(x) && unsigned_type_at(y)) || (signed_type_at(x) && signed_type_at(y)) {
             match same_integer_range(x, y) {
                 ok(same) { same }

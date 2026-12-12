@@ -1,0 +1,7 @@
+// A key can be valid even if the entry is empty.
+fn main() -> unit needs { stdout } {
+    match lookup(0) {
+        ok(item) { print("valid") }
+        err(code) { print(code) }
+    }
+}

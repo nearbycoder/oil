@@ -247,26 +247,6 @@ for operand in ("receive", "offset", "replacement"):
     assert [(c["name"], c["site"]["name"], c["distance"]) for c in report["impact"]["callers"]] == [
         ("show", operand, 1), ("main", "show", 2)]
 
-# Read through all three optional successes. The inner name belongs to
-# the return type, and a change to it reaches both callers of the old API.
-optional = [arrays[0], arrays[1].with_name("optional.oil")]
-query = ["--all", "--signature", "result<option<u64>, u64>, u64 -> result<option<bool>, u64>"]
-assert not json.loads(output(*optional))["matched"]
-row, = json.loads(output("--contract", *query, *optional))["functions"]
-assert row == {"name": "above", "parameterTypes": ["result<option<u64>,u64>", "u64"],
-               "returns": "result<option<bool>,u64>", "exported": False, "effects": []}
-assert b"fn above(input: result<option<u64>,u64>, limit: u64) -> result<option<bool>,u64>" in output(
-    "--markdown", *query, *optional)
-revised = Path(temp) / "optional.oil"
-revised.write_text(optional[1].read_text().replace("-> result<option<bool>", "-> result<option<bytes>"))
-report = json.loads(output("--all", "--diff", "--impact", "--before-files", "2",
-                           *optional, optional[0], revised, status=1))
-change, = report["changes"]
-assert change["breaking"] and change["reasons"] == ["return_type"]
-assert change["before"]["name"] == "above" and change["after"]["returns"] == "result<option<bytes>,u64>"
-assert [(c["name"], c["site"]["name"], c["distance"]) for c in report["impact"]["callers"]] == [
-    ("show", "above", 1), ("main", "show", 2)]
-
 # Use the same selectors on both CPUs, including a callback next to a
 # typed result and two arrows separated only by a scalar return type.
 options = Path("tests/option/pass/find.oil")
@@ -298,7 +278,7 @@ assert caller["name"] == "main" and caller["site"]["name"] == "increment"
 assert caller["distance"] == 1 and caller["site"]["location"]["byte"] == apply.read_bytes().index(b"increment")
 
 
-def check_client(label, files, *, stdout=None, error=None, strict=True):
+def check_client(label, files, *, stdout=None, error=None, strict=True, detail=False):
     """Check the same sources with each host seed. Build and run only after success."""
     hosts = [([], compiler)]
     if emulator:
@@ -307,7 +287,7 @@ def check_client(label, files, *, stdout=None, error=None, strict=True):
     diagnostics = []
     for prefix, seed in hosts:
         command = [*prefix, seed]
-        checked = subprocess.run([*command, "check", "--json", "--all", *flags, *files],
+        checked = subprocess.run([*command, "check", "--json", "--detail" if detail else "--all", *flags, *files],
                                  capture_output=True, timeout=15)
         assert checked.returncode == (2 if error else 0) and not checked.stderr, (label, seed, checked.stdout)
         report = json.loads(checked.stdout)
@@ -323,6 +303,165 @@ def check_client(label, files, *, stdout=None, error=None, strict=True):
     if error:
         assert diagnostics[0] == diagnostics[-1]
         return diagnostics[0]
+
+
+# Read through all three optional successes. The inner name belongs to
+# the return type, and a change to it reaches both callers of the old API.
+optional = [arrays[0], arrays[1].with_name("optional.oil")]
+query = ["--all", "--signature", "result<option<u64>, u64>, u64 -> result<option<bool>, u64>"]
+assert not json.loads(output(*optional))["matched"]
+row, = json.loads(output("--contract", *query, *optional))["functions"]
+assert row == {"name": "above", "parameterTypes": ["result<option<u64>,u64>", "u64"],
+               "returns": "result<option<bool>,u64>", "exported": False, "effects": []}
+assert b"fn above(input: result<option<u64>,u64>, limit: u64) -> result<option<bool>,u64>" in output(
+    "--markdown", *query, *optional)
+check_client("array-optional", optional, stdout=b"missing\nhigh\nnormal\n18446744073709551615\n")
+# Supply width explicitly since the edited source lives outside the
+# original module directory. Change the implementation along with its type.
+revised = Path(temp) / "optional.oil"
+revised.write_text(optional[1].read_text().replace("use width;", "").replace(
+    "-> result<option<bool>", "-> result<option<bytes>").replace(
+    "some(value > limit)", 'some(if value > limit { "high" } else { "normal" })'))
+issue = check_client("array-text", [optional[0], revised], error=(str(revised), "binding type mismatch"))
+call = b"above(sample, 40)"
+assert issue["byte"] == revised.read_bytes().index(call) + len(call)
+report = json.loads(output("--all", "--diff", "--impact", "--before-files", "2",
+                           *optional, optional[0], revised, status=1))
+change, = report["changes"]
+assert change["breaking"] and change["reasons"] == ["return_type"]
+assert change["before"]["name"] == "above" and change["after"]["returns"] == "result<option<bytes>,u64>"
+assert [(c["name"], c["site"]["name"], c["distance"]) for c in report["impact"]["callers"]] == [
+    ("show", "above", 1), ("main", "show", 2)]
+
+
+def check_lookup_clients():
+    api, client, status = [Path("tools/odoc/examples/lookup", name + ".oil")
+                           for name in ("api", "client", "status")]
+    source = api.read_text()
+    previous = [api, client]
+    expected = b"42\n0\n18446744073709551615\n"
+    check_client("lookup", previous, stdout=expected)
+    check_client("lookup-status", [api, status], stdout=b"valid\n")
+    public = output("--contract", *previous)
+    assert [f["name"] for f in json.loads(public)["functions"]] == ["display"]
+    shared = json.loads(output("--all", "--contract", *previous))
+    assert [f["name"] for f in shared["functions"]] == ["display", "lookup", "main", "value_or"]
+    optional = "result<option<u64>,u64>"
+    assert shared["functions"][1]["returns"] == optional
+    assert shared["functions"][3]["parameterTypes"] == [optional, "u64"]
+
+    def position(loc, path, marker, start=0):
+        data = path.read_bytes()
+        byte = data.index(marker)
+        assert (loc["byte"], loc["combinedByte"]) == (byte, start + byte), loc
+        assert loc["line"] == 1 + data.count(b"\n", 0, byte)
+        assert loc["column"] == byte - data.rfind(b"\n", 0, byte)
+
+    def edit(label, text, changes, *, mismatch=None, error=None):
+        assert text != source, label
+        revised = Path(temp, f"lookup-{label}.oil")
+        revised.write_text(text)
+        current = [revised, client]
+        # This second client only tests the outer result. It runs even
+        # when the nested call in read can no longer pass the success type.
+        check_client(f"status-{label}", [revised, status], stdout=b"valid\n")
+        start = len(revised.read_bytes()) + 1
+        if mismatch:
+            error = ("check", "result argument mismatch", b"value_or(")
+            detail = check_client(label, current, detail=True, error=(str(client), "argument type mismatch"))
+            assert (detail["code"], detail["callee"], detail["parameter"], detail["argumentIndex"]) == (
+                "call.type", "value_or", "input", 0)
+            assert (detail["expectedType"], detail["actualType"]) == mismatch, detail
+            position(detail, client, b"lookup(key)", start)
+            assert detail["endByte"] == detail["byte"] + len(b"lookup(key)")
+            assert detail["declaration"]["file"] == str(revised)
+            position(detail["declaration"], revised, b"input:")
+        if error:
+            code, message, marker = error
+            issue = check_client(label, current, error=(str(client), message))
+            assert issue["code"] == code, issue
+            position(issue, client, marker, start)
+        else:
+            check_client(f"lookup-{label}", current, stdout=expected)
+
+        args = ["--diff", "--impact", "--before-files", "2", *previous, *current]
+        assert output("--contract", *current) == public
+        exports = json.loads(output(*args))
+        assert not exports["changes"] and not exports["impact"]["callers"]
+        report = json.loads(output("--all", *args, status=int(bool(changes))))
+        assert report["compatible"] == (not changes) and report["breakingCount"] == len(changes)
+        assert [(c["before"]["name"], c["reasons"]) for c in report["changes"]] == changes
+        if label == "stdout":
+            assert report["changes"][0]["addedEffects"] == ["stdout"]
+        callers = report["impact"]["callers"]
+        if changes:
+            # read is private. When both nested calls change, the earlier
+            # declaration (lookup) wins the tie despite appearing second.
+            assert [(c["name"], c["site"]["name"], c["distance"], c["exported"]) for c in callers] == [
+                ("display", "read", 2, True), ("main", "display", 3, False)]
+            root = changes[0][0]
+            for caller in callers:
+                site = caller["changeSite"]
+                assert caller["changeIndex"] == 0 and site["name"] == root
+                assert site["location"]["file"] == 1
+                position(site["location"], client, root.encode() + b"(", len(api.read_bytes()) + 1)
+                assert site["location"]["endByte"] == site["location"]["byte"] + len(root)
+            assert f"final reference `{root}` at source 2".encode() in output("--all", "--markdown", *args, status=1)
+        else:
+            assert not callers
+        direct = json.loads(output("--all", "--diff", "--impact", "--before-files", "2",
+                                   api, status, revised, status, status=int(bool(changes))))
+        assert [(c["name"], c["site"]["name"], c["distance"]) for c in direct["impact"]["callers"]] == (
+            [("main", "lookup", 1)] if changes and changes[0][0] == "lookup" else [])
+
+    returns = ("lookup", ["return_type"])
+    accepts = ("value_or", ["parameter_type"])
+    edit("trivia", source.replace("option<u64>", "option< // payload\n u64 >"), [])
+    edit("short", source.replace("-> result<u64, u64>", "-> result"), [])
+    edit("flag", source.replace("option<u64>", "option<bool>", 1).replace("some(0)", "some(false)"),
+         [returns], mismatch=(optional, "result<option<bool>,u64>"))
+    edit("required", source.replace("option<u64>", "u64", 1).replace("ok(none)", "ok(42)")
+         .replace("ok(some(0))", "ok(0)"), [returns], mismatch=(optional, "result"))
+    text = source.replace("input: result<option<u64>", "input: result<option<bytes>").replace(
+        "some(n) { n }", "some(n) { len(n) }")
+    edit("text", text, [accepts], mismatch=("result<option<bytes>,u64>", optional))
+    edit("both", text.replace("option<u64>", "option<bytes>").replace("some(0)", 'some("")'), [returns, accepts])
+    edit("scalar", source.replace("input: result<option<u64>", "input: result<u64").replace(
+        "match item { some(n) { n } none { fallback } }", "item"), [accepts], mismatch=("result", optional))
+    boolean_error = source.replace("-> result<u64, u64>", "-> result<u64, bool>").replace(
+        "{ err(code) }", "{ err(true) }")
+    edit("error", boolean_error, [("value_or", ["return_type"])],
+         error=("check", "try error type mismatch", b"try value_or"))
+    edit("private", source.replace("fn value_or", "private fn value_or"), [("value_or", ["removed"])],
+         error=("name", "unknown function", b"value_or("))
+    edit("stdout", source.replace("option<u64>, u64> {", "option<u64>, u64> needs { stdout } {"),
+         [("lookup", ["effect_added"])], error=("effect", "missing effect", b"lookup(key)"))
+
+    # These declarations fail before a compatibility report. The two
+    # tools point to different tokens for an invalid export.
+    bad_pair = ("unsupported_option_payload", "invalid result payload type")
+    for label, old, new, errors, doc_at, check_at in [
+        ("bad-error", "option<u64>, u64", "option<u64>, bool", bad_pair, b"option<u64>, bool", b"option<u64>, bool"),
+        ("reversed", "option<u64>, u64", "u64, option<u64>", bad_pair, b"option<u64>>", b"option<u64>>"),
+        ("export", "fn lookup", "export fn lookup", ("unsupported_result_export", "export requires scalar return"),
+         b"result<option", b"{"),
+        ("export-input", "fn value_or", "export fn value_or",
+         ("unsupported_result_export", "export requires scalar parameters"), b"result<option<u64>, u64>,", b", fallback:"),
+    ]:
+        revised = Path(temp, f"lookup-{label}.oil")
+        revised.write_text(source.replace(old, new, 1))
+        issue = check_client(label, [revised, client], error=(str(revised), errors[1]))
+        assert issue["code"] == "check", issue
+        position(issue, revised, check_at)
+        report = json.loads(output("--all", "--diff", "--impact", "--before-files", "2",
+                                   *previous, revised, client, status=2))
+        assert report["schema"] == "oil.index.v1" and not report["ok"] and "changes" not in report
+        assert (report["error"]["code"], report["error"]["file"]) == (errors[0], str(revised))
+        position(report["error"], revised, doc_at, sum(len(p.read_bytes()) + 1 for p in previous))
+    print("Compared ten optional result API edits with two unchanged clients and rejected four invalid declarations")
+
+
+check_lookup_clients()
 
 
 # Hold the two clients fixed across revisions. Only one of their private

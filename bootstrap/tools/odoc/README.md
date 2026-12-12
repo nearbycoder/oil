@@ -246,6 +246,8 @@ The first parameter occupies one span through the outer `>`. Its contract
 spelling is `result<option<u64>,u64>`. Changing the inner scalar or removing
 the option breaks compatibility. `--all --diff --impact` reports
 `parameter_type` or `return_type` and traces calls through `show` to `main`.
+See [the unchanged lookup clients](#compare-optional-results-with-unchanged-clients)
+for examples of which edits the compiler accepts.
 
 Use `--search 'note:option<bytes>'` to find the [delivery record](examples/attempt.oil).
 Record searches compare each field as `name:type`, ignoring spaces and
@@ -446,9 +448,11 @@ Changed effect sets include `addedEffects` and `removedEffects`. Changes
 follow the old declaration order, then additions in the new source order.
 Moving a function, reordering effect names or editing only a body produces
 no interface change. Changing either result payload counts as a type
-change. Whitespace and comments inside the annotation do not affect the
-diff. Removing `borrow` invalidates calls using a borrowed view
-(`borrow_removed`).
+change. The [native shorthand](../../tests/typed/) `result` and
+`result<u64, u64>` are equivalent in a diff. Contracts and signature
+queries preserve the distinction in spelling. Whitespace and comments
+inside the annotation do not affect the diff. Removing `borrow`
+invalidates calls using a borrowed view (`borrow_removed`).
 
 Adding `borrow` lets a parameter accept both ordinary and read-only views
 (`borrow_added`). Two other constraints can make this change breaking.
@@ -567,6 +571,51 @@ client. Lowering `BASE` excludes its count of 42. Raising `BASE` also
 reports `constant_value`, though this client still builds. A breaking
 report identifies a contract change that can affect clients. Test the
 actual clients to find which ones fail.
+
+### Compare optional results with unchanged clients
+
+The [lookup API](examples/lookup/api.oil) returns `ok(none)` for key zero,
+`ok(some(0))` for key one and `err(key)` for other keys. The
+[display client](examples/lookup/client.oil) passes the result directly
+to `value_or` and propagates errors with `try`. It prints `42`, `0` and
+`18446744073709551615` on separate lines. The
+[status client](examples/lookup/status.oil) only checks the outer tag.
+Each client has its own `main`. Build them separately.
+
+Try changing the stored value to a boolean. Run these Bash commands from
+the repository root with the matching Linux seed and the odoc build above.
+
+```bash
+oil=bootstrap/seeds/oil-linux-x64
+demo=bootstrap/tools/odoc/examples/lookup
+work=$(mktemp -d)
+sed -e 's/-> result<option<u64>/-> result<option<bool>/' \
+    -e 's/some(0)/some(false)/' "$demo/api.oil" > "$work/api.oil"
+old=("$demo"/{api,client}.oil)
+new=("$work/api.oil" "$demo/client.oil")
+out/odoc --all --diff --impact --before-files 2 "${old[@]}" "${new[@]}"
+"$oil" check --json --detail --must-use --strict-borrows "${new[@]}"
+"$oil" check --json --all --must-use --strict-borrows "$work/api.oil" "$demo/status.oil"
+```
+
+The diff exits 1 with `return_type`. The old path runs from `main` through
+`display` and its private helper `read` to `lookup`. Only `display` and
+`main` appear as callers, at distances two and three. Both rows point to
+`lookup` in `changeSite`. Without `--all`, only the scalar export
+`display` is visible and the diff exits 0.
+
+The first check exits 2. Its `call.type` diagnostic spans `lookup(key)`
+and names the `input` parameter of `value_or`. The status client still
+passes. The [verifier](corpus.py) also changes both functions together
+to pass optional bytes. Both clients still run even though the diff
+reports two breaking changes.
+
+Changing the error of `value_or` to `bool` gives a valid
+`result<u64, bool>` but breaks the display client's `try`. Keeping
+`option<u64>` on success while changing the error to `bool` is invalid
+in the API itself. The reader exits 2 with `unsupported_option_payload`.
+It also rejects an optional result in an exported signature with
+`unsupported_result_export`. Neither case produces a compatibility report.
 
 ### Preventing documentation regressions
 

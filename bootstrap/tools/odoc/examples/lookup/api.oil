@@ -1,0 +1,14 @@
+// Key zero is empty, key one holds zero and any other key is invalid.
+fn lookup(key: u64) -> result<option<u64>, u64> {
+    if key == 0 { ok(none) } else {
+        if key == 1 { ok(some(0)) } else { err(key) }
+    }
+}
+
+// Use the fallback only for a missing value.
+fn value_or(input: result<option<u64>, u64>, fallback: u64) -> result<u64, u64> {
+    match input {
+        ok(item) { ok(match item { some(n) { n } none { fallback } }) }
+        err(code) { err(code) }
+    }
+}
