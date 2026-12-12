@@ -1,4 +1,5 @@
-// Cells 0..4 are counts in output order. Cell 7 ends the read loop.
+// Cells 0..4 are counts in output order. Cell 5 remembers a preceding separator.
+// Cell 7 ends the read loop.
 // Cells 16..18 hold selected fields, operand count, and end of options.
 // Cells 32..47 hold statx data. Packed output starts at 4096 and input at 65536.
 fn set(index: u64, value: u64) -> unit needs { native } {
@@ -11,34 +12,37 @@ fn fail(message: bytes) -> unit needs { native, stderr } {
 }
 
 fn short_option(c: u64) -> u64 needs { native, stderr } {
-    if c == 108 { 1 } else {
-        if c == 109 { 4 } else {
-            if c == 99 { 8 } else {
-                fail("owc: invalid option\n");
-                0
-            }
-        }
+    if c == 108 { 1 } else { if c == 119 { 2 } else {
+        if c == 109 { 4 } else { if c == 99 { 8 } else {
+            fail("owc: invalid option\n");
+            0
+        } }
+    } }
+}
+
+fn prefix(s: bytes, name: bytes) -> bool {
+    len(s) <= len(name) && fold i in range(len(s)) with same = true {
+        same && byte_or(s, i, 0) == byte_or(name, i, 0)
     }
 }
 
 fn option(s: bytes) -> u64 needs { native, stderr, stdout } {
     if equal(s, "--help") {
-        print("Usage: owc [-lmc] [-]");
+        print("Usage: owc [-lwmc] [-]");
         print("  -l, --lines    count newline bytes");
+        print("  -w, --words    count C-locale words");
         print("  -m, --chars    count characters in the C locale");
         print("  -c, --bytes    count bytes");
         process_exit(0)
     };
     if equal(s, "--version") { print("owc (freestanding Oil)"); process_exit(0) };
-    if equal(s, "--lines") { 1 } else {
-        if equal(s, "--chars") { 4 } else {
-            if equal(s, "--bytes") { 8 } else {
-                fold i in range(wrap_sub(len(s), 1)) with fields = 0 {
-                    fields | short_option(byte_or(s, wrap_add(i, 1), 0))
-                }
+    if prefix(s, "--lines") { 1 } else { if prefix(s, "--words") { 2 } else {
+        if prefix(s, "--chars") { 4 } else { if prefix(s, "--bytes") { 8 } else {
+            fold i in range(wrap_sub(len(s), 1)) with fields = 0 {
+                fields | short_option(byte_or(s, wrap_add(i, 1), 0))
             }
-        }
-    }
+        } }
+    } }
 }
 
 fn options() -> unit needs { native, args, stderr, stdout } {
@@ -51,16 +55,50 @@ fn options() -> unit needs { native, args, stderr, stdout } {
             set(17, 1)
         }
     };
-    if cell(16) == 0 { fail("owc: choose -l, -m or -c\n") }
+    if cell(16) == 0 { set(16, 11) }
 }
 
-fn count_input(fields: u64) -> unit needs { native, stdin, stderr } {
+// Each set bit marks a separator. Shift left and exclude current
+// separators to leave only word starts. Bit zero of the accumulator
+// carries the previous separator across blocks and short pipe reads.
+// The other bits count word starts in this read, at most 131072.
+fn count_words(n: u64, gnu: bool) -> unit needs { native } {
+    let end = wrap_add(65536, n);
+    // Test for HT/CR and VT/FF once per read to skip their masks on plain text.
+    let extra = packed_find2(65536, n, 9 + 13 * 256) != end ||
+                packed_find2(65536, n, 11 + 12 * 256) != end;
+    let nbsp = gnu && packed_find(65536, n, 160) != end;
+    let blocks = fold i in range(n / 64) with state = cell(5) {
+        let at = wrap_add(65536, wrap_mul(i, 64));
+        let common = packed_mask(at, 64, 32) | packed_mask(at, 64, 10);
+        let ascii = if extra {
+            common | packed_mask(at, 64, 9) | packed_mask(at, 64, 13) |
+                packed_mask(at, 64, 11) | packed_mask(at, 64, 12)
+        } else { common };
+        let spaces = if nbsp { ascii | packed_mask(at, 64, 160) } else { ascii };
+        let previous = wrap_mul(spaces, 2) | (state & 1);
+        let starts = previous & (spaces ^ 18446744073709551615);
+        let count = wrap_add(state & 18446744073709551614, wrap_mul(2, count_ones(starts)));
+        count | (spaces / 9223372036854775808)
+    };
+    let tail = wrap_sub(end, n % 64);
+    let result_bits = fold i in range(n % 64) with state = blocks {
+        let c = packed_get(wrap_add(tail, i));
+        if c == 32 || (c >= 9 && c <= 13) || (nbsp && c == 160) { state | 1 } else { wrap_add(state, state & 1) }
+    };
+    set(1, wrap_add(cell(1), result_bits / 2));
+    set(5, result_bits & 1)
+}
+
+fn count_input(fields: u64, gnu: bool) -> unit needs { native, stdin, stderr } {
     for i in range(8) { set(i, 0) };
+    set(5, 1);
     while cell(7) == 0 {
         match packed_read(65536, 131072) {
             ok(n) {
                 if n == 0 { set(7, 1) } else {
                     set(3, wrap_add(cell(3), n));
+                    if (fields & 2) != 0 { count_words(n, gnu) };
                     if (fields & 1) != 0 {
                         set(0, wrap_add(cell(0), packed_count(65536, n, 10)))
                     }
@@ -122,10 +160,10 @@ fn row(fields: u64, width: u64, named: bool) -> unit needs { native, stdout, std
     }
 }
 
-fn main() -> unit needs { args, native, fs, stdin, stdout, stderr } {
+fn main() -> unit needs { env, args, native, fs, stdin, stdout, stderr } {
     options();
     let fields = cell(16);
     let width = field_width(fields);
-    count_input(fields);
+    count_input(fields, !has_env("POSIXLY_CORRECT"));
     row(fields, width, cell(17) != 0)
 }

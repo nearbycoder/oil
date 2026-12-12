@@ -19,3 +19,10 @@ Verification needs Bash, Python 3 and GNU wc. It validates both ELF images
 and compares stdout bytes, exit status and presence of diagnostics. Set
 `QEMU_AARCH64` on x64 or `QEMU_X86_64` on ARM64 to run both targets and
 compare the two seeds' builds byte for byte.
+
+With no switches, owc prints newline, word and byte counts. Use -l, -w, -m
+and -c individually or together. Word separators are space and bytes 9 through 13.
+As with GNU coreutils 9.12 in the C locale, byte 160 also separates words
+unless `POSIXLY_CORRECT` is set. The word counter uses 64-byte masks and carries the
+previous separator bit between reads, even when a word exceeds the buffer.
+NUL is an ordinary nonspace byte.

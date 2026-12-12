@@ -4,6 +4,7 @@ import os
 from pathlib import Path
 from subprocess import PIPE, run
 import sys
+from random import Random
 from tempfile import TemporaryDirectory
 
 
@@ -43,8 +44,28 @@ def streams():
         check(["-c"], b"payload", sink=sink)
 
 
+def words():
+    rng = Random(221)
+    for data in (b"", b"a bc", b"\t\v\f \n\r", bytes(range(256)) * 257,
+                 (b"word \0\xff \xff" * 21000) + b"end", b"x" * 300001,
+                 rng.randbytes(300000), (b" ab cd" * 30000) + b"\n"):
+        for args in ([], ["-w"], ["--words", "--bytes"], ["-lw"], ["-cmlww"]):
+            check(args, data)
+    for n in (1, 62, 63, 64, 65, 126, 127, 128, 4095, 65535, 131071, 131072, 131073):
+        check(["-lw"], b" " * n + b"a b" + b"x" * n + b"\tq\n")
+    for sep in b" \n\t\r\v\f":
+        check(["--w"], (bytes([sep]) + b"z" * 63) * 401)
+    for data in [b"a\xa0b", (b"w\xa0" * 200) + b"word"]:
+        check(["-w"], data)
+        os.environ["POSIXLY_CORRECT"] = "1"
+        check(["-w"], data)
+        del os.environ["POSIXLY_CORRECT"]
+    check(["--li", "--w", "--c"], b"one\ntwo three")
+
+
 with TemporaryDirectory() as directory:
     os.chdir(directory)
     streams()
+    words()
 
 print(f"owc: {cases} GNU wc cases passed on {command[-1]}")
