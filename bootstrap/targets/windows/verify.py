@@ -113,11 +113,13 @@ def check_pe(blob, uses_args, uses_stdin=False, helpers=0, cells=False):
     assert unpack("3I", offset) == (code, 12, 0)
 
 
-def reject_damaged(blob, uses_args):
+def reject_damaged(blob, uses_args, uses_stdin, helpers, cells):
     """Exercise the independent checks on bad images without executing them."""
     def u32(pos):
         return struct.unpack_from("<I", blob, pos)[0]
 
+    profile = (uses_args, uses_stdin, helpers, cells)
+    check_pe(blob, *profile)
     pe = u32(60)
     opt = pe + 24
     section = opt + 240
@@ -136,7 +138,7 @@ def reject_damaged(blob, uses_args):
         "writable code": section + 39, "prologue": text,
         "import DLL": imports + 256, "write symbol": imports + 322,
         "import lookup": imports + 160, "import address": imports + 64,
-        "unwind address": unwind + 8, "allocation size": unwind + 29,
+        "unwind address": unwind + 8, "allocation size": unwind + 12 * (helpers + 2) + 6,
         "relocation block": reloc + 4,
     }
     if uses_args:
@@ -145,13 +147,13 @@ def reject_damaged(blob, uses_args):
         damaged = bytearray(blob)
         damaged[offset] ^= 0x80 if label == "writable code" else 1
         try:
-            check_pe(damaged, uses_args)
+            check_pe(damaged, *profile)
         except (AssertionError, ValueError, struct.error):
             continue
         raise AssertionError(f"accepted damaged {label}")
     for cut in (2, pe + 4, section + 39, imports + 16, len(blob) - 1):
         try:
-            check_pe(blob[:cut], uses_args)
+            check_pe(blob[:cut], *profile)
         except (AssertionError, ValueError, struct.error):
             continue
         raise AssertionError(f"accepted truncated image of {cut} bytes")
@@ -393,10 +395,11 @@ def run(folder, host):
             assert not compile_image(command, 0)
             images.append(artifact.read_bytes())
             uses_args = b"arg(" in program or b"argc(" in program
-            check_pe(images[-1], uses_args, b"read_byte(" in program,
-                     program.count(b"fn ") - 1, b"cell(" in program)
-            if uses_args not in damaged:
-                damaged[uses_args] = reject_damaged(images[-1], uses_args)
+            profile = (uses_args, b"read_byte(" in program, program.count(b"fn ") - 1,
+                       b"cell(" in program)
+            check_pe(images[-1], *profile)
+            if profile not in damaged:
+                damaged[profile] = reject_damaged(images[-1], *profile)
             assert images[-1] == images[0]
             compile_image(command, 2)
             assert artifact.read_bytes() == images[0]
