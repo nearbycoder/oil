@@ -1,3 +1,6 @@
+// Token bound shared by the array planner and its VM resource checks.
+const X_ARRAY_TOKENS: u64 = 512;
+
 // A filter is compiled once into immutable instructions in the arena, before
 // the document reset mark. Paths retain the original streaming projector.
 // Other expressions compose streams of JSON nodes, including the empty stream.
@@ -707,7 +710,7 @@ fn x_decode(n: u64, start: u64, end: u64) -> unit needs { native, stdin } {
     }
 }
 
-// Comparisons with two single-valued operands need no intermediate
+// Comparisons and arrays of single-valued operands need no intermediate
 // streams. For a static path, link its field and literal subscript
 // instructions in execution order through their unused third slots.
 // Keep the original instructions and operands intact for the evaluator.
@@ -727,20 +730,39 @@ fn x_operand_plan(code: u64) -> u64 needs { native } {
     }
 }
 
-// The depth counter holds pending comparisons until their children
+// Commas associate to the right. Each comma stores the plan for its
+// left operand. The array stores the final plan, or zero if any element
+// needs the evaluator. Keep the original tree intact for failed lookups.
+fn x_array_plan(body: u64) -> u64 needs { native } {
+    j_set(12226, body);
+    while cell(12226) != 0 && cell(cell(12226)) == 44 {
+        let comma = cell(12226);
+        let head = x_operand_plan(x_arg(comma));
+        j_put(comma, 3, head);
+        j_set(12226, if head == 0 { 0 } else { x_right(comma) })
+    };
+    if cell(12226) == 0 { 0 } else { x_operand_plan(cell(12226)) }
+}
+
+// The depth counter holds pending instructions until their children
 // have been decoded. Path tracking requires the original stream entries.
-fn x_prepare_comparisons() -> unit needs { native } {
+fn x_prepare_plans() -> unit needs { native } {
+    let enabled = cell(12224) == 0;
     while cell(12210) != 0 {
         let code = cell(12210);
         j_set(12210, x_third(code));
-        let left = if cell(12224) == 0 { x_operand_plan(x_arg(code)) } else { 0 };
-        let right = if left != 0 { x_operand_plan(x_right(code)) } else { 0 };
-        j_put(code, 3, if right != 0 { left } else { 0 });
-        if right != 0 {
-            j_put(code, 4, right);
-            // The decode and delimiter stacks are empty now. Mark root
-            // and nested comparisons separately to skip repeated checks.
-            if code == cell(12197) { j_set(12198, 1) } else { j_set(12199, 1) }
+        if cell(code) == 505 {
+            j_put(code, 3, if enabled { x_array_plan(x_arg(code)) } else { 0 })
+        } else {
+            let left = if enabled { x_operand_plan(x_arg(code)) } else { 0 };
+            let right = if left != 0 { x_operand_plan(x_right(code)) } else { 0 };
+            j_put(code, 3, if right != 0 { left } else { 0 });
+            if right != 0 {
+                j_put(code, 4, right);
+                // The decode and delimiter stacks are empty now. Mark root
+                // and nested comparisons separately to skip repeated checks.
+                if code == cell(12197) { j_set(12198, 1) } else { j_set(12199, 1) }
+            }
         }
     }
 }
@@ -760,9 +782,12 @@ fn x_compile(filter: bytes) -> unit needs { native, stdin } {
         while cell(12198) != 0 {
             let node = cell(12198);
             j_set(12198, x_third(node));
-            j_set(12223, wrap_sub(x_arg(node), first) / 4);
-            x_decode(node, x_arg(node), x_right(node));
-            if x_comparison(cell(node)) {
+            let start = x_arg(node);
+            let end = x_right(node);
+            j_set(12223, wrap_sub(start, first) / 4);
+            x_decode(node, start, end);
+            let array = cell(node) == 505 && x_arg(node) != 0 && wrap_sub(end, start) <= 4 * X_ARRAY_TOKENS;
+            if array || x_comparison(cell(node)) {
                 j_put(node, 3, cell(12210));
                 j_set(12210, node)
             };
@@ -777,7 +802,7 @@ fn x_compile(filter: bytes) -> unit needs { native, stdin } {
             }
         };
         x_validate();
-        x_prepare_comparisons();
+        x_prepare_plans();
         j_set(9, cell(4))
     }
 }
@@ -2737,6 +2762,31 @@ fn x_direct_compare(code: u64, input: u64) -> u64 needs { native } {
     }
 }
 
+// Each dot, field, literal, subscript and comma consumes at least one
+// token. Use the plan's token limit to bound the extra depth and
+// 24 cells per instruction the VM could need, plus one result link.
+// Static operands only read existing nodes. On failure the new array
+// and its links are the only allocations to discard.
+fn x_direct_array(code: u64, input: u64) -> u64 needs { native } {
+    let mark = cell(4);
+    if cell(12210) > 1024 - X_ARRAY_TOKENS || mark > 4194304 - (24 * X_ARRAY_TOKENS + 5) {
+        0
+    } else {
+        let array = j_empty(5);
+        j_set(12226, x_arg(code));
+        while cell(12226) != 0 {
+            let part = cell(12226);
+            let more = cell(part) == 44;
+            let head = if more { x_third(part) } else { x_third(code) };
+            let value = x_operand_value(head, input);
+            if value == 0 { break };
+            j_attach(array, 0, value);
+            j_set(12226, if more { x_right(part) } else { 0 })
+        };
+        if cell(12226) == 0 { array } else { j_set(4, mark); 0 }
+    }
+}
+
 // A field or literal subscript on the current input needs no stream
 // for the leading dot. The normal VM uses 24 cells for the dot, up to
 // 24 for a literal index and 5 for the result. Keep resource checks,
@@ -2811,9 +2861,11 @@ fn x_step(f: u64) -> unit needs { native, stdin, stdout, stderr, fs, args } {
                     let direct = if op == 501 || op == 503 {
                         x_direct_access(code, input)
                     } else {
-                        if cell(12199) != 0 && x_comparison(op) && x_third(code) != 0 {
-                            x_direct_compare(code, input)
-                        } else { 0 }
+                        if op == 505 && x_third(code) != 0 { x_direct_array(code, input) } else {
+                            if cell(12199) != 0 && x_comparison(op) && x_third(code) != 0 {
+                                x_direct_compare(code, input)
+                            } else { 0 }
+                        }
                     };
                     if direct == 0 { x_eval(f, x_arg(code), input, 1) } else { x_emit(f, direct) }
                 } else { x_resume(f, code, input, state) }

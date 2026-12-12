@@ -308,6 +308,37 @@ def test_direct_access():
     print(f"{ARCH}: direct fields, array indices, dynamic streams and depth checks passed")
 
 
+def test_field_arrays():
+    rows = (br'{"a":0,"\u0061":{"b":[9007199254740993,1.20]},"x.y":"z\u0000"}'
+            + b'\n{"a":{"b":[false]}}\n{"a":null}\n{}\nnull\n')
+    fields = '[.a.b[0], .["x.y"], .a.b[1], .a.b[0], .missing]'
+    for query in (
+        fields, fields + ' | @csv', fields + ' | .[] | [., input_line_number]',
+        '[.a.b[1]]', '[., .a, "name", 0, .a.b]', '[[.a, .a.b], [.a.b[0], .a.b[1]]]',
+        'def f: [.a.b[0], .a]; f, f', '.a |= [.b, .b]', '[.a, .a.b[]?, .a]',
+        '[.a, (.a.b, .a), 2]', '[.a, empty, .a]', '[.a, .a.b[-1]]',
+    ):
+        compare(rows, "-c", query)
+
+    # An incompatible final step must discard earlier elements before
+    # re-entering the VM. A missing field, in contrast, produces null.
+    mixed = b'[{"a":{"b":[1]}},{"a":2},{"a":{"b":false}},null,{},[],3]'
+    for query in ('map(try [., 1, .a.b[0]] catch "caught")', 'map([., 1, .a.b[0]]?)',
+                  'map(try [.a, .a.b, .] catch "caught")'):
+        compare(mixed, "-c", query)
+    # Just inside and outside the 512-token plan bound.
+    for first in (".a", ".a.b"):
+        compare(b'null', "-c", "[" + first + ",." * 254 + "]")
+    query = "[.a,.b[1]]"
+    assert execute("ojq", b"null", "-c", "(" * 1019 + query + ")" * 1019) == b"[null,null]\n"
+    assert not execute("ojq", b"null", "-c", "(" * 1020 + query + ")" * 1020,
+                       error="J701 expression depth exceeded at byte 4")
+    full = b'{"k":"' + b'x' * 4145000 + b'"}'
+    assert not execute("ojq", full, "-c", "[.a,.b]",
+                       error=f"J001 document exceeds workspace at byte {len(full)}")
+    print(f"{ARCH}: field arrays, stream fallback, failed paths and resource limits passed")
+
+
 def test_comparison_operands():
     # Keep numeric tokens literal to exercise equality above binary64's
     # exact-integer range, signed zeros and decimal scale differences.
@@ -1243,6 +1274,7 @@ if __name__ == "__main__":
     test_comparison()
     test_comparison_operands()
     test_direct_access()
+    test_field_arrays()
     test_ordering()
     test_packed_ordering()
     test_cli()
