@@ -42,11 +42,13 @@ fn lookup(i: u64) -> View needs { native } {
     if p == 0 { opaque(i, false) } else { view(p) }
 }
 
+// Skip entire groups, blocks and arrays when locating the next argument.
+// The token walk in analyze still inspects calls in every element.
 fn argument(begin: u64, end: u64) -> Span needs { native } {
     set(60, begin);
     while cell(60) < end && first(cell(60)) != 44 {
         let i = cell(60);
-        set(60, next(if first(i) == 40 || first(i) == 123 { mate(i) } else { i }))
+        set(60, next(if opening_delimiter(first(i)) { mate(i) } else { i }))
     };
     Span(begin, cell(60))
 }

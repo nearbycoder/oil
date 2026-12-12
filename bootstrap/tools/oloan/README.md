@@ -106,6 +106,13 @@ leaves the report identical.
   aliases, optional annotations, whole-expression parentheses and nested
   `subslice` calls retain their original root. An alias can predate or
   follow the loan. Inline subslices work on either side.
+- [Fixed arrays](../../tests/native-arrays/) contain unsigned words.
+  The pass keeps `[u64; N]` together and skips internal commas when
+  locating call arguments. It checks calls in every element, including
+  unselected elements of a read and both the original and replacement
+  expressions in [`array_with`](../../tests/array-with/). The compiler
+  checks lengths and index bounds. An array read used as a slice offset
+  counts as a computed offset.
 - A literal `slice_put` index selects one byte. A computed index can
   select any byte of its target view. Decimal offsets and lengths allow
   disjoint half-open intervals to be skipped even on a parameter with
@@ -190,8 +197,8 @@ uses a private temporary directory. The suite builds a local compiler
 from source, compares its two tool images with the host seed's builds,
 validates both ELF layouts, checks example programs and runs the alias
 example. Tests include exact source locations, 168 interval combinations,
-guard and callback diagnostics against strict checking, scope boundaries,
-unknowns, malformed input, large reports and nesting limits.
+array element, guard and callback diagnostics against strict checking,
+scope boundaries, unknowns, malformed input, large reports and nesting limits.
 Set `QEMU_AARCH64` on Linux x64 or `QEMU_X86_64` on Linux ARM64
-to a local user-mode emulator for second-seed byte comparisons and
-identical report and exit checks on the other target.
+to a local user-mode emulator for second-seed byte comparisons, compiler
+checks on both hosts and identical tool reports and exits on both targets.

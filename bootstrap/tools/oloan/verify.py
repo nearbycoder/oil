@@ -21,10 +21,16 @@ def invoke(exe, *args, cwd=None, data=b""):
     return proc.returncode, proc.stdout
 
 
+def compiler_checks(*args, cwd=None):
+    for target, runner in runners:
+        code, raw = invoke([*runner, tmp / f"oil-{target}"], "check", "--json", *args, cwd=cwd)
+        yield code, json.loads(raw)
+
+
 def check(*files, cwd=None):
     global checked
-    code, raw = invoke([tmp / "oil"], "check", "--json", *files, cwd=cwd)
-    assert code == 0 and json.loads(raw)["ok"], (files, raw)
+    for code, doc in compiler_checks(*files, cwd=cwd):
+        assert code == 0 and doc["ok"], (files, doc)
     checked += 1
 
 
@@ -90,15 +96,14 @@ def program(source, conflicts, unknowns, loans):
 
 def strict_case(source, conflicts, unknowns, loans, message=None):
     findings = program(source, conflicts, unknowns, loans)
-    code, raw = invoke([tmp / "oil"], "check", "--strict-borrows", "--json", "input.oil", cwd=tmp)
-    doc = json.loads(raw)
-    if message is None:
-        assert code == 0 and doc["ok"], (source, doc)
-    else:
-        assert code == 2 and not doc["ok"], (source, doc)
-        error, = doc["diagnostics"]
-        assert error["message"] == message, (source, doc)
-        assert error["byte"] == findings[0]["byte"], (source, doc, findings)
+    for code, doc in compiler_checks("--strict-borrows", "input.oil", cwd=tmp):
+        if message is None:
+            assert code == 0 and doc["ok"], (source, doc)
+        else:
+            assert code == 2 and not doc["ok"], (source, doc)
+            error, = doc["diagnostics"]
+            assert error["message"] == message, (source, doc)
+            assert error["byte"] == findings[0]["byte"], (source, doc, findings)
     return findings
 
 
@@ -109,6 +114,8 @@ def examples():
         (bundle, (0, 0, 0)),
         (["oil.oil"], (0, 0, 0)),
         (["tests/borrows/packet.oil"], (0, 0, 4)),
+        (["tests/native-arrays/window.oil"], (0, 0, 0)),
+        (["tests/array-with/copy.oil"], (0, 0, 0)),
         (["examples/frames/src/protocol.oil", "examples/frames/src/main.oil"], (0, 0, 3)),
         (["tests/typed/pass/borrow.oil"], (0, 0, 2)),
         (["tests/generics/pass/mixed.oil"], (0, 1, 2)),
@@ -278,6 +285,73 @@ fn main()->unit needs{native}{
     }"""
     d, = program(src, 0, 1, 1)
     assert spelling(d["borrowOrigin"], [src.encode()]) == b"keep"
+
+
+def arrays():
+    # Every element runs, including a projected-away element, a replaced
+    # element and a replacement whose slot is never read.
+    rejected = "cannot write to slice while borrowed"
+    for expr in ("[row[0], VALUE,][0]",
+                 "array_with([row[0], VALUE], N-1, 7)[N-1]",
+                 "array_with(row, N-1, VALUE,)[0]"):
+        src = """const N:u64=1+1;
+        fn read(row:[u64;N],borrow src:slice)->u64{wrap_add(row[0],slice_len(src))}
+        fn f(s:slice)->u64 needs{native}{
+            let alias=s;
+            borrow v=s;
+            let row:[u64;(N+1)-1]=[slice_len(v),read([0,1,],v)];
+            EXPR
+        }
+        fn main()->unit{}""".replace("EXPR", expr)
+        src = src.replace("VALUE", "match slice_put(alias,0,1){ok(n){n}err(e){e}}")
+        d, = strict_case(src, 1, 0, 2, rejected)
+        assert d["byte"] == src.index("slice_put") and d["evidence"] == "same-root"
+        assert d["binding"]["byte"] == src.index("alias") and d["root"] == d["accessRoot"]
+        strict_case(src.replace("slice_put(alias,0,1)", "slice_get(v,0)"), 0, 0, 2)
+
+    # A loan inside one element expires before evaluating its sibling.
+    src = """fn f(s:slice)->u64 needs{native}{
+        let a=[
+            if true {
+                borrow v=s;
+                let row:[u64;1]=[match slice_put(s,0,1){ok(n){n}err(e){e}}];
+                row[0]
+            } else {0},
+            match slice_put(s,1,2){ok(n){n}err(e){e}}
+        ];
+        a[1]
+    }
+    fn main()->unit{}"""
+    d, = strict_case(src, 1, 0, 1, rejected)
+    assert d["scopeEnd"]["byte"] == src.index("} else")
+
+    # User functions and callbacks can shadow array_with. Commas in the
+    # first argument must not shift the slice or its corresponding formal.
+    rejected = "cannot pass borrowed source to mutable parameter"
+    src = """fn f(s:slice)->u64{borrow v=s; array_with([slice_len(v),1,],(s),0)}
+        fn array_with(row:[u64;2],dst:slice,x:u64)->u64{row[1]}
+        fn main()->unit{}"""
+    d, = strict_case(src, 0, 1, 1, rejected)
+    assert d["argument"] == 2 and src[slice(*d["argumentSpan"])] == "(s)"
+    assert d["parameter"]["byte"] == src.index("dst") and d["evidence"] == "same-root"
+    strict_case(src.replace("dst:slice", "borrow dst:slice"), 0, 0, 2)
+    src = """fn f(s:slice,array_with:fn(u64,slice)->u64)->u64{
+        borrow v=s;
+        array_with([0,1][0],s)
+    }
+    fn main()->unit{}"""
+    d, = strict_case(src, 0, 1, 1, rejected)
+    assert d["argument"] == 2 and d["parameter"]["byte"] == src.index("array_with:")
+
+    # The third argument still bounds the write after an indexed literal.
+    src = """fn main()->unit needs{native}{
+        let s=packed_slice(8,1);
+        borrow v=s;
+        let empty=packed_copy(8,[0,1][1],0);
+        let one=packed_copy(8,[0,1][1],1);
+    }"""
+    d, = strict_case(src, 1, 0, 1)
+    assert d["byte"] == src.rindex("packed_copy") and d["evidence"] == "packed-overlap"
 
 
 def callbacks():
@@ -480,6 +554,9 @@ def limits():
         ("mismatched_delimiter", b"fn g()->unit{(}"),
         ("invalid_binding", prefix + b"fn g()->unit{borrow v=;}"),
         ("invalid_scope", b"fn g()->unit{f(let x=1;)}"),
+        ("invalid_scope", b"fn g()->unit{let a=[1;2];}"),
+        ("expected_array_type", b"fn g()->unit{let a:[u64;]=[1];}"),
+        ("invalid_binding", b"fn g()->unit{let a:[u64;1]=[1]}"),
         ("invalid_scope", b"fn g()->unit{match x {Item.Data(d) if true}}"),
         ("invalid_loop", b"fn g()->unit{for i in range(2) extra {}}"),
         ("binding_limit", b"fn g()->unit{" + b"let x=1;" * 65 + b"}"),
@@ -506,6 +583,7 @@ def limits():
 examples()
 scopes()
 calls()
+arrays()
 callbacks()
 guards()
 ranges()

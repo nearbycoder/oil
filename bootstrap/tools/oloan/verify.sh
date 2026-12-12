@@ -10,14 +10,18 @@ tmp=$(mktemp -d)
 trap 'rm -rf -- "$tmp"' EXIT
 sources=(tools/oindex/{scan,declarations,links,buffer}.oil tools/oloan/{scopes,views,report,analysis,main}.oil)
 seed="seeds/oil-$host"
-"$seed" build oil.oil -o "$tmp/oil" --target "$host"
-"$tmp/oil" check "${sources[@]}"
+compiler="$tmp/oil-$host"
+"$seed" build oil.oil -o "$compiler" --target "$host"
+if [[ -n "$emulator" ]]; then
+    "$emulator" "seeds/oil-$other" build oil.oil -o "$tmp/oil-$other" --target "$other"
+fi
+"$compiler" check "${sources[@]}"
 for target in "$host" "$other"; do
     "$seed" build "${sources[@]}" -o "$tmp/$target" --target "$target"
-    "$tmp/oil" build "${sources[@]}" -o "$tmp/stage-$target" --target "$target"
+    "$compiler" build "${sources[@]}" -o "$tmp/stage-$target" --target "$target"
     cmp "$tmp/$target" "$tmp/stage-$target"
     python3 -IB tests/targets/check_elf.py "$target" "$tmp/$target"
-    "$tmp/oil" build tools/oloan/examples/alias.oil -o "$tmp/demo-$target" --target "$target"
+    "$compiler" build tools/oloan/examples/alias.oil -o "$tmp/demo-$target" --target "$target"
     if [[ -n "$emulator" ]]; then
         "$emulator" "seeds/oil-$other" build "${sources[@]}" -o "$tmp/cross-$target" --target "$target"
         cmp "$tmp/$target" "$tmp/cross-$target"
