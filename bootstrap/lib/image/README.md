@@ -121,6 +121,32 @@ channels across the whole image before writing any output.
   performs no entropy compression, so changing the filter does not
   reduce the file size. Filters also require no extra scratch rows.
 
+### Lossless indexed PNG
+
+Add [indexed.oil](indexed.oil) after `encode.oil`. The writer builds a
+[PLTE palette](https://www.w3.org/TR/png-3/#11PLTE) in first-appearance
+order. Up to 256 distinct ARGB values fit. Equal RGB with different alpha
+stays distinct, and RGB under transparent pixels survives. A
+[tRNS chunk](https://www.w3.org/TR/png-3/#11tRNS) extends through the
+last nonopaque entry. All-opaque images omit it. The writer uses the
+smallest possible index depth (1, 2, 4 or 8) and zeros row padding.
+
+| Call | Result |
+| --- | --- |
+| `png_indexed_size(s, work)` | Exact file length for the current pixels |
+| `png_indexed_work(s, work)` | Exact scratch length for the current pixels |
+| `png_indexed_encode(s, filter, dst, cap, work, space)` | File length in the output span |
+
+Each call requires `needs { native }` and returns error 15 on a 257th
+color. No quantization is performed. Each sizing call uses 6,176 bytes
+of aligned scratch. Encoding needs that amount plus the filtered rows,
+each one byte followed by ceil(width × depth / 8) bytes. Choose filter
+0–4 as above. As for `png_encode`, the full output and scratch spans
+must fit together without overlap, and failure preserves the output.
+Use `png_encode_size` to compare costs for small images where the palette
+may outweigh the savings. [Indexed tests](tests/indexed.py) check the
+framing, CRCs, alpha table, packed samples and filters with Python zlib.
+
 ## Errors
 
 | Code | Cause |

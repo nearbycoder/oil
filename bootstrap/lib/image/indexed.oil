@@ -1,0 +1,174 @@
+// Lossless indexed PNG writer. Scratch contains 512 hash slots,
+// 256 palette entries in first-use order, and four cells for a probe
+// cursor, palette length, tRNS length and bit depth. Once rows are
+// packed, CRC calculations can reuse the hash table.
+fn png_color_slot(frame: u64, color: u64) -> u64 needs { native } {
+    let hash = (wrap_mul(color, 2654435761) / 8388608) & 511;
+    let entry = png_meta(frame, hash);
+    if entry == 0 || entry / 512 == color { hash } else {
+        // Linear probing always reaches a match or an empty slot
+        // because at most half of this table is occupied.
+        png_note(frame, 768, wrap_add(hash, 1) & 511);
+        while png_meta(frame, png_meta(frame, 768)) != 0 && png_meta(frame, png_meta(frame, 768)) / 512 != color {
+            png_note(frame, 768, wrap_add(png_meta(frame, 768), 1) & 511)
+        };
+        png_meta(frame, 768)
+    }
+}
+
+fn png_add_color(frame: u64, color: u64, count: u64) -> u64 needs { native } {
+    let slot = png_color_slot(frame, color);
+    if png_meta(frame, slot) != 0 { count } else {
+        let next = wrap_add(count, 1);
+        if count < 256 {
+            png_note(frame, slot, wrap_mul(color, 512) | next);
+            png_note(frame, wrap_add(512, count), color);
+            if color / 16777216 != 255 { png_note(frame, 770, next) }
+        };
+        next
+    }
+}
+
+fn png_index_depth(count: u64) -> u64 {
+    if count <= 2 { 1 } else {
+        if count <= 4 { 2 } else { if count <= 16 { 4 } else { 8 } }
+    }
+}
+
+fn png_build_palette(s: u64, frame: u64) -> u64 needs { native } {
+    for i in range(512) { png_note(frame, i, 0) };
+    png_note(frame, 770, 0);
+    let count = fold y in range(raster_height(s)) with used = 0 {
+        if used > 256 { used } else {
+            let row = raster_at(s, 0, y);
+            fold x in range(raster_width(s)) with entries = used {
+                if entries > 256 { entries } else {
+                    png_add_color(frame, pixel_load(wrap_add(row, x)), entries)
+                }
+            }
+        }
+    };
+    png_note(frame, 769, count);
+    png_note(frame, 771, png_index_depth(count));
+    count
+}
+
+fn png_palette_size(frame: u64) -> u64 needs { native } {
+    let plte = wrap_add(12, wrap_mul(3, png_meta(frame, 769)));
+    let alpha = png_meta(frame, 770);
+    if alpha == 0 { plte } else { wrap_add(plte, wrap_add(12, alpha)) }
+}
+
+// Both queries use 6176 bytes. The result depends on the actual
+// pixels, including the position of the last nonopaque palette entry.
+fn png_indexed_query(s: u64, work: u64, scratch: bool) -> result needs { native } {
+    if !raster_valid(s) { err(4) } else {
+        if !codec_span(work, 6176) || work % 8 != 0 { err(1) } else {
+            let frame = work / 8;
+            if png_build_palette(s, frame) > 256 { err(15) } else {
+                let raw = png_pass_size(s, 0, png_meta(frame, 771));
+                if scratch { ok(wrap_add(6176, raw) & 33554431) } else {
+                    match codec_zlib_stored_size(raw) {
+                        ok(payload) {
+                            ok(wrap_add(wrap_add(57, png_palette_size(frame)), payload) & 33554431)
+                        }
+                        err(code) { err(code) }
+                    }
+                }
+            }
+        }
+    }
+}
+
+fn png_indexed_size(s: u64, work: u64) -> result needs { native } {
+    png_indexed_query(s, work, false)
+}
+
+fn png_indexed_work(s: u64, work: u64) -> result needs { native } {
+    png_indexed_query(s, work, true)
+}
+
+// Append indices most-significant first. At the end of a short row,
+// explicitly zero the low padding bits rather than copying scratch.
+fn png_indexed_rows(s: u64, frame: u64, raw: u64, depth: u64) -> unit needs { native } {
+    let w = raster_width(s);
+    let stride = png_stride(w, depth);
+    let radix = wrap_add(png_sample_max(depth), 1);
+    let pad = wrap_sub(0, wrap_mul(w, depth)) & 7;
+    let scale = fold i in range(pad) with factor = 1 { wrap_mul(factor, 2) };
+    for y in range(raster_height(s)) {
+        let row = wrap_add(raw, wrap_mul(y, stride));
+        let source = raster_at(s, 0, y);
+        let zero = packed_set(row, 0);
+        let tail = fold x in range(w) with group = 0 {
+            let color = pixel_load(wrap_add(source, x));
+            let slot = png_color_slot(frame, color);
+            let index = wrap_sub(png_meta(frame, slot) & 511, 1);
+            let byte = wrap_mul(group, radix) | index;
+            let bits = wrap_mul(wrap_add(x, 1), depth);
+            if (bits & 7) == 0 {
+                let saved = packed_set(wrap_add(row, bits / 8), byte);
+                0
+            } else { byte }
+        };
+        if pad != 0 {
+            let last = wrap_sub(wrap_add(row, stride), 1);
+            let saved = packed_set(last, wrap_mul(tail, scale));
+        }
+    }
+}
+
+fn png_emit_palette(frame: u64, out: u64, work: u64) -> u64 needs { native } {
+    let count = png_meta(frame, 769);
+    let alpha = png_meta(frame, 770);
+    let data = wrap_add(out, 8);
+    let length = wrap_mul(count, 3);
+    let trns = wrap_add(wrap_add(data, length), 4);
+    for i in range(count) {
+        let color = png_meta(frame, wrap_add(512, i));
+        let p = wrap_add(data, wrap_mul(3, i));
+        let wrote = codec_u32_write(color & 16777215, p, 3, true);
+        if i < alpha {
+            let a = packed_set(wrap_add(wrap_add(trns, 8), i), color / 16777216);
+        }
+    };
+    let code = png_emit_chunk(out, 1347179589, length, work);
+    if code != 0 || alpha == 0 { code } else { png_emit_chunk(trns, 1951551059, alpha, work) }
+}
+
+fn png_write_indexed(s: u64, filter: u64, dst: u64, size: u64, work: u64, space: u64) -> result needs { native } {
+    let frame = work / 8;
+    let depth = png_meta(frame, 771);
+    let bytes_in = png_pass_size(s, 0, depth);
+    let raw = wrap_add(work, 6176);
+    let extra = png_palette_size(frame);
+    let payload = wrap_sub(size, wrap_add(57, extra));
+    if space < wrap_add(6176, bytes_in) { err(2) } else {
+        png_indexed_rows(s, frame, raw, depth);
+        png_encode_filters(s, depth, raw, filter);
+        match codec_zlib_store(raw, bytes_in, wrap_add(dst, wrap_add(41, extra)), payload) {
+            ok(n) {
+                if png_emit_palette(frame, wrap_add(dst, 33), work) != 0 { err(1) } else {
+                    png_frame(s, 3, depth, dst, extra, n, work)
+                }
+            }
+            err(code) { err(code) }
+        }
+    }
+}
+
+fn png_indexed_encode(s: u64, filter: u64, dst: u64, cap: u64, work: u64, space: u64) -> result needs { native } {
+    let status = codec_buffers(dst, cap, work, space);
+    if status != 0 { err(status & 7) } else {
+        if filter > 4 { err(13) } else {
+            if space < 6176 { err(2) } else {
+                match png_indexed_size(s, work) {
+                    ok(size) {
+                        if size > cap { err(2) } else { png_write_indexed(s, filter, dst, size, work, space) }
+                    }
+                    err(code) { err(code) }
+                }
+            }
+        }
+    }
+}

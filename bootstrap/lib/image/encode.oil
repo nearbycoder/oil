@@ -43,18 +43,21 @@ fn png_emit_chunk(p: u64, kind: u64, n: u64, table: u64) -> u64 needs { native }
     }
 }
 
-fn png_frame(s: u64, mode: u64, dst: u64, payload: u64, work: u64) -> result needs { native } {
+fn png_frame(s: u64, mode: u64, bits: u64, dst: u64, extra: u64, payload: u64, work: u64) -> result needs { native } {
     png_emit_u32(dst, 2303741511);
     png_emit_u32(wrap_add(dst, 4), 218765834);
     png_emit_u32(wrap_add(dst, 16), raster_width(s));
     png_emit_u32(wrap_add(dst, 20), raster_height(s));
-    let depth = packed_set(wrap_add(dst, 24), 8);
+    let depth = packed_set(wrap_add(dst, 24), bits);
     let kind = packed_set(wrap_add(dst, 25), mode);
     for i in range(3) { let zero = packed_set(wrap_add(dst, 26 + i), 0); };
     let a = png_emit_chunk(wrap_add(dst, 8), 1229472850, 13, work);
-    let b = png_emit_chunk(wrap_add(dst, 33), 1229209940, payload, work);
-    let c = png_emit_chunk(wrap_add(dst, wrap_add(45, payload)), 1229278788, 0, work);
-    if a != 0 || b != 0 || c != 0 { err(1) } else { ok(wrap_add(57, payload) & 67108863) }
+    let idat = wrap_add(wrap_add(dst, 33), extra);
+    let b = png_emit_chunk(idat, 1229209940, payload, work);
+    let c = png_emit_chunk(wrap_add(idat, wrap_add(12, payload)), 1229278788, 0, work);
+    if a != 0 || b != 0 || c != 0 { err(1) } else {
+        ok(wrap_add(wrap_add(57, extra), payload) & 67108863)
+    }
 }
 
 // A requested lower channel count must preserve the input exactly.
@@ -116,10 +119,10 @@ fn png_pack_rows(s: u64, mode: u64, raw: u64) -> bool needs { native } {
 }
 
 // Backwards traversal leaves unfiltered previous rows available.
-fn png_encode_filters(s: u64, mode: u64, raw: u64, filter: u64) -> unit needs { native } {
+fn png_encode_filters(s: u64, bits: u64, raw: u64, filter: u64) -> unit needs { native } {
     if filter > 0 {
-        let step = png_channels(mode);
-        let stride = png_stride(raster_width(s), wrap_mul(step, 8));
+        let step = wrap_add(bits, 7) / 8;
+        let stride = png_stride(raster_width(s), bits);
         let h = raster_height(s);
         for i in range(h) {
             let y = wrap_sub(wrap_sub(h, 1), i);
@@ -137,9 +140,9 @@ fn png_encode_checked(s: u64, mode: u64, filter: u64, dst: u64, cap: u64, work: 
             if size > cap || wrap_add(n, 2048) > space { err(2) } else {
                 let raw = wrap_add(work, 2048);
                 if !png_pack_rows(s, mode, raw) { err(15) } else {
-                    png_encode_filters(s, mode, raw, filter);
+                    png_encode_filters(s, wrap_mul(8, png_channels(mode)), raw, filter);
                     match codec_zlib_store(raw, n, wrap_add(dst, 41), wrap_sub(size, 57)) {
-                        ok(bytes_in) { png_frame(s, mode, dst, bytes_in, work) }
+                        ok(bytes_in) { png_frame(s, mode, 8, dst, 0, bytes_in, work) }
                         err(code) { err(code) }
                     }
                 }

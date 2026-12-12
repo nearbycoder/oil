@@ -85,15 +85,36 @@ fn encode(n: u64) -> unit needs { native, args, stdout } {
     let mode = wrap_sub(byte_or(arg(1), 0, 0), 48);
     let filter = wrap_sub(byte_or(arg(2), 0, 0), 48);
     let dst = 11;
-    let size = value(png_encode_size(s, mode));
-    let required = value(png_encode_work(s, mode));
+    let indexed = equal(arg(0), "indexed");
+    let too_many = equal(arg(3), "too_many");
+    if too_many {
+        match png_indexed_size(s, 7000000) {
+            ok(n_out) { process_exit(94) }
+            err(code) { if code != 15 { process_exit(95) } }
+        };
+        match png_indexed_work(s, 7000000) {
+            ok(bytes_in) { process_exit(96) }
+            err(code) { if code != 15 { process_exit(97) } }
+        }
+    };
+    let size = if indexed {
+        if too_many { 10000 } else { value(png_indexed_size(s, 7000000)) }
+    } else { value(png_encode_size(s, mode)) };
+    let required = if indexed {
+        if too_many { 10000 } else { value(png_indexed_work(s, 7000000)) }
+    } else { value(png_encode_work(s, mode)) };
     let work = if equal(arg(3), "alias") { 16 } else {
         if equal(arg(3), "unaligned") { 7000001 } else { 7000000 }
     };
     let cap = if equal(arg(3), "short") { wrap_sub(size, 1) } else { size };
     let span = if equal(arg(3), "scratch") { wrap_sub(required, 1) } else { required };
     for i in range(wrap_add(size, 2)) { let mark = packed_set(wrap_add(10, i), 173); };
-    match png_encode(s, mode, filter, dst, cap, work, span) {
+    let guard = packed_set(wrap_add(work, span), 69);
+    let call = if indexed {
+        png_indexed_encode(s, filter, dst, cap, work, span)
+    } else { png_encode(s, mode, filter, dst, cap, work, span) };
+    if packed_get(wrap_add(work, span)) != 69 { process_exit(93) };
+    match call {
         ok(total) {
             if total != size || packed_get(10) != 173 || packed_get(wrap_add(dst, size)) != 173 { process_exit(91) };
             let sent = value(packed_write(dst, total));
@@ -109,7 +130,7 @@ fn encode(n: u64) -> unit needs { native, args, stdout } {
 
 fn main() -> unit needs { native, args, stdin, stdout } {
     let n = input();
-    if equal(arg(0), "encode") {
+    if equal(arg(0), "encode") || equal(arg(0), "indexed") {
         encode(n);
         process_exit(0)
     };

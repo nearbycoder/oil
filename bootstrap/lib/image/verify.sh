@@ -31,7 +31,10 @@ build() {
     sources+=(qoi.oil)
     build region tests/region.oil
 )
-build probe tests/probe.oil
+(
+    sources+=(indexed.oil)
+    build probe tests/probe.oil
+)
 build bounds tests/bounds.oil
 build roundtrip tests/roundtrip.oil
 build courier examples/courier.oil
@@ -50,6 +53,7 @@ verify_output() {
     "$@" "$d/sheet-$arch" <"$d/courier-$arch.png" >"$d/sheet-$arch.png"
     python3 -B tests/sheet.py "$d/courier-$arch.png" "$d/sheet-$arch.png"
     test "$(wc -c <"$d/pixels-$arch")" = 3072
+    python3 -B tests/indexed.py "$@" "$d/probe-$arch"
     python3 -B tests/check.py "$@" "$d/probe-$arch"
     if [[ -n ${PNG_MAGICK:-} ]]; then
         python3 -B tests/interop.py "$PNG_MAGICK" "$@" "$d/probe-$arch"
