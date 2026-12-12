@@ -40,6 +40,7 @@ bootstrap/seeds/oil-linux-x64 check out/example-formatted.oil
 | `ofmt` | Formatted source | 0 on success |
 | `ofmt --check` | Empty | 0 for canonical input, 1 if formatting would change it |
 | `ofmt --json` or `ofmt --check --json` | One `oil.fmt.v1` JSON object | Same as `--check` |
+| `ofmt --edits` | A JSON report including whitespace edits on success | Same as `--check` |
 
 Add `--width N` to any mode to wrap lists, function signatures and
 conditions at a soft limit of N bytes per line. The default is 96.
@@ -73,6 +74,27 @@ Failed reports have `ok: false`, `code` and `message`. Source errors
 (`input`, `lex` or `groups`) include coordinates. An output size error
 (`output`) includes `limit`, and a system call error (`io`) includes
 `errno`. Reports omit source text, even for non-UTF-8 comments or literals.
+
+### Applying edits
+
+`--edits` implies `--json`. It adds a sorted `edits` array to successful
+reports. Each edit replaces the half-open byte range `[start, end)`
+in the **original** input with `text`, which contains only spaces or
+line endings. Work from the last edit to the first when patching in
+place. An equal start and end indicates insertion. An empty string
+deletes a gap. Canonical input has an empty array.
+
+For example, the edits for `a+b` without a final newline are
+
+```json
+[{"start":1,"end":1,"text":" "},{"start":2,"end":2,"text":" "},{"start":3,"end":3,"text":"\n"}]
+```
+
+Edits cover whole changed gaps between tokens, including any leading
+and trailing whitespace. Byte offsets work with non-UTF-8 inputs.
+There is at most one edit per gap, so a report may be larger than the
+formatted output limit. The formatter streams the array after validating
+the full source and layout.
 
 ## Layout and limits
 

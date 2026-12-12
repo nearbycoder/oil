@@ -1,0 +1,69 @@
+"""Independently derive and apply whitespace edits to the original bytes."""
+import json
+import subprocess
+import sys
+
+from corpus import TOKEN, tokens
+
+
+def gaps(data):
+    cursor = 0
+    for token in TOKEN.finditer(data):
+        yield cursor, token.start(), data[cursor:token.start()]
+        raw = token.group()
+        if raw.startswith(b"//"):
+            raw = raw.rstrip(b"\r")
+        cursor = token.start() + len(raw)
+    yield cursor, len(data), data[cursor:]
+
+
+def verify(command):
+    def report(source, status, *args):
+        run = subprocess.run([*command, *args], input=source, capture_output=True, timeout=20)
+        assert run.returncode == status and run.stderr == b"", (run.returncode, run.stderr)
+        assert run.stdout.count(b"\n") == 1 and run.stdout.isascii()
+        return json.loads(run.stdout)
+
+    def case(source, *options):
+        formatted = subprocess.check_output([*command, *options], input=source, timeout=20)
+        assert tokens(source) == tokens(formatted)
+        expected = [
+            {"start": start, "end": end, "text": new.decode("ascii")}
+            for (start, end, old), (_, _, new) in zip(gaps(source), gaps(formatted))
+            if old != new
+        ]
+        status = int(formatted != source)
+        full = report(source, status, "--edits", *options)
+        assert full == report(source, status, "--json", *options, "--check", "--edits")
+        actual = full.pop("edits")
+        assert full == report(source, status, "--json", *options)
+        assert actual == expected and full["changed"] == bool(actual)
+
+        result = bytearray()
+        cursor = 0
+        for edit in actual:
+            start, end = edit["start"], edit["end"]
+            assert cursor <= start <= end <= len(source)
+            assert not source[start:end].strip(b" \r\t\n")
+            result.extend(source[cursor:start])
+            result.extend(edit["text"].encode("ascii"))
+            cursor = end
+        result.extend(source[cursor:])
+        assert result == formatted
+        assert report(result, 0, *options, "--edits")["edits"] == []
+
+    for source in (b"", b"\n\t ", b"x\n", b"x", b" +\t = ", b"x/ // //\n3;",
+                   b'// \xff   \r\r\n  f("\xfe\\n", // \xfc \t\nb)\t', "// π\nx=y".encode()):
+        case(source)
+        case(source, "--crlf")
+    case(b"fn f(a:bytes,b:u64)->unit needs{stdout,native}{print(a);print(b)}", "--width", "40")
+    case(b"x" * (2**21 - 1))  # Seven-digit offset, exact-fit formatted result.
+    case(b"f(a,b); " * 4000, "--crlf")  # Several 64 KiB output buffers.
+    for bad in (b"(}", b"//\0", b'"\n"', b"{" * 800 + b"}" * 800):
+        failure = report(bad, 2, "--edits")
+        assert failure == report(bad, 2, "--json") and "edits" not in failure
+    print("Verified JSON edits against independent token gaps and reconstructed formatter output")
+
+
+if __name__ == "__main__":
+    verify(sys.argv[1:])

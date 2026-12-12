@@ -4,7 +4,7 @@ import subprocess
 import sys
 
 COMMAND = sys.argv[2:]
-USAGE = b"Usage: ofmt [--width N] [--crlf] [--check] [--json] < source.oil\n"
+USAGE = b"Usage: ofmt [--width N] [--crlf] [--check] [--json] [--edits] < source.oil\n"
 
 
 def check(source, expected=b"", *, status=0, stderr=b"", args=()):
@@ -120,13 +120,15 @@ def formatting():
     report(b"(\n}", 2, code="groups", message="ofmt mismatched closer at byte", byte=2, line=2, column=1)
     report(b"// \xff\n\0", 2, code="lex", message="ofmt NUL at byte", byte=5, line=2, column=1)
 
-    for options in [("--unknown",), ("--check", "-"), ("file.oil",)]:
+    for options in [("--unknown",), ("--check", "-"), ("file.oil",), ("--edits", "--edits")]:
         check(b"", args=options, status=2, stderr=USAGE)
     for option in ["-h", "--help"]:
         check(b"", USAGE + b"Write formatted Oil to stdout. --check is silent and exits 1 if changes are needed.\n"
               b"--json implies --check and emits a single oil.fmt.v1 report.\n"
               b"--width N sets the soft line width in bytes (40 to 240, default 96).\n"
-              b"--crlf writes and checks CRLF line endings. The default is LF.\n", args=(option,))
+              b"--crlf writes and checks CRLF line endings. The default is LF.\n"
+              b"--edits implies --json and includes whitespace replacements at original byte offsets.\n",
+              args=(option,))
     check(b"(", status=2, stderr=b"ofmt unclosed delimiter at byte 0\n", args=("--check",))
     # Same size, different byte positions in a whole word and a partial tail.
     for n in range(16):

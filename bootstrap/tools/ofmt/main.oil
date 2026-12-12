@@ -22,6 +22,104 @@ fn first_difference() -> u64 needs { native } {
     cell(14)
 }
 
+// The edit array can be much larger than the formatted file. Stream
+// 64 KiB chunks between the formatted span and token table after layout
+// has succeeded. A write failure cannot be reported within a partial JSON.
+fn flush_edits() -> unit needs { native, stdout } {
+    match packed_write(6400000, cell(29)) {
+        ok(n) {
+            set(29, 0)
+        }
+        err(code) {
+            let ignored = fault("ofmt I/O error", code);
+        }
+    }
+}
+
+fn edit_byte(c: u64) -> unit needs { native, stdout } {
+    let ignored = packed_set(wrap_add(6400000, cell(29)), c);
+    add_to(29, 1);
+    if cell(29) == 65536 {
+        flush_edits()
+    }
+}
+
+fn edit_text(text: bytes) -> unit needs { native, stdout } {
+    for i in range(len(text)) {
+        edit_byte(byte_or(text, i, 0))
+    }
+}
+
+// Both endpoints are bounded by the seven-digit input byte limit.
+fn edit_offset(n: u64) -> unit needs { native, stdout } {
+    let done = fold i in range(7) with scale = 1000000 {
+        if scale > 0 {
+            if n >= scale || scale == 1 {
+                edit_byte(48 + (n / scale) % 10)
+            }
+        };
+        scale / 10
+    };
+}
+
+fn output_byte(at: u64) -> u64 needs { native } {
+    packed_get(wrap_add(output_base(), at))
+}
+
+fn edit_gap(end: u64, formatted_end: u64) -> unit needs { native, stdout } {
+    let start = cell(26);
+    let formatted_start = cell(27);
+    let n = wrap_sub(formatted_end, formatted_start);
+    let same = n == wrap_sub(end, start) && fold i in range(n) with matches = true {
+        matches && source_byte(wrap_add(start, i)) == output_byte(wrap_add(formatted_start, i))
+    };
+    if !same {
+        if cell(28) != 0 {
+            edit_byte(44)
+        };
+        add_to(28, 1);
+        edit_text("{\"start\":");
+        edit_offset(start);
+        edit_text(",\"end\":");
+        edit_offset(end);
+        edit_text(",\"text\":\"");
+        for i in range(n) {
+            let c = output_byte(wrap_add(formatted_start, i));
+            if c == 32 {
+                edit_byte(32)
+            } else {
+                if c == 13 {
+                    edit_text("\\r")
+                } else {
+                    edit_text("\\n")
+                }
+            }
+        };
+        edit_text("\"}")
+    }
+}
+
+// Every token, including a comment with trailing spaces, is copied
+// verbatim. Skip it by width and compare only the surrounding gaps.
+fn report_edits(changed: bool) -> unit needs { native, stdout } {
+    edit_text(",\"edits\":[");
+    if changed {
+        for t in range(cell(4)) {
+            let i = wrap_add(t, 1);
+            set(30, cell(27));
+            while cell(30) < cell(2) && whitespace(output_byte(cell(30))) {
+                add_to(30, 1)
+            };
+            edit_gap(start_of(i), cell(30));
+            set(26, wrap_add(start_of(i), width(i)));
+            set(27, wrap_add(cell(30), width(i)))
+        };
+        edit_gap(cell(0), cell(2))
+    };
+    edit_byte(93);
+    flush_edits()
+}
+
 fn check_output() -> unit needs { native, stdout } {
     let first = first_difference();
     let changed = first != cell(0) || first != cell(2);
@@ -39,6 +137,9 @@ fn check_output() -> unit needs { native, stdout } {
         if changed {
             location(first)
         };
+        if cell(25) == 1 {
+            report_edits(changed)
+        };
         print("}")
     };
     if changed {
@@ -47,7 +148,7 @@ fn check_output() -> unit needs { native, stdout } {
 }
 
 fn usage() -> bytes {
-    "Usage: ofmt [--width N] [--crlf] [--check] [--json] < source.oil\n"
+    "Usage: ofmt [--width N] [--crlf] [--check] [--json] [--edits] < source.oil\n"
 }
 
 fn invalid_options() -> unit needs { native, stderr } {
@@ -82,8 +183,12 @@ fn flag_slot(option: bytes) -> u64 needs { native, stderr } {
             if equal(option, "--crlf") {
                 24
             } else {
-                invalid_options();
-                0
+                if equal(option, "--edits") {
+                    25
+                } else {
+                    invalid_options();
+                    0
+                }
             }
         }
     }
@@ -96,6 +201,7 @@ fn options() -> unit needs { args, native, stdout, stderr } {
         print("--json implies --check and emits a single oil.fmt.v1 report.");
         print("--width N sets the soft line width in bytes (40 to 240, default 96).");
         print("--crlf writes and checks CRLF line endings. The default is LF.");
+        print("--edits implies --json and includes whitespace replacements at original byte offsets.");
         process_exit(0)
     };
     while cell(21) < argc() {
@@ -114,6 +220,9 @@ fn options() -> unit needs { args, native, stdout, stderr } {
     };
     if cell(22) == 0 {
         set(22, 96)
+    };
+    if cell(25) == 1 {
+        set(13, 1)
     }
 }
 
