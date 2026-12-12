@@ -79,6 +79,34 @@ if reference := os.environ.get("OIL_REFERENCE"):
     assert sorted(checked["records"], key=lambda r: r["name"]) == contract["records"]
     assert subprocess.check_output([reference, "eval", sample, "advance", "4"], timeout=15) == b"4\n"
     print("Checked record fields and evaluated the fold with the reference compiler")
+# Both versions compile and run, but adding a variant means every existing
+# exhaustive match needs an extra arm. Check direct and transitive impact.
+sample = Path("tools/odoc/examples/enums.oil")
+edited = Path(temp) / "more-pulses.oil"
+edited.write_text(sample.read_text().replace("Count(u64),", "Count(u64), Paused(bool),")
+                  .replace("Pulse.Count(n) { n }", "Pulse.Count(n) { n } Pulse.Paused(idle) { 0 }"))
+for path in [sample, edited]:
+    exe = Path(temp) / path.stem
+    subprocess.run([compiler, "build", path, "-o", exe], check=True, timeout=15)
+    assert subprocess.check_output([exe], timeout=15) == b"42\n"
+    assert json.loads(output("--all", "--require-docs", path))["coverage"]["documented"] == 4
+contract = json.loads(output("--all", "--contract", sample))
+assert contract["enums"] == [{"name": "Pulse", "variants": [
+    {"name": "Count", "type": "u64"}, {"name": "Toggle", "type": "bool"}]}]
+if reference:
+    checked = json.loads(subprocess.check_output([reference, "check", sample, "--json"], timeout=15))
+    assert checked["enums"] == contract["enums"]
+    assert subprocess.check_output([reference, "eval", sample, "total", "41", "1"], timeout=15) == b"42\n"
+    print("Checked enum variants and evaluated the sample with the reference compiler")
+args = ["--all", "--diff", "--impact", sample, edited]
+report = json.loads(output(*args, status=1))
+change, = report["changes"]
+assert change["reasons"] == ["variant_count"] and change["before"]["name"] == "Pulse"
+assert [(c["name"], c["site"]["name"], c["distance"]) for c in report["impact"]["callers"]] == [
+    ("events", "Pulse", 1), ("total", "Pulse", 1), ("main", "total", 2)]
+markdown = output("--markdown", *args, status=1)
+assert b"enum Pulse { Count(u64), Toggle(bool) }" in markdown
+assert b"enum Pulse { Count(u64), Paused(bool), Toggle(bool) }" in markdown
 total = 0
 for bundle in [["oil.oil"], project, ["lib/ascii.oil", "lib/parse.oil", "lib/hex.oil", "smoke.oil"]]:
     api = json.loads(output("--all", *bundle))
@@ -105,4 +133,4 @@ for bundle in [["oil.oil"], project, ["lib/ascii.oil", "lib/parse.oil", "lib/hex
     md = output("--all", "--markdown", *bundle)
     assert md.count(b"\n```oil\n") == api["matched"]
     total += api["matched"]
-print(f"Checked {total} functions across three programs and both API release examples")
+print(f"Checked {total} functions across three programs, API releases, records and enums")

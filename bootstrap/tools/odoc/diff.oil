@@ -34,6 +34,28 @@ fn parameters_delta(a: u64, b: u64) -> u64 needs { native } {
         flags | names | types
     }
 }
+// Match by name so reordering two unlike payloads does not invent type
+// changes. Adding even one variant breaks an existing exhaustive match.
+fn variants_delta(a: u64, b: u64) -> u64 needs { native } {
+    let left = get(a, 4);
+    let right = get(b, 4);
+    let count = if left == right { 0 } else { 262144 };
+    let flags = fold i in range(left) with delta = count {
+        let x = variant_token(a, i);
+        let y = fold j in range(right) with found = 0 {
+            let t = variant_token(b, j);
+            if same_name(x, t) { t } else { found }
+        };
+        if y == 0 {
+            if left == right { delta | 524288 } else { delta }
+        } else {
+            if same_type(wrap_add(x, 2), wrap_add(y, 2)) { delta } else { delta | 1048576 }
+        }
+    };
+    if (flags & (262144 | 524288)) == 0 && fold i in range(left) with moved = false {
+        moved || !same_name(variant_token(a, i), variant_token(b, i))
+    } { flags | 2097152 } else { flags }
+}
 fn cap_at(d: u64, i: u64) -> u64 needs { native } {
     wrap_add(get(d, 6), wrap_mul(i, 2))
 }
@@ -54,7 +76,7 @@ fn cap_list(d: u64, other: u64) -> unit needs { native, stdout } {
     };
 }
 fn export_delta(a: u64, b: u64) -> u64 needs { native } {
-    if get(a, 10) == 2 || get(a, 8) == get(b, 8) { 0 } else { if get(a, 8) != 0 { 512 } else { 1024 } }
+    if get(a, 10) != 0 || get(a, 8) == get(b, 8) { 0 } else { if get(a, 8) != 0 { 512 } else { 1024 } }
 }
 // Prefix spelling, indentation and CRLF differences do not change the
 // normalized documentation. Preserve the distinction between absent and empty.
@@ -78,18 +100,24 @@ fn interface_delta(a: u64, b: u64) -> u64 needs { native } {
         if b == 0 { 0 } else { 2 }
     } else {
         if b == 0 { 1 } else {
-            let ret = if get(a, 10) == 2 || same_type(get(a, 5), get(b, 5)) { 0 } else { 32 };
-            let added = if extra_caps(b, a) { 64 } else { 0 };
-            let dropped = if extra_caps(a, b) { 128 } else { 0 };
             let renamed = if same_name(cell(a), cell(b)) { 0 } else { 256 };
-            parameters_delta(a, b) | ret | added | dropped | renamed | export_delta(a, b)
+            if get(a, 10) == 3 {
+                variants_delta(a, b) | renamed
+            } else {
+                let ret = if get(a, 10) == 2 || same_type(get(a, 5), get(b, 5)) { 0 } else { 32 };
+                let added = if extra_caps(b, a) { 64 } else { 0 };
+                let dropped = if extra_caps(a, b) { 128 } else { 0 };
+                parameters_delta(a, b) | ret | added | dropped | renamed | export_delta(a, b)
+            }
         }
     }
 }
 fn change_kind(flags: u64) -> bytes {
     if (flags & 1) != 0 { "removed" } else { if (flags & 2) != 0 { "added" } else { if (flags & 256) != 0 { "renamed" } else { "changed" } } }
 }
-fn breaks(flags: u64) -> bool { (flags & (1 | 4 | 8 | 32 | 64 | 256 | 512 | 32768 | 65536 | 131072)) != 0 }
+fn breaks(flags: u64) -> bool {
+    (flags & (1 | 4 | 8 | 32 | 64 | 256 | 512 | 32768 | 65536 | 131072 | 262144 | 524288 | 1048576)) != 0
+}
 // Resolve old references before opening the new version. Walk every
 // incoming edge at most once, starting from all breaking declarations.
 // A private helper can connect two exports. Only in-scope callers are
@@ -213,6 +241,10 @@ fn reasons(flags: u64) -> unit needs { native, stdout } {
     reason(flags, 32768, "field_count");
     reason(flags, 65536, "field_type");
     reason(flags, 131072, "field_name");
+    reason(flags, 262144, "variant_count");
+    reason(flags, 524288, "variant_name");
+    reason(flags, 1048576, "variant_type");
+    reason(flags, 2097152, "variant_order");
     reason(flags, 32, "return_type");
     reason(flags, 64, "effect_added");
     reason(flags, 128, "effect_removed");
@@ -358,7 +390,7 @@ fn md_change(i: u64, a: u64, b: u64, flags: u64) -> unit needs { native, stdout 
 }
 fn diff_markdown() -> unit needs { native, args, stdout } {
     out("# Oil API changes\n\n");
-    if cell(90) != 0 {
+    if cell(90) != 0 || cell(91) != 0 {
         out(if cell(40) == 1 { "All declarations" } else { "Public declarations" })
     } else {
         out(if cell(40) == 1 { "All functions" } else { "Exported functions" })

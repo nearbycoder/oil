@@ -34,26 +34,28 @@ fn md_sources() -> unit needs { native, args, stdout } {
 }
 fn md_signature(d: u64) -> unit needs { native, stdout } {
     out("```oil\n");
-    if get(d, 10) == 2 {
-        out("record ")
-    } else {
+    let kind = get(d, 10);
+    if kind == 0 {
         if get(d, 8) == 1 { out("export ") };
         out("fn ")
+    } else {
+        out(if kind == 2 { "record " } else { "enum " })
     };
     raw_token(cell(d));
-    out("(");
+    out(if kind == 3 { " { " } else { "(" });
     for i in range(get(d, 4)) {
         if i != 0 { out(", ") };
         let t = parameter_token(d, i);
         raw_token(t);
-        out(": ");
-        raw_type(wrap_add(t, 2))
+        out(if kind == 3 { "(" } else { ": " });
+        raw_type(wrap_add(t, 2));
+        if kind == 3 { out(")") }
     };
-    if get(d, 10) == 2 {
-        out(");")
-    } else {
+    if kind == 0 {
         out(") -> ");
         raw_type(get(d, 5))
+    } else {
+        out(if kind == 2 { ");" } else { " }" })
     };
     if get(d, 7) > 0 {
         out(" needs { ");
@@ -120,7 +122,7 @@ fn docs_markdown() -> unit needs { native, args, stdout } {
     number(cell(48));
     out(" of ");
     number(cell(47));
-    if cell(90) != 0 {
+    if cell(90) != 0 || cell(91) != 0 {
         out(if cell(40) == 1 { " declarations documented.\n\n" } else { " public declarations documented.\n\n" })
     } else {
         out(if cell(40) == 1 { " functions documented.\n\n" } else { " exported functions documented.\n\n" })

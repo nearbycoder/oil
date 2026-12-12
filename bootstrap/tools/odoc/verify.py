@@ -597,6 +597,74 @@ for invalid, reason in [(b"record point(x:u64);", "invalid_record_name"),
                         (b"record Point(x:u64,x:bool);", "duplicate_field")]:
     failure = docs(invalid, "--markdown", status=2)
     assert failure["schema"] == "oil.index.v1" and failure["error"]["code"] == reason
+# Enum declarations share record visibility and coverage rules. Variants
+# have their own coordinates but never increase the declaration count.
+enums = Path("tools/odoc/examples/enums.oil").read_bytes()
+assert "enums" not in docs(records, "--all")
+assert docs(enums)["enums"] == [] and "enums" not in docs(enums, "--contract")
+api = docs(enums, "--all", "--require-docs")
+pulse, = api["enums"]
+assert api["matched"] == 4 and pulse["kind"] == "enum" and "records" not in api
+assert pulse["doc"] == "A pulse from a counter or a switch."
+assert enums[pulse["start"]:pulse["end"]] == b"enum Pulse {\n    Count(u64),\n    Toggle(bool),\n}"
+assert enums[pulse["bodyStart"]] == ord("{")
+for item in [pulse, *pulse["variants"]]:
+    loc = item["location"]
+    assert enums[loc["byte"]:loc["endByte"]].decode() == item["name"]
+assert [enums[slice(*span)] for span in pulse["spans"]["variantTypes"]] == [b"u64", b"bool"]
+for flags in [("--search", "TOggLe"), ("--prefix", "Pu"), ("--name", "Pulse", "--search", "bool")]:
+    hit = docs(enums, "--all", *flags)
+    assert hit["enums"] == [pulse] and hit["matched"] == 1
+assert docs(enums, "--all", "--effect", "stdout")["enums"] == []
+hit = docs(enums, "--all", "--signature", "Pulse -> *")
+assert hit["functions"] == api["functions"][:1] and hit["enums"] == []
+bare = enums.split(b"\n", 1)[1]
+missing = docs(bare, "--all", "--missing", "--require-docs", status=1)
+assert missing["matched"] == 1 and missing["enums"][0]["name"] == "Pulse"
+lost = diff(enums, bare, "--all", "--no-doc-regressions", status=1)
+assert lost["compatible"] and lost["changes"][0]["documentationIssue"] == "documentation_lost"
+
+left = b"enum Z { Out(u64), In(bool) }"
+right = b"record Pair(x:u64); enum A { In(bool) } fn f(z:Z)->A{A.In(true)}"
+contract = docs(left + right, "--all", "--contract")
+assert [e["name"] for e in contract["enums"]] == ["A", "Z"]
+assert contract["matched"] == 4 and len(contract["records"]) == len(contract["functions"]) == 1
+assert contract == docs(right + left, "--all", "--contract")
+assert "records" not in docs(left + right, "--all", "--contract", "--name", "Z")
+assert docs(left + b"export fn f()->Z{Z.Out(0)}")["enums"][0]["name"] == "Z"
+assert docs(left + b"export fn f(z:Z)->unit{}", "--contract")["enums"] == contract["enums"][1:]
+trivia = b"enum Z{Out( // ignored\nu64),In(bool),}"
+assert diff(left, trivia, "--all")["changes"] == []
+assert run(left, "--all", "--contract") == run(trivia, "--all", "--contract")
+for variants, reason in [(b"Out(u64)", "variant_count"), (b"Out(bool),In(bool)", "variant_type"),
+                         (b"Off(u64),In(bool)", "variant_name"), (b"In(bool),Out(u64)", "variant_order")]:
+    edited = b"enum Z{" + variants + b"}"
+    breaking = reason != "variant_order"
+    assert diff(left, edited)["changes"] == []
+    change, = diff(left, edited, "--all", status=int(breaking))["changes"]
+    assert change["reasons"] == [reason] and change["breaking"] is breaking
+    assert run(left, "--all", "--contract") != run(edited, "--all", "--contract")
+renamed = diff(left, left.replace(b"Z", b"Y"), "--all", "--rename", "Z", "Y", status=1)
+assert renamed["changes"][0]["reasons"] == ["renamed"]
+mixed = diff(left, b"record Y(n:u64);", "--all", "--rename", "Z", "Y", status=2)
+assert mixed["error"]["code"] == "conflicting_rename"
+# A pattern depends directly on its enum even if the subject is a call.
+# The same variant name on a second enum does not introduce a dependency.
+old = (b"enum E{Value(u64)}enum F{Value(bool)}fn make()->E{E.Value(0)}"
+       b"fn read()->u64{match make(){E.Value(n){n}}}fn flag()->F{F.Value(true)}")
+new = old.replace(b"Value(u64)", b"Data(u64)").replace(b"E.Value", b"E.Data")
+callers = diff(old, new, "--all", "--impact", status=1)["impact"]["callers"]
+assert [(c["name"], c["distance"], c["site"]["name"]) for c in callers] == [
+    ("make", 1, "E"), ("read", 1, "E")]
+assert callers[1]["site"]["location"]["byte"] == old.rindex(b"E.Value")
+for invalid, reason in [(b"enum E{}", "expected_variant"), (b"enum E{A(bool),A(u64)}", "duplicate_variant"),
+                        (b"enum E{A(result)}", "expected_variant_type"), (b"enum E{A(u64)", "expected_comma")]:
+    # Hidden declarations still fail validation, before any Markdown or
+    # contract bytes can be emitted. A failed second version identifies its file.
+    failure = docs(source + invalid, "--markdown", status=2)
+    assert failure["schema"] == "oil.index.v1" and failure["error"]["code"] == reason
+    assert docs(invalid, "--contract", status=2)["error"]["code"] == reason
+    assert diff(left, invalid, status=2)["error"]["file"].endswith("/new.oil")
 # A range may contain comments, span lines and precede more parameters.
 # Render normalized tokens, but preserve the original source in spans.
 bounded = (b"export fn pick(n:u64[1..=6],fallback:bool,limit:u64[2..=10])"

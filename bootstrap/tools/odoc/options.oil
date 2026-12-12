@@ -124,7 +124,7 @@ fn doc_options() -> unit needs { native, args, stdout } {
     if cell(78) != 0 && (docs_only || cell(41) != 0) { doc_error("incompatible_options") };
     if (cell(67) != 0 || cell(43) != 0 || cell(76) != 0 || cell(84) != 0) && cell(42) == 0 { doc_error("expected_diff") }
 }
-// A record has no export keyword. It is public when an exported signature
+// A record or enum has no export keyword. It is public when an exported signature
 // names it. A constructor in a function body alone stays an implementation
 // detail. Mark each bundle before diff mode replaces its name table.
 fn expose_type(t: u64) -> unit needs { native } {
@@ -137,6 +137,7 @@ fn parse_surface() -> unit needs { native, stdout, args } {
     for i in range(wrap_sub(cell(8), begin)) {
         let d = decl(wrap_add(begin, i));
         if get(d, 10) == 2 { set(90, 1) };
+        if get(d, 10) == 3 { set(91, 1) };
         if get(d, 10) == 0 && get(d, 8) == 1 {
             expose_type(get(d, 5));
             for j in range(get(d, 4)) { expose_type(wrap_add(parameter_token(d, j), 2)) }

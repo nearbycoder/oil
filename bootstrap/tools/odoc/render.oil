@@ -69,8 +69,8 @@ fn signature_span(t: u64) -> unit needs { native, stdout } {
     out("]")
 }
 fn signature_spans(d: u64) -> unit needs { native, stdout } {
-    if get(d, 10) == 2 {
-        out(",\"spans\":{\"fieldTypes\":[")
+    if get(d, 10) != 0 {
+        out(if get(d, 10) == 2 { ",\"spans\":{\"fieldTypes\":[" } else { ",\"spans\":{\"variantTypes\":[" })
     } else {
         out(",\"spans\":{\"export\":");
         if get(d, 8) == 1 { signature_span(get(d, 1)) } else { out("null") };
@@ -102,10 +102,15 @@ fn doc_declaration(d: u64) -> unit needs { native, stdout } {
     number(start(get(d, 2)));
     out(",\"end\":");
     number(wrap_add(start(get(d, 3)), 1));
+    if get(d, 10) == 0 { function_fields(d) };
     if get(d, 10) == 2 {
         out(",\"kind\":\"record\"");
         record_fields(d)
-    } else { function_fields(d) };
+    };
+    if get(d, 10) == 3 {
+        out(",\"kind\":\"enum\"");
+        enum_fields(d)
+    };
     signature_spans(d);
     json_comment(d);
     out("}")
@@ -163,14 +168,15 @@ fn docs_json() -> unit needs { native, args, stdout } {
     out(",\"functions\":[");
     let functions = doc_rows(0);
     let records = if cell(90) != 0 { out("],\"records\":["); doc_rows(2) } else { 0 };
+    let enums = if cell(91) != 0 { out("],\"enums\":["); doc_rows(3) } else { 0 };
     out("],\"matched\":");
-    number(wrap_add(functions, records));
+    number(wrap_add(wrap_add(functions, records), enums));
     json_coverage();
     out("}\n")
 }
 
 // A source contract contains no paths, coordinates, parameter names, bodies
-// or comments. Sort once by function name, then sort each effect set. The
+// or comments. Sort once by declaration name, then sort each effect set. The
 // main arrays reuse file-count storage and are disjoint from effect scratch.
 // Keys are either declaration addresses (>= 3000000) or token IDs (< 524288).
 fn contract_token(key: u64) -> u64 needs { native } {
@@ -232,12 +238,11 @@ fn contract_function(d: u64) -> unit needs { native, stdout } {
     for n in range(effects) { comma(n); name(get(2976500, n)) };
     out("]}")
 }
-// Construction is positional and projections name fields, so preserve
-// both the order and names of fields in a record's source contract.
-fn contract_record(d: u64) -> unit needs { native, stdout } {
+// Preserve positional record fields and enum tag order in the contract.
+fn contract_type(d: u64) -> unit needs { native, stdout } {
     out("{\"name\":");
     name(cell(d));
-    out(",\"fields\":[");
+    out(if get(d, 10) == 2 { ",\"fields\":[" } else { ",\"variants\":[" });
     for i in range(get(d, 4)) {
         let t = parameter_token(d, i);
         comma(i);
@@ -248,6 +253,19 @@ fn contract_record(d: u64) -> unit needs { native, stdout } {
         out("}")
     };
     out("]}")
+}
+// Optional arrays only appear if at least one declaration of that kind
+// was selected. An empty scope still has the original functions array.
+fn contract_types(kind: u64, count: u64) -> unit needs { native, stdout } {
+    let emitted = fold i in range(count) with n = 0 {
+        let d = get(2943000, i);
+        if get(d, 10) == kind {
+            if n == 0 { out(if kind == 2 { "],\"records\":[" } else { "],\"enums\":[" }) };
+            comma(n);
+            contract_type(d);
+            wrap_add(n, 1)
+        } else { n }
+    };
 }
 fn contract_json() -> unit needs { native, stdout } {
     let count = fold i in range(cell(8)) with n = 0 {
@@ -272,15 +290,8 @@ fn contract_json() -> unit needs { native, stdout } {
         } else { n }
     };
     if functions < count {
-        out("],\"records\":[");
-        for j in range(count) {
-            let d = get(2943000, j);
-            if get(d, 10) == 2 {
-                comma(cell(9));
-                contract_record(d);
-                inc(9)
-            }
-        }
+        if cell(90) != 0 { contract_types(2, count) };
+        if cell(91) != 0 { contract_types(3, count) }
     };
     out("]}\n")
 }
