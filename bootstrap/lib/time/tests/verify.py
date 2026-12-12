@@ -209,7 +209,7 @@ def main():
                                                   'format.oil', 'example.oil'])
         duration = programs(directory, 'duration', ['calendar.oil', 'arithmetic.oil', 'duration.oil',
                                                       'tests/duration.oil'])
-        additions = ['schedule.oil']
+        additions = ['schedule.oil', 'fiscal.oil']
         extras = programs(directory, 'extras', ['calendar.oil', 'arithmetic.oil', *additions,
                                                  'tests/extras.oil'])
         modules = [ROOT / file for file in ('calendar.oil', 'arithmetic.oil', 'duration.oil',
@@ -250,6 +250,8 @@ def main():
             checks += compare(extras[cpu], 'find', extra_cases.find())
             checks += compare(extras[cpu], 'workdays', extra_cases.workdays())
             checks += compare(extras[cpu], 'workshift', extra_cases.workshift())
+            checks += compare(extras[cpu], 'fiscal', extra_cases.fiscal())
+            checks += compare(extras[cpu], 'boundaries', extra_cases.boundaries())
             digest = int(subprocess.check_output(cycles[cpu], timeout=20))
             if digest != reference:
                 raise AssertionError(f'Gregorian cycle mismatch on {cpu}')

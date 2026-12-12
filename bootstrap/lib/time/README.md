@@ -183,6 +183,27 @@ Calendar overflow returns `err(1)`. Both functions use whole weeks and
 a bounded partial week calculation regardless of the interval length.
 They are pure and require no workspace.
 
+## Fiscal quarters
+
+Build with `calendar.oil fiscal.oil`. Choose a starting month from 1 to
+12. A fiscal year starts on that month's first day and takes its name
+from the starting year. Each quarter spans three calendar months.
+
+- `time_fiscal_quarter(day, first_month)` gives decimal YYYYQ. With
+  April as month 1 of the fiscal year, February 29, 2024 maps to
+  `20234`, quarter 4 of the fiscal year starting in 2023.
+- `time_quarter_start(year, quarter, first_month)` returns the first
+  day of a quarter numbered 1 to 4. With the same example,
+  `time_quarter_start(2023, 4, 4)` selects January 1, 2024.
+- `time_quarter_stop(year, quarter, first_month)` returns the exclusive
+  end, April 1, 2024 in this case. The result may be `time_day_limit()`.
+
+Each function independently checks its inputs and requested result.
+Invalid values, a fiscal year label before year 1 or an unrepresentable
+boundary return `err(1)`. A partial final quarter can have a valid
+start and no representable stop. These functions are pure and require
+no workspace.
+
 ## Tests
 
 Run `./verify.sh` for differential checks against Python's standard

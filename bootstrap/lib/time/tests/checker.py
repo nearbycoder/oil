@@ -15,6 +15,8 @@ def check_api(directory, compiler, modules):
         'time_find_month_weekday(0, 1, 5, false, false)',
         'time_workdays(1, 10, 31)',
         'time_shift_workdays(0, false, 12, 31)',
+        'time_fiscal_quarter(12345, 7)',
+        'time_quarter_stop(9999, 4, 1)',
     ]
     native = [
         'time_read_stamp("2030-01-01T00:00:00Z", 0)',

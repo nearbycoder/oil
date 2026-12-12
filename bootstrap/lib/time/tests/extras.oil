@@ -30,6 +30,11 @@ fn main() -> unit needs { args, stdout } {
             test_show(time_find_month_weekday(a, b, c, true, d != 0))
         };
         if equal(kind, "workdays") { test_show(time_workdays(a, b, c)) };
-        if equal(kind, "workshift") { test_show(time_shift_workdays(a, b != 0, c, d)) }
+        if equal(kind, "workshift") { test_show(time_shift_workdays(a, b != 0, c, d)) };
+        if equal(kind, "fiscal") { test_show(time_fiscal_quarter(a, b)) };
+        if equal(kind, "boundaries") {
+            test_show(time_quarter_start(a, b, c));
+            test_show(time_quarter_stop(a, b, c))
+        }
     }
 }

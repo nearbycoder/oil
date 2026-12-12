@@ -85,3 +85,38 @@ def workshift():
             ((MAX, 1, 0, 31), 'e1'), ((LIMIT - 1, 0, 1, 1), 'e1'), ((0, 0, 0, 0), 'e9'),
             ((0, 0, 1, MAX), 'e9'), ((1, 0, 5, 129), 'e9')):
         yield args, (expected,)
+
+
+def fiscal():
+    for y, month, start in product((1, 2, 1900, 2000, 2024, 9999), range(1, 13), range(1, 13)):
+        for day in (1, calendar.monthrange(y, month)[1]):
+            d = date(y, month, day)
+            label = y - (month < start)
+            fiscal_months = list(range(start, 13)) + list(range(1, start))
+            quarter = fiscal_months.index(month) // 3 + 1
+            yield (d.toordinal() - 1, start, 0, 0), (10 * label + quarter if label else 'e1',)
+    for day, start in ((0, 0), (LIMIT, 1), (MAX, 12), (31, 13), (0, MAX)):
+        yield (day, start, 0, 0), ('e1',)
+
+
+def boundaries():
+    for y, quarter, start in product((1, 1899, 1900, 1999, 2000, 2024, 9998, 9999),
+                                     range(1, 5), range(1, 13)):
+        cursor = date(y, start, 1).toordinal() - 1
+        boundaries = [cursor]
+        # Accumulate real month lengths. Python's calendar handles year 10000.
+        year, month = y, start
+        for i in range(quarter * 3):
+            cursor += calendar.monthrange(year, month)[1]
+            month += 1
+            if month == 13:
+                year, month = year + 1, 1
+            if i % 3 == 2:
+                boundaries.append(cursor)
+        first, stop = boundaries[-2:]
+        yield (y, quarter, start, 0), (first if first < LIMIT else 'e1', stop if stop <= LIMIT else 'e1')
+    for pos, limit in enumerate((9999, 4, 12)):
+        for invalid in (0, limit + 1, MAX):
+            args = [2024, 1, 4, 0]
+            args[pos] = invalid
+            yield tuple(args), ('e1', 'e1')

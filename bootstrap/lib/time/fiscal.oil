@@ -1,0 +1,42 @@
+// Fiscal years are identified by the year in which they begin. YYYYQ
+// combines that label and a one-based quarter, like the ISO week code.
+export fn time_fiscal_quarter(day: u64, first_month: u64) -> result {
+    if day >= time_day_limit() || first_month == 0 || first_month > 12 {
+        err(1)
+    } else {
+        let fields = time_split_day(day);
+        let year = fields / 10000;
+        let month = fields / 100 % 100;
+        let label = if month < first_month { wrap_sub(year, 1) } else { year };
+        let offset = wrap_sub(wrap_add(month, 12), first_month) % 12;
+        if label == 0 {
+            err(1)
+        } else {
+            ok(wrap_add(wrap_mul(label, 10), 1 + offset / 3) & 131071)
+        }
+    }
+}
+
+fn time_fiscal_boundary(year: u64, quarter: u64, first_month: u64, end: bool) -> result {
+    if !time_valid_month(year, first_month) || quarter == 0 || quarter > 4 {
+        err(1)
+    } else {
+        let completed = if end { quarter } else { wrap_sub(quarter, 1) };
+        let offset = wrap_add(wrap_sub(first_month, 1), wrap_mul(completed, 3));
+        let y = wrap_add(year, offset / 12);
+        // The exclusive boundary after 9999-12-31 is legal only as a stop.
+        if end && y == 10000 && offset % 12 == 0 {
+            ok(time_day_limit() & 4194303)
+        } else {
+            time_date(y, 1 + offset % 12, 1)
+        }
+    }
+}
+
+export fn time_quarter_start(year: u64, quarter: u64, first_month: u64) -> result {
+    time_fiscal_boundary(year, quarter, first_month, false)
+}
+
+export fn time_quarter_stop(year: u64, quarter: u64, first_month: u64) -> result {
+    time_fiscal_boundary(year, quarter, first_month, true)
+}
