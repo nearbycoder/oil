@@ -117,31 +117,40 @@ fn png_draw_rgba8(row: u64, start: u64, cols: u64, dx: u64) -> unit needs { nati
     }
 }
 
-fn png_draw_pass(frame: u64, raw: u64, dst: u64, pass: u64) -> unit needs { native } {
+// Clip in pass coordinates. The number of samples before either edge
+// is a ceiling division. Packed sample positions and row strides stay
+// relative to the original pass, even when the crop starts mid-byte.
+fn png_draw_pass(frame: u64, raw: u64, dst: u64, pass: u64, left: u64, top: u64) -> unit needs { native } {
     let mode = png_meta(frame, 9);
     let depth = png_meta(frame, 8);
     let bits = png_bits(frame);
-    let cols = png_pass_width(dst, pass);
-    let rows = png_pass_height(dst, pass);
-    let stride = png_stride(cols, bits);
+    let stride = png_stride(png_pass_width(png_meta(frame, 11), pass), bits);
     let dx = png_step_x(pass);
     let dy = png_step_y(pass);
     let key = png_meta(frame, 6);
     let x = png_first_x(pass);
     let y = png_first_y(pass);
+    let first = png_extent(left, x, dx);
+    let skip = png_extent(top, y, dy);
+    let cols = wrap_sub(png_extent(wrap_add(left, raster_width(dst)), x, dx), first);
+    let rows = wrap_sub(png_extent(wrap_add(top, raster_height(dst)), y, dy), skip);
+    let dest_x = wrap_sub(wrap_add(x, wrap_mul(first, dx)), left);
     if cols > 0 {
         for j in range(rows) {
-            let row = wrap_add(wrap_add(raw, 1), wrap_mul(stride, j));
-            let start = raster_at(dst, x, wrap_add(y, wrap_mul(j, dy)));
+            let line = wrap_add(skip, j);
+            let row = wrap_add(wrap_add(raw, 1), wrap_mul(stride, line));
+            let dest_y = wrap_sub(wrap_add(y, wrap_mul(line, dy)), top);
+            let start = raster_at(dst, dest_x, dest_y);
             if mode == 6 && depth == 8 {
-                png_draw_rgba8(row, start, cols, dx)
+                png_draw_rgba8(wrap_add(row, wrap_mul(first, 4)), start, cols, dx)
             } else {
                 for i in range(cols) {
-                    let p = wrap_add(row, wrap_mul(i, bits) / 8);
+                    let index = wrap_add(first, i);
+                    let p = wrap_add(row, wrap_mul(index, bits) / 8);
                     let color = if mode == 0 || mode == 4 {
-                        png_gray(p, i, mode, depth, key)
+                        png_gray(p, index, mode, depth, key)
                     } else {
-                        if mode == 3 { png_indexed(frame, png_sample(p, i, depth)) } else {
+                        if mode == 3 { png_indexed(frame, png_sample(p, index, depth)) } else {
                             png_truecolor(p, mode, depth, key)
                         }
                     };
@@ -152,29 +161,30 @@ fn png_draw_pass(frame: u64, raw: u64, dst: u64, pass: u64) -> unit needs { nati
     }
 }
 
-fn png_draw(frame: u64, raw: u64, dst: u64) -> result needs { native } {
-    if !png_palette_valid(frame, raw, dst) {
+fn png_draw(frame: u64, raw: u64, dst: u64, left: u64, top: u64) -> result needs { native } {
+    let shape = png_meta(frame, 11);
+    if !png_palette_valid(frame, raw, shape) {
         err(14)
     } else {
         let bits = png_bits(frame);
         let start = png_meta(frame, 10);
         let end = fold i in range(png_pass_count(frame)) with pos = raw {
             let pass = wrap_add(start, i);
-            png_draw_pass(frame, pos, dst, pass);
-            wrap_add(pos, png_pass_size(dst, pass, bits))
+            png_draw_pass(frame, pos, dst, pass, left, top);
+            wrap_add(pos, png_pass_size(shape, pass, bits))
         };
         ok(wrap_mul(raster_width(dst), raster_height(dst)) & 33554431)
     }
 }
 
-fn png_pixels(src: u64, n: u64, dst: u64, work: u64, cap: u64) -> result needs { native } {
+fn png_pixels(src: u64, n: u64, dst: u64, work: u64, cap: u64, left: u64, top: u64) -> result needs { native } {
     match png_inflate(src, n, work, cap) {
         ok(size) {
             let frame = work / 8;
             let raw = wrap_add(work, png_raw_offset(frame));
             match png_unfilter(frame, raw) {
                 ok(end) {
-                    if end != wrap_add(raw, size) { err(12) } else { png_draw(frame, raw, dst) }
+                    if end != wrap_add(raw, size) { err(12) } else { png_draw(frame, raw, dst, left, top) }
                 }
                 err(code) { err(code) }
             }
@@ -191,7 +201,22 @@ fn png_decode(src: u64, n: u64, dst: u64, work: u64, cap: u64) -> result needs {
             ok(shape) {
                 if raster_width(dst) != raster_width(shape) || raster_height(dst) != raster_height(shape) {
                     err(4)
-                } else { png_pixels(src, n, dst, work, cap) }
+                } else { png_pixels(src, n, dst, work, cap, 0, 0) }
+            }
+            err(code) { err(code) }
+        }
+    }
+}
+
+// Validate the complete file even when only one tile is wanted.
+fn png_decode_region(src: u64, n: u64, left: u64, top: u64, dst: u64, work: u64, cap: u64) -> result needs { native } {
+    if !raster_valid(dst) { err(4) } else {
+        match png_probe(src, n) {
+            ok(shape) {
+                match raster_view(shape, left, top, raster_width(dst), raster_height(dst)) {
+                    ok(view) { png_pixels(src, n, dst, work, cap, left, top) }
+                    err(code) { err(4) }
+                }
             }
             err(code) { err(code) }
         }

@@ -27,6 +27,10 @@ build() {
     sources=(../raster/surface.oil ../codec/common.oil ../codec/wire.oil qoi.oil qoi_encode.oil)
     build qoi tests/qoi.oil
 )
+(
+    sources+=(qoi.oil)
+    build region tests/region.oil
+)
 build probe tests/probe.oil
 build bounds tests/bounds.oil
 build roundtrip tests/roundtrip.oil
@@ -36,6 +40,7 @@ verify_output() {
     local arch=$1
     shift
     python3 -B tests/qoi.py "$@" "$d/qoi-$arch"
+    python3 -B tests/region.py "$@" "$d/region-$arch"
     "$@" "$d/bounds-$arch"
     "$@" "$d/roundtrip-$arch" >"$d/stats-$arch"
     printf "524652\n1518087960\n" | cmp - "$d/stats-$arch"

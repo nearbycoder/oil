@@ -208,3 +208,20 @@ destination unchanged. Four-channel encoding with room for the upper
 bound skips the sizing pass. Smaller buffers work whenever the actual
 file fits. Set `QOI_MAGICK` to an ImageMagick executable with QOI support
 to check both directions in [verify.sh](verify.sh).
+
+## Load one rectangle
+
+`png_decode_region(src, n, left, top, dst, work, cap)` and
+`qoi_decode_region(src, n, left, top, dst, work, cap)` select a rectangle
+starting at the given zero-based source coordinates, with the width and
+height of `dst`. The whole rectangle must fit (error 4). For example, use
+a 16 × 16 destination and offsets 32 and 16 to load the third tile from
+the second row of a tightly arranged sprite sheet. Each call returns the
+number of destination pixels and preserves row padding.
+
+Only the selected pixels need raster storage. Scratch requirements and
+source geometry limits are unchanged. Both readers validate the complete
+file before touching the destination, including indices outside the crop.
+PNG still inflates every row and QOI still visits the full pixel stream.
+[Region tests](tests/region.py) cover all PNG color types and depths,
+Adam7 passes, packed samples at odd offsets and QOI runs across rows.

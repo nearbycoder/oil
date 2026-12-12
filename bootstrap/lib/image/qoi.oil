@@ -142,9 +142,11 @@ fn qoi_color(frame: u64, p: u64, tag: u64) -> u64 needs { native } {
 
 // The framing pass already proved every read and run length. A run
 // can cross several padded rows. Only destination pixels are written.
-fn qoi_draw(src: u64, dst: u64, frame: u64) -> result needs { native } {
-    let w = raster_width(dst);
-    let pixels = wrap_mul(w, raster_height(dst));
+fn qoi_draw(src: u64, shape: u64, left: u64, top: u64, dst: u64, frame: u64) -> result needs { native } {
+    let w = raster_width(shape);
+    let pixels = wrap_mul(w, raster_height(shape));
+    let width = raster_width(dst);
+    let height = raster_height(dst);
     qoi_init(frame, wrap_add(src, 14));
     while qoi_load(frame, 65) < pixels {
         let p = qoi_load(frame, 64);
@@ -155,7 +157,13 @@ fn qoi_draw(src: u64, dst: u64, frame: u64) -> result needs { native } {
         if w > 0 {
             for j in range(count) {
                 let index = wrap_add(i, j);
-                let saved = pixel_store(raster_at(dst, index % w, index / w), color);
+                // Unsigned subtraction wraps coordinates before the origin
+                // above the maximum extent and rejects them in the same test.
+                let x = wrap_sub(index % w, left);
+                let y = wrap_sub(index / w, top);
+                if x < width && y < height {
+                    let saved = pixel_store(raster_at(dst, x, y), color);
+                }
             }
         };
         qoi_save(frame, qoi_slot(color), color);
@@ -163,7 +171,7 @@ fn qoi_draw(src: u64, dst: u64, frame: u64) -> result needs { native } {
         qoi_save(frame, 65, wrap_add(i, count));
         qoi_save(frame, 66, color)
     };
-    ok(pixels & 33554431)
+    ok(wrap_mul(width, height) & 33554431)
 }
 
 fn qoi_buffers(src: u64, n: u64, work: u64, cap: u64) -> u64 {
@@ -180,9 +188,26 @@ fn qoi_decode(src: u64, n: u64, dst: u64, work: u64, cap: u64) -> result needs {
             ok(shape) {
                 if !raster_valid(dst) || raster_width(dst) != raster_width(shape) || raster_height(dst) != raster_height(shape) {
                     err(4)
-                } else { qoi_draw(src, dst, work / 8) }
+                } else { qoi_draw(src, shape, 0, 0, dst, work / 8) }
             }
             err(status) { err(status) }
+        }
+    }
+}
+
+fn qoi_decode_region(src: u64, n: u64, left: u64, top: u64, dst: u64, work: u64, cap: u64) -> result needs { native } {
+    let code = qoi_buffers(src, n, work, cap);
+    if code != 0 { err(code & 7) } else {
+        if !raster_valid(dst) { err(4) } else {
+            match qoi_validate(src, n) {
+                ok(shape) {
+                    match raster_view(shape, left, top, raster_width(dst), raster_height(dst)) {
+                        ok(view) { qoi_draw(src, shape, left, top, dst, work / 8) }
+                        err(status) { err(4) }
+                    }
+                }
+                err(status) { err(status) }
+            }
         }
     }
 }

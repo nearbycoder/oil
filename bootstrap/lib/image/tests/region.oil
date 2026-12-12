@@ -1,0 +1,48 @@
+// Read x,y,width,height (big-endian 16-bit) then one entire image.
+// Surround the destination with guards, including every row's padding.
+fn require_ok(op: result) -> u64 needs { native } {
+    match op {
+        ok(n) { n }
+        err(code) { process_exit(code); 0 }
+    }
+}
+
+fn main() -> unit needs { native, args, stdin, stdout } {
+    let reset = put_cell(0, 0);
+    while cell(0) < 1000000 {
+        let p = cell(0);
+        let n = require_ok(packed_read(wrap_add(9, p), wrap_sub(1000000, p)));
+        let next = if n == 0 { wrap_add(p, 1000001) } else { wrap_add(p, n) };
+        let saved = put_cell(0, next);
+    };
+    if cell(0) < 1000009 { process_exit(90) };
+    let length = wrap_sub(cell(0), 1000009);
+    let x = if equal(arg(1), "huge") { 18446744073709551615 } else { png_be16(9) };
+    let y = png_be16(11);
+    let w = png_be16(13);
+    let h = png_be16(15);
+    if w > 256 || h > 256 { process_exit(91) };
+    let pitch = wrap_add(w, 5);
+    let dst = require_ok(raster_surface(9, w, h, pitch));
+    let extent = wrap_add(9, wrap_mul(pitch, h));
+    let guard = 4023233417;
+    for i in range(extent) { let init = pixel_store(i, guard); };
+    let call = if equal(arg(0), "qoi") {
+        qoi_decode_region(17, length, x, y, dst, 2000000, 536)
+    } else {
+        png_decode_region(17, length, x, y, dst, 2000000, 10000000)
+    };
+    let status = match call {
+        ok(count) { if count != wrap_mul(w, h) { process_exit(92) }; 0 }
+        err(code) { code }
+    };
+    for i in range(extent) {
+        let outside = if pitch > 0 { i < 9 || wrap_sub(i, 9) % pitch >= w } else { true };
+        if (status != 0 || outside) && pixel_load(i) != guard { process_exit(93) }
+    };
+    if status != 0 { process_exit(status) };
+    for line in range(h) {
+        png_pack_rgba8(raster_at(dst, 0, line), wrap_mul(wrap_mul(line, w), 4), w)
+    };
+    let sent = require_ok(packed_write(0, wrap_mul(wrap_mul(w, h), 4)));
+}
