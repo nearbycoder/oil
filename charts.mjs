@@ -589,6 +589,269 @@ export function checkSessions(study, followup) {
   return plots;
 }
 
+// Each 61-pair interval uses the 23rd and 39th ordered percentage changes.
+const orderedTimes = times => [...times].sort((a, b) => a - b);
+function pairedPercent61(after, before, digits, flag = false) {
+  const pct = orderedTimes(after.map((n, i) => 100 * (n - before[i]) / before[i]));
+  const tone = pct[22] > 0 ? "behind" : pct[38] < 0 ? "ahead" : "uncertain";
+  const suffix = tone === "uncertain" ? " · uncertain" : flag && pct[22] > 5 ? " · flagged" : "";
+  return { tone, note: (pct[30] > 0 ? "+" : "") + pct[30].toFixed(digits) + "%" + suffix };
+}
+
+// Both compiler-cost reports record raw nanoseconds, without summaries.
+function costBar(title, pair, mode) {
+  const samples = (side) => {
+    const { warmups_ns: warm, samples_ns: times } = pair[side];
+    if (!Array.isArray(warm) || warm.length !== 2 || !warm.every(positive) ||
+        !Array.isArray(times) || times.length !== 61 || !times.every(positive))
+      throw new Error("Invalid build samples for " + title);
+    return times;
+  };
+  const before = samples("before"), after = samples("after");
+  return graph(title, [
+    { role: "oil", name: mode === "map" ? "oil --map" : "oil", value: orderedTimes(after)[30] / 1e6 },
+    { role: "earlier", name: mode === "map" ? "oil" : "prior", value: orderedTimes(before)[30] / 1e6 },
+  ], "ms", pairedPercent61(after, before, 2, mode === "default"));
+}
+
+function costMatrix(report, jobs, filesystem) {
+  const env = report.environment;
+  if (!same(report.failures, []) || report.runs !== 61 || report.warmups !== 2 ||
+      report.random_seed !== 73547 || report.clock !== "perf_counter_ns" ||
+      !/^Linux-.*-x86_64-/.test(env.platform) || env.filesystem !== filesystem ||
+      !same(env.affinity, [env.core]) || report.pair_order_first_side.length !== 63 ||
+      Object.keys(report.results).length !== jobs.length ||
+      jobs.some(job => !same(Object.keys(report.results[job]).sort(), ["after", "before"])))
+    throw new Error("Incomplete compiler cost study");
+  for (const round of report.pair_order_first_side) {
+    const pending = new Set(jobs);
+    for (const id of round) {
+      const end = id.lastIndexOf("/");
+      if (!["before", "after"].includes(id.slice(end + 1)) || !pending.delete(id.slice(0, end)))
+        throw new Error("Invalid build pair " + id);
+    }
+    if (pending.size) throw new Error("Incomplete build round");
+  }
+}
+
+export function compilerCosts(study, batch, sessions, generated) {
+  const tools = ["oil", "ogrep", "ofd", "odu", "ojq", "oawk", "ofmt", "oindex"];
+  const shapes = {
+    many_functions: "8,193 functions", fanout: "2,048 callees",
+    deep_chain: "2,048 calls deep", repeated_files: "33 files",
+  };
+  const fixtures = Object.keys(shapes).flatMap(k => [k, k + "-forward"]).concat("records");
+  const probes = ["oil", "ojq", "many_functions", "fanout", "records"];
+  const steps = ["bd2505a", "6ffb722", "5a3682a", "a2fec08", "1e0e261"];
+  const modes = ["plain", "mapped"];
+  const targets = ["x64", "arm64"];
+  const names = [...tools, ...fixtures];
+  const image = item => digest(item.sha256) && positive(item.bytes);
+  const revisions = Object.keys(study.compilers);
+  if (!same(revisions.map(k => k.slice(0, 7)), ["048f3c5", ...steps]) ||
+      revisions[0] !== sessions.revision || revisions.at(-1) !== study.source_revision ||
+      study.compilers[revisions[0]].sha256 !== sessions.bootstrap_sha256["seeds/oil-linux-x64"] ||
+      !Object.values(study.compilers).every(image) ||
+      !same(study.outputs["oil/linux-x64"], study.compilers[study.source_revision]) ||
+      Object.keys(study.inputs).length !== names.length || Object.keys(study.outputs).length !== 34 ||
+      Object.keys(study.maps).length !== probes.length)
+    throw new Error("Mismatched compiler cost identities");
+  if (batch.source_revision !== study.source_revision ||
+      !batch.compilers.before.revision.startsWith("0f1aafc") ||
+      !batch.compilers.after.revision.startsWith("2c5b6ac") ||
+      !Object.values(batch.compilers).every(image) ||
+      ["inputs", "outputs", "maps"].some(k => Object.keys(batch[k]).length !== probes.length) ||
+      Object.keys(batch.writes).length !== 10)
+    throw new Error("Mismatched batching study");
+  costMatrix(study, [
+    ...targets.flatMap(cpu => names.map(name => "total/" + name + "/linux-" + cpu)),
+    ...[...steps, "map"].flatMap(step => probes.map(name => step + "/" + name)),
+  ], "btrfs");
+  costMatrix(batch, modes.flatMap(mode => probes.map(name => mode + "/" + name)), "tmpfs");
+
+  function buildTarget(name, cpu) {
+    const key = name + "/linux-" + cpu;
+    const input = study.inputs[name], output = study.outputs[key];
+    const shape = shapes[name.replace(/-forward$/, "")];
+    const fixture = generated.results[key];
+    if (!image(input) || !input.files.length || !image(output) ||
+        (shape && (input.sha256 !== fixture.input_sha256 || output.sha256 !== fixture.output_sha256 ||
+          !same(input.files, fixture.args.slice(1, -4)))))
+      throw new Error("Mismatched build fixture " + key);
+    const title = shape ? shape + (name.endsWith("-forward") ? " · callers first" : " · callees first") : name;
+    return costBar(title, study.results["total/" + key], "default");
+  }
+
+  // The follow-up repeats the same five x64 inputs, with new compiler seeds.
+  for (const name of probes) {
+    const input = study.inputs[name], key = name + "/linux-x64";
+    const map = study.maps[key], output = study.outputs[key];
+    if (!image(map) || !positive(map.functions) || !positive(map.points) ||
+        !same(input, batch.inputs[name]) || !same(output, batch.outputs[name]) ||
+        !same(map, batch.maps[name]))
+      throw new Error("Changed map fixture " + name);
+    for (const side of ["before", "after"]) {
+      const plain = batch.writes["plain/" + name][side];
+      const mapped = batch.writes["mapped/" + name][side];
+      const table = side === "before" ? 4 * map.functions : 1;
+      if (plain.syscw !== 1 || plain.wchar !== output.bytes ||
+          mapped.syscw !== 11 + 3 * input.files.length + table ||
+          mapped.wchar !== output.bytes + map.bytes)
+        throw new Error("Unexpected map writes for " + name);
+    }
+  }
+
+  const plots = {};
+  for (const cpu of targets) {
+    plots["tools-" + cpu] = tools.map(name => buildTarget(name, cpu)).join("");
+    plots["generated-" + cpu] = fixtures.map(name => buildTarget(name, cpu)).join("");
+  }
+  for (const group of [...steps, "map", ...modes]) {
+    const report = modes.includes(group) ? batch : study;
+    plots[group] = probes.map(name =>
+      costBar(shapes[name] ?? name, report.results[group + "/" + name], group)).join("");
+  }
+  return plots;
+}
+
+// The three compilers see the same input in each round. Their percentages
+// compare separate medians. The sign tests use paired time differences.
+export function readerCosts(study) {
+  const { inputs, compilers, results } = study;
+  const names = { oil: "Oil compiler", ojq: "ojq", oawk: "oawk", router: "Frame router",
+    plain: "Plain integers", named: "Named constants", crowded: "64 live locals",
+    forward: "Forward calls", mixed: "Mixed features" };
+  const sides = ["before", "reader", "after"];
+  if (study.schema !== "oil.const-cost.v1" || study.runs !== 31 || study.warmups !== 2 ||
+      study.shuffle !== 73547 || study.environment.filesystem !== "btrfs" ||
+      !/^Linux-.*-x86_64-/.test(study.environment.platform) ||
+      study.baseline !== "69248b72a146247eec351decb217fc2c362a4916" ||
+      study.candidate !== "d8140132142af9d7ca63e51c90e4b83d3ed6fc7a" ||
+      !same(Object.keys(inputs), Object.keys(names)) || Object.keys(results).length !== 27 ||
+      !same(Object.keys(compilers), sides) || new Set(sides.map(s => compilers[s].sha256)).size !== 3 ||
+      new Set(sides.map(s => compilers[s].source_sha256)).size !== 3 ||
+      sides.some(s => !digest(compilers[s].source_sha256) || !digest(compilers[s].sha256) ||
+        !positive(compilers[s].bytes)) ||
+      compilers.before.source_sha256 !== inputs.oil.input_sha256 ||
+      compilers.before.sha256 !== inputs.oil["linux-x64"].sha256 ||
+      compilers.before.bytes !== inputs.oil["linux-x64"].bytes)
+    throw new Error("Mismatched reader experiment");
+  const plots = { "linux-x64": "", "linux-arm64": "", check: "" };
+  for (const [id, title] of Object.entries(names)) {
+    const input = inputs[id], report = input.report;
+    if (!positive(input.input_bytes) || !digest(input.input_sha256) || !digest(input.report_sha256) ||
+        report.schema !== "oil.check.v1" || !report.ok || report.reused !== 0 ||
+        report.diagnostics.length || report.imageBytes !== input["linux-x64"].bytes ||
+        report.sourceBytes !== input.input_bytes + input.files.length + input.imports.length - 1)
+      throw new Error("Invalid reader input " + id);
+    for (const target of Object.keys(plots)) {
+      const key = id + "/" + target, row = results[key], image = input[target];
+      if (!row || !same(Object.keys(row.samples_ns), sides) || !same(Object.keys(row.median_ms), sides) ||
+          (target !== "check" && (!digest(image.sha256) || !digest(image.map_sha256) ||
+            !positive(image.bytes) || (id === "named" && image.sha256 !== inputs.plain[target].sha256))))
+        throw new Error("Mismatched reader output " + key);
+      const { before, reader, after } = row.samples_ns;
+      const ms = row.median_ms;
+      for (const side of sides) verifyMedian(row.samples_ns[side], ms[side], key + "/" + side);
+      const compare = (a, b, summary) => {
+        if (!summary) throw new Error("Missing reader comparison " + key);
+        return paired31(a, b, summary);
+      };
+      compare(reader, before, row.reader_minus_before);
+      const full = compare(after, before, row.after_minus_before);
+      const extra = compare(after, reader, row.after_minus_reader);
+      const change = (reference, label, tone) => {
+        const pct = 100 * (ms.after / reference - 1);
+        return (pct > 0 ? "+" : "") + pct.toFixed(2) + "% vs " + label +
+          (tone === "uncertain" ? " (uncertain)" : "");
+      };
+      plots[target] += graph(title, [
+        { role: "oil", name: "oil", value: ms.after },
+        { role: "reference", name: "reader", value: ms.reader },
+        { role: "earlier", name: "prior", value: ms.before },
+      ], "ms", {
+        tone: full === extra ? full : "uncertain",
+        note: change(ms.before, "prior", full) + " · " + change(ms.reader, "reader", extra),
+      });
+    }
+  }
+  return plots;
+}
+
+export function bodyReuse(study, builds) {
+  const { inputs, binaries, order, samples_ns: samples, fresh_json: responses } = study;
+  const { before, after } = inputs.sha256;
+  const cases = [
+    ["smoke", "Small program", "bootstrap/smoke.oil", 2, "unknown function"],
+    ["distance", "Levenshtein", "bench/levenshtein/oil/main.oil", 12, "possible division by zero"],
+    ["opaste", "opaste", "bootstrap/tools/opaste/main.oil", 28, "unknown function"],
+    ["packet", "Packet decoder", "bootstrap/tests/portable/packet.oil", 4, "result argument mismatch"],
+  ];
+  const phases = ["cold", "repeat", "edit", "resize", "error", "repair"];
+  const tools = ["fresh", "before", "after"];
+  if (inputs.revisions.before !== "6768d6b2906e310f4fa6a7988e3f15abaa4368bc" ||
+      inputs.revisions.after !== "8892c1904f8ae44b7badb52e7d174c4edc550561" ||
+      study.runs !== 61 || study.warmups !== 2 || study.random_seed !== 73547 ||
+      study.environment.filesystem !== "tmpfs" || !same(study.environment.affinity, [study.environment.core]) ||
+      !/^Linux-.*-x86_64-/.test(study.environment.platform) ||
+      order.length !== 63 || order.some(round => round.length !== 12) ||
+      [inputs.frames, samples, responses].some(o => Object.keys(o).length !== cases.length) ||
+      !same(Object.keys(binaries), ["fresh", "check-before", "check-after"]) ||
+      !Object.values(binaries).every(digest) || new Set(Object.values(binaries)).size !== 3 ||
+      binaries.fresh !== builds.compilers.before.sha256 ||
+      before["bootstrap/seeds/oil-linux-x64"] !== binaries.fresh ||
+      before["bootstrap/oil.oil"] !== builds.compilers.before.source_sha256 ||
+      Object.keys(before).some(path => !path.startsWith("bootstrap/tools/ocheck/") &&
+        before[path] !== after[path]))
+    throw new Error("Mismatched body reuse study");
+  const plots = { total: "", cold: "", repeat: "", edit: "", resize: "", error: "", repair: "" };
+  for (const [id, title, path, count, message] of cases) {
+    const frames = inputs.frames[id], rounds = samples[id], replies = responses[id];
+    const { cold, repeat, edit, resize, error, repair } = frames;
+    const eligible = id !== "packet";
+    const skipped = [0, eligible ? count : 0, eligible ? count - 1 : 0, 0, null, 0];
+    if (!same(Object.keys(frames), phases) || replies.length !== 6 ||
+        cold.sha256 !== before[path] || cold.sha256 !== repeat.sha256 || cold.bytes !== edit.bytes ||
+        resize.bytes !== edit.bytes + 1 || !same(resize, repair) ||
+        new Set([cold, edit, resize, error].map(f => f.sha256)).size !== 4 ||
+        replies[0] !== replies[1] || replies[3] !== replies[5] ||
+        !same(Object.keys(rounds), tools) || order.some(round => {
+          const positions = tools.map(tool => round.indexOf(id + "/" + tool));
+          return positions.includes(-1) || new Set(positions.map(i => Math.floor(i / 3))).size !== 1;
+        }))
+      throw new Error("Mismatched reuse sequence for " + id);
+    for (const [i, phase] of phases.entries()) {
+      const frame = frames[phase], reply = JSON.parse(replies[i]);
+      if (!digest(frame.sha256) || !positive(frame.bytes) || frame.skipped !== skipped[i] ||
+          reply.schema !== "oil.check.v1" || reply.ok !== (phase !== "error") ||
+          (reply.ok ? reply.sourceBytes !== frame.bytes || reply.reused !== 0 ||
+            reply.count !== count || reply.diagnostics.length !== 0 :
+            reply.diagnostics.length !== 1 || reply.diagnostics[0].message !== message))
+        throw new Error("Invalid reuse response " + id + "/" + phase);
+    }
+    for (const tool of tools) {
+      if (rounds[tool].length !== 63 || rounds[tool].some(row =>
+        !Array.isArray(row) || row.length !== phases.length || !row.every(positive)))
+        throw new Error("Invalid reuse samples for " + id);
+    }
+    for (const phase of Object.keys(plots)) {
+      const i = phases.indexOf(phase);
+      function bar(key, name, role) {
+        // Sum each session before taking medians, keeping all six requests paired.
+        const samples = rounds[key].slice(study.warmups).map(row =>
+          phase === "total" ? row.reduce((sum, t) => sum + t, 0) : row[i]);
+        return { name, role, value: orderedTimes(samples)[30] / 1000, samples };
+      }
+      const reuse = bar("after", "ocheck", "oil"), prior = bar("before", "prior", "earlier");
+      const label = phase === "repeat" || phase === "edit"
+        ? title + " · " + frames[phase].skipped + "/" + count + " skipped" : title;
+      plots[phase] += graph(label, [reuse, prior, bar("fresh", "oil", "reference")],
+        "µs", pairedPercent61(reuse.samples, prior.samples, 1));
+    }
+  }
+  return plots;
+}
+
 export function applicationBuilds(study, scaling) {
   const projects = { oil: "Oil compiler", ojq: "ojq", gallery: "Crude gallery" };
   const targets = { "linux-x64": "x64", "linux-arm64": "ARM64" };

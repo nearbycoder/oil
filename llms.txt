@@ -26,6 +26,11 @@ flags after --json are mutually exclusive.
     --all      Up to 32 errors, one per function. Failed dependencies
                suppress follow-on errors. Some errors stop the check.
 
+Use --must-use and --strict-borrows before paths on check or build.
+Read every result on each path. Mark an intentional local discard with
+`let _discard_REASON = expr;`. Strict borrows track aliases of a loan.
+Raw writes and independently formed overlapping views can bypass checks.
+
 Use file and zero-based byte. Lines and UTF-8 byte columns start at 1.
 endByte is exclusive. combinedEndByte spans files. Recheck after repairs.
 Limits in bootstrap/README.md include 4 MiB combined source, 1,048,576
@@ -76,8 +81,8 @@ Records hold up to eight unsigned, bool or generic fields. Constructors
 infer type arguments. Spell them out in annotations. No nested records.
 
 Qualify enum constructors and patterns. Guards for the selected variant
-run in order until one succeeds. Give each variant one unguarded fallback
-after its guards. Payloads can be u64, bool, bytes, slice or an earlier
+run in order until one succeeds. Give each variant an unguarded fallback
+or end an enum match with _ { ... } for all remaining paths. Payloads can be u64, bool, bytes, slice or an earlier
 nongeneric record of up to seven fields. Result arms cannot have guards.
 
 Blocks yield their last expression. End let and nonfinal statements with
@@ -101,6 +106,12 @@ Explicit policies include wrap_add, wrap_sub, wrap_mul, sat_add and sat_sub.
 Declare const as u64 with optional bounds. Initializers and range endpoints
 accept decimal literals, earlier constants, parentheses and + - * / % & | ^.
 Each intermediate must fit u64. Calls and forward references fail.
+
+Use option<u64>, option<bool> or option<bytes> for absence. Annotate
+let x: option<u64> = none; or infer from some(0). Match both arms
+exactly once, e.g. match x { some(n) { n } none { 7 } }.
+For callbacks use fn apply(f: fn(u64) -> u64, x: u64) -> u64 { f(x) }.
+Pass a named pure function or forward an identical callback parameter.
 
 Bare result means result<u64,u64>. Each result<T,E> payload has at most
 seven words including enum tags. Wrap narrow payloads in records. Only
@@ -149,6 +160,7 @@ Editing existing code
 See bootstrap/tools/NAME/ for setup. For repeated single-file checks
 send ocheck a little-endian u32 byte count and up to 65536 source
 bytes per request. Read one JSON line per program. No imports or models.
+Use ocheck --stats to count reused functions after fixed-layout edits.
 
 Start locked projects with a passing full suite.
 
@@ -163,8 +175,9 @@ tests. Use --only NAME separately.
 
 Build ocontext per oagent/native-context.md. Run ocontext --impact NAME
 FILE... for callers. Send osession FILE... JSON lines such as
-{"mode":"deps","name":"main"}. Restart after edits. Both index explicit
-files without type checking. For const declarations use the seed directly.
+{"mode":"deps","name":"main"}. Restart after edits. For large queries include
+"offset":0,"limit":64 and follow nextOffset until null. These tools
+index explicit sources. Always type check proposed edits with the seed.
 
 olint --must-use --require-labels flags dropped results, swallowed errors
 and positional records. oguard checks result reads on modeled exits.

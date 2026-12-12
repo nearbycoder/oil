@@ -2,20 +2,20 @@
   font-family: DM Sans;
   font-weight: 100 1000;
   font-display: optional;
-  src: url(./dm-sans.woff2?v=c1368406e842) format("woff2");
+  src: url(./dm-sans.woff2?v=1462112ec78c) format("woff2");
 }
 @font-face {
   font-family: Instrument Serif;
   font-weight: 400;
   font-style: italic;
   font-display: optional;
-  src: url(./instrument-serif.woff2?v=c1368406e842) format("woff2");
+  src: url(./instrument-serif.woff2?v=1462112ec78c) format("woff2");
 }
 @font-face {
   font-family: Geist Mono;
   font-weight: 100 900;
   font-display: optional;
-  src: url(./geist-mono.woff2?v=c1368406e842) format("woff2");
+  src: url(./geist-mono.woff2?v=1462112ec78c) format("woff2");
 }
 :root {
   color-scheme: dark;
@@ -279,7 +279,7 @@ footer {
     linear-gradient(to top, var(--bg), transparent 15%),
     linear-gradient(90deg, #070707 1%, #07070748 41%, transparent 67%),
     linear-gradient(180deg, #07070766, transparent 20%),
-    url(./current.webp?v=c1368406e842) calc(50% + clamp(0px, 30vw - 370px, 135px)) center/cover
+    url(./current.webp?v=1462112ec78c) calc(50% + clamp(0px, 30vw - 370px, 135px)) center/cover
       no-repeat;
 }
 .release,
@@ -1230,16 +1230,17 @@ textarea::selection {
 #edit-study .runs button {
   white-space: nowrap;
 }
+#compiler-cost code,
 #edit-study code {
   font: 13px var(--mono);
   color: var(--sub);
 }
 @media (max-width: 440px) {
-  #edit-study .runs {
+  #process-study-view .runs {
     display: grid;
     grid-template-columns: repeat(5, minmax(0, 1fr));
   }
-  #edit-study .runs button {
+  #process-study-view .runs button {
     padding-inline: 2px;
     font-size: 12px;
   }
@@ -1256,11 +1257,94 @@ textarea::selection {
   --mid: #938d84;
   --bright: #e1ddd5;
 }
+.build-study .reference {
+  --ink: #add5ed;
+  --dark: #375a72;
+  --mid: #73adcd;
+  --bright: #c3eaff;
+}
 .build-study .bar {
   grid-template-columns: 6ch minmax(0, 1fr) 10ch;
 }
 .build-study .jump {
   margin-top: 15px;
+}
+
+/* Keep the compiler comparisons compact, with a separate scale per input. */
+#edit-study > div:not(.heading) > .runs {
+  margin-bottom: 16px;
+}
+#cost-reader-view:not([hidden]) ~ .fine,
+#cost-reader-view:not([hidden]) ~ .jump {
+  display: none;
+}
+#compiler-cost > div:not(.heading) > .runs {
+  margin-top: 18px;
+}
+.compact-charts .panel {
+  margin-top: 18px;
+  overflow: hidden;
+}
+.compact-charts .line {
+  grid-template-columns: minmax(0, 1fr);
+  padding: 17px var(--pad);
+  gap: 7px;
+}
+.compact-charts .line > strong {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 4px 12px;
+  flex-wrap: wrap;
+  font-size: 16px;
+}
+.compact-charts .comparison {
+  margin: 0;
+  font-variant-numeric: tabular-nums;
+}
+.compact-charts .bar {
+  min-height: 27px;
+}
+#cost-map-view .bar {
+  grid-template-columns: 9ch minmax(0, 1fr) 10ch;
+}
+#cost-map-view .bar > span:first-child {
+  white-space: nowrap;
+}
+@media (min-width: 960px) {
+  .compact-charts .panel {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .compact-charts .line:nth-child(even) {
+    border-left: 1px solid var(--line);
+  }
+  .compact-charts .line:nth-child(2) {
+    border-top: 0;
+  }
+  .compact-charts .line:last-child:nth-child(odd) {
+    grid-column: 1 / -1;
+  }
+}
+@media (max-width: 550px) {
+  #reuse-study-view .runs {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    width: 100%;
+  }
+  #reuse-study-view .runs button {
+    padding-inline: 4px;
+  }
+  #reuse-total {
+    grid-column: 1 / -1;
+  }
+  #compiler-cost .runs {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  #compiler-cost .runs button:last-child:nth-child(odd) {
+    grid-column: 1 / -1;
+  }
 }
 
 /* Installation and footer */
@@ -1530,7 +1614,7 @@ footer a:last-child {
     display: block;
     background:
       linear-gradient(#070707, transparent 30%, transparent 83%, var(--bg)),
-      url(./current.webp?v=c1368406e842) right 48%/141% auto no-repeat;
+      url(./current.webp?v=1462112ec78c) right 48%/141% auto no-repeat;
     height: clamp(210px, 55vw, 335px);
     margin-top: 10px;
     z-index: -1;
