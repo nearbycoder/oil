@@ -106,17 +106,18 @@ byte-identical and have no string literals.
   effects and forward calls. Changing a parameter or result width or
   range, or editing an array length in a signature, forces a full check
   even if the edit preserves token positions.
-- Constants, records, enums, generics, deferred effect plans, callback
-  parameters and pixel loads or stores prevent caching. The checker also
-  skips caching when the program uses options or slices only in local
-  expressions. Any identifier spelled `some`, `none` or `packed_slice`
-  triggers a full check, even a local name.
+- A prefix of [generic records](#generic-record-prefixes) can precede
+  scalar functions. Constants, ordinary records, enums, generic functions,
+  deferred effect plans, callback parameters and pixel loads or stores
+  prevent caching. Any identifier spelled `some`, `none` or `packed_slice`
+  in a function triggers a full check, even a local name.
 - Every frame is lexed. Declaration order, headers (including visibility
   and effects), text between declarations, identifiers and call targets
   must match.
   With the same source length and token positions, kinds and lengths,
   edits can change literals, single-byte arithmetic or bitwise operators,
-  whitespace or comments in several bodies.
+  whitespace or comments in several bodies. With a generic record prefix
+  only decimal literals and those operators can change.
 - When tokens move, each changed function can resize one contiguous run
   of decimal literals and single-byte arithmetic or bitwise operators.
   The run must change its token count or the width of its first changed
@@ -171,38 +172,37 @@ counts toward the 64 live slots but is exempt from the 16 argument words.
 Each narrow or otherwise constrained integer parameter or result also
 uses one range pair. Both tables retain their independent 8,192-entry limits.
 
-### Why record edits still get full checks
+### Generic record prefixes
 
-Changing `8/2` to `8/3` inside `Pair(left:some(8/2),..p)` leaves the record
-declaration and neighboring functions alone. A temporary checker built
-against `8aa3ed97` rechecked the prefix, required identical prefix bytes
-and the same first function token index, and allowed record and option
-signatures and local constructors for this probe. It reused three of four
-bodies for that edit and all four on a repeat. On the
-[record workload](../../../bench/agent/reuse-followup/#inputs-and-validation)
-the same fixed-width divisor edit reused 500 of 501 bodies. Both runs
-matched fresh JSON on Linux x64 and emulated ARM64 after accounting for
-`reused`. These are experimental counts. The shipped checker reuses zero
-bodies for either program.
+The checker parses and validates the prefix on every frame. If it consists
+entirely of generic records, each function must take and return only
+integers, booleans or bytes. A unit return also qualifies. The functions
+can construct, project and update records locally.
 
-Keeping just the prefix length and token positions is unsafe. For example,
-swap `L` and `R` on the two fields of
-`record Pair<L,R>(left:option<L>,right:option<R>);`. A reader returning
-`x.left` from `Pair<u64,bool>` as `option<u64>` now has a return type error.
-In a control build without the prefix byte comparison, reuse hid 24 such
-errors and two errors from changing a sibling field's range in the
-[edit sequence](verify.py) on each target. The current checker reported
-all of them.
+```oil
+record Row<T>(value:T,scale:u8[1..=9]);
+fn main()->unit{let a=read(7);}
+fn read(n:u64)->u64{let r=Row(n,2);r.value/r.scale}
+```
 
-An implementation would need to track the first function token across
-edits. Today `compatible_program` assumes functions start immediately
-after the builtin tokens, and `relocate_program` uses that index to look
-up the first saved declaration. It would also need to check that field
-types, substitutions and bounds still hold before skipping a dependent
-body. The local `some` and `none` exclusion and the indexed signature
-checks apply independently. The probe doesn't establish safe reuse for
-arbitrary option expressions, mixed record and enum prefixes or generic
-functions.
+Changing `Row(n,2)` to `Row(n,3)` rechecks `read` and skips `main`.
+Repeating the frame skips both bodies. Changing the lower bound from
+`1` to `0` makes the unchanged division unsafe. Raising it to `4`
+rejects the constructor. Both edits get full checks, as does the first
+valid frame after either error.
+
+The first function must start at the saved token index and byte offset.
+The checker compares every byte before that point, including declaration
+order, field types, bounds, comments and whitespace. It uses this source
+position to relocate rows even when forward calls put another function
+first in the cache. A resized numeric run must touch its neighboring
+tokens on both sides in both frames, with no gaps inside the run.
+Changing a string, comment or whitespace anywhere forces a full check.
+
+An unused `record Slot<T>(v:option<T>);` can precede scalar functions.
+Record, option, array and result signatures prevent reuse with this
+prefix. The local `some`, `none` and `packed_slice` exclusions still apply.
+For example, changing `8/2` inside `Slot(some(8/2))` gets a full check.
 
 ## How it resets
 
@@ -225,8 +225,9 @@ original emitter.
 Cells 124–127 retain the compiler's callback state. A frame ends before
 byte 75,536. Cell 16,383 holds the retry length in the final eight bytes
 of the preserved region. Cells 16,384 and 16,385 hold the reuse count
-and signature eligibility. Unused input space
-above those cells holds the prior text, packed tokens and body rows.
+and cache eligibility. Cell 20,006 stores the first function token index.
+Unused input space above it holds the prior text, packed function tokens
+through EOF and body rows.
 Cells 225,000 through 299,999 hold a temporary index from old declaration
 starts to cache rows. Each entry then holds the proposed new token bounds
 until the entire source matches. The unused import area holds the
@@ -305,6 +306,10 @@ expression to reach the frame limit.
 It checks that callbacks, options, slices and field guards get fresh
 results across retries and edits to otherwise eligible programs.
 
+The [generic prefix edits](verify.py) cover reordered declarations,
+swapped type parameters and two equal-length prefixes with the same
+32-bit FNV-1a hash but different field bounds. At the 65,536-byte limit
+they edit one divisor among 501 functions after 256 generic records.
 The generic option edits cover all nine ordered pairs of `u64`, `bool`
 and `bytes` in both function orders. They change declarations, producers
 and consumers independently, move a record between the first and last

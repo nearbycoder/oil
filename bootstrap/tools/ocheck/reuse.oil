@@ -5,7 +5,7 @@
 // The two counters that follow it are discarded by restart_check.
 const RETRY: u64 = 16383;
 const REUSED: u64 = 16384;
-// Flag signatures outside the supported scalars, arrays and array results.
+// Flag unsupported declaration prefixes and signatures.
 const NONSCALAR: u64 = 16385;
 const BODY_ROOT: u64 = 1721016;
 
@@ -22,6 +22,7 @@ const OLD_COUNT: u64 = 20002;
 const SPLICE: u64 = 20003;
 const SOURCE_CURSOR: u64 = 20004;
 const RESIZES: u64 = 20005;
+const OLD_FIRST: u64 = 20006;
 const OLD_TEXT: u64 = 21000 * 8;
 const TEXT_SHIFT: u64 = OLD_TEXT - 10000;
 // One token per byte, EOF and at most 8976 builtin names.
@@ -64,12 +65,14 @@ fn arithmetic(c: u64) -> bool {
 
 // On the fixed-layout path, retain every token boundary and kind. Only
 // literals, single-byte arithmetic operators and trivia can change.
-// In particular every identifier, including every call target, is exact.
+// With a record prefix keep strings and trivia exact too. The loop then
+// includes the closing brace to check the gap after the last body token.
 fn compatible_token(t: u64) -> bool needs { native } {
     let p = pos(t);
     let n = size(t);
-    cell(token(t)) == getn(OLD_TOKENS, t) && (
-        kind(t) == 2 || kind(t) == 3 || same_source(p, add(p, n)) ||
+    cell(token(t)) == getn(OLD_TOKENS, t) &&
+        (cell(97) == 0 || same_source(add(pos(sub(t, 1)), size(sub(t, 1))), p)) && (
+        kind(t) == 2 || (cell(97) == 0 && kind(t) == 3) || same_source(p, add(p, n)) ||
         (kind(t) == 4 && n == 1 && arithmetic(packed_get(p)) &&
          arithmetic(packed_get(add(p, TEXT_SHIFT)))))
 }
@@ -89,9 +92,10 @@ fn compatible_row(row: u64) -> bool needs { native } {
             true
         } else {
             put(row, 6, 1);
+            let limit = if cell(97) == 0 { close } else { end };
             cell(token(open)) == getn(OLD_TOKENS, open) && cell(token(close)) == getn(OLD_TOKENS, close) &&
                 same_source(pos(start), add(pos(open), 1)) && same_source(pos(close), pos(end)) &&
-                fold i in range(sub(close, add(open, 1))) with yes = true {
+                fold i in range(sub(limit, add(open, 1))) with yes = true {
                     yes && compatible_token(add(add(open, 1), i))
                 }
         }
@@ -128,6 +132,17 @@ fn same_inner_token(t: u64, old: u64) -> bool needs { native } {
 fn numeric_token(entry: u64, shift: u64) -> bool needs { native } {
     let tag = entry & 67108863;
     tag / 8388608 == 2 || (tag == 33554433 && arithmetic(packed_get(add(entry / 67108864, shift))))
+}
+
+// For prefixed programs only splice adjacent numeric tokens. Include
+// both edges, even on insertion or deletion, so the splice cannot edit
+// a comment or whitespace between the otherwise exact spans.
+fn tight_run(table: u64, first: u64, end: u64) -> bool needs { native } {
+    let prev = sub(first, 1);
+    let after = fold i in range(sub(end, prev)) with p = getn(table, prev) / 67108864 {
+        add(p, getn(table, add(prev, i)) & 8388607)
+    };
+    after == getn(table, end) / 67108864
 }
 
 // For a run ending at ']', trace any unchanged numeric prefix back to
@@ -169,6 +184,7 @@ fn numeric_splice(row: u64, start: u64) -> u64 needs { native } {
             ((entry & 58720256) == 16777216 && kind(first) == 2 && (entry & 8388607) != size(first));
         let end = add(next, sub(getn(row, 2), old));
         if resized && anchored && !is_at(next, ".") && (!is_at(next, "]") || array_value_run(first, brace)) &&
+            (cell(97) == 0 || (tight_run(OLD_TOKENS, prior, old) && tight_run(token(0), first, next))) &&
             same_span(next, end, old, getn(row, 2)) { end } else { 0 }
     }
 }
@@ -227,7 +243,9 @@ fn relocate_program(first: u64) -> bool needs { native } {
 
 fn compatible_program() -> bool needs { native } {
     let first = cursor();
-    cell(OLD_LENGTH) != 0 && cell(97) == 0 && cell(119) == 0 && first == add(cell(29), 1) &&
+    // Check the saved source-order boundary before indexing any rows.
+    // Registration can start with a later function after a forward call.
+    cell(OLD_LENGTH) != 0 && first == cell(OLD_FIRST) &&
         cell(token(first)) == getn(OLD_TOKENS, first) && same_source(10000, pos(first)) &&
         ((cell(OLD_LENGTH) == cell(3) && cell(OLD_SLOTS) == cell(4) &&
             fold i in range(cell(OLD_COUNT)) with yes = true {
@@ -238,9 +256,9 @@ fn compatible_program() -> bool needs { native } {
 // Only array_set's exact result has a reusable tagged layout. The tag
 // takes one of eight words. A one-word array is still distinct from u64.
 fn reusable_value(t: u64) -> bool needs { native } {
-    t <= 3 || t == 8 || is_fixed_array(t) ||
+    t <= 3 || t == 8 || (cell(97) == 0 && (is_fixed_array(t) ||
         (is_result(t) && is_fixed_array(payload_type(t, true)) &&
-            payload_type(t, false) == 1 && type_width(t) <= 8)
+            payload_type(t, false) == 1 && type_width(t) <= 8)))
 }
 
 // Signature digit 7 alone does not identify the type. Inspect the live
@@ -258,7 +276,7 @@ fn reusable_signature() -> bool needs { native } {
 // some/none and packed_slice. Check identifiers only on a cold success.
 // Warm edits preserve every identifier and cannot introduce these forms.
 fn reusable_locals() -> bool needs { native } {
-    let first = add(cell(29), 1);
+    let first = cell(OLD_FIRST);
     fold i in range(sub(cell(4), first)) with yes = true {
         // Compare kind and length together before inspecting a spelling.
         // The low 26 bits are kind * 2^23 + length. Kind 1 is a name.
@@ -330,31 +348,38 @@ fn check_or_reuse_body(limit: u64) -> unit needs { native, args, stdout } {
 }
 
 fn compile_body(limit: u64) -> unit needs { native, args, stdout } {
-    // An unsupported signature or a type/constant prefix rules out
-    // publication. Skip row bookkeeping, never the compiler's check.
-    if cell(NONSCALAR) != 0 || cell(97) != 0 || cell(119) != 0 {
+    // Skip row bookkeeping, never the compiler's check.
+    if cell(NONSCALAR) != 0 {
         fresh_compile_body(limit)
     } else { check_or_reuse_body(limit) }
 }
 
 fn check_declarations() -> unit needs { native, args, stdout } {
-    if compatible_program() { set(RETRY, cell(3)) };
+    // group_prefixes has already checked and rebuilt every descriptor.
+    // Only generic records have nonzero arity. Keep constants, ordinary
+    // records, enums and mixed prefixes off both reuse and publication.
+    let supported = cell(119) == 0 && fold i in range(cell(97)) with yes = true {
+        yes && record_arity(record_slot(i)) != 0
+    };
+    if supported {
+        if compatible_program() { set(RETRY, cell(3)) };
+        set(OLD_FIRST, cursor())
+    } else { set(NONSCALAR, 1) };
     declarations(true)
 }
 
 fn remember_program() -> unit needs { native } {
     // Never publish a partial frame or carry stateful tables across it.
     set(OLD_LENGTH, 0);
-    let eligible = cell(NONSCALAR) == 0 && cell(97) == 0 &&
-        cell(119) == 0 && cell(126) == 0 && cell(22) == 0 && cell(45) == 0 &&
+    let eligible = cell(NONSCALAR) == 0 && cell(126) == 0 && cell(22) == 0 && cell(45) == 0 &&
         (cell(RETRY) != 0 || reusable_locals());
     if cell(RETRY) != 0 && (!eligible || sub(cell(6), cell(29)) != cell(OLD_COUNT)) { restart_check() };
     if eligible {
         let text = packed_copy(OLD_TEXT, 10000, sub(cell(3), 1));
         // Relocation invalidates the packed tokens by clearing OLD_SLOTS.
         if cell(RETRY) == 0 || cell(OLD_SLOTS) == 0 {
-            let first = add(cell(29), 1);
-            let count = sub(cell(4), cell(29));
+            let first = cell(OLD_FIRST);
+            let count = add(sub(cell(4), first), 1);
             let tokens = packed_copy(mul(add(OLD_TOKENS, first), 8), mul(token(first), 8), mul(count, 8));
             set(OLD_SLOTS, cell(4));
             set(OLD_COUNT, sub(cell(6), cell(29)))

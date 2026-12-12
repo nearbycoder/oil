@@ -236,16 +236,16 @@ def edit_cases(x64):
         (text.replace(b"{1}", b"{0}"), 1 if x64 else 2),
     ]
 
-    # Prefix tables, generics and deferred plans are intentionally cold.
+    # A generic record can be constructed and updated inside scalar bodies.
     const = b"const N:u64=2;fn f()->u64{9/N}fn main()->unit{let x=f();}"
     record = (b"record A<T>(x:T);fn f()->u64{3}fn main()->unit{"
               b"let a:A<u64>=A(1);let b=A(x: f(), ..a);}")
-    for source in [const, record, GENERIC, GUARDED, DEFERRED]:
-        yield from [(source, 0), (source, 0)]
+    for source, repeat in [(const, 0), (record, 2), (GENERIC, 1), (GUARDED, 0), (DEFERRED, 0)]:
+        yield from [(source, 0), (source, repeat)]
     yield from [
         (const, 0), (const.replace(b"=2", b"=3"), 0),
         (const.replace(b"=2", b"=0"), None), (record, 0),
-        (record.replace(b"{3}", b"{4}"), 0), (record.replace(b"f(),", b"true,"), None),
+        (record.replace(b"{3}", b"{4}"), 1), (record.replace(b"f(),", b"true,"), None),
         (base, 0), (record, 0), (base, 0),
     ]
 
@@ -259,6 +259,7 @@ def edit_cases(x64):
     ]:
         yield from [(base, 3), (source, 0), (source, 0),
                     (source.replace(old, new), 0), (base, 0)]
+    yield from generic_prefix_edits()
     yield from generic_option_edits()
     yield from private_edits()
     yield from signed_edits()
@@ -323,10 +324,93 @@ def edit_cases(x64):
     yield from multiple_resizes(x64)
 
 
+def generic_prefix_edits():
+    # The first declaration in source order need not be the first cached
+    # row. Move later rows across edits with opposite deltas.
+    pair = b"record Pair<L,R>(left:L,right:R);"
+    box = b"record Box<T>(value:T);"
+    main = b"fn main()->unit{let v=read(7);let x=Box(side(9));}"
+    read = (b"private fn read(n:u64)->u64{let p:Pair<u64,bool>=Pair(n,true);"
+            b"Pair(left:8/2,..p).left}")
+    side = b"fn side(x:u64)->u64{x/3}"
+    for body in (main + read + side, side + read + main):
+        src = pair + box + body
+        fixed = src.replace(b"8/2", b"8/4")
+        first = fixed.replace(b"8/4", b"8/4+1")
+        second = fixed.replace(b"x/3", b"x/3+1")
+        yield from [
+            (src, 0), (src, 3), (fixed, 2), (first, 2), (second, 1), (second, 3),
+            (src.replace(b"x/3", b"x/3+1"), 2), (src, 2),
+            (box + pair + body, 0), (src, 0), (src, 3),
+        ]
+        # The untouched constructor depends on parameter order. Check
+        # failures in the prefix as well as in fixed and resized bodies.
+        for bad in [src.replace(b"<L,R>", b"<R,L>"), src.replace(b":L,right:R", b":R,right:L"),
+                    src.replace(b"right:R", b"left:R"), src.replace(b"Box<T>", b"Box<L>"),
+                    src.replace(b"8/2", b"8/0"), second.replace(b"x/3", b"x/0")]:
+            yield from [(bad, None), (src, 0), (src, 3)]
+
+    # Even the 32-bit FNV-1a hashes of these equal-length prefixes match.
+    # A changed field bound rejects an identical body after a cache hit.
+    good = b"record Row<T>(value:T,scale:u8[1..=9]); //c31e96ec\n"
+    bad = b"record Row<T>(value:T,scale:u8[3..=9]); //e0eff5b0\n"
+
+    def fnv32(data):
+        h = 2166136261
+        for byte in data:
+            h = ((h ^ byte) * 16777619) & 0xffffffff
+        return h
+
+    assert len(good) == len(bad) and fnv32(good) == fnv32(bad) == 0x1fc31dbe
+    body = b"fn main()->unit{let a=read(7);}fn read(n:u64)->u64{let r=Row(n,2);r.value/r.scale}"
+    src = good + body
+    yield from [
+        (src, 0), (src, 2), (bad + body, None), (src, 0),
+        (src.replace(b"[1", b"[0"), None), (src, 0), (src.replace(b"[1", b"[2"), 0),
+        (src, 0), (src.replace(b",2)", b",0)"), None), (src, 0),
+    ]
+
+    # Changes outside numeric runs invalidate all rows, even if another
+    # edit could move them. Include leading, trailing and internal trivia.
+    note = good + b'fn note()->bytes{"ab"}' + side.replace(b"x/3}", b"x/3 // end\n}") + TINY
+    for other in [note.replace(b"c31e", b"c31f"), note.replace(b"record ", b"record\t"),
+                  note.replace(b'"ab"', b'"cd"'), note.replace(b"end", b"END"),
+                  note.replace(b"x/3", b"x/3+ // comment\n1"),
+                  note.replace(b"fn side", b"fn\tside"), note.replace(b"//c", b"//cc")]:
+        yield from [(note, 0), (note, 3), (other, 0)]
+
+    # The two helpers share len's bucket. Change a call target, then remove
+    # a helper after a hit. No stale bucket link may satisfy the call.
+    chain = box + (b'fn f1035()->u64{f3576()}fn f3576()->u64{len("ab")/2}'
+                   b'fn main()->unit{let n=Box(f1035());}')
+    yield from [
+        (chain, 0), (chain.replace(b"/2", b"/3"), 2), (chain, 2),
+        (chain.replace(b"Box(f1035", b"Box(f3576"), 0), (chain, 0), (chain, 3),
+        (box + chain[chain.index(b"fn f3576"):], None), (chain, 0),
+    ]
+
+    # Mixed prefixes, non-scalar signatures and local options stay cold.
+    yield box + TINY, 0
+    for cold in [b"record R(v:u64);" + side + TINY, b"enum E{V(u64)}" + side + TINY,
+                 b"const N:u64=7;" + side + TINY, ARRAY, LOCAL_OPTION, LOCAL_SLICE,
+                 b"fn id<T>(v:T)->T{v}" + TINY, b"fn get(b:Box<u64>)->u64{b.value}" + TINY]:
+        yield from [(box + TINY, 1), (box + cold, 0), (box + cold, 0), (box + TINY, 0)]
+
+    # The last generic descriptor is live. Exercise the first function
+    # index at the frame limit and check recovery from descriptor overflow.
+    pads = b"".join(f"record Pad{i}<T>(x:T);".encode() for i in range(255))
+    parts = b"".join(f"fn f{i}()->u64{{{i}/2}}".encode() for i in range(500))
+    full = (pads + box + parts + b"fn main()->unit{let n=Box(f250());}").rjust(65536)
+    yield from [
+        (full, 0), (full, 501), (full.replace(b"{250/2}", b"{250/3}"), 500),
+        (pads + pair + box + TINY, None), (full, 0),
+    ]
+
+
 def generic_option_edits():
     # Keep the caller and its scalar neighbor identical across applications.
-    # An unused prefix alone must prevent publication, even without some/none
-    # or any indexed parameter in the functions.
+    # An exact option-field prefix can precede scalar functions. Introducing
+    # or removing it must invalidate all rows.
     prefix = b"record Pair<L,R>(left:option<L>,right:option<R>);"
     crossed = b"record Pair<L,R>(left:option<R>,right:option<L>);"
     main = b"fn main()->unit{let v=pick(make());let n=stable(7);}"
@@ -334,7 +418,7 @@ def generic_option_edits():
     scalar = main + b"fn make()->u64{8/2}" + stable + b"private fn pick(x:u64)->u64{x}"
     edited = scalar.replace(b"8/2", b"8/3")
     yield from [(scalar, 0), (scalar, 4), (edited, 3),
-                (prefix + edited, 0), (prefix + edited, 0), (prefix + scalar, 0),
+                (prefix + edited, 0), (prefix + edited, 4), (prefix + scalar, 3),
                 (scalar, 0), (edited, 3)]
 
     # Every substitution has the same word count. Swapping field payloads
