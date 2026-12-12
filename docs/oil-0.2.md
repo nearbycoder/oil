@@ -16,13 +16,15 @@ array skips copying the array on a miss. The `3225f800` seeds follow
 slice fields through record updates, track selected payloads through
 `try` and keep independent alias groups separate. The `23f4159c` seeds
 add optional result successes and check selected writes across helper calls.
-At `ee4b705d` the [ownership suite](../bootstrap/tests/ownership-probes/)
+With the `ee4b705d` seeds the [ownership suite](../bootstrap/tests/ownership-probes/)
 has **zero accepted mutations** on Linux x64, emulated Linux ARM64 and
 Apple silicon. This closes seven known examples. Other helper and
 capture cases still need work.
-The full Linux x64 suite passed on a clean archive of `256c2530`.
-The later guide, profile, frame reader and editor changes through
-`2661a4e8` had separate component runs. The [guide checks](../bootstrap/tests/guide-portable/)
+The default [verification script](../scripts/verify.sh) passed on a clean
+Linux x64 archive of `66b949f3`. The coverage audit found 485 default
+checks, nine conditional checks and no missing required checks. Separate
+runs covered both Linux compiler hosts, Windows x64 and Apple silicon.
+The [guide checks](../bootstrap/tests/guide-portable/)
 exercise the documented Unix and PowerShell arguments, including an
 optional lookup, zero requests and a rejected division with its guard
 removed. The results below identify native hosts and emulators separately.
@@ -540,16 +542,22 @@ rejected 39 of 46 mutations. The remaining seven still reproduced at
 
 At `ee4b705d`, all three hosts rejected **46 mutations and four tracked
 conflicts** under `--strict-borrows` and executed all **37 stable controls**.
-All 87 ordinary programs still ran. The Linux x64 compiler reproduced
-all 87 ordinary executables from `ce202e53` byte for byte on each target.
+All 87 ordinary programs still ran. For each Linux target the x64 compiler
+reproduced all 87 ordinary executables from `ce202e53` byte for byte.
 The integrated verifier now requires `--exact`. It also checks the seven
 cases together in both file orders with `--all`.
+
+The rerun at `66b949f3` used the same 87 source programs as `ce202e53`.
+Exactly the seven decisions below changed. Fresh builds and checked-in seeds
+passed `bootstrap/tests/ownership-probes/verify.sh --both --exact`
+on Linux x64 and QEMU ARM64. Apple silicon ran the same matrix natively.
+All three hosts agreed on the changed bytes, diagnostic messages and offsets.
 
 | New diagnostic site | What the checker now follows |
 | --- | --- |
 | `capture_end`, two cases | The cells written by a [local stdout capture](../bootstrap/tests/capture-loans/), including zero padding |
 | `run` | The [unconditional first handler](../bootstrap/tests/deferred-loans/) of a deferred plan |
-| `poke`, three cases | A record field holding the destination, an [enum wrapper](../bootstrap/tests/wrapped-loans/) returning the view, and a [guard](../bootstrap/tests/guard-loans/) consuming the position |
+| `poke`, three cases | A [record field](../bootstrap/tests/record-positions/) holding the destination, an [enum wrapper](../bootstrap/tests/wrapped-loans/) returning the view, and a [guard](../bootstrap/tests/guard-loans/) consuming the position |
 | `edit` | A [result-carried slice](../bootstrap/tests/pair-spans/) covering the same byte as an independently created view |
 
 The [editor replay](../bootstrap/tools/olsp/) checked all seven edits
@@ -1081,6 +1089,20 @@ which rebuilt both Linux seeds. The
 [JSON checks](../bootstrap/tests/pe-json/) matched six successes and
 51 rejections on Windows.
 
+At `66b949f3` Windows x64 repeated all 281 cases and both PE
+self-rebuilds. The Windows compiler reserves `write` as a builtin.
+Renaming the two origin masks in `remember_pair` allowed it to compile
+the updated Linux driver. That driver reproduced both Linux seeds.
+The rename left all three shipped compiler images byte-identical.
+Windows also passed 26 portable programs, 122 expected rejections
+and all 57 JSON checks. The Windows frontend still lacks
+`--strict-borrows`. The ownership results above cover Linux and
+Apple silicon.
+
+On Apple silicon, the same revision reproduced the native compiler
+twice and verified five tool builds and 35 comparisons with Linux.
+The portable suite ran 30 programs and rejected 135 on the Mac.
+
 The [full Wasm suite](../bootstrap/targets/wasm/verify.sh) went from
 532 modules and 3,937 rejections with fixed reads to 569 modules and
 4,064 rejections with updates. Adding checked reads brought the total
@@ -1127,15 +1149,16 @@ verification dependencies for parts of the matrix.
 
 ## 6. Crude compatibility
 
-With Oil at `8764281d` and Crude at `4f0e1e31`, the [Wasm replay
+With Oil at `20b09944` and Crude at `4f0e1e31`, the [Wasm replay
 test](../bootstrap/targets/wasm/verify-gallery.mjs) compared the trees and
 104,393,728 pixels of 80 demos and 200 walkthroughs for both the original
 and edited builds. The [event test](../bootstrap/tests/gallery/) checked
 1,545 trees and 463,256,064 pixels against the locked `bdf6d0c0`
 reference. Coverage included 77 scene replays, 200 walkthroughs, five
 focused cases, four edited replays and 1,259 events. All matched on x64,
-QEMU ARM64 and Wasm. These checks use a separate Crude checkout and
-leave its lock unchanged.
+QEMU ARM64 and Wasm. The replay ran on a private archive of the
+committed Crude sources. Its lock stayed unchanged. The subsequent
+parameter rename at `0d43e002` left the generators and seed bytes unchanged.
 
 **Next acceptance test.** Expand per-input checks to more scenes,
 repeat them on changed generators and test each actual window host.
