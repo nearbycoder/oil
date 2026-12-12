@@ -53,11 +53,24 @@ def fixtures(work):
     assert doc["diagnostics"][0]["file"] == 1
 
 
+def comparisons():
+    for op in (b"==", b"!=", b"<", b">", b">=", b"<="):
+        source = b"fn f(value:u64)->bool{if value" + op + b"value{true}else{false}}"
+        check(source, [("self-comparison", op)])
+        check(source, [], ("--only", "empty-range"))
+    check(b"fn f(a:bool)->bool{!a == a}", [])
+    check(b"fn f(x:u64)->bool{x==x&3}", [])
+    check(b"fn f(x:u64)->bool{x&3==x}", [])
+    check(b"fn f(a:bool)->bool{a==a||a!=a}", [("self-comparison", b"=="), ("self-comparison", b"!=")])
+    check(b'fn f()->unit needs{stdout}{print("x==x") // if b!=b\n}', [])
+
+
 if __name__ == "__main__":
     folder = Path(sys.argv[1])
     COMMANDS = [[sys.argv[2]]]
     if sys.argv[3]:
         COMMANDS.append(sys.argv[3:5])
     options()
+    comparisons()
     fixtures(folder)
     print("Verified olint examples and source spans on", len(COMMANDS), "architectures")

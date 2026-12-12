@@ -1,0 +1,54 @@
+// Reuse the indexer's delimiter stack after parsing. Call links occupy
+// identifier tokens only. Parentheses and braces can each use both links.
+fn pair_delimiters(d: u64) -> unit needs { native } {
+    let outer = get(d, 2);
+    for j in range(wrap_add(body_length(d), 2)) {
+        let i = wrap_add(outer, j);
+        let c = first(i);
+        if c == 40 || c == 123 {
+            put(4050000, cell(12), i);
+            inc(12)
+        };
+        if c == 41 || c == 125 {
+            set(12, wrap_sub(cell(12), 1));
+            let open = get(4050000, cell(12));
+            set(link(open), i);
+            set(link(i), open)
+        }
+    }
+}
+
+fn mate(i: u64) -> u64 needs { native } { cell(link(i)) }
+fn before(i: u64) -> u64 { wrap_sub(i, 1) }
+fn after(i: u64) -> u64 { wrap_add(i, 1) }
+
+fn logic(i: u64) -> bool needs { native } {
+    size(i) == 2 && (first(i) == 38 || first(i) == 124)
+}
+
+// Ensure an apparent operand is the whole expression on that side.
+// In particular, !a == a and a == a + 1 are not self-comparisons.
+fn left_boundary(i: u64) -> bool needs { native } {
+    let c = first(i);
+    c == 40 || c == 44 || c == 123 || c == 59 || (c == 61 && size(i) == 1) ||
+        logic(i) || is_name(i, "if") || is_name(i, "while") || is_name(i, "match")
+}
+
+fn right_boundary(i: u64) -> bool needs { native } {
+    let c = first(i);
+    c == 41 || c == 44 || c == 125 || c == 59 || c == 123 || logic(i)
+}
+
+fn comparison(i: u64) -> bool needs { native } {
+    let c = first(i);
+    c == 60 || c == 62 || ((c == 61 || c == 33) && size(i) == 2)
+}
+
+fn compare(i: u64) -> unit needs { native } {
+    let left = before(i);
+    let right = after(i);
+    if alpha(first(left)) && same_name(left, right) &&
+        left_boundary(before(left)) && right_boundary(after(right)) {
+        note(i, 2)
+    }
+}

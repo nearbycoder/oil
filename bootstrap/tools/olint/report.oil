@@ -73,6 +73,9 @@ fn finding(i: u64, bit: u64, code: bytes, message: bytes) -> unit needs { native
 fn rules(i: u64, flags: u64) -> unit needs { native, stdout, args } {
     if (flags & 1) != 0 {
         finding(i, 1, "empty-range", "This zero-length loop cannot execute its body.")
+    };
+    if (flags & 2) != 0 {
+        finding(i, 2, "self-comparison", "Both operands are the same value. Check whether the other side should use a different binding.")
     }
 }
 
