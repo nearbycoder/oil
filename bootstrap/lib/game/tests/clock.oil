@@ -1,0 +1,18 @@
+fn main() -> unit needs { args, stdout } {
+    for i in range(argc() / 4) {
+        let at = wrap_mul(4, i);
+        let phase = probe_number(at);
+        let ns = probe_number(wrap_add(at, 1));
+        let hz = probe_number(wrap_add(at, 2));
+        let cap = probe_number(wrap_add(at, 3));
+        probe_show(game_clock_wait_ns(phase, hz));
+        match game_clock_frame(phase, ns, hz, cap) {
+            ok(frame) {
+                print(game_clock_steps(frame));
+                print(game_clock_phase(frame));
+                print(if game_clock_late(frame) { 1 } else { 0 })
+            }
+            err(code) { write("e"); print(code) }
+        }
+    }
+}
