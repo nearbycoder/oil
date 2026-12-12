@@ -1,0 +1,101 @@
+// Run this executable from its own private data directory. The bootstrap
+// listener binds IPv4 loopback, and the first stdout line is its port.
+fn notes_port(text: bytes) -> result {
+    let n = len(text);
+    if n == 0 || n > 5 { err(22) } else {
+        let port = fold i in range(n) with value = 0 {
+            let digit = wrap_sub(byte_or(text, i, 0), 48);
+            if value > 65535 || digit > 9 { 65536 } else {
+                wrap_add(wrap_mul(value, 10), digit)
+            }
+        };
+        if port > 65535 { err(22) } else { ok(port & 65535) }
+    }
+}
+
+fn notes_input_error(code: u64, head: bool) -> result needs { native } {
+    if code == 9 { notes_message(413, head, "Note too large") } else {
+        if code == 6 || code == 11 { notes_message(431, head, "Headers too large") } else {
+            if code == 10 { notes_message(501, head, "Unsupported request") } else {
+                notes_message(400, head, "Bad request")
+            }
+        }
+    }
+}
+
+fn notes_send(stream: u64, reply: result) -> unit needs { native, local } {
+    match reply {
+        ok(span) {
+            // This connection serves a single request. Any remaining
+            // buffered input may now be overwritten by the outgoing page.
+            let sent = http_send(stream, span, 5242880, 32768);
+        }
+        err(code) { }
+    }
+}
+
+fn notes_exchange(stream: u64) -> unit needs { native, local, fs } {
+    match http_request_init(0, 64, 16384, 65536) {
+        ok(cells) {
+            match http_receive(stream, 0, 5242880, 32768) {
+                ok(ready) {
+                    if ready == 1 { notes_send(stream, notes_handle(0)) }
+                }
+                err(code) {
+                    // I/O errors and timeouts end this connection. Parser
+                    // errors produce a response and never reach storage.
+                    if code < 256 {
+                        notes_send(stream, notes_input_error(code, http_is_head(0)))
+                    }
+                }
+            }
+        }
+        err(code) { }
+    }
+}
+
+fn notes_accept(listener: u64) -> bool needs { native, local, fs } {
+    match local_accept(listener) {
+        ok(stream) {
+            notes_exchange(stream);
+            let closed = local_close(stream);
+            true
+        }
+        err(code) {
+            // Interrupted accepts and peers that disconnected in the
+            // queue do not invalidate the listening socket.
+            if code == 4 || code == 103 { true } else {
+                let closed = local_close(listener);
+                let stopped = fault("Notes accept failed with errno", code);
+                false
+            }
+        }
+    }
+}
+
+fn notes_serve(port: u64) -> unit needs { native, network, local, fs, stdout } {
+    match loopback_listen(port) {
+        ok(listener) {
+            match loopback_port(listener) {
+                ok(bound) {
+                    print(bound);
+                    while notes_accept(listener) { }
+                }
+                err(code) {
+                    let closed = local_close(listener);
+                    let stopped = fault("Notes port lookup failed with errno", code);
+                }
+            }
+        }
+        err(code) { let stopped = fault("Notes listen failed with errno", code); }
+    }
+}
+
+fn main() -> unit needs { args, native, network, local, fs, stdout } {
+    if argc() > 1 { let stopped = fault("Expected one optional port, got", argc()); };
+    let port = if argc() == 0 { ok(3000) } else { notes_port(arg(0)) };
+    match port {
+        ok(n) { notes_serve(n) }
+        err(code) { let stopped = fault("Expected a decimal port from 0 through", 65535); }
+    }
+}
