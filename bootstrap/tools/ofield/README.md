@@ -1,0 +1,92 @@
+# Propose a record field edit
+
+`ofield` replaces one explicit `bool` or `u64` literal in a labeled record
+constructor or update. It uses [oindex](../oindex/) to resolve the field
+inside a named function, then prints a guarded byte edit. The freestanding
+Oil tool never writes a file or runs the input program.
+
+## Example
+
+From the repository root on Linux x64, use a private copy of the
+[record update example](../../tests/updates/pass/preserve.oil). On Linux
+ARM64 choose `oil-linux-arm64`.
+
+```sh
+work=$(mktemp -d)
+seed=bootstrap/seeds/oil-linux-x64
+tool="$work/ofield"
+bootstrap/tools/ofield/build.sh "$tool"
+cp bootstrap/tests/updates/pass/preserve.oil "$work/app.oil"
+snapshot=$("$tool" snapshot "$work/app.oil")
+"$seed" check --json "$work/app.oil"
+"$tool" propose "$snapshot" revise Sample elapsed 8 4 "$work/app.oil"
+```
+
+In `revise` the proposal changes `Sample(elapsed: 8, ..if keep { ... })`
+to use `elapsed: 4`. Every byte of the base expression stays in place.
+Other uses of `Sample.elapsed` in the file are outside the selected function.
+
+## Selection and checks
+
+```text
+ofield snapshot FILE...
+ofield propose SNAPSHOT FUNCTION RECORD FIELD OLD NEW FILE...
+```
+
+Supply the complete, ordered source list. Use stable copies and capture
+the snapshot before checking the original program. As in
+[orepair](../orepair/), the snapshot is the lowercase SHA-256 digest of
+the concatenated `path NUL contents NUL` pairs. It includes the exact path
+spellings. Each invocation reads each supplied path once.
+
+* The function and record names must each select one declaration. The
+  named field must have exactly one explicit label for that record in
+  the function, including nested expressions. Two matches are ambiguous
+  even when only one equals `OLD`.
+* The tool checks that the selected call has distinct labels and either
+  all fields or a final `..base`. It skips projections, inherited fields,
+  positional arguments, comments, strings and labels on other records.
+* `OLD` must match the entire operand token exactly. Calls, reads, grouped
+  literals and larger expressions are ineligible. Both literals must match
+  the declared field type. Use `true` or `false` for a boolean, or decimal
+  digits with no redundant leading zeros for an unsigned integer. The
+  tool checks overflow and inclusive bounds such as `u64[1..=8]`.
+  A proposal must change the literal.
+
+## Applying a proposal
+
+A successful `propose` exits zero with one `oil.field.v1` JSON object.
+It contains `status: "proposed"`, the supplied `snapshot`, `function`,
+`record`, `field` and exactly one element in `edits`.
+
+1. Confirm the selection and both literal spellings against your request.
+   Recompute the snapshot over the complete ordered source list and
+   require an exact match. Resolve `file` only within that list.
+2. Compare the file's raw SHA-256 digest with `sha256`. Require
+   `0 <= byte < endByte <= file length` and an exact match between
+   `source[byte:endByte]` and the UTF-8 bytes of `expected`.
+3. In a private copy replace that half-open byte range with the UTF-8
+   bytes of `replacement`. Check, build and test the complete candidate
+   before accepting it. [verify.py](verify.py) demonstrates these checks.
+
+A refusal exits 2 with `status: "rejected"`, a `reason` and an empty
+`edits` array. Scanner and parser failures return the original
+`oil.index.v1` error object and exit 2. Neither response authorizes an edit.
+
+## Limits
+
+Field checks are local. Only the compiler can check the full program,
+including the base type, other operands and effects. The tool assumes an
+explicit file list and does not follow imports, update a lock file, or
+lock paths against concurrent changes. Keep paths and contents stable
+through verification and application.
+
+The limits are 2,048 files, UTF-8 paths up to 4,096 bytes each,
+2 MiB of source including a synthetic LF between files, 2,700,000 bytes
+including snapshot framing, and the [indexer's limits](../oindex/),
+including 524,288 tokens. Synthetic separators are excluded from digests.
+
+Run [verify.sh](verify.sh) with Python 3. On Linux set `QEMU_AARCH64`
+or `QEMU_X86_64` to the other target's user-mode emulator to verify both
+seeds. The tests independently compute digests, apply edits to temporary
+copies, recheck, build and execute the candidates, and exercise refusals.

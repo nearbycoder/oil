@@ -1,0 +1,97 @@
+// Only fixed reason codes appear here. Scanner and parser errors retain
+// their original oil.index.v1 locations.
+fn reject(reason: bytes) -> unit needs { native, stdout } {
+    write("{\"schema\":\"oil.field.v1\",\"status\":\"rejected\",\"reason\":\"");
+    write(reason);
+    print("\",\"edits\":[]}");
+    process_exit(2)
+}
+
+// The SHA-256 implementation uses cells 128..271. Freeze the hex result
+// before reusing this scratch for the next digest.
+fn digest(n: u64) -> bytes needs { native } {
+    sha256(300000, n, 272);
+    for i in range(32) {
+        let b = cell(272 + i);
+        set(304 + i * 2, byte_or("0123456789abcdef", b / 16, 0));
+        set(305 + i * 2, byte_or("0123456789abcdef", b % 16, 0))
+    };
+    bytes_from_cells(304, 64)
+}
+
+// A path in a proposal must round-trip through JSON without replacement.
+fn check_path(name: bytes) -> unit needs { native, stdout } {
+    let n = len(name);
+    if n == 0 || n > 4096 { reject("invalid_path") };
+    set(41, 0);
+    while cell(41) < n {
+        let c = byte_or(name, cell(41), 0);
+        let width = if c < 128 { 1 } else { path_width(name, cell(41), c) };
+        if width == 0 { reject("invalid_path") };
+        set(41, wrap_add(cell(41), width))
+    }
+}
+
+// Before tokenization use cells 300000..2999999 for the same ordered
+// path NUL source NUL sequence as orepair. Copy the exact bytes read into
+// oindex's packed source view, with synthetic LFs outside the hashed spans.
+fn snapshot(base: u64) -> bytes needs { native, args, fs, stdout } {
+    if argc() <= base || wrap_sub(argc(), base) > 2048 { reject("usage") };
+    set(6, base);
+    set(15, wrap_sub(argc(), base));
+    set(40, 300000);
+    for i in range(cell(15)) {
+        let name = arg(wrap_add(base, i));
+        check_path(name);
+        let at = wrap_add(cell(40), wrap_add(len(name), 1));
+        if at >= 3000000 { reject("source_limit") };
+        let copied = bytes_to_cells(name, cell(40), len(name));
+        set(wrap_sub(at, 1), 0);
+        if i != 0 {
+            if cell(4) == 2097152 { reject("source_limit") };
+            let separator = packed_set(wrap_add(8192, cell(4)), 10);
+            inc(4)
+        };
+        let room = wrap_sub(2097152, cell(4));
+        let capacity = wrap_sub(2999999, at);
+        let n = match file_read(name, at, if room < capacity { room } else { capacity }) {
+            ok(size) { size }
+            err(code) { reject(if code == 27 { "source_limit" } else { "read_source" }); 0 }
+        };
+        set(file(i), cell(4));
+        put(file(i), 1, n);
+        let dest = wrap_add(8192, cell(4));
+        for j in range(n) {
+            let b = get(at, j);
+            if b == 0 { reject("nul_in_source") };
+            let stored = packed_set(wrap_add(dest, j), b);
+        };
+        set(4, wrap_add(cell(4), n));
+        put(at, n, 0);
+        set(40, wrap_add(at, wrap_add(n, 1)))
+    };
+    digest(wrap_sub(cell(40), 300000))
+}
+
+fn index_sources() -> unit needs { native, args, stdout } {
+    // Restore the zeroed token table, including the EOF sentinel.
+    for j in range(wrap_sub(cell(40), 300000)) { put(300000, j, 0) };
+    for i in range(cell(15)) {
+        let f = file(i);
+        set(0, cell(f));
+        set(2, 1);
+        set(3, 1);
+        set(4, wrap_add(cell(f), get(f, 1)));
+        set(5, i);
+        scan()
+    };
+    parse();
+    references()
+}
+
+// No more token lookups after this point. Hash only the selected file,
+// still from the private source view, without another filesystem read.
+fn file_digest(f: u64) -> bytes needs { native } {
+    for i in range(get(f, 1)) { put(300000, i, src(wrap_add(cell(f), i))) };
+    digest(get(f, 1))
+}

@@ -1,0 +1,172 @@
+// Query a declaration by exact name. Even a model with the same spelling
+// as a function makes an unqualified selection ambiguous.
+fn declaration(name: bytes, kind: u64) -> u64 needs { native, stdout } {
+    let d = fold n in range(cell(8)) with found = 0 {
+        let item = decl(n);
+        if is_name(cell(item), name) {
+            if found != 0 { reject("ambiguous_declaration") };
+            item
+        } else { found }
+    };
+    if d == 0 || get(d, 10) != kind {
+        reject(if kind == 0 { "function_not_found" } else { "record_not_found" })
+    };
+    d
+}
+
+fn declared_field(d: u64, name: bytes) -> u64 needs { native, stdout } {
+    let key = fold n in range(get(d, 4)) with found = 0 {
+        let field = parameter_token(d, n);
+        if is_name(field, name) { field } else { found }
+    };
+    if key == 0 { reject("field_not_found") };
+    key
+}
+
+// oindex also resolves labels in unfinished buffers. Check the shape of
+// the selected call, skipping nested argument lists and blocks via its
+// delimiter links. Cells 64..79 remember distinct labels in this call.
+fn check_constructor(owner: u64, d: u64, callee: u64) -> unit needs { native, stdout } {
+    body_pairs(owner);
+    let end = cell(link(wrap_add(callee, 1)));
+    set(42, wrap_add(callee, 2));
+    set(43, 0);
+    while cell(42) < end {
+        let a = cell(42);
+        let base = first(a) == 46 && first(wrap_add(a, 1)) == 46;
+        if !base {
+            if label_callee(a) != callee || role(a) != 7 || target(a) != d { reject("invalid_constructor") };
+            for i in range(cell(43)) {
+                if same_name(a, get(64, i)) { reject("invalid_constructor") }
+            };
+            put(64, cell(43), a);
+            inc(43)
+        };
+        let value = wrap_add(a, 2);
+        set(42, value);
+        while cell(42) < end && (first(cell(42)) != 44 || loop_comma(cell(42), end)) {
+            let t = cell(42);
+            let c = first(t);
+            if c == 58 || c == 59 || (c == 46 && (t == value || !alpha(first(wrap_add(t, 1))))) {
+                reject("invalid_constructor")
+            };
+            if c == 40 || c == 123 { set(42, cell(link(t))) };
+            inc(42)
+        };
+        if cell(42) == value { reject("invalid_constructor") };
+        if cell(42) < end { inc(42) };
+        if base {
+            if cell(42) != end { reject("invalid_constructor") };
+            // A final base supplies every remaining field.
+            set(43, get(d, 4))
+        }
+    };
+    if cell(43) != get(d, 4) { reject("invalid_constructor") }
+}
+
+// Count every matching label before looking at the old literal. A field
+// projection has the same role and target but no enclosing label colon.
+fn select_value(owner: u64, d: u64, key: u64) -> u64 needs { native, stdout } {
+    let label = fold j in range(body_length(owner)) with found = 0 {
+        let t = wrap_add(body_start(owner), j);
+        if role(t) == 7 && target(t) == d && same_name(t, key) &&
+            label_callee(t) != 0 && constructor_target(label_callee(t)) == d {
+            if found != 0 { reject("ambiguous_label") };
+            t
+        } else { found }
+    };
+    if label == 0 { reject("label_not_found") };
+    check_constructor(owner, d, label_callee(label));
+    let value = wrap_add(label, 2);
+    let after = first(wrap_add(value, 1));
+    if (after != 44 && after != 41) ||
+        (!digit(first(value)) && !is_name(value, "true") && !is_name(value, "false")) {
+        reject("not_literal")
+    };
+    value
+}
+
+fn decimal(text: bytes) -> u64 needs { native, stdout } {
+    if len(text) > 20 || (len(text) > 1 && byte_or(text, 0, 0) == 48) { reject("invalid_u64") };
+    match parse_decimal_u64(text) {
+        ok(n) { n }
+        err(code) { reject("invalid_u64"); 0 }
+    }
+}
+
+fn bound(t: u64) -> u64 needs { native, stdout } {
+    if size(t) > 20 { reject("invalid_u64") };
+    for i in range(size(t)) { put(400, i, src(wrap_add(start(t), i))) };
+    decimal(bytes_from_cells(400, size(t)))
+}
+
+fn check_literal(t: u64, text: bytes) -> unit needs { native, stdout } {
+    if is_name(t, "bool") {
+        if !equal(text, "true") && !equal(text, "false") { reject("invalid_bool") }
+    } else {
+        if !is_name(t, "u64") { reject("unsupported_type") };
+        let n = decimal(text);
+        if after_type(t) != wrap_add(t, 1) {
+            if n < bound(wrap_add(t, 2)) || n > bound(wrap_add(t, 6)) { reject("out_of_range") }
+        }
+    }
+}
+
+fn proposal(hash: bytes, value: u64) -> unit needs { native, args, stdout } {
+    let index = get(token(value), 4);
+    let f = file(index);
+    let offset = wrap_sub(start(value), cell(f));
+    let end = wrap_add(offset, size(value));
+    if end > get(f, 1) { reject("invalid_span") };
+    let sha = file_digest(f);
+    write("{\"schema\":\"oil.field.v1\",\"status\":\"proposed\",\"snapshot\":\"");
+    write(hash);
+    write("\",\"function\":");
+    json_string(arg(2));
+    write(",\"record\":");
+    json_string(arg(3));
+    write(",\"field\":");
+    json_string(arg(4));
+    write(",\"edits\":[{\"file\":");
+    path(index);
+    write(",\"sha256\":\"");
+    write(sha);
+    write("\",\"byte\":");
+    write(offset);
+    write(",\"endByte\":");
+    write(end);
+    write(",\"expected\":");
+    json_string(arg(5));
+    write(",\"replacement\":");
+    json_string(arg(6));
+    print("}]}")
+}
+
+fn main() -> unit needs { native, args, fs, stdout } {
+    if argc() == 1 && equal(arg(0), "--help") {
+        print("ofield snapshot FILE...");
+        print("ofield propose SNAPSHOT FUNCTION RECORD FIELD OLD NEW FILE...");
+        print("Propose one labeled bool or u64 literal replacement without writing files.");
+        process_exit(0)
+    };
+    if equal(arg(0), "snapshot") {
+        print(snapshot(1))
+    } else {
+        if !equal(arg(0), "propose") { reject("usage") };
+        let hash = snapshot(7);
+        if !equal(arg(1), hash) { reject("stale_snapshot") };
+        index_sources();
+        let owner = declaration(arg(2), 0);
+        let d = declaration(arg(3), 2);
+        let key = declared_field(d, arg(4));
+        let value = select_value(owner, d, key);
+        if !is_name(value, arg(5)) { reject("old_mismatch") };
+        let t = wrap_add(key, 2);
+        check_literal(t, arg(5));
+        check_literal(t, arg(6));
+        if equal(arg(5), arg(6)) { reject("no_change") };
+        if wrap_add(wrap_sub(cell(4), size(value)), len(arg(6))) > 2097152 ||
+            wrap_add(wrap_sub(cell(40), size(value)), len(arg(6))) > 3000000 { reject("source_limit") };
+        proposal(hash, value)
+    }
+}
