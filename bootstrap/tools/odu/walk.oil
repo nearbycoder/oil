@@ -1208,13 +1208,26 @@ fn du_named_class(p: u64, end: u64, c: u64) -> u64 needs { native } {
     cell(60)
 }
 
-fn du_class_literal(pos: u64, end: u64) -> u64 needs { native } {
-    let next = wrap_add(pos, 1);
-    if cell(pos) == 92 && next < end { next } else { pos }
+// C-locale collating symbols [.x.] and equivalence classes [=x=]
+// each name one byte. The inner ']' must not close the outer list.
+fn du_class_symbol(pos: u64, end: u64, delimiter: u64) -> bool needs { native } {
+    wrap_add(pos, 4) < end && cell(pos) == 91 && cell(wrap_add(pos, 1)) == delimiter
+        && cell(wrap_add(pos, 3)) == delimiter && cell(wrap_add(pos, 4)) == 93
 }
 
-// Match a shell pattern against each suffix starting at a component
-// boundary. A star may span slashes. Remember only its last retry point.
+// Pack a range endpoint's byte below its encoded width. Equivalence
+// classes are independent members, never the start of a range.
+fn du_class_literal(pos: u64, end: u64) -> u64 needs { native } {
+    let next = wrap_add(pos, 1);
+    if cell(pos) == 92 && next < end {
+        512 | cell(next)
+    } else {
+        if du_class_symbol(pos, end, 46) {
+            1280 | cell(wrap_add(pos, 2))
+        } else { 256 | cell(pos) }
+    }
+}
+
 fn du_class(first: u64, end: u64, c: u64) -> u64 needs { native } {
     let negate = first < end && (cell(first) == 33 || cell(first) == 94);
     let begin = if negate { wrap_add(first, 1) } else { first };
@@ -1224,19 +1237,26 @@ fn du_class(first: u64, end: u64, c: u64) -> u64 needs { native } {
         let cursor = cell(51);
         let named = if cell(cursor) == 91 && wrap_add(cursor, 1) < end && cell(wrap_add(cursor, 1)) == 58 {
             du_named_class(cursor, end, c)
-        } else { 0 };
+        } else {
+            if du_class_symbol(cursor, end, 61) {
+                if cell(wrap_add(cursor, 2)) == c { odu_store(52, 1) };
+                5
+            } else { 0 }
+        };
         if named != 0 {
             odu_store(51, wrap_add(cursor, named))
         } else {
             let lo = du_class_literal(cursor, end);
-            let last = wrap_add(lo, 2);
-            if last < end && cell(wrap_add(lo, 1)) == 45 && cell(last) != 93 {
+            let next = wrap_add(cursor, lo / 256);
+            let last = wrap_add(next, 1);
+            if last < end && cell(next) == 45 && cell(last) != 93 {
                 let hi = du_class_literal(last, end);
-                if c >= cell(lo) && c <= cell(hi) { odu_store(52, 1) };
-                odu_store(51, wrap_add(hi, 1))
+                if c >= (lo & 255) && c <= (hi & 255) { odu_store(52, 1) };
+                odu_store(51, wrap_add(last, hi / 256))
             } else {
-                if cell(lo) == c { odu_store(52, 1) };
-                odu_store(51, wrap_add(lo, 1))
+                // GNU treats only the trailing hyphen as a member in [[.x.]-].
+                if (lo & 255) == c && (lo / 256 != 5 || next == end || cell(next) != 45) { odu_store(52, 1) };
+                odu_store(51, next)
             }
         }
     };
@@ -1265,6 +1285,7 @@ fn du_one(p: u64, end: u64, c: u64) -> u64 needs { native } {
     }
 }
 
+// A star may span slashes. Remember only its last retry point.
 fn du_glob(first: u64, end: u64, text: u64, limit: u64) -> bool needs { native } {
     odu_store(53, first);
     odu_store(54, text);

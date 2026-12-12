@@ -186,6 +186,20 @@ def lists(root):
     compare(root, "-bc", "--files0-from=-", stdin=(long_name + b"\0") * 2200)
 
 
+def collating_symbols(root):
+    samples = ["sym" + c for c in "aAbBcCdD-1= .]\\\udcff"]
+    for i, name in enumerate(samples):
+        (root / name).write_bytes(b"x" * (i + 1))
+    for pattern in ["[[.a.]]", "[[=a=]]", "[![.b.]]", "[[.a.]-c]", "[a-[.c.]]",
+                    "[[.a.]-[.c.]]", "[[=a=]-c]", "[[.a.]-]", "[[.].]]", r"[[.\.]]",
+                    "[[.A.][:digit:]]", "[[=b=]C]", "[[.\udcff.]]", "[[=\udcff=]]"]:
+        compare(root, "-bc", "--exclude=sym" + pattern, *samples)
+    directory = root / "symX"
+    directory.mkdir()
+    (directory / "nested").hardlink_to(root / "syma")
+    compare(root, "-abc", "-X-", "symX", *samples, stdin=b"sym[[=X=]]\nsym[[.b.]-[.d.]]")
+
+
 def pattern_records(root):
     folder = root / "tree"
     folder.mkdir()
@@ -460,6 +474,7 @@ if __name__ == "__main__":
         paths(Path(tmp))
         lists(Path(tmp))
         pattern_records(Path(tmp))
+        collating_symbols(Path(tmp))
         options(Path(tmp))
         deep(Path(tmp))
         packed_paths(Path(tmp))

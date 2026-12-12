@@ -77,7 +77,8 @@ Pass `-` for stdin. Operand lists stream through a 128 KiB input buffer
 and share the reusable path. Oversized names produce a diagnostic and the
 walk continues with the next name. Exclusions share the listing workspace. Patterns support literal
 bytes, `*`, `?`, backslash escaping, bracket sets, ranges and POSIX classes
-in the C locale.
+in the C locale. Bracket sets also recognize single-byte collating
+symbols and equivalence classes such as `[[.a.]-[.c.]]` and `[[=a=]]`.
 
 `--time` prints each modification timestamp and tracks the latest value
 in directory subtotals and the overall total. `--time=access` selects
