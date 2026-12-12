@@ -1,8 +1,12 @@
 """Offline checks for repeated comparisons against both competitors."""
 
 import copy
+import contextlib
+import io
 import json
+import sys
 import unittest
+from unittest.mock import patch
 
 from bench import series
 
@@ -47,6 +51,37 @@ class RepeatedRuns(unittest.TestCase):
             series.summarize([self.first, self.second, copy.deepcopy(self.first)])
         with self.assertRaisesRegex(ValueError, "at least two"):
             series.summarize([self.first])
+
+    def test_metrics_keep_ties_distinct_from_faster_wall_time(self):
+        metrics = series.summarize([self.first, self.second])["metrics"]
+        self.assertEqual(metrics["wall_ms"]["lower_than_both"], 11)
+        for column in ("cpu_ms", "peak_rss_KiB"):
+            result = metrics[column]
+            self.assertEqual(result["lower_than_both"], 0)
+            self.assertEqual(len(result["ties_or_losses"]), 2 * 2 * 11)
+        self.assertEqual(metrics["executable_bytes"]["total"], 5)
+
+    def test_shared_program_must_be_identical_across_workloads(self):
+        for study in (self.first, self.second):
+            study["results"]["count"]["tools"]["oil"]["executable_bytes"] += 1
+        with self.assertRaisesRegex(ValueError, "across workloads"):
+            series.summarize([self.first, self.second])
+
+    def test_requested_metrics_are_independent(self):
+        for options, status in [
+            (["--require-wins"], 0),
+            (["--require", "cpu_ms"], 1),
+            (["--require", "wall_ms", "--require", "peak_rss_KiB"], 1),
+        ]:
+            with (
+                self.subTest(options=options),
+                patch.object(sys, "argv", ["series.py", *options, "a", "b"]),
+                patch.object(series.Path, "read_bytes", side_effect=[
+                    json.dumps(self.first).encode(), json.dumps(self.second).encode(),
+                ]),
+                contextlib.redirect_stdout(io.StringIO()),
+            ):
+                self.assertEqual(series.main(), status)
 
     def test_changed_experiment_or_invalid_samples_fail(self):
         for key, replacement in [

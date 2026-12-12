@@ -11,6 +11,7 @@ else:
     import gaps
 
 RESULTS = Path(__file__).parent / "results"
+METRICS = [*gaps.COLUMNS, "executable_bytes"]
 
 
 def identity(task, row):
@@ -33,6 +34,42 @@ def identity(task, row):
     return row["output_bytes"], row["sha256"], tuple(identities)
 
 
+def metric_summary(studies):
+    """Count each workload once and each distinct executable once for size."""
+    results = {}
+    for index, metric in enumerate(METRICS):
+        sizes = metric == "executable_bytes"
+        measured = set()
+        misses = []
+        for task, (native, blood, *_rest) in gaps.CASES.items():
+            oil_name = "o" + blood[1:]
+            subject = oil_name if sizes else task
+            if subject in measured:
+                continue
+            measured.add(subject)
+            for batch, study in enumerate(studies, 1):
+                tools = study["results"][task]["tools"]
+                values = {
+                    key: tool[metric] if sizes else tool["median"][index]
+                    for key, tool in tools.items()
+                }
+                for rival in (blood, native):
+                    if values["oil"] >= values[rival]:
+                        misses.append({
+                            "subject": subject, "rival": rival, "oil": values["oil"],
+                            "peer": values[rival], **({} if sizes else {"batch": batch}),
+                        })
+                if sizes:
+                    # Identity checks already established the same files in every batch.
+                    break
+        results[metric] = {
+            "lower_than_both": len(measured - {row["subject"] for row in misses}),
+            "total": len(measured),
+            "ties_or_losses": misses,
+        }
+    return results
+
+
 def summarize(studies):
     if len(studies) < 2:
         raise ValueError("at least two runs are needed")
@@ -52,10 +89,16 @@ def summarize(studies):
         seen.add(fingerprint)
 
     comparisons = []
+    programs = {}
     for task, (native, blood, *_rest) in gaps.CASES.items():
         rows = [s["results"][task] for s in studies]
         if len({identity(task, row) for row in rows}) != 1:
             raise ValueError(f"{task}: changed output or executable")
+        # Multiple workloads use the same program. Verify the whole triple,
+        # including both rivals, before counting the binary sizes only once.
+        files = identity(task, rows[0])[2]
+        if programs.setdefault(blood, files) != files:
+            raise ValueError(f"{task}: executable changed across workloads")
         for rival in (blood, native):
             batches = []
             for row in rows:
@@ -76,6 +119,7 @@ def summarize(studies):
         "suite": suite, "batches": len(studies), "rounds_per_batch": meta["runs"],
         "leads_both_every_run": len(gaps.CASES) - len(tasks),
         "gaps": sorted(tasks), "comparisons": comparisons,
+        "metrics": metric_summary(studies),
     }
 
 
@@ -85,6 +129,8 @@ def main():
     parser.add_argument("--json", action="store_true")
     parser.add_argument("--require-wins", action="store_true",
                         help="fail on a tie or slower wall median against either peer in any run")
+    parser.add_argument("--require", action="append", choices=METRICS, default=[],
+                        help="fail on a tie or larger value against either peer (repeatable)")
     args = parser.parse_args()
     files = args.files or [
         RESULTS / "history/freestanding-batched1.json",
@@ -106,7 +152,16 @@ def main():
             wins = sum(b["paired"]["wins"] for b in batches)
             print(f"{row['task']:<10} {row['oil']:<5} vs {row['rival']:<6} {margins}   {wins}/{rounds}")
         print(f"Lower median than both in every batch: {report['leads_both_every_run']}/{len(gaps.CASES)}")
-    return int(args.require_wins and bool(report["gaps"]))
+        for key, metric in report["metrics"].items():
+            unit = "programs" if key == "executable_bytes" else "workloads"
+            print(f"{key}: lower than both for {metric['lower_than_both']}/{metric['total']} {unit}")
+            for row in metric["ties_or_losses"]:
+                run = f" (run {row['batch']})" if "batch" in row else ""
+                print(f"  {row['subject']}{run}: Oil {row['oil']} >= {row['rival']} {row['peer']}")
+    required = set(args.require)
+    if args.require_wins:
+        required.add("wall_ms")
+    return int(any(report["metrics"][key]["ties_or_losses"] for key in required))
 
 
 if __name__ == "__main__":
