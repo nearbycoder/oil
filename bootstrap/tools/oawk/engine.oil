@@ -378,15 +378,28 @@ fn ae_unlink(link: u64, item: u64, offset: u64) -> unit needs { native } {
     };
     ae_set(cell(2300016),ae_at(item,offset))
 }
+// Descend to the first child and follow owner links back up. Remove
+// every descendant from the shared hash table before recycling its owner.
 fn ae_delete(item: u64) -> unit needs { native } {
-    if item != 0 {
-        let owner = ae_at(item,9);
-        let bucket = ae_bucket(owner,ae_at(item,7),ae_at(item,8));
-        ae_unlink(bucket,item,6);
-        ae_unlink(wrap_add(owner,2),item,10);
-        ae_put(owner,3,wrap_sub(ae_len(owner),1));
-        ae_put(item,6,cell(2300015));
-        ae_set(2300015,item)
+    ae_set(2300017,item);
+    while cell(2300017) != 0 {
+        let current = cell(2300017);
+        if cell(current) == 4 && ae_ptr(current) != 0 {
+            ae_set(2300017,ae_ptr(current))
+        } else {
+            let owner = ae_at(current,9);
+            let bucket = ae_bucket(owner,ae_at(current,7),ae_at(current,8));
+            ae_unlink(bucket,current,6);
+            ae_unlink(wrap_add(owner,2),current,10);
+            ae_put(owner,3,wrap_sub(ae_len(owner),1));
+            if cell(current) == 4 { ae_put(current,2,ae_at(current,5)) };
+            // A builtin inside a later index can clear this very array.
+            // Keep a free slot distinguishable from a live empty map.
+            ae_set(current,8);
+            ae_put(current,6,cell(2300015));
+            ae_set(2300015,current);
+            ae_set(2300017,if current == item { 0 } else { owner })
+        }
     }
 }
 
@@ -434,7 +447,13 @@ fn ae_map(v: u64) -> u64 needs { native } {
     if (cell(v) != 0 && cell(v) != 4) || (tag != 0 && tag != 12 && tag != 13) {
         fail("oawk scalar used as array at record",cell(6))
     };
-    ae_set(v,4);
+    // Slot 2 is either a reusable string buffer or the first array
+    // element. Preserve a recycled buffer in slot 5 until deletion.
+    if cell(v) == 0 {
+        ae_put(v,5,ae_ptr(v));
+        ae_put(v,2,0);
+        ae_set(v,4)
+    };
     v
 }
 fn ae_clear(owner: u64) -> unit needs { native } {
@@ -619,8 +638,15 @@ fn ae_split(lo: u64, hi: u64) -> unit needs { native, stderr } {
         let next = wrap_add(t,1);
         let call = k == 256 && next < hi && (ae_kind(next) == 40 || ae_kind(next) == 91);
         let after = if call { ae_after(next) } else { ae_after(t) };
-        ae_require(after <= hi);
-        ae_set(2300028,if k == 63 { hi } else { after })
+        ae_set(2300028,if k == 63 { hi } else { after });
+        // An entire subscript chain is one operand for precedence and
+        // implicit concatenation, including a following postfix ++ or --.
+        if call && ae_kind(next) == 91 {
+            while cell(2300028) < hi && ae_kind(cell(2300028)) == 91 {
+                ae_set(2300028,ae_after(cell(2300028)))
+            }
+        };
+        ae_require(cell(2300028) <= hi)
     }
 }
 
@@ -661,9 +687,18 @@ fn ae_build_expr(p: u64) -> unit needs { native, stderr } {
             ae_set(p,if kind == 256 && ae_is(lo,"length") { 40 } else { kind })
         } else {
             let k = ae_kind(suffix);
-            ae_require(kind == 256 && (k == 40 || k == 91) && ae_after(suffix) == hi);
+            ae_require(kind == 256 && (k == 40 || k == 91));
+            let last = wrap_sub(hi,1);
+            let open = ae_pair(last);
+            ae_require(open >= suffix && ae_kind(open) == k && ae_after(open) == hi);
+            // The last [] selects from the array computed by the prefix.
+            // Commas within any single [] still use SUBSEP.
+            if open != suffix {
+                ae_require(k == 91);
+                ae_put(p,2,ae_job(lo,open,depth))
+            };
             ae_set(p,k);
-            ae_put(p,1,ae_list(wrap_add(suffix,1),wrap_sub(hi,1),depth));
+            ae_put(p,1,ae_list(wrap_add(open,1),last,depth));
             if k == 91 { ae_require(ae_at(p,1) != 0) }
         }
     } else {
@@ -775,7 +810,9 @@ fn ae_condition(node: u64) -> unit needs { native, stderr } {
         let semi = ae_find(start,end,59);
         if semi == end {
             let expr = ae_expression(start,end);
-            ae_require(cell(expr) == 275 && cell(ae_at(expr,1)) == 256 && cell(ae_at(expr,2)) == 256);
+            ae_require(cell(expr) == 275 && cell(ae_at(expr,1)) == 256);
+            let owner = cell(ae_at(expr,2));
+            ae_require(owner == 256 || owner == 91);
             ae_set(node,402);
             ae_put(node,1,expr)
         } else {
@@ -989,6 +1026,22 @@ fn ae_bad(message: bytes) -> unit needs { native, stdout } {
     drain();
     fail(message,cell(6))
 }
+fn ae_array_slot(place: u64) -> u64 needs { native, stdout } {
+    if cell(place) != 0 && cell(place) != 4 { ae_bad("oawk scalar used as array at record") };
+    ae_map(place)
+}
+// Builtins that clear an output array must not also hold a live
+// reference to one of its descendants.
+fn ae_ancestor(outer: u64, inner: u64) -> bool needs { native } {
+    ae_set(2300018,ae_at(inner,9));
+    while cell(2300018) != 0 && cell(2300018) != outer {
+        ae_set(2300018,ae_at(cell(2300018),9))
+    };
+    cell(2300018) == outer
+}
+fn ae_disjoint(a: u64, b: u64) -> unit needs { native, stdout } {
+    if ae_ancestor(a,b) || ae_ancestor(b,a) { ae_bad("oawk overlapping arrays at record") }
+}
 fn ae_location(expr: u64) -> u64 needs { native } {
     ae_at(ae_token(ae_at(expr,5)),4)
 }
@@ -1069,6 +1122,7 @@ fn ae_commit(place: u64, value: u64) -> unit needs { native, stdout } {
         if index == 0 { ae_set(2300078,0) } else { ae_save_field(0,2,0) };
         ae_save_field(index,cell(value),ae_at(value,1))
     } else {
+        if cell(place) == 4 { ae_bad("oawk array used as scalar at record") };
         let tag = ae_at(place,11);
         if tag > 0 && tag <= 5 {
             let text = ae_text(value);
@@ -1179,7 +1233,10 @@ fn ae_return(value: u64) -> unit needs { native } {
 fn ae_read(place: u64, mode: u64) -> u64 needs { native, stdout } {
     if mode == 1 || mode == 4 { place } else {
         if (mode == 3 || mode == 5) && cell(place) == 4 { place } else {
-            if mode == 5 && cell(place) == 0 && ae_at(place,11) == 0 {
+            // length() leaves an absent element untyped, but commits
+            // an uninitialized top-level variable to scalar use.
+            let inspect = mode == 5 || (mode == 3 && ae_at(place,9) != 0);
+            if inspect && cell(place) == 0 && ae_at(place,11) == 0 {
                 ae_value(0,0,0,0)
             } else { ae_load(place) }
         }
@@ -1568,7 +1625,7 @@ fn ae_match_fn(args: u64, count: u64) -> u64 needs { native, stdout } {
     ae_store(ae_builtin(15),result);
     ae_store(ae_builtin(16),length);
     if count == 3 {
-        let map = ae_arg(args,2);
+        let map = ae_array_slot(ae_arg(args,2));
         ae_clear(map);
         if matched {
             for i in range(wrap_add(ar_count(),1)) {
@@ -1691,12 +1748,13 @@ fn ae_patsplit(p: u64, n: u64, pattern: u64, parts: u64, separators: u64) -> uni
 fn ae_split_fn(args: u64, count: u64, pattern: bool) -> u64 needs { native, stdout } {
     if count < 2 || count > 4 { ae_bad("oawk invalid split arguments at record") };
     let text = ae_text(ae_arg(args,0));
-    let parts = ae_arg(args,1);
+    let parts = ae_array_slot(ae_arg(args,1));
     let sep = if count >= 3 { ae_text(ae_arg(args,2)) } else {
         if pattern { ae_text(ae_builtin(20)) } else { ae_load(ae_builtin(1)) }
     };
-    let separators = ae_arg(args,3);
+    let separators = if count == 4 { ae_array_slot(ae_arg(args,3)) } else { 0 };
     if parts == separators { ae_bad("oawk split needs distinct arrays at record") };
+    if separators != 0 { ae_disjoint(parts,separators) };
     ae_clear(parts);
     if separators != 0 { ae_clear(separators) };
     let p = ae_ptr(text);
@@ -1855,13 +1913,18 @@ fn ae_index_key(entry: u64) -> u64 needs { native } {
 fn ae_tuple(entry: u64, mode: u64, indexed: bool) -> u64 needs { native } {
     let row = ae_temp(6);
     let kind = mode & 7;
-    let value = if kind <= 2 { ae_sort_key(entry) } else { entry };
+    // Value sorts put subarrays after scalars and break ties by index.
+    // Their child list is never text for conversion or comparison.
+    let array = kind >= 3 && cell(entry) == 4;
+    let value = if kind <= 2 { ae_sort_key(entry) } else {
+        if array { ae_string(0,0) } else { entry }
+    };
     let text = ae_text(value);
     let string = kind == 5 && !ae_numeric(entry);
     let number = if kind == 2 || kind == 4 || (kind == 5 && !string) { ae_number(value) } else { 0 };
     let index = if indexed && (kind == 0 || kind >= 3) { ae_index_key(entry) } else { 0 };
     ae_set(row,entry);
-    ae_put(row,1,if string { 1 } else { 0 });
+    ae_put(row,1,if array { 2 } else { if string { 1 } else { 0 } });
     ae_put(row,2,number);
     let numeric = kind == 0 || (kind == 5 && !string);
     ae_put(row,3,if numeric { 0 } else { ae_ptr(text) });
@@ -1950,10 +2013,41 @@ fn ae_sorted(map: u64, mode: u64) -> u64 needs { native } {
     ae_set(2300012,wrap_add(from,n));
     from
 }
+// Copy each branch of an asort result into an independent array.
+// Owner links in the source and destination let both cursors ascend
+// after the last sibling without a recursive native call.
+fn ae_copy_array(dest: u64, source: u64) -> unit needs { native } {
+    ae_set(2300018,ae_ptr(source));
+    ae_set(2300019,ae_map(dest));
+    while cell(2300018) != 0 {
+        let item = cell(2300018);
+        let copy = ae_lookup(cell(2300019),ae_at(item,7),ae_at(item,8),true);
+        if cell(item) == 4 { let array = ae_map(copy); } else { ae_store(copy,item) };
+        if cell(item) == 4 && ae_ptr(item) != 0 {
+            ae_set(2300018,ae_ptr(item));
+            ae_set(2300019,copy)
+        } else {
+            while ae_at(cell(2300018),10) == 0 && ae_at(cell(2300018),9) != source {
+                ae_set(2300018,ae_at(cell(2300018),9));
+                ae_set(2300019,ae_at(cell(2300019),9))
+            };
+            ae_set(2300018,ae_at(cell(2300018),10))
+        }
+    }
+}
+fn ae_sort_snapshot(item: u64) -> u64 needs { native } {
+    if cell(item) == 4 {
+        let copy = ae_temp(13);
+        for i in range(13) { ae_put(copy,i,0) };
+        ae_copy_array(copy,item);
+        copy
+    } else { ae_clone(item) }
+}
 fn ae_sort_fn(t: u64, args: u64, count: u64) -> u64 needs { native, stdout } {
     if count < 1 || count > 3 { ae_bad("oawk invalid sort arguments at record") };
-    let source = ae_map(ae_arg(args,0));
-    let dest = if count > 1 { ae_map(ae_arg(args,1)) } else { source };
+    let source = ae_array_slot(ae_arg(args,0));
+    let dest = if count > 1 { ae_array_slot(ae_arg(args,1)) } else { source };
+    if source != dest { ae_disjoint(source,dest) };
     let indices = ae_is(t,"asorti");
     let explicit = if count == 3 { ae_text(ae_arg(args,2)) } else { ae_string(0,0) };
     let mode = if ae_len(explicit) > 0 { ae_sort_mode(explicit) } else { if indices { 1 } else { 5 } };
@@ -1962,13 +2056,18 @@ fn ae_sort_fn(t: u64, args: u64, count: u64) -> u64 needs { native, stdout } {
     for i in range(n) {
         let item = ae_at(list,i);
         let v = if indices { ae_sort_key(item) } else { item };
-        ae_put(list,i,if source == dest { ae_clone(v) } else { v })
+        ae_put(list,i,if source == dest { ae_sort_snapshot(v) } else { v })
     };
     ae_clear(dest);
     for i in range(n) {
         let mark = cell(2300012);
         let key = ae_count(wrap_add(i,1));
-        ae_store(ae_key(dest,key,true),ae_at(list,i));
+        let slot = ae_key(dest,key,true);
+        let value = ae_at(list,i);
+        if cell(value) == 4 {
+            ae_copy_array(slot,value);
+            if source == dest { ae_clear(value) }
+        } else { ae_store(slot,value) };
         ae_set(2300012,mark)
     };
     ae_count(n)
@@ -1995,7 +2094,14 @@ fn ae_call(t: u64, args: u64, count: u64) -> u64 needs { native, stdout } {
 fn ae_list_value(frame: u64, expr: u64, mode: u64, state: u64) -> unit needs { native, stdout } {
     let array = cell(expr) == 91 || cell(expr) == 281;
     let token = ae_at(expr,5);
-    if state == 0 {
+    if state == 0 || state == 2 {
+        // State 2 follows evaluation of a subarray's owner. During
+        // delete a missing owner stays missing, but index expressions
+        // still run once, in order, for their side effects.
+        if state == 2 {
+            let owner = cell(2300051);
+            ae_put(frame,3,if owner == 0 { 0 } else { ae_array_slot(owner) })
+        };
         ae_put(frame,5,ae_at(expr,1));
         ae_put(frame,2,1)
     } else {
@@ -2017,7 +2123,7 @@ fn ae_list_value(frame: u64, expr: u64, mode: u64, state: u64) -> unit needs { n
     if item != 0 {
         ae_put(frame,5,ae_at(item,4));
         let pass = if array { 0 } else { ae_call_mode(token,ae_at(frame,6)) };
-        if pass == 1 && !ae_is(token,"sub") && !ae_is(token,"gsub") && cell(item) != 256 {
+        if pass == 1 && !ae_is(token,"sub") && !ae_is(token,"gsub") && cell(item) != 256 && cell(item) != 91 {
             ae_bad("oawk expected array name at record")
         };
         ae_push(item,pass)
@@ -2025,7 +2131,12 @@ fn ae_list_value(frame: u64, expr: u64, mode: u64, state: u64) -> unit needs { n
         if array {
             let key = ae_at(frame,7);
             if cell(expr) == 281 { ae_return(key) } else {
-                let place = ae_key(ae_location(expr),key,mode != 4);
+                let nested = ae_at(expr,2) != 0;
+                let owner = if nested { ae_at(frame,3) } else { ae_location(expr) };
+                if nested && owner != 0 && cell(owner) != 4 {
+                    ae_bad("oawk subarray changed during indexing at record")
+                };
+                let place = if owner == 0 { 0 } else { ae_key(owner,key,mode != 4) };
                 ae_return(ae_read(place,mode))
             }
         } else {
@@ -2052,8 +2163,10 @@ fn ae_first_result(frame: u64, expr: u64, mode: u64, op: u64) -> unit needs { na
             } else {
                 if op == 275 {
                     let rhs = ae_at(expr,2);
-                    if cell(rhs) != 256 { ae_bad("oawk expected array at record") };
-                    ae_return(ae_bool(ae_key(ae_location(rhs),value,false) != 0))
+                    if cell(rhs) == 91 { ae_push(rhs,1) } else {
+                        if cell(rhs) != 256 { ae_bad("oawk expected array at record") };
+                        ae_return(ae_bool(ae_key(ae_location(rhs),value,false) != 0))
+                    }
                 } else {
                     if (op == 264 && !ae_truth(value)) || (op == 265 && ae_truth(value)) {
                         ae_return(ae_bool(op == 265))
@@ -2083,7 +2196,10 @@ fn ae_step(frame: u64) -> unit needs { native, stdout } {
         ae_return(ae_operand_value(expr,mode))
     } else {
         if op == 40 || op == 91 || op == 281 {
-            ae_list_value(frame,expr,mode,state)
+            if op == 91 && state == 0 && ae_at(expr,2) != 0 {
+                ae_put(frame,2,2);
+                ae_push(ae_at(expr,2),if mode == 4 { 4 } else { 1 })
+            } else { ae_list_value(frame,expr,mode,state) }
         } else {
             if state == 0 {
                 ae_put(frame,2,1);
@@ -2094,8 +2210,10 @@ fn ae_step(frame: u64) -> unit needs { native, stdout } {
                     let a = ae_at(frame,3);
                     let b = cell(2300051);
                     let value = if ae_assignment(op) { ae_update(op,b,a) } else {
-                        if op == 63 { b } else {
-                            if op == 264 || op == 265 { ae_bool(ae_truth(b)) } else { ae_binary(op,a,b) }
+                        if op == 275 { ae_bool(ae_key(ae_array_slot(b),a,false) != 0) } else {
+                            if op == 63 { b } else {
+                                if op == 264 || op == 265 { ae_bool(ae_truth(b)) } else { ae_binary(op,a,b) }
+                            }
                         }
                     };
                     ae_return(value)
@@ -2166,8 +2284,8 @@ fn ae_loop(k: u64) -> bool { (k >= 308 && k <= 310) || k == 402 }
 fn ae_forin(frame: u64, node: u64) -> unit needs { native, stdout } {
     let expr = ae_at(node,1);
     let index = ae_location(ae_at(expr,1));
-    let owner = ae_map(ae_location(ae_at(expr,2)));
     if ae_at(frame,1) == 0 {
+        let owner = ae_array_slot(ae_evaluate(ae_at(expr,2),1));
         ae_put(frame,1,1);
         let prop = ae_word_value("sorted_in");
         let order = ae_key(ae_builtin(13),prop,false);

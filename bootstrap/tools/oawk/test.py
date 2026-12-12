@@ -799,6 +799,9 @@ def main():
               ["-F,", "-v", "FPAT=[0-9]+", "{s+=$2} END{print s}"])
     reject(['BEGIN{patsplit("abc",a,"")}'], b"empty patsplit pattern")
     reject(['BEGIN{patsplit("abc",a,/a/,a)}'], b"distinct arrays")
+    # Clearing the parent while computing a key invalidates the old
+    # subarray. Do not insert into a slot that is now on the free list.
+    reject(['BEGIN{a[1][1]=1;a[1][split("",a)]=2}'], b"subarray changed during indexing")
     for fmt in ["%1$d %d", "%d %2$d", "%2$*d", "%1$*2$.*f"]:
         reject(['BEGIN{printf "' + fmt + '",1,2,3}'], b"mixed format argument")
     for fmt in ["%0$d", "%$d", "%1$*2d", "%*$d"]:

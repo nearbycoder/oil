@@ -91,6 +91,65 @@ def composite_keys():
         yield [script], data
 
 
+def nested_arrays():
+    data = rows(["west apple 2", "east plum 5", "west pear 7", "west apple 3"])
+    yield ['{sum[$1][$2]+=$3} END{PROCINFO["sorted_in"]="@ind_str_asc";'
+           'for(r in sum)for(c in sum[r])print r,c,sum[r][c]}'], data
+    yield ['{if($2 in seen[$1]) print $1,$2,seen[$1][$2]; seen[$1][$2]=NR}'
+           'END{print length(seen),length(seen["west"]);exit 9}'], data
+    yield ['{n=split($0,fields[NR]);print n,fields[NR][2],typeof(fields[NR][3])}'
+           'END{print fields[1][1],fields[NR][3]}'], data
+    for body in [
+        'a["x",2][3,4]=7; print ((3,4) in a["x",2]),a["x",2][3,4],length(a)',
+        'SUBSEP="";a["a"]["bc"]=1;a["ab"]["c"]=2;a["a","bc"]=3;'
+        'print a["a"]["bc"],a["ab"]["c"],a["ab","c"],length(a)',
+        'a[i++][i++]=i++; print i,a[1][2],a[1][2]++,++a[1][2],a[1][2] "!"',
+        'a[1][2][3]="yes";k[1][2]=3;print a[1][2][k[1][2]],length(a[1][2])',
+        'print ("x" in a["m"]),length(a),isarray(a["m"]),length(a["m"])',
+        'print length(x),typeof(x),length(a[1]),typeof(a[1]);'
+        'a[1][2]=3;print length(a[1]),typeof(a[1])',
+        'delete a[i++][j++][k++];print length(a),i,j,k',
+        'a[0][1]=3;a[0][2]=4;for(k in a[i++]){s+=a[0][k];delete a[0][k]}'
+        'print i,s,length(a),length(a[0]);delete a[0];print length(a)',
+        'a[1][2][3]="x";a[1][4]=7;a[2]="keep";delete a[1];'
+        'print length(a),a[2],(2 in a[1]);delete a;print length(a)',
+        'a["s"]="a string";delete a["s"];a["b"]["k"]="new";'
+        'print length(a["b"]),a["b"]["k"];delete a; a[2]="reuse";print a[2]',
+        # A flat free list must also recycle grandchildren when a whole
+        # branch is deleted. These entries exceed the arena without reuse.
+        'for(i=0;i<14000;i++){a[i]["x"][1]=i;delete a[i]}print length(a)',
+        'split("x y z",a[1]," ",a[2]);print a[1][2],length(a[2]),a[2][1]',
+        'print patsplit("a42:b13",a[1],/[0-9]+/,a[2]),a[1][2],a[2][1]',
+        'print match("x42",/([0-9]+)/,a[1]),a[1][1],a[1][1,"start"]',
+        'a[1]["k"]="one two";gsub(/o/,"O",a[1]["k"]);print a[1]["k"]',
+        'a[1]["k"]=7;a[1]["x"]=3;print asort(a[1],b[1]),b[1][1],b[1][2]',
+        'a["z"][1][2]=7;a["a"][2]="a";a["b"]=22;print asort(a,b);'
+        'a["z"][1][2]=99;print b[1],b[2][2],b[3][1][2],length(a["z"])',
+        'a["z"][1][2]=7;a["a"][2]="a";a["b"]=22;print asort(a);'
+        'print a[1],a[2][2],a[3][1][2],length(a)',
+        'a["x"][1]=7;a["a"][3]=8;print asorti(a,keys),keys[1],keys[2]',
+        'a["b"][1]=3;a["a"][1]=2;a["z"]=5;PROCINFO["sorted_in"]="@val_num_asc";'
+        'for(k in a)print k,typeof(a[k])',
+    ]:
+        yield ["BEGIN{" + body + "}"], b""
+
+
+def nested_errors():
+    for body in [
+        'a[1]=3;print a[1][2]',
+        'a[1][2]=3;print a[1]',
+        'a[1][2]=3;a[1]=4',
+        'a[1]=3;delete a[1][2]',
+        'a[1]=3;split("x y",a[1])',
+        'a[1]=3;match("abc",/b/,a[1])',
+        'split("x y",a," ",a[1])',
+        'split("x y",a[1]," ",a)',
+        'a[1][2]=7;asorti(a,a[1])',
+        'a[1][2]=7;asort(a[1],a)',
+    ]:
+        yield ['BEGIN{print "before";' + body + ';print "after"}'], b""
+
+
 def flow():
     for body in [
         'a[1]=2; a[2]=3; for(k in a){delete a; a["xyz"]=1; total+=k} print total,length(a)',
@@ -287,18 +346,27 @@ def check(command):
     command = [shutil.which(command[0]) or command[0], *command[1:]]
     rng = random.Random(6533)
     env = dict(os.environ, LC_ALL="C")
-    count = 0
-    for args, data in itertools.chain(
-        expressions(rng), edited_fields(), types(), numbers(rng), composite_keys(), flow(),
-        switches(), ignorecase(), patsplit(), fpat(), fieldwidths(), patterns(rng),
-        formatting(rng), numbered_formats(), sorting(rng),
-    ):
+
+    def compare(args, data, statuses):
         expected = subprocess.run(["gawk", *args], input=data, capture_output=True, timeout=15, env=env)
         actual = subprocess.run([*command, *args], input=data, capture_output=True, timeout=20,
                                 env=dict(env, PATH=""))
-        if expected.returncode not in (0, 9) or (expected.returncode, expected.stdout) != (actual.returncode, actual.stdout):
+        if expected.returncode not in statuses or (expected.returncode, expected.stdout) != (actual.returncode, actual.stdout):
             raise AssertionError((args, data[:80], expected.returncode, actual.returncode,
                                   expected.stdout[:150], actual.stdout[:150], expected.stderr[:100], actual.stderr[:100]))
+        if expected.returncode == 2:
+            assert actual.stderr, args
+
+    count = 0
+    for args, data in itertools.chain(
+        expressions(rng), edited_fields(), types(), numbers(rng), composite_keys(), nested_arrays(), flow(),
+        switches(), ignorecase(), patsplit(), fpat(), fieldwidths(), patterns(rng),
+        formatting(rng), numbered_formats(), sorting(rng),
+    ):
+        compare(args, data, (0, 9))
+        count += 1
+    for args, data in nested_errors():
+        compare(args, data, (2,))
         count += 1
     print(f"{Path(command[-1]).name} passed {count} generated interpreter comparisons")
 

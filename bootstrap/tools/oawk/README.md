@@ -199,6 +199,28 @@ For example, group a column total by another field with an associative array.
 printf 'east,7\nwest,3\neast,2\n' | ./oawk -F, '{s[$1]+=$2} END {print s["east"],s["west"]}'
 ```
 
+Use nested arrays to keep a separate set of keys for each group. For
+example, total orders by region and item, then print each region's items
+in alphabetical order.
+
+```sh
+printf 'west apple 2\neast plum 5\nwest apple 3\n' | ./oawk '
+  { orders[$1][$2] += $3 }
+  END {
+    PROCINFO["sorted_in"] = "@ind_str_asc"
+    for (region in orders)
+      for (item in orders[region])
+        print region, item, orders[region][item]
+  }'
+```
+
+Each bracket pair selects one level. A comma inside brackets still
+joins keys with `SUBSEP`. Use `item in orders[region]` to test membership,
+`length(orders[region])` to count items and `delete orders[region]` to
+remove the whole group. Subarrays can also hold the results of `split`,
+`patsplit`, `match`, `asort` and `asorti`. Sorting nested values with
+`asort` makes independent copies within the same workspace limits.
+
 Two more examples process quoted CSV and a regex-delimited stream.
 
 ```sh
