@@ -396,3 +396,171 @@ fn awk_arg(i: u64) -> bytes needs { native } {
         bytes_from_cells(ae_ptr(text),ae_len(text))
     }
 }
+
+// Expressions use an explicit work list. A node reserves nine cells for
+// operation, three children, list link, token, source range and depth.
+// At most 128 nested operations are admitted, independently of seed stack.
+fn ae_node(kind: u64) -> u64 needs { native } {
+    let p = ae_syntax(9);
+    ae_set(p,kind);
+    p
+}
+fn ae_job(lo: u64, hi: u64, depth: u64) -> u64 needs { native, stderr } {
+    ae_require(lo < hi && depth <= 128);
+    let p = ae_node(0);
+    ae_put(p,6,lo); ae_put(p,7,hi); ae_put(p,8,depth);
+    p
+}
+fn ae_after(t: u64) -> u64 needs { native } {
+    let pair = ae_pair(t);
+    wrap_add(if pair > t { pair } else { t },1)
+}
+fn ae_find(lo: u64, hi: u64, k: u64) -> u64 needs { native } {
+    ae_set(2300020,lo);
+    while cell(2300020) < hi && ae_kind(cell(2300020)) != k {
+        ae_set(2300020,ae_after(cell(2300020)))
+    };
+    cell(2300020)
+}
+fn ae_list(lo: u64, hi: u64, depth: u64) -> u64 needs { native, stderr } {
+    ae_set(2300021,lo);
+    ae_set(2300022,0);
+    ae_set(2300023,0);
+    while cell(2300021) < hi {
+        let start = cell(2300021);
+        let end = ae_find(start,hi,44);
+        let value = ae_job(start,end,depth);
+        if cell(2300022) == 0 { ae_set(2300022,value) } else { ae_put(cell(2300023),4,value) };
+        ae_set(2300023,value);
+        ae_require(wrap_add(end,1) != hi);
+        ae_set(2300021,wrap_add(end,1))
+    };
+    cell(2300022)
+}
+fn ae_assignment(k: u64) -> bool { k == 61 || (k >= 269 && k <= 274) }
+fn ae_priority(k: u64) -> u64 needs { native } {
+    ae_set(2300024,99);
+    if ae_assignment(k) { ae_set(2300024,1) };
+    if k == 63 { ae_set(2300024,2) };
+    if k == 265 { ae_set(2300024,3) };
+    if k == 264 { ae_set(2300024,4) };
+    if k == 275 { ae_set(2300024,5) };
+    if k == 126 || k == 266 { ae_set(2300024,6) };
+    if k == 60 || k == 62 || (k >= 260 && k <= 263) { ae_set(2300024,7) };
+    if k == 276 { ae_set(2300024,8) };
+    if k == 43 || k == 45 { ae_set(2300024,9) };
+    if k == 42 || k == 47 || k == 37 { ae_set(2300024,10) };
+    if k == 277 || k == 278 || k == 33 { ae_set(2300024,11) };
+    if k == 94 { ae_set(2300024,12) };
+    if k == 267 || k == 268 { ae_set(2300024,13) };
+    if k == 279 || k == 280 { ae_set(2300024,14) };
+    if k == 36 { ae_set(2300024,15) };
+    cell(2300024)
+}
+fn ae_choose(t: u64, op: u64) -> unit needs { native } {
+    let rank = ae_priority(op);
+    if rank < cell(2300025) || (rank == cell(2300025) && rank != 1 && rank != 12) {
+        ae_set(2300025,rank);
+        ae_set(2300026,t);
+        ae_set(2300027,op)
+    }
+}
+fn ae_split(lo: u64, hi: u64) -> unit needs { native, stderr } {
+    ae_set(2300025,98); ae_set(2300026,0); ae_set(2300027,0);
+    ae_set(2300028,lo); ae_set(2300029,0);
+    while cell(2300028) < hi {
+        let t = cell(2300028);
+        let k = ae_kind(t);
+        let prev = cell(2300029) == 1;
+        let atom = (k >= 256 && k <= 259) || k == 40;
+        let postfix = prev && (k == 267 || k == 268);
+        let prefix = k == 36 || k == 33 || (!prev && (k == 43 || k == 45 || k == 267 || k == 268));
+        if prev && (atom || prefix) { ae_choose(t,276) };
+        if t == lo && prefix {
+            let op = if k == 43 || k == 45 { if k == 43 { 277 } else { 278 } } else { k };
+            ae_choose(t,op)
+        };
+        if postfix { ae_choose(t,wrap_add(k,12)) };
+        if prev && !atom && !prefix && !postfix { ae_choose(t,k) };
+        ae_set(2300029,if atom || postfix { 1 } else { 0 });
+        let next = wrap_add(t,1);
+        let call = k == 256 && next < hi && (ae_kind(next) == 40 || ae_kind(next) == 91);
+        let after = if call { ae_after(next) } else { ae_after(t) };
+        ae_require(after <= hi);
+        ae_set(2300028,if k == 63 { hi } else { after })
+    }
+}
+
+fn ae_colon(lo: u64, hi: u64) -> u64 needs { native, stderr } {
+    ae_set(2300028,lo); ae_set(2300029,1);
+    while cell(2300028) < hi && cell(2300029) != 0 {
+        let t = cell(2300028);
+        let k = ae_kind(t);
+        if k == 63 { ae_inc(2300029) };
+        if k == 58 { ae_set(2300029,wrap_sub(cell(2300029),1)) };
+        if cell(2300029) != 0 { ae_set(2300028,ae_after(t)) }
+    };
+    ae_require(cell(2300029) == 0);
+    cell(2300028)
+}
+
+fn ae_build(p: u64) -> unit needs { native, stderr } {
+    ae_set(2300030,ae_at(p,6));
+    ae_set(2300031,ae_at(p,7));
+    while ae_kind(cell(2300030)) == 40 && wrap_add(ae_pair(cell(2300030)),1) == cell(2300031) {
+        ae_inc(2300030);
+        ae_set(2300031,wrap_sub(cell(2300031),1))
+    };
+    let lo = cell(2300030);
+    let hi = cell(2300031);
+    ae_require(lo < hi);
+    let depth = wrap_add(ae_at(p,8),1);
+    ae_split(lo,hi);
+    let op = cell(2300027);
+    let t = cell(2300026);
+    let next = wrap_add(t,1);
+    if op == 0 {
+        let kind = ae_kind(lo);
+        let suffix = wrap_add(lo,1);
+        ae_require(kind >= 256 && kind <= 259);
+        ae_put(p,5,lo);
+        if hi == suffix {
+            ae_set(p,if kind == 256 && ae_is(lo,"length") { 40 } else { kind })
+        } else {
+            let k = ae_kind(suffix);
+            ae_require(kind == 256 && (k == 40 || k == 91) && ae_after(suffix) == hi);
+            ae_set(p,k);
+            ae_put(p,1,ae_list(wrap_add(suffix,1),wrap_sub(hi,1),depth));
+            if k == 91 { ae_require(ae_at(p,1) != 0) }
+        }
+    } else {
+        ae_set(p,op);
+        ae_put(p,5,t);
+        if op == 279 || op == 280 {
+            ae_require(next == hi);
+            ae_put(p,1,ae_job(lo,t,depth))
+        } else {
+            if t == lo {
+                ae_put(p,1,ae_job(next,hi,depth))
+            } else {
+                ae_put(p,1,ae_job(lo,t,depth));
+                if op == 63 {
+                    let colon = ae_colon(next,hi);
+                    ae_put(p,2,ae_job(next,colon,depth));
+                    ae_put(p,3,ae_job(wrap_add(colon,1),hi,depth))
+                } else {
+                    ae_put(p,2,ae_job(if op == 276 { t } else { next },hi,depth))
+                }
+            }
+        }
+    }
+}
+fn ae_expression(lo: u64, hi: u64) -> u64 needs { native, stderr } {
+    let root = ae_job(lo,hi,0);
+    ae_set(2300032,root);
+    while cell(2300032) < cell(2300010) {
+        ae_build(cell(2300032));
+        ae_set(2300032,wrap_add(cell(2300032),9))
+    };
+    root
+}
