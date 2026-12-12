@@ -484,6 +484,14 @@ fn reject_nonfinite(end: u64) -> unit needs { native } {
     }
 }
 
+fn finish_number(base: u64, value: u64, places: u64, negative: bool, power: u64, right: bool) -> unit needs { native } {
+    let scale = if right { sat_sub(places, power) } else { wrap_add(places, power) };
+    if scale > 18 { numeric_error("oawk decimal scale exceeds 18 at record") };
+    let grow = if right { sat_sub(power, places) } else { 0 };
+    save_decimal(16, raise_scale(value, grow), scale, negative);
+    accumulate(base, cell(16), cell(17), cell(18) != 0)
+}
+
 fn add_number(base: u64, start: u64, end: u64) -> unit needs { native } {
     store(11, start);
     while space(current(end)) { advance(11) };
@@ -510,11 +518,7 @@ fn add_number(base: u64, start: u64, end: u64) -> unit needs { native } {
             };
             !backwards
         } else { false };
-        let scale = if right { sat_sub(places, cell(13)) } else { wrap_add(places, cell(13)) };
-        if scale > 18 { numeric_error("oawk decimal scale exceeds 18 at record") };
-        let grow = if right { sat_sub(cell(13), places) } else { 0 };
-        save_decimal(16, raise_scale(cell(12), grow), scale, negative);
-        accumulate(base, cell(16), cell(17), cell(18) != 0)
+        finish_number(base, cell(12), places, negative, cell(13), right)
     }
 }
 
@@ -894,54 +898,125 @@ fn scan_records() -> unit needs { stdin, native, stdout } {
 // A single numbered total with a literal delimiter needs no field table.
 // Packed offsets are in bytes. The page and carried row start at 28 MiB
 // (cell 3670016), above all field spans and the decimal scratch record.
-// Copy only fields requiring full signed, decimal or prefix coercion.
-fn add_packed(start: u64, end: u64) -> unit needs { native } {
-    let length = wrap_sub(end, start);
-    // The sentinel is strictly greater than any unsigned 18-digit field.
-    let fallback = 1000000000000000000;
-    let amount = if (cell(129) | cell(130)) != 0 {
-        fallback
-    } else {
-        if length <= 8 {
-            // Load the last eight bytes ending at this field. Mask away
-            // preceding bytes. XOR with repeated ASCII '0' makes digits
-            // 0..9. Adding 0x76 sets bit 7 for 10..127, while 128..255
-            // already have it set. Test both values for each byte.
-            let x = (packed_word(wrap_sub(end, 8)) ^ 3472328296227680304) & cell(wrap_add(40, length));
-            if ((x | wrap_add(x, 8536140394893047414)) & 9259542123273814144) != 0 {
-                fallback
-            } else {
-                // 10 * 256 + 1 puts each two-digit value into an odd
-                // byte lane. The low and high halves never exceed 9999.
-                // Extract lanes directly through cell 49 (bytes 392..399).
-                let pairs = put_cell(49, wrap_mul(x, 2561));
-                if length <= 2 {
-                    packed_get(399)
+// The ordinary decimal parser handles whitespace, nonfinite spellings
+// and long inputs, including significands that require overflow checks.
+fn packed_general(start: u64, end: u64) -> unit needs { native } {
+    let size = wrap_sub(end, start);
+    for i in range(size) {
+        let saved = put_cell(wrap_add(65536, i), packed_get(wrap_add(start, i)));
+    };
+    add_number(128, 65536, wrap_add(65536, size))
+}
+
+fn packed_exponent(start: u64, end: u64, amount: u64, places: u64, negative: bool) -> unit needs { native } {
+    let c = if start < end { packed_get(start) } else { 0 };
+    let digits = if c == 43 || c == 45 { wrap_add(start, 1) } else { start };
+    let cursor = put_cell(60, digits);
+    let initial = put_cell(13, 0);
+    while cell(60) < end && digit(packed_get(cell(60))) {
+        let power = wrap_add(wrap_mul(cell(13), 10), wrap_sub(packed_get(cell(60)), 48));
+        if power > 18 { numeric_error("oawk exponent exceeds 18 at record") };
+        let saved = put_cell(13, power);
+        let next = put_cell(60, wrap_add(cell(60), 1));
+    };
+    finish_number(128, amount, places, negative, cell(13), c != 45)
+}
+
+// Scan at most 18 bytes after an optional sign, so all digit products
+// fit in a u64. Slot 39 follows the decimal point or holds end. Slot 60
+// marks the first byte after the significand, possibly the exponent.
+fn packed_prefix(first: u64, end: u64, negative: bool) -> unit needs { native } {
+    let point = put_cell(39, end);
+    let initial = put_cell(60, end);
+    let amount = fold i in range(wrap_sub(end, first) & 31) with n = 0 {
+        let at = wrap_add(first, i);
+        let c = packed_get(at);
+        let d = wrap_sub(c, 48);
+        if cell(60) == end {
+            if d < 10 { wrap_add(wrap_mul(n, 10), d) } else {
+                if c == 46 && cell(39) == end {
+                    let saved = put_cell(39, wrap_add(at, 1));
                 } else {
-                    let high = wrap_add(wrap_mul(packed_get(393), 100), packed_get(395));
-                    let low = wrap_add(wrap_mul(packed_get(397), 100), packed_get(399));
-                    wrap_add(wrap_mul(high, 10000), low)
-                }
+                    let stopped = put_cell(60, at);
+                };
+                n
+            }
+        } else { n }
+    };
+    if amount != 0 {
+        let places = sat_sub(cell(60), cell(39));
+        let suffix = if cell(60) < end { packed_get(cell(60)) | 32 } else { 0 };
+        if suffix == 101 {
+            packed_exponent(wrap_add(cell(60), 1), end, amount, places, negative)
+        } else {
+            if places == 0 {
+                accumulate(128, amount, 0, negative)
+            } else {
+                save_decimal(16, amount, places, negative);
+                accumulate(128, cell(16), cell(17), cell(18) != 0)
+            }
+        }
+    }
+}
+
+// Only this path can leave a negative or fractional running total.
+// Cache that state in slot 59 as zero or a value >= 16. The inline
+// unsigned paths must stay disabled until the result is integral again.
+fn packed_decimal(start: u64, end: u64) -> unit needs { native } {
+    if start < end {
+        let lead = packed_get(start);
+        let signed = lead == 43 || lead == 45;
+        let first = if signed { wrap_add(start, 1) } else { start };
+        let c = if first < end { packed_get(first) } else { 0 };
+        if digit(c) || c == 46 {
+            if wrap_sub(end, first) <= 18 {
+                packed_prefix(first, end, lead == 45)
+            } else {
+                packed_general(start, end)
             }
         } else {
-            if length <= 18 {
-                fold i in range(length & 31) with n = 0 {
-                    let d = wrap_sub(packed_get(wrap_add(start, i)), 48);
-                    if d > 9 || n == fallback { fallback } else { wrap_add(wrap_mul(n, 10), d) }
-                }
-            } else { fallback }
-        }
-    };
-    if amount == fallback {
-        for i in range(length) {
-            let saved = put_cell(wrap_add(65536, i), packed_get(wrap_add(start, i)));
+            if signed || space(c) { packed_general(start, end) }
         };
-        add_number(128, 65536, wrap_add(65536, length))
-    } else {
-        let next = wrap_add(cell(128), amount);
-        if next > 9223372036854775807 { numeric_error("oawk sum overflow at record") };
-        let saved = put_cell(128, next);
+        let state = put_cell(59, wrap_mul(cell(129) | cell(130), 16));
     }
+}
+
+// Convert up to eight validated digits in one word. Each multiplier
+// combines neighbors as 10*a+b, then 100*a+b and finally 10000*a+b.
+// Keep the low byte of each pair and low two bytes of each quartet.
+// The bounds 99, 9999 and 99999999 prevent carries across result lanes.
+fn unpack_digits(value: u64) -> u64 {
+    let pairs = wrap_mul(value, 2561) / 256;
+    let four = wrap_mul(pairs & 71777214294589695, 6553601) / 65536;
+    wrap_mul(four & 281470681808895, 42949672960001) / 4294967296
+}
+
+// Read backwards from a known field end, masking bytes before its start.
+// XOR with ASCII zero maps digits to 0..9. Adding 118 sets bit 7 for
+// 10..127, while 128..255 already have that bit set. A valid lane
+// cannot carry into the next. Validate both words before updating a sum.
+fn add_packed(start: u64, end: u64) -> unit needs { native } {
+    let size = wrap_sub(end, start);
+    if size <= 16 && cell(59) == 0 {
+        let suffix = packed_word(wrap_sub(end, 8)) ^ 3472328296227680304;
+        let x = if size > 8 { suffix } else { suffix & cell(wrap_add(40, size)) };
+        if ((x | wrap_add(x, 8536140394893047414)) & 9259542123273814144) == 0 {
+            let last = unpack_digits(x);
+            let total = wrap_add(cell(128), last);
+            if size <= 8 {
+                if total > 9223372036854775807 { numeric_error("oawk sum overflow at record") };
+                let small = put_cell(128, total);
+            } else {
+                let mask = cell(wrap_add(40, wrap_sub(size, 8)));
+                let y = (packed_word(wrap_sub(end, 16)) ^ 3472328296227680304) & mask;
+                if ((y | wrap_add(y, 8536140394893047414)) & 9259542123273814144) == 0 {
+                    let sum = wrap_add(total, wrap_mul(unpack_digits(y), 100000000));
+                    if sum > 9223372036854775807 { numeric_error("oawk sum overflow at record") };
+                    let wide = put_cell(128, sum);
+                } else { packed_decimal(start, end) }
+            }
+        } else { packed_decimal(start, end) }
+    } else { packed_decimal(start, end) }
 }
 
 // A field scan stops at the row's end even when the requested column
@@ -983,9 +1058,67 @@ fn sum_row(first: u64, end: u64, fs: u64, column: u64) -> unit needs { native } 
     }
 }
 
-// Each low set bit in rows marks the next record end. Isolate the field
-// delimiters before it, then remove them from the mask for the next row.
-fn sum_records(first: u64, end: u64, fs: u64, rs: u64, target: u64) -> unit needs { native } {
+// For the first column, the row boundary already gives us a start.
+// Load eight bytes at that position and stop at the first nondigit.
+// When FS or RS is a digit, lower the cutoff so a delimiter can never
+// be included in the number. An early stop on a different digit simply
+// falls back to finding the exact field end.
+fn sum_first(first: u64, end: u64, fs: u64, rs: u64) -> unit needs { native } {
+    let first_delim = if (fs ^ 48) < (rs ^ 48) { fs ^ 48 } else { rs ^ 48 };
+    let threshold = if first_delim < 10 { wrap_sub(128, first_delim) } else { 118 };
+    let overflow = wrap_mul(threshold, 72340172838076673);
+    let initial_pos = put_cell(25, first);
+    while cell(25) < end {
+        let pos = cell(25);
+        let left = wrap_sub(end, pos);
+        let width = if left > 64 { 64 } else { left };
+        let rows = packed_mask(pos, width, rs);
+        if rows == 0 {
+            // Only complete records enter this loop. A miss means the
+            // first row extends beyond the entire 64-byte window.
+            let row_end = packed_find(wrap_add(pos, width), wrap_sub(left, width), rs);
+            sum_row(pos, row_end, fs, 1);
+            let after_long = put_cell(25, wrap_add(row_end, 1));
+        } else {
+            let initial = put_cell(27, rows);
+            while cell(27) != 0 {
+                let remaining = cell(27);
+                let nr = put_cell(6, wrap_add(cell(6), 1));
+                let start = cell(25);
+                let row_end = wrap_add(pos, trailing_zeros(remaining));
+                // The page has spare workspace for the last lookahead.
+                // Only bytes before the first separator contribute.
+                let word = packed_word(start) ^ 3472328296227680304;
+                let n = trailing_zeros((word | wrap_add(word, overflow)) & 9259542123273814144) / 8;
+                let c = packed_get(wrap_add(start, n));
+                if cell(59) == 0 && (c == fs || c == rs) {
+                    let x = wrap_mul(word, cell(wrap_add(50, n)));
+                    // Inline unpack_digits in the per-record loop.
+                    let pairs = wrap_mul(x, 2561) / 256;
+                    let four = wrap_mul(pairs & 71777214294589695, 6553601) / 65536;
+                    let amount = wrap_mul(four & 281470681808895, 42949672960001) / 4294967296;
+                    let total = wrap_add(cell(128), amount);
+                    if total > 9223372036854775807 { numeric_error("oawk sum overflow at record") };
+                    let saved_sum = put_cell(128, total);
+                } else {
+                    let stop = packed_find(start, wrap_sub(row_end, start), fs);
+                    if n == 8 || first_delim < 10 {
+                        add_packed(start, stop)
+                    } else { packed_decimal(start, stop) }
+                };
+                let next = put_cell(27, remaining & wrap_sub(remaining, 1));
+                let saved = put_cell(25, wrap_add(row_end, 1));
+            }
+        }
+    }
+}
+
+// For later columns, mark field and record separators in the same
+// 64-byte window. Clear the used bits after each row. A window with no
+// field separators still contributes to NR and to overflow diagnostics.
+fn sum_later(first: u64, end: u64, fs: u64, rs: u64, target: u64) -> unit needs { native } {
+    let skip = wrap_sub(target, 2);
+    let skip_at_most_one = target <= 3;
     let initial_pos = put_cell(25, first);
     while cell(25) < end {
         let pos = cell(25);
@@ -999,56 +1132,64 @@ fn sum_records(first: u64, end: u64, fs: u64, rs: u64, target: u64) -> unit need
             sum_row(pos, row_end, fs, target);
             let after_long = put_cell(25, wrap_add(row_end, 1));
         } else {
-            let before = put_cell(26, packed_mask(pos, width, fs));
-            let initial = put_cell(27, rows);
-            while cell(27) != 0 {
-                let remaining = cell(27);
-                let nr = put_cell(6, wrap_add(cell(6), 1));
-                // Isolate the next record separator. The bits below it
-                // select only this row's as-yet unconsumed delimiters.
-                let bit = remaining & wrap_sub(0, remaining);
-                let fields = cell(26) & wrap_sub(bit, 1);
-                let saved = put_cell(26, cell(26) ^ fields);
-                if target == 1 {
-                    let start = wrap_add(pos, wrap_sub(64, leading_zeros(rows ^ remaining)));
-                    add_packed(start, wrap_add(pos, trailing_zeros(fields | bit)))
-                } else {
-                    if fields != 0 && target <= 64 {
-                        // Remove the low delimiter once per skipped field.
-                        // No loop is needed for zero or one removals.
-                        let selected = if target <= 3 {
-                            if target == 2 { fields } else { fields & wrap_sub(fields, 1) }
-                        } else {
-                            fold j in range(wrap_sub(target, 2)) with mask = fields {
+            let matches = if target > 64 { 0 } else { packed_mask(pos, width, fs) };
+            if matches == 0 {
+                let n = put_cell(6, wrap_add(cell(6), count_ones(rows)));
+                let cursor = put_cell(25, wrap_add(pos, wrap_sub(64, leading_zeros(rows))));
+            } else {
+                let before = put_cell(26, matches);
+                let initial = put_cell(27, rows);
+                while cell(27) != 0 {
+                    let remaining = cell(27);
+                    let nr = put_cell(6, wrap_add(cell(6), 1));
+                    // Isolate the next record separator. The bits below it
+                    // select only this row's as-yet unconsumed delimiters.
+                    let bit = remaining & wrap_sub(0, remaining);
+                    let fields = cell(26) & wrap_sub(bit, 1);
+                    let saved = put_cell(26, cell(26) ^ fields);
+                    // Clear no bits for column 2 and one bit for column 3.
+                    // Each additional column skips one more delimiter.
+                    let selected = if skip_at_most_one {
+                        fields & wrap_sub(fields, skip)
+                    } else {
+                        if fields == 0 || (skip >= 8 && count_ones(fields) <= skip) { 0 } else {
+                            fold j in range(skip) with mask = fields {
                                 mask & wrap_sub(mask, 1)
                             }
-                        };
-                        if selected != 0 {
-                            let start = wrap_add(wrap_add(pos, trailing_zeros(selected)), 1);
-                            let after = (selected & wrap_sub(selected, 1)) | bit;
-                            let stop = wrap_add(pos, trailing_zeros(after));
-                            let size = wrap_sub(stop, start);
-                            // These spans begin and end at known delimiters.
-                            // For up to two digits, validate the high pair
-                            // and add 10*tens+ones without leaving this loop.
-                            // The masks and validation are the same as in
-                            // add_packed. Empty fields contribute zero.
-                            if size <= 2 && (cell(129) | cell(130)) == 0 {
-                                let x = (packed_word(wrap_sub(stop, 8)) ^ 3472328296227680304) & cell(wrap_add(40, size));
-                                if ((x | wrap_add(x, 8536140394893047414)) & 9259542123273814144) == 0 {
-                                    let pair = wrap_mul(x, 2561) / 72057594037927936;
-                                    let total = wrap_add(cell(128), pair);
-                                    if total > 9223372036854775807 { numeric_error("oawk sum overflow at record") };
-                                    let saved_sum = put_cell(128, total);
-                                } else { add_packed(start, stop) }
-                            } else { add_packed(start, stop) }
                         }
-                    }
+                    };
+                    if selected != 0 {
+                        let start = wrap_add(wrap_add(pos, trailing_zeros(selected)), 1);
+                        let after = (selected & wrap_sub(selected, 1)) | bit;
+                        let stop = wrap_add(pos, trailing_zeros(after));
+                        let size = wrap_sub(stop, start);
+                        // The short path requires both a field of at most
+                        // eight bytes and a nonnegative integral total.
+                        if (size | cell(59)) <= 8 {
+                            let x = (packed_word(wrap_sub(stop, 8)) ^ 3472328296227680304) & cell(wrap_add(40, size));
+                            if ((x | wrap_add(x, 8536140394893047414)) & 9259542123273814144) == 0 {
+                                let amount = if size <= 2 {
+                                    wrap_mul(x, 2561) / 72057594037927936
+                                } else { unpack_digits(x) };
+                                let total = wrap_add(cell(128), amount);
+                                if total > 9223372036854775807 { numeric_error("oawk sum overflow at record") };
+                                let saved_sum = put_cell(128, total);
+                            } else { packed_decimal(start, stop) }
+                        } else { add_packed(start, stop) }
+                    };
+                    let next = put_cell(27, remaining ^ bit);
                 };
-                let next = put_cell(27, remaining ^ bit);
-            };
-            let after_short = put_cell(25, wrap_add(pos, wrap_sub(64, leading_zeros(rows))));
+                let after_short = put_cell(25, wrap_add(pos, wrap_sub(64, leading_zeros(rows))));
+            }
         }
+    }
+}
+
+fn sum_records(first: u64, end: u64, fs: u64, rs: u64, target: u64) -> unit needs { native } {
+    if target == 1 {
+        sum_first(first, end, fs, rs)
+    } else {
+        sum_later(first, end, fs, rs, target)
     }
 }
 
@@ -1075,6 +1216,11 @@ fn scan_sum(fs: u64, rs: u64, target: u64) -> unit needs { native, stdin } {
         store(41 + n, (cell(40 + n) / 256) | 18374686479671623680)
     };
     store(9, 0);
+    store(59, wrap_mul(cell(129) | cell(130), 16));
+    // Slots 50..58 shift the first 0..8 bytes to the high end of
+    // a word by multiplication. Zero bytes use the initial zero.
+    store(58, 1);
+    for i in range(7) { store(57 - i, wrap_mul(cell(58 - i), 256)) };
     store(24, base);
     while cell(9) == 0 {
         let next = cell(24);

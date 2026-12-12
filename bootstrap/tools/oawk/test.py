@@ -577,6 +577,60 @@ def digit_lanes():
         yield first, b"12345678"[:width], first
 
 
+def numeric_delimiters():
+    # A delimiter can itself be a digit. A different, larger digit must
+    # not truncate the number or mask a following separator in the word.
+    program = "{s+=$1} END {print s}"
+    for value in b"0123456789":
+        sep = bytes([value])
+        digits = b"9876543210".replace(sep, b"")
+        args = ["-F", sep.decode(), program]
+        yield args, b"\n".join(digits[:i] + sep + b"tail" for i in range(10)), args
+        args = ["-F,", "-v", "RS=" + sep.decode(), program]
+        yield args, sep.join(digits[:i] for i in range(10)), args
+    for column in (1, 2, 4):
+        args = ["-F,", "{s+=$" + str(column) + "} END {print s}"]
+        for width in range(9, 17):
+            # Both words contribute. Keep the total exactly representable
+            # by GNU awk so differences in rounding cannot hide lost digits.
+            prefix = b"x," * (column - 1)
+            token = b"1436872590713524"[:width]
+            rows = [prefix + token, prefix + b"009", prefix + b"6"]
+            yield args, b"\n".join(rows), args
+
+
+def packed_numeric_equivalence():
+    # Repeating a selector forces the scalar multi-column parser. Use it
+    # as the exact decimal and diagnostic oracle, including past 2**53.
+    cases = [
+        [b"-2", b"3.25", b"9", b"-.25", b"11", b"+1e3ms", b"7"],
+        [b".12", b"-1e-2", b"7.2.3", b"3e-", b"1.e2", b"6e-1x", b"1.25"],
+        [b" -8", b"00123", b".", b"1.2E+3", b"2.0000000000000000"],
+        [b"45600000000000000", b"1234567890123456", b"0000000000123456"],
+        [b"999999999999999999", b"-999999999999999999", b"-0", b"7"],
+        [b"9223372036854775807", b"1"],
+        [b"9223372036854775807", b"9999999999999999"],
+        [b"9e18", b"0.125"], [b"1e-18", b"123"], [b"1", b"0.1e-18"],
+        [b"-nan"], [b"+Inf"], [b"1.2e19"], [b"0.0000000000000000001"],
+    ]
+    for column in (1, 2, 3, 7):
+        command = [*sys.argv[1:], "-F,", "sum", str(column)]
+        prefix = b"x," * (column - 1)
+        for tokens in cases:
+            data = b"\n".join(prefix + token + b",other" for token in tokens)
+            actual = run(command, data)
+            expected = run([*command, str(column)], data)
+            assert expected.returncode in (0, 2), (column, tokens, expected)
+            assert (actual.returncode, actual.stderr) == (
+                expected.returncode, expected.stderr), (column, tokens, actual, expected)
+            if actual.returncode == 0:
+                assert actual.stdout.endswith(b"\n") and (
+                    actual.stdout[:-1] + b" " + actual.stdout == expected.stdout
+                ), (column, tokens, actual, expected)
+            else:
+                assert not actual.stdout and not expected.stdout and actual.stderr
+
+
 def file_cases():
     with tempfile.TemporaryDirectory() as folder:
         root = Path(folder)
@@ -637,12 +691,14 @@ def streaming():
 
 def main():
     streaming()
+    packed_numeric_equivalence()
     count = 0
     for cases in [
         file_hook_cases, option_cases, source_cases, variable_cases, assignment_cases, file_cases,
         projection_cases, metadata_cases, separator_cases, paragraph_cases, csv_cases,
         regex_field_cases, regex_record_cases, changing_rs_cases, regex_edit_cases,
-        sum_cases, paged_sums, packed_sums, digit_lanes, script_cases, interpreter_cases,
+        sum_cases, paged_sums, packed_sums, digit_lanes, numeric_delimiters, script_cases,
+        interpreter_cases,
     ]:
         for args, data, expression in cases():
             reference(args, data, expression)
