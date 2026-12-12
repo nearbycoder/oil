@@ -119,8 +119,20 @@ fn baseline_rows() -> u64 needs { native } {
     require(count_items(member(suite, "diagnostics")) == 0);
     let cache = optional("cache");
     let guard = optional("baseline");
-    let fields = 7 + (if cache != 0 { 1 } else { 0 }) + (if guard != 0 { 1 } else { 0 });
+    let checks = optional("checks");
+    let fields = 7 + (if cache != 0 { 1 } else { 0 }) + (if guard != 0 { 1 } else { 0 }) +
+        (if checks != 0 { 1 } else { 0 });
     require(checked(json_children(document(), 1)) == fields);
+    // Legacy reports have no opt-in checks. A guarded run may add checks
+    // but must explicitly retain every rule verified by its baseline.
+    if checks != 0 {
+        require(checked(json_children(document(), checks)) == 3);
+        let results = checked(json_bool(document(), member(checks, "mustUse")));
+        let loans = checked(json_bool(document(), member(checks, "strictBorrows")));
+        require((results != 0 || loans != 0) && json_kind(document(), member(checks, "verified")) == 3);
+        if results > cell(44) { process_exit(3) };
+        if loans > cell(45) { process_exit(4) }
+    };
     if cache != 0 {
         require(checked(json_children(document(), cache)) == 2);
         let hit = checked(json_bool(document(), member(cache, "hit")));

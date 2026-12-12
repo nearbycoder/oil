@@ -238,6 +238,10 @@ fn main() -> unit needs { native, args, fs, stdin, stdout } {
     set(3, 1);
     let guard = argc() > 0 && equal(arg(0), "baseline");
     set(6, if guard { 2 } else { 1 });
+    // The driver passes the active checks in canonical order after the
+    // baseline path. Keep their presence separate from the saved report.
+    if guard && equal(arg(cell(6)), "--must-use") { set(44, 1); inc(6) };
+    if guard && equal(arg(cell(6)), "--strict-borrows") { set(45, 1); inc(6) };
     while !guard && cell(6) < argc() && equal(arg(cell(6)), "--only") {
         set(6, wrap_add(cell(6), 2))
     };

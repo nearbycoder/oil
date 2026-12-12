@@ -29,10 +29,9 @@ if [[ $cmd == build && ${output%/*}/ -ef $cache_dir ]]; then
     finish 2 'cannot build into cache storage'
 fi
 
-# Pin the seed for hashing, suite generation and compilation. The packager
-# has already run and contributes its own executable bytes to the key.
-cp "$seed" "$tmp/seed" || finish 2 'cannot copy compiler'
-seed=$tmp/seed
+# The same compiler options must partition both checks and standalone
+# runners. They can produce identical image bytes under different policies.
+cache_context=("$host" "$target" "$locked" "${build[@]:1}")
 
 # Bind every body to its key, including the separate focused images.
 # Even a complete entry copied to another key is a miss.
@@ -93,7 +92,7 @@ cache_lookup() {
     if [[ $cmd == test ]]; then inputs+=(project/.suite.oil); fi
     hashes=$(cd -- "$tmp" && "${sha[@]}" "${inputs[@]}") ||
         finish 2 'cannot hash compiler inputs'
-    cache_key=$(printf '%s\n' oproject-v1 "$host" "$target" "$cmd" "$locked" "$runner_hashes" "$hashes" | "${sha[@]}") ||
+    cache_key=$(printf '%s\n' oproject-v1 "${cache_context[@]}" "$cmd" "$runner_hashes" "$hashes" | "${sha[@]}") ||
         finish 2 'cannot compute cache key'
     cache_key=${cache_key%% *}
     cache_hit=false
@@ -112,7 +111,7 @@ cache_lookup_runner() {
     stage=cache
     # No project check can come from this key. The sole compiler input
     # for the image is the standalone source produced by the suite helper.
-    runner_key=$(printf '%s\n' oproject-focus-v1 "$host" "$target" "$locked" "$runner_hashes" "$manifest_digest" "${sources[@]}" | "${sha[@]}") ||
+    runner_key=$(printf '%s\n' oproject-focus-v1 "${cache_context[@]}" "$runner_hashes" "$manifest_digest" "${sources[@]}" | "${sha[@]}") ||
         finish 2 'cannot compute focused runner key'
     runner_key=${runner_key%% *}
     runner_hit=false

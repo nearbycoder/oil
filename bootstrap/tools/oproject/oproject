@@ -8,13 +8,16 @@ unset CDPATH
 
 usage() {
     cat <<'HELP'
-Usage: oproject check [DIRECTORY] [--json] [--locked|--unlocked] [--cache-dir DIR]
-       oproject build [DIRECTORY] -o FILE [--target TARGET] [--json] [--locked|--unlocked] [--cache-dir DIR]
-       oproject test  [DIRECTORY] [--json] [--locked|--unlocked] [--cache-dir DIR] [--timeout SECONDS] [--only NAME [--only NAME]... | --baseline FILE]
+Usage: oproject check [DIRECTORY] [OPTIONS]
+       oproject build [DIRECTORY] -o FILE [--target TARGET] [OPTIONS]
+       oproject test  [DIRECTORY] [OPTIONS] [--timeout SECONDS] [--only NAME [--only NAME]... | --baseline FILE]
        oproject lock  [DIRECTORY]
+Options: [--json] [--locked|--unlocked] [--cache-dir DIR] [--must-use] [--strict-borrows]
 Use the current directory by default. Check, build and test verify Oil.lock
 and print one JSON report. Use --unlocked while editing. Build requires a
 new output path. Test runs pure test_*() -> bool functions on the host.
+Use --must-use to check for discarded results and --strict-borrows to check
+for conflicting slice loans. Combine them to enforce both checks.
 Use --cache-dir with a trusted private directory to reuse successful
 checks and compiled images. Focused tests can reuse a runner across
 unrelated edits after checking the project. Test results are never cached.
@@ -22,7 +25,7 @@ Use --timeout with 1 to 86400 whole seconds to limit the entire test run.
 Repeat --only NAME to run exact test_* names. Every name must exist.
 Focused runs cannot use --baseline or serve as baselines.
 Use --baseline with a successful full test JSON report to require every previous
-test (file and name) to remain runnable before executing the suite.
+test (file and name) to remain runnable and retain its compiler checks.
 Lock prints a candidate Oil.lock to stdout and leaves the project unchanged.
 Targets default to the host. Linux supports linux-x64 and linux-arm64.
 Apple silicon supports macos-arm64.
@@ -41,6 +44,9 @@ esac
 target=$host
 if [[ $host == macos-arm64 ]]; then sha=(shasum -a 256); else sha=(sha256sum); fi
 locked=true
+must_use=false
+strict_borrows=false
+verified=false
 stage=usage
 tmp=
 publish=
@@ -80,6 +86,9 @@ finish() {
     if [[ $status == 0 ]]; then ok=true; fi
     printf '{"schema":"oil.project.v1","command":"%s","locked":%s,"target":"%s","ok":%s,"stage":"%s"' \
         "$cmd" "$locked" "$target" "$ok" "$stage"
+    if [[ $must_use == true || $strict_borrows == true ]]; then
+        printf ',"checks":{"mustUse":%s,"strictBorrows":%s,"verified":%s}' "$must_use" "$strict_borrows" "$verified"
+    fi
     if [[ -n $cache_hit ]]; then
         printf ',"cache":{"key":"%s","hit":%s' "$cache_key" "$cache_hit"
         if [[ -n $runner_hit ]]; then
@@ -116,6 +125,12 @@ json=
 while (( $# )); do
     case $1 in
         --json) [[ $cmd != lock && -z $json ]] || finish 2 'unexpected --json'; json=yes ;;
+        --must-use)
+            [[ $cmd != lock && $must_use == false ]] || finish 2 'unexpected --must-use'
+            must_use=true ;;
+        --strict-borrows)
+            [[ $cmd != lock && $strict_borrows == false ]] || finish 2 'unexpected --strict-borrows'
+            strict_borrows=true ;;
         --timeout)
             [[ $cmd == test && -z $timeout && ${2:-} =~ ^[1-9][0-9]{0,4}$ && $2 -le 86400 ]] ||
                 finish 2 'expected one test timeout in whole seconds (1 to 86400)'
@@ -189,6 +204,18 @@ if ! "${pack[@]}" > "$tmp/snapshot" 2> "$tmp/error"; then
     finish 2 "$(<"$tmp/error")"
 fi
 
+# One canonical option order for checks, application builds, generated
+# drivers, baseline comparison and both cache keys. Helpers build normally.
+build=(build)
+if [[ $must_use == true ]]; then build+=(--must-use); fi
+if [[ $strict_borrows == true ]]; then build+=(--strict-borrows); fi
+check=(check --json "${build[@]:1}")
+if [[ -n $cache_dir || ${#build[@]} -gt 1 ]]; then
+    # Pin the same bytes for hashing, capability checks and compilation.
+    stage=bootstrap
+    cp "$seed" "$tmp/seed" || finish 2 'cannot copy compiler'
+    seed=$tmp/seed
+fi
 if [[ -n $cache_dir ]]; then
     source "$tools/oproject/cache.sh"
     # A test key also needs the generated module and replacement path.
@@ -242,7 +269,9 @@ if [[ $cmd == test ]]; then
         stage=baseline
         [[ -f $baseline ]] || finish 2 'expected a regular test baseline file'
         status=0
-        "$tmp/suite" baseline "$baseline" "${sources[@]}" > "$tmp/comparison" || status=$?
+        "$tmp/suite" baseline "$baseline" "${build[@]:1}" "${sources[@]}" > "$tmp/comparison" || status=$?
+        if (( status == 3 )); then finish 2 'test baseline requires --must-use'; fi
+        if (( status == 4 )); then finish 2 'test baseline requires --strict-borrows'; fi
         if (( status > 1 )) || [[ ! -s $tmp/comparison ]]; then
             finish 2 'expected a successful oproject test report for the full suite'
         fi
@@ -253,15 +282,64 @@ if [[ $cmd == test ]]; then
     if [[ $entry == - ]]; then sources+=(.suite.oil); fi
 fi
 
+# The bundled seeds write a single diagnostic on an ordinary rejection. Never
+# embed an option error on stderr or a partial report as project JSON.
+rejected() {
+    local report prefix='{"schema":"oil.check.v1","ok":false,"diagnostics":[{'
+    report=$(<"$2")
+    [[ $1 == 2 && $report != *$'\n'* && $report == "$prefix${3:-}"*'}]}' ]]
+}
+
+# oil.check.v1 does not echo options. Demand the specific rejection for
+# each requested rule under the complete option set, even in combined mode.
+# A cache hit already binds the successful check to these compiler bytes.
+probe_check() {
+    local status=0
+    printf '%s\n' "$2" > "$tmp/probe.oil"
+    "$seed" "${check[@]}" ../probe.oil > "$tmp/probe" || status=$?
+    rejected "$status" "$tmp/probe" "$3" || finish 2 "compiler did not enforce $1"
+}
+
+check_sources() {
+    local message=$1 status=0
+    shift
+    "$seed" "${check[@]}" "$@" > "$tmp/check" || status=$?
+    if (( status != 0 )); then
+        rejected "$status" "$tmp/check" || finish 2 'compiler check failed'
+        finish 2 "$message" check "$tmp/check"
+    fi
+}
+
 stage=check
-if [[ $cache_hit != true ]] && ! "$seed" check --json "${sources[@]}" > "$tmp/check"; then
-    [[ -s $tmp/check ]] || finish 2 'compiler check failed'
-    finish 2 'compiler rejected project' check "$tmp/check"
+if [[ $cache_hit != true ]]; then
+    if [[ $must_use == true ]]; then
+        probe_check --must-use 'fn main()->unit{let lost=ok(1);}' '"code":"discarded-result",'
+    fi
+    if [[ $strict_borrows == true ]]; then
+        probe_check --strict-borrows 'fn change(s:slice)->result needs{native}{borrow view=s;slice_put(s,0,0)} fn main()->unit{}' \
+            '"code":"check","message":"cannot write to slice while borrowed",'
+    fi
+    check_sources 'compiler rejected project' "${sources[@]}"
 fi
+# A zero exit alone cannot certify a check or populate a reusable entry.
+# Match the complete one-line success record emitted by the bundled seeds.
+success='^\{"schema":"oil\.check\.v1","ok":true'
+for key in count sourceBytes tokens tokenSlots imageBytes reused; do
+    success+=',"'"$key"'":(0|[1-9][0-9]*)'
+done
+success+=',"diagnostics":\[\]\}$'
+[[ $(<"$tmp/check") =~ $success ]] ||
+    finish 2 'expected a successful compiler check report'
 if [[ $cmd == check ]]; then
     if [[ $cache_hit == false ]]; then cache_store; fi
+    verified=true
     finish 0 '' check "$tmp/check"
 fi
+
+require_image() {
+    # A cross-build may be published on a volume that disallows execution.
+    [[ -f $1 && -s $1 && ! -L $1 && ( $cmd == build || -x $1 ) ]] || finish 2 'expected a compiler output image'
+}
 
 if [[ $cmd == build ]]; then
     stage=build
@@ -271,12 +349,13 @@ if [[ $cmd == build ]]; then
     if [[ $cache_hit == true ]]; then
         cache_image "$publish/image"
     else
-        build=(build "${sources[@]}" -o "$publish/image")
+        build+=("${sources[@]}" -o "$publish/image")
         # The Mach-O compiler emits only macos-arm64 and requires -o FILE last.
         if [[ $host != macos-arm64 ]]; then build+=(--target "$target"); fi
         "$seed" "${build[@]}" || finish 2 'compiler build failed'
-        if [[ $cache_hit == false ]]; then cache_store "$publish/image"; fi
     fi
+    require_image "$publish/image"
+    if [[ $cache_hit == false ]]; then cache_store "$publish/image"; fi
     # Measure the exact inode to be published, including on cache hits and
     # cross-builds. The compiler check describes the host image.
     artifact_sha=$("${sha[@]}" < "$publish/image") || finish 2 'cannot hash build output'
@@ -284,16 +363,16 @@ if [[ $cmd == build ]]; then
     artifact_bytes=$(wc -c < "$publish/image") || finish 2 'cannot measure build output'
     # POSIX link takes two exact paths, including when the second is a directory.
     link "$publish/image" "$output" || finish 2 'cannot create new output file'
+    verified=true
     finish 0 '' check "$tmp/check"
 fi
 
 compile_tests() {
-    if ! "$seed" build "$@" -o "$tmp/tests"; then
-        if ! "$seed" check --json "$@" > "$tmp/check" && [[ -s $tmp/check ]]; then
-            finish 2 'compiler rejected test driver' check "$tmp/check"
-        fi
+    if ! "$seed" "${build[@]}" "$@" -o "$tmp/tests"; then
+        check_sources 'compiler rejected test driver' "$@"
         finish 2 'cannot compile test driver'
     fi
+    require_image "$tmp/tests"
 }
 
 stage=test-build
@@ -304,10 +383,13 @@ if [[ -n $runner_hashes ]]; then
     if [[ $runner_hit == false ]]; then
         compile_tests .focused.oil
         cache_publish "$runner_key" "$tmp/tests"
+    else
+        require_image "$tmp/tests"
     fi
     if [[ $cache_hit == false ]]; then cache_store; fi
 elif [[ $cache_hit == true ]]; then
     cache_image "$tmp/tests"
+    require_image "$tmp/tests"
 else
     if [[ $entry != - ]]; then
         mv -- "$entry" .original
@@ -321,6 +403,7 @@ if [[ $entry == - ]]; then
     # Negative array indices are unavailable in the system Bash on macOS.
     unset "sources[${#sources[@]}-1]"
 fi
+verified=true
 stage=test
 if [[ -z $timeout ]]; then
     "$tmp/tests" > .results || finish 2 'test executable failed'

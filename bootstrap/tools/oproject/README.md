@@ -75,6 +75,43 @@ completed image with the system `link` command in the output directory.
 Its parent must already exist and support hard links. Existing files,
 directories and symlinks stay untouched.
 
+## Require additional compiler checks
+
+Pass either flag or both to `check`, `build` and `test`. Each flag applies to
+one invocation. Neither is on by default. The driver rejects duplicates and
+rejects either flag on `lock`.
+
+```bash
+set -euo pipefail
+oil=bootstrap/tools/oproject/oproject
+project=bootstrap/examples/project
+out=$(mktemp -d)
+checks=(--must-use --strict-borrows)
+"$oil" check "$project" "${checks[@]}"
+"$oil" build "$project" "${checks[@]}" -o "$out/counter"
+"$oil" test "$project" "${checks[@]}" --cache-dir "$out/cache" --only test_remaining
+```
+
+* [`--must-use`](../../tests/must-use/) requires a read of a result on
+  each modeled path out of scope. A local named `_discard_REASON` marks
+  an intentional discard. A read alone cannot establish correct error handling.
+* [`--strict-borrows`](../../tests/exclusive/) rejects conflicting uses of
+  a borrowed slice through known aliases. Independent descriptors can still
+  refer to the same bytes.
+
+The compiler checks the entire resolved snapshot, including dependencies,
+the original application entry point and unselected tests. It uses the
+same options for the requested build, full or focused test runner, and
+any diagnostic retry. Libraries without `main` include the generated test
+entry in the initial check. These options apply to project code and generated
+drivers. The packager and discovery helper build with their usual settings.
+
+On a fresh check the driver first asks the same compiler to reject a small
+invalid program for each requested rule with the chosen combination of
+flags. A missing or unexpected diagnostic stops the command with status 2
+at stage `check`. It never retries with fewer checks. A failed project
+check prevents image publication and test execution.
+
 ## Reuse previous compilations
 
 Check, build and test accept `--cache-dir DIR`. Omit the flag to disable
@@ -108,13 +145,16 @@ Every request rebuilds the Oil helpers it needs and obtains a fresh
 snapshot. Locked requests verify the full lock before lookup. Unlocked
 requests ignore the lock and use a separate key. The key covers the
 manifest digest, ordered paths and original bytes of every source across
-all dependencies, host, target, command, lock policy, driver scripts,
+all dependencies, host, target, command, lock policy, compiler checks, driver scripts,
 seed executable and compiled packager. Test keys also cover the compiled
 suite helper, replacement path, generated source and any `--only` names
 in argument order. Focused and full runs have separate keys even when
 they generate the same runner. A comment edit invalidates a whole
 project entry. Changing only the output name or
-adding `--json` preserves the key.
+adding `--json` preserves the key. Both the snapshot and focused runner
+keys distinguish all four combinations of compiler checks. Reordering
+the two flags preserves both keys. A snapshot hit reuses the successful
+check and its compiler probes for that mode and compiler.
 
 Use a **trusted local directory** outside the project and keep the
 toolchain and cache path stable. The driver creates `DIR/oproject-v1`
@@ -170,7 +210,7 @@ resolved order. Comments inside retained declarations affect the key.
 
 `cache.runner.key` covers the exact standalone file passed to the seed,
 the ordered `--only` arguments, entry path, manifest digest, resolved path
-list, lock policy, host, target, driver scripts, compiler and both compiled
+list, lock policy, compiler checks, host, target, driver scripts, compiler and both compiled
 helpers. A hit skips just that build. The driver checks the cached image's
 digest, runs a private copy and validates its output on every invocation.
 The compiler still checks libraries with the usual generated test entry.
@@ -307,9 +347,14 @@ same project-relative file under the same name. Moving a declaration within
 its file or reordering tests is fine. Renaming a test, moving it between
 files or giving it an invalid signature loses its old identity. New runnable
 tests are allowed and run with the rest. A successful guarded report can
-serve as the next baseline, making those additions required too. The guard
-compares identities only. It cannot detect a weakened test body or verify
-the provenance of the saved report.
+serve as the next baseline, making those additions required too.
+
+If the saved run used `--must-use` or `--strict-borrows`, repeat each
+saved flag on the guarded run. Omitting a required flag stops at stage
+`baseline` with status 2, even on a cache hit. You can add checks to
+an existing baseline, including a report saved before these flags were
+available. The guard cannot detect a weakened test body or verify the
+provenance of the saved report.
 
 The [guard](baseline.oil) uses Oil's [JSON reader](../../lib/json/) and
 the same snapshot and discovery rules as the test generator. It accepts one
@@ -343,6 +388,18 @@ Every check, build or test request writes one `oil.project.v1` object to
 stdout. Check `ok` and the process status before using the data. The
 envelope includes `command`, `locked` (requested policy), `target` and
 `stage`. Bootstrap and system errors can also write to stderr.
+
+Requests with either compiler flag include a `checks` object. For example,
+a successful run with both flags includes
+`"checks":{"mustUse":true,"strictBorrows":true,"verified":true}`.
+The first two booleans record the requested rules. `verified` becomes
+true after a successful check, publication of a build or preparation of
+the test executable, respectively. This includes reuse from matching
+cache entries. A failed baseline, rejected project or failed runner build
+leaves it false. A failing or timed-out test can still have `verified`
+set to true. Use the outer `ok` for the command outcome and `cache.hit`
+and `cache.runner.hit` to identify reused work. Unflagged reports retain
+their original shape.
 
 | Status | Meaning |
 | --- | --- |
@@ -407,3 +464,12 @@ Verification needs Python 3. macOS uses `shasum` and `codesign`. Linux
 uses `sha256sum`. On Linux set `QEMU_AARCH64` on x64 or `QEMU_X86_64` on
 ARM64 to a user-mode emulator for execution on the second CPU and
 comparisons between the two seeds.
+
+The compiler mode tests trace actual compiler arguments, compare fresh
+reports with cold and warm cache runs, and exercise rejected edits in a
+dependency, diagnostic retries, missing compiler support and baseline
+downgrades. With QEMU the local Bash driver also selects the second CPU
+in a temporary toolchain. The second seed, packager, suite helper and test
+programs run under emulation. Small launch scripts handle foreign ELF
+execution for helpers and cached runners. Published build images are
+compared directly with ordinary seed output for each target.

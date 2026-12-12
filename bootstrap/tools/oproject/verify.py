@@ -31,7 +31,7 @@ def run(cwd, *args, status=0, stderr=False):
     return proc.stdout
 
 
-def project(cwd, command, *args, status=0, stage=None, stderr=False, driver=DRIVER):
+def project(cwd, command, *args, status=0, stage=None, stderr=False, driver=DRIVER, host=HOST):
     raw = run(cwd, driver, command, *args, status=status, stderr=stderr)
     assert raw.count(b"\n") == 1, raw
     data = json.loads(raw)
@@ -39,7 +39,7 @@ def project(cwd, command, *args, status=0, stage=None, stderr=False, driver=DRIV
     assert data["ok"] is (status == 0) and data["stage"] == (stage or command), data
     if command == "build" and status == 0:
         image = (cwd / args[args.index("-o") + 1]).read_bytes()
-        assert data["checkTarget"] == HOST
+        assert data["checkTarget"] == host
         assert data["artifact"] == {"sha256": hashlib.sha256(image).hexdigest(), "bytes": len(image)}
     else:
         assert "artifact" not in data
@@ -352,6 +352,12 @@ def rename(folder):
 
 
 def errors(folder):
+    for flag in ("--must-use", "--strict-borrows"):
+        assert flag.encode() in run(folder, DRIVER, "--help")
+        assert not run(folder, DRIVER, "lock", flag, status=2, stderr=True)
+        for command in ("check", "build", "test"):
+            args = ["-o", "new"] if command == "build" else []
+            project(folder, command, flag, *args, "--json", flag, stage="usage", status=2)
     for args in [("check", "--bad"), ("test", "--target", HOST), ("check", ".", "."),
                  ("build", "-o"), ("build", "-o", "--json"), ("build", "--target", "bsd"),
                  ("test", "--locked", "--unlocked"), ("check", "-o", "output"),
@@ -574,8 +580,9 @@ def deadlines(folder):
     assert focused["suite"]["passed"] == 1 and focused["suite"]["partial"]
     for hit in (False, True):
         loop = project(folder, "test", "--cache-dir", "cache", "--only", "test_loop",
-                       "--timeout", "1", status=2)
+                       "--must-use", "--strict-borrows", "--timeout", "1", status=2)
         assert loop["timedOut"] and "suite" not in loop and loop["cache"]["runner"]["hit"] is hit
+        assert loop["checks"] == dict(mustUse=True, strictBorrows=True, verified=True)
     for attempt in ("cold", "warm", "interrupt", "killed"):
         cancel = attempt in ("interrupt", "killed")
         seconds = "60" if cancel else "1"
@@ -773,6 +780,227 @@ def concurrent(folder):
     assert warm["hit"] and warm["runner"]["hit"]
 
 
+def mode_driver(root, host, runner):
+    # Exercise the unmodified Bash driver. Log actual compiler arguments,
+    # including diagnostic retries, independently of what the JSON claims.
+    tools = root / "tools"
+    for tool in ("oproject", "opack"):
+        shutil.copytree(ROOT / "tools" / tool, tools / tool)
+    (tools / "oindex").symlink_to(ROOT / "tools/oindex")
+    for name in ("lib", "targets"):
+        (root / name).symlink_to(ROOT / name)
+    wrapper = root / "seeds" / f"oil-{host}"
+    wrapper.parent.mkdir()
+    trace = root / "calls"
+    compiler = [*runner, ROOT / "seeds" / wrapper.name]
+    driver = tools / "oproject/oproject"
+
+    def quote(path):
+        return shlex.quote(str(path))
+
+    script = f'''#!/usr/bin/env bash
+set -eu
+compiler=({" ".join(map(quote, compiler))})
+call="$*"
+output=
+if [[ $1 == build ]]; then
+    output=${{!#}}
+    if [[ ${{@: -2:1}} == --target ]]; then output=${{@: -3:1}}; fi
+fi
+case $output in
+    */opack|*/suite) [[ $2 != --* ]] ;;
+    *) echo "${{call%% -o *}}" >> {quote(trace)} ;;
+esac
+'''
+    if runner:
+        # User-mode QEMU cannot intercept Bash's exec of the foreign ELF.
+        # Select the emulated CPU for both drivers. Wrap only the helpers
+        # and runners in stable launchers, leaving published images untouched.
+        arch = {"linux-x64": "x86_64", "linux-arm64": "aarch64"}[host]
+        uname = root / "uname"
+        uname.write_text(f"#!/bin/sh\necho Linux {arch}\n")
+        uname.chmod(0o755)
+        launch = root / "run"
+        launch.write_text(f'#!/bin/sh\nPATH={quote(root)}:$PATH exec {quote(driver)} "$@"\n')
+        launch.chmod(0o755)
+        driver = launch
+        script += f'''case $output in
+    */opack|*/suite|*/tests)
+        "${{compiler[@]}}" "$@"
+        hash=$(sha256sum < "$output")
+        image={quote(root)}/${{hash%% *}}
+        mv "$output" "$image"
+        printf '#!/usr/bin/env bash\\nexec %q %q "$@"\\n' {quote(runner[0])} "$image" > "$output"
+        chmod +x "$output"
+        exit 0 ;;
+esac
+'''
+    wrapper.write_text(script + 'exec "${compiler[@]}" "$@"\n')
+    wrapper.chmod(0o755)
+    return driver, compiler, wrapper, trace
+
+
+def modes(host, runner):
+    root = TMP / f"checks {host}"
+    driver, compiler, wrapper, trace = mode_driver(root, host, runner)
+    folder = shutil.copytree(EXAMPLE, root / "project")
+    must, loans = "--must-use", "--strict-borrows"
+    both = (must, loans)
+    cache = ("--cache-dir", "cache")
+    only = ("--only", "test_remaining")
+    entries = folder / "cache/oproject-v1"
+    image = folder / "output"
+    paths = " ".join(PATHS)
+
+    def invoke(command, *args, **kwargs):
+        trace.write_text("")
+        data = project(folder, command, *args, driver=driver, host=host, **kwargs)
+        if must in args or loans in args:
+            verified = data["ok"] or data["stage"] == "test"
+            assert data["checks"] == dict(mustUse=must in args, strictBorrows=loans in args,
+                                          verified=verified), data
+        else:
+            assert "checks" not in data
+        return data
+
+    # Distinct keys even for identical programs, images and check reports.
+    # Changing flag order, --json or the test deadline must preserve hits.
+    commands = [("check", ()), ("test", ()), ("test", only)]
+    for target in filter(None, (HOST, OTHER)):
+        commands.append(("build", ("-o", image, "--target", target)))
+    keys = set()
+    reports = {}
+    for flags in ((), (must,), (loans,), both):
+        expected = json.loads(run(folder, *compiler, "check", "--json", *flags, *PATHS))
+        for command, args in commands:
+            fresh = invoke(command, *args, *flags)
+            if command == "build":
+                image.unlink()
+            for warm in (False, True):
+                options = [*reversed(flags), "--json"] if warm else flags
+                timeout = ["--timeout", "5"] if warm and command == "test" else []
+                data = invoke(command, *options, *cache, *args, *timeout)
+                info = data["cache"]
+                assert data == dict(fresh, cache=info)
+                assert info["hit"] is warm
+                if args == only:
+                    assert info["runner"]["hit"] is warm
+                if warm:
+                    assert info["key"] == cold["key"]
+                    if args == only:
+                        assert info["runner"]["key"] == cold["runner"]["key"]
+                    assert not trace.read_text()
+                else:
+                    cold = info
+                    records = [info, info["runner"]] if args == only else [info]
+                    for entry in records:
+                        assert entry["key"] not in keys
+                        keys.add(entry["key"])
+                    calls = [" ".join(["check", "--json", *flags, "../probe.oil"])] * len(flags)
+                    calls.append(" ".join(["check", "--json", *flags, paths]))
+                    if command != "check":
+                        inputs = ".focused.oil" if args == only else paths
+                        calls.append(" ".join(["build", *flags, inputs]))
+                    assert trace.read_text().splitlines() == calls, data
+                if command == "test":
+                    assert data["suite"]["passed"] == (1 if args else 3)
+                    if not args:
+                        reports[flags] = data
+                else:
+                    assert data["check"] == expected and data["checkTarget"] == host
+                if command == "build":
+                    assert data["target"] == args[-1]
+                    assert image.read_bytes() == (TMP / f"direct-{args[-1]}").read_bytes()
+                    image.unlink()
+
+    # Baselines may strengthen a policy and must reject silent downgrades,
+    # even if a successful runner is already cached in the weaker mode.
+    before = folder / "before"
+    guard = ("--baseline", before)
+    for flags, report in reports.items():
+        before.write_text(json.dumps(report))
+        guarded = invoke("test", *both, *guard, *cache)
+        assert guarded["baseline"]["ok"] and guarded["cache"]["hit"]
+        before.write_text(json.dumps(guarded))
+        assert invoke("test", *both, *guard, *cache) == guarded
+        before.write_text(json.dumps(report))
+        for missing in flags:
+            weaker = [flag for flag in flags if flag != missing]
+            bad = invoke("test", *weaker, *guard, *cache, status=2, stage="baseline")
+            assert bad["cache"]["hit"] and missing in bad["message"] and "suite" not in bad
+    checks = reports[both]["checks"]
+    for invalid in [None, {}, dict(checks, verified=False), dict(checks, mustUse=1),
+                    dict(checks, mustUse=False, strictBorrows=False), dict(checks, extra=True)]:
+        before.write_text(json.dumps(dict(reports[both], checks=invalid)))
+        invoke("test", *both, *guard, *cache, status=2, stage="baseline")
+
+    # A change outside the selected closure requires a new whole-project
+    # check before the otherwise reusable runner can be looked up.
+    vendor = folder / PATHS[0]
+    source = vendor.read_text()
+    for flag, other, body, token in [
+        (must, loans, "fn discard()->unit{let lost=ok(7);}", "lost"),
+        (loans, must, "fn change(s:slice)->result needs{native}{borrow v=s;slice_put(s,0,1)}", "slice_put"),
+    ]:
+        vendor.write_text(source + body + "\n")
+        stale = invoke("test", *both, *only, *cache, status=2, stage="pack")
+        assert "cache" not in stale and not trace.read_text()
+        (folder / "Oil.lock").write_bytes(run(folder, driver, "lock"))
+        edited = invoke("test", other, *only, *cache)
+        assert not edited["cache"]["hit"] and edited["cache"]["runner"]["hit"]
+        assert trace.read_text().splitlines()[-1] == f"check --json {other} {paths}"
+        expected = json.loads(run(folder, *compiler, "check", "--json", flag, *PATHS, status=2))
+        issue, = expected["diagnostics"]
+        assert issue["file"] == PATHS[0] and issue["byte"] == vendor.read_bytes().index(token.encode())
+        for command, args in commands:
+            for flags in ((flag,), both):
+                bad = invoke(command, *args, *cache, *flags, status=2, stage="check")
+                assert bad["check"] == expected and "suite" not in bad and not image.exists()
+                assert not bad["cache"]["hit"] and "runner" not in bad["cache"]
+                assert not (entries / bad["cache"]["key"]).exists()
+                assert "build " not in trace.read_text()
+
+    # The diagnostic retry must check the generated program in the same
+    # mode after main substitution changes an unselected caller's effects.
+    vendor.write_text(source)
+    main = folder / PATHS[-1]
+    main.write_text("use receipt; fn main()->unit{} fn caller()->unit{main()} fn test_remaining()->bool{true}")
+    bad = invoke("test", *both, "--unlocked", *only, *cache, status=2, stage="test-build", stderr=True)
+    assert bad["check"]["diagnostics"][0]["code"] == "effect"
+    assert trace.read_text().splitlines()[-2:] == [
+        " ".join(["build", *both, paths]), " ".join(["check", "--json", *both, paths])], trace.read_text()
+    assert not (entries / bad["cache"]["key"]).exists()
+    main.write_text("fn test_remaining()->bool{false}")
+    for warm in (False, True):
+        failed = invoke("test", *both, "--unlocked", *cache, status=1)
+        assert failed["cache"]["hit"] is warm and failed["suite"]["failed"] == 1
+
+    # A compiler that silently drops one flag, returns an incomplete report
+    # or claims a successful build without an image must fail closed.
+    main.write_text((EXAMPLE / PATHS[-1]).read_text())
+    (folder / "Oil.lock").write_bytes(run(folder, driver, "lock"))
+    script = wrapper.read_text()
+    dispatch = 'exec "${compiler[@]}" "$@"'
+    for flag in both:
+        wrapper.write_text(script.replace(dispatch, f'''
+args=()
+for arg in "$@"; do
+    if [[ $arg != {flag} ]]; then args+=("$arg"); fi
+done
+exec "${{compiler[@]}}" "${{args[@]}}"'''))
+        rejected = invoke("check", *both, *cache, status=2, stage="check")
+        assert flag in rejected["message"] and not (entries / rejected["cache"]["key"]).exists()
+    for fault, stage in [
+        ('''if [[ $1 == check && ${!#} != ../probe.oil ]]; then echo '{"ok":true}'; exit 0; fi''', "check"),
+        ('''if [[ $output == */image ]]; then exit 0; fi''', "build"),
+    ]:
+        wrapper.write_text(script.replace(dispatch, fault + "\n" + dispatch))
+        bad = invoke("build", "-o", image, *both, *cache, status=2, stage=stage)
+        assert not (entries / bad["cache"]["key"]).exists() and not image.exists()
+    print(f"Verified compiler modes, baseline enforcement and both caches with {host} Oil"
+          + (" under QEMU" if runner else ""))
+
+
 def compiler_identity(folder):
     # A temporary seed wrapper supplies a test runner whose result we can
     # change independently of the Oil inputs, even on a compilation hit.
@@ -871,6 +1099,9 @@ fi
 assert b"Usage:" in run(TMP, DRIVER, "--help")
 app = TMP / "stock counter $(false)"
 example(shutil.copytree(EXAMPLE, app))
+modes(HOST, [])
+if EMULATOR:
+    modes(OTHER, [EMULATOR])
 rename(app)
 errors(shutil.copytree(EXAMPLE, TMP / "errors"))
 cases(TMP / "cases")
