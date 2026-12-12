@@ -28,9 +28,10 @@ inserted between each pair. Pass `--` before a path beginning with a dash.
 The optional `--json` flag comes first. JSON is also the default output.
 Use `--context` after the optional `--json` and before rule selection for
 additional source ranges. Repeat `--only CODE` to select a set of rules,
-including strict and must-use rules.
-Alternatively, add `--strict`, `--must-use` or both in either order, then
-repeat `--exclude CODE` to remove rules. The two modes are exclusive.
+including opt-in rules.
+Alternatively, combine `--strict`, `--must-use` and `--require-labels`
+in any order, then repeat `--exclude CODE` to remove rules. The two
+modes are exclusive.
 Repeating the same code has no additional effect. Findings always follow
 source order.
 
@@ -66,8 +67,9 @@ byte length. A diagnostic carries a rule `code`, a `message` and these fields.
 - With `--context`, `owner` points to the enclosing function or record.
   An optional `related` points to the previous binding for `shadowed-binding`
   or to the declaration of a resolved direct call or handler in an
-  effect, service or recursion diagnostic. For `record-arity`, it points
-  to the record declaration. For `stale-handle`, it points to the handle
+  effect, service or recursion diagnostic. For `record-arity`,
+  `record-update-base` and `positional-record`, it points to the record
+  declaration. For `stale-handle`, it points to the handle
   argument at the first close. Enum diagnostics link to the variant
   declaration for payload or arity errors, the expected enum declaration
   for unknown, unqualified or wrong-enum references, the first occurrence
@@ -80,8 +82,9 @@ byte length. A diagnostic carries a rule `code`, a `message` and these fields.
   `expected` and `actual` types. For `service-count`, `expected` and
   `actual` are the numbers of services. For `record-arity`, they are
   the field count and supplied argument count. For `variant-arity`, they
-  are one and the supplied count. For `variant-payload`, they are the
-  declared and inferred types. Nominal payloads use `record` or `enum`.
+  are one and the supplied count. For `variant-payload` and
+  `record-update-base`, they are the declared and inferred types.
+  Nominal types use `record` or `enum`.
   When two distinct records disagree, `expectedRecord` and `actualRecord`
   give their names.
 - An optional `fix` has its own file-local `byte`, exclusive `endByte`
@@ -116,7 +119,10 @@ default status. The default checks favor local evidence.
 | `recursive-call` | A resolved direct call or handler reference closes a cycle |
 | `invalid-try` | A `try` binding has a type annotation or its operand is known to be a non-result |
 | `try-block` | A block containing `try` cannot propagate an error as a result |
-| `record-arity` | A resolved record constructor has too few or too many arguments |
+| `record-arity` | A resolved record constructor without a base has too few or too many arguments |
+| `mixed-record-arguments` | A positional field appears alongside a labeled field or an update base |
+| `record-update` | A base is empty, precedes another argument or appears in an ordinary call, or an override lacks a distinct, known field label or a value |
+| `record-update-base` | The inferred base type differs from the record being updated |
 | `record-field-type` | A field declaration uses a type other than `u64`, a `u64` range or `bool` |
 | `unknown-variant` | A resolved enum has no variant with this name |
 | `unqualified-variant` | A bare call uses the name of an enum |
@@ -152,6 +158,23 @@ with literal or named arguments in this position. The linter recognizes
 `break` and `continue` with an optional semicolon before `}`. A call or a
 read of an existing binding with either name keeps its usual meaning.
 Exiting an iteration does not make the statement after the loop unreachable.
+
+### Requiring record labels
+
+`--require-labels` adds `positional-record` to the default checks. Use
+`--only positional-record` to run just this rule. Positional construction
+remains valid and passes the label check by default, including under
+`--strict` and `--must-use`. Include the record declaration so the linter
+can distinguish constructors from ordinary calls.
+
+```bash
+printf '%s\n' 'record Point(x:u64,y:u64);' \
+    'fn origin()->Point{Point(0,0)}' | out/olint --context --require-labels
+```
+
+This reports one finding at `Point(0,0)`. Use `Point(x:0,y:0)` to name
+the fields. Updates such as `Point(y:1,..p)` also pass the rule. Each
+nested constructor is checked separately.
 
 ### Checking result handling
 
@@ -224,11 +247,19 @@ printf '%s\n' 'record Point(x:u64,y:u64[0..=10],on:bool);' \
     'fn origin()->Point{Point(0,0)}' | out/olint --context --only record-arity
 ```
 
-Record construction itself requires no capabilities. In a labeled
-argument such as `Point(x: value, y: read(), on: true)`, only the
-values can read bindings or call functions. Calls still contribute
-effects. Use a compiler that supports the chosen syntax to validate
-field names, types and ranges.
+Record construction itself requires no capabilities. In an update such
+as `Point(y: read(), x: value, ..p)`, the base supplies the remaining
+fields by name. The original record stays unchanged. Each override is
+evaluated once in written order, then the base is evaluated once, even
+when every field is overridden. Only values and the base can read bindings
+or call functions. All these calls contribute effects.
+
+The base must have the same nominal record type. It can be the only
+argument, as in `Point(..p)`, and may have a trailing comma. The linter
+checks known base types, including aliases, nested constructors and
+resolved calls. Unresolved calls and complex expressions may leave the
+type unknown. Use a compiler supporting updates for complete syntax,
+field type and range checking.
 
 [The readings example](examples/readings.oil) exercises both variants of
 an enum. This smaller example omits `Flag`. The diagnostic points to the

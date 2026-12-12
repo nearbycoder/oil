@@ -3,6 +3,7 @@ import json
 import os
 import subprocess
 import sys
+from itertools import permutations
 from pathlib import Path
 
 from catalogue import synchronize
@@ -37,9 +38,10 @@ def options():
         codes = {rule["code"] for rule in info["rules"]}
         assert "empty-range" in codes and len(codes) == len(info["rules"])
         defaults = {rule["code"] for rule in info["rules"] if rule["default"]}
-        assert "--must-use" in info["usage"]
-        assert {"discarded-result", "swallowed-error"} <= codes - defaults
-        assert {"record-arity", "record-field-type"} <= defaults
+        assert "--must-use" in info["usage"] and "--require-labels" in info["usage"]
+        assert {"discarded-result", "swallowed-error", "positional-record"} <= codes - defaults
+        assert {"record-arity", "record-field-type", "record-update", "record-update-base",
+                "mixed-record-arguments"} <= defaults
         assert {"unknown-variant", "unqualified-variant", "variant-arity", "variant-payload",
                 "missing-arm", "duplicate-arm", "wrong-enum"} <= defaults
         for args, code in [(("--only",), "missing_rule"), (("--only", "maybe"), "unknown_rule"),
@@ -48,6 +50,8 @@ def options():
                            (("--strict", "--exclude", "maybe"), "unknown_rule"),
                            (("--only", "unused-binding", "--exclude", "unused-result"), "unknown_option"),
                            (("--must-use", "--only", "swallowed-error"), "unknown_option"),
+                           (("--require-labels", "--only", "positional-record"), "unknown_option"),
+                           (("--require-labels", "--require-labels"), "unknown_option"),
                            (("--strict", "--only", "empty-range"), "unknown_option")]:
             r = subprocess.run([*cmd, *args], input=b"", capture_output=True, timeout=10)
             assert r.returncode == 2 and not r.stderr and json.loads(r.stdout)["error"]["code"] == code
@@ -753,6 +757,69 @@ fn choose(r:result,p:Point)->u64{(match r{ok(n){Point(n,1,p.on)}err(e){p}}).x}
     check(source, [], strict)
 
 
+def record_updates():
+    point = b"record Point(x:u64,y:u64[0..=10],on:bool);"
+    head = b"fn f(p:Point)->Point{"
+    flags = ("--strict", "--must-use", "--require-labels")
+    for expr in (b"Point(..p)", b"Point(. // between dots\n . p,)", b"Point(on:true,..(p))",
+                 b"Point(y:1,on:false,x:2,..p,)", b"Point(y:p.y,..Point(x:3,..p))",
+                 b"Point(x:Point(..p).x,..if p.on{p}else{Point(..p)})",
+                 b"Point(x:fold row,n in lines() with last=0{n},..p)"):
+        check(point + head + expr + b"}", [], flags)
+    # A bare base reads a binding, even if every field is overridden.
+    # A label cannot consume a same-named local, including in partial bundles.
+    for prefix in (point, b""):
+        check(prefix + head + b"let x=0;let q=p;Point(x:1,y:2,on:true,..q)}",
+              [("unused-binding", b"x")], flags)
+    check(point + head + b"Point(..f(p))}", [("recursive-call", b"f")], flags)
+    check(point + head + b"Point(..outside(p))}", [], flags)
+    check(point + head + b"Point(..Point(x:p.x))}", [("record-arity", b"Point")], flags)
+    check(point + b"enum E{N(u64)}fn g(p:Point)->E{E.N(Point(..p).on)}",
+          [("variant-payload", b"N")], flags)
+
+    # Both forward calls are eager, even when the base contributes no fields.
+    a, b = folder / "update.oil", folder / "values.oil"
+    a.write_bytes(point + b"fn main()->unit{let _p=Point(on:true,y:1,x:read(),..make(),);}")
+    b.write_bytes(b"fn read()->u64 needs{native}{cell(0)}"
+                  b"fn make()->Point needs{stdout}{print(0);Point(x:1,on:true,y:2)}")
+    rows = check(b"", [("missing-effect", b"read"), ("missing-effect", b"make")],
+                 ("--context", *flags, a, b))["diagnostics"]
+    assert [row["missing"] for row in rows] == [["native"], ["stdout"]]
+    assert [row["related"]["file"] for row in rows] == [1, 1]
+    a.write_bytes(a.read_bytes().replace(b"unit{", b"unit needs{native,stdout}{"))
+    check(b"", [], (*flags, a, b))
+
+    for args, token in [(b"..", b"."), (b".., ", b"."), (b"..()", b"."),
+                        (b"..p,x:1", b"."), (b"..p,..p", b"."),
+                        (b"x:1,x:2,..p", b"x"), (b"z:0,..p", b"z")]:
+        check(point + head + b"Point(" + args + b")}", [("record-update", token)], ("--require-labels",))
+    for args, token in [(b"1,..p", b"1"), (b"x:2,3,..p", b"3"), (b"1,y:2,on:true", b"Point"),
+                        (b"x:1,2,true", b"Point")]:
+        check(point + head + b"Point(" + args + b")}", [("mixed-record-arguments", token)], ("--require-labels",))
+    check(point + head + b"Call(..p)}fn Call(p:Point)->Point{p}", [("record-update", b".")])
+    check(point + head + b"Point(..p.x)}", [("record-update-base", b"Point")])
+    wrong = point + point.replace(b"Point", b"Other") + b"fn f(p:Other)->Point{let q=p;Point(..(q),)}"
+    row, = check(wrong, [("record-update-base", b"Point")], ("--context",))["diagnostics"]
+    assert (row["expectedRecord"], row["actualRecord"]) == ("Point", "Other")
+    assert row["related"]["byte"] == point.index(b"Point")
+    check(wrong, [], ("--exclude", "record-update-base"))
+
+    positional = ("positional-record", b"Point")
+    source = point + head + b"Point(on:p.on,..Point(1,2,true,))}"
+    for mode in ((), flags[:1], flags[1:2], flags[:2], ("--require-labels", "--exclude", "positional-record")):
+        check(source, [], mode)
+    for mode in (("--require-labels",), ("--only", "positional-record")):
+        row, = check(source, [positional], ("--json", "--context", *mode))["diagnostics"]
+        assert row["byte"] == source.rindex(b"Point") and row["related"]["byte"] == point.index(b"Point")
+    for mode in permutations(flags):
+        check(point + head + b"let ignored=err(1);Point(0,1,true)}",
+              [("unused-parameter", b"p"), ("discarded-result", b"ignored"), positional], mode)
+    # Skip unresolved calls, ordinary uppercase functions and qualified variants.
+    check(b"enum E{Point(u64)}fn Point(x:u64)->E{E.Point(x)}fn f()->E{Point(other(1))}",
+          [], ("--require-labels",))
+    check(head + b"Point(1,2,true)}", [], ("--require-labels",))
+
+
 def enums():
     example = Path(__file__).resolve().parents[1] / "examples" / "readings.oil"
     check(example.read_bytes(), [], ("--strict",))
@@ -1209,6 +1276,7 @@ if __name__ == "__main__":
     forward_calls()
     ranged_parameters()
     records()
+    record_updates()
     enums()
     enum_payloads()
     handles()

@@ -1,3 +1,10 @@
+// A base starts an argument. A single dot still selects a field, and
+// the two dots inside a bounded type never follow '(' or ','.
+fn lint_update_start(i: u64) -> bool needs { native } {
+    first(i) == 46 && first(wrap_add(i, 1)) == 46 &&
+        (first(wrap_sub(i, 1)) == 40 || first(wrap_sub(i, 1)) == 44)
+}
+
 // Reuse the indexer's delimiter stack after parsing. Call links occupy
 // identifier tokens only. Parentheses and braces can each use both links.
 fn pair_delimiters(d: u64) -> unit needs { native } {
@@ -5,6 +12,13 @@ fn pair_delimiters(d: u64) -> unit needs { native } {
     for j in range(wrap_add(body_length(d), 2)) {
         let i = wrap_add(outer, j);
         let c = first(i);
+        if c == 46 && lint_update_start(i) {
+            let open = get(4050000, wrap_sub(cell(12), 1));
+            let callee = wrap_sub(open, 1);
+            // An unresolved capitalized call can be a record in another file.
+            if first(open) == 40 && !constructor(callee) &&
+                (target(callee) != 0 || !record_name(callee)) { note(i, invalid_update()) }
+        };
         if c == 40 || c == 123 {
             put(4050000, cell(12), i);
             inc(12)

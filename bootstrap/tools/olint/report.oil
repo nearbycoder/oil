@@ -64,7 +64,8 @@ fn context(i: u64, bit: u64) -> unit needs { native, stdout } {
     } else {
         if bit == 8388608 { cell(target(wrap_sub(i, 2))) } else {
             if bit == 16777216 || bit == 33554432 { field_token(target(i), i) } else {
-                if (bit == 128 || bit == 512 || bit == 1024 || bit == 2048 || bit == 4096 || bit == 32768) &&
+                if (bit == 128 || bit == 512 || bit == 1024 || bit == 2048 || bit == 4096 || bit == 32768 ||
+                    bit == positional_record() || bit == update_base_type()) &&
                     target(i) != 0 { cell(target(i)) } else { 0 }
             }
         }
@@ -187,9 +188,9 @@ fn finding(i: u64, bit: u64, code: bytes, message: bytes) -> unit needs { native
                 out(",\"actual\":");
                 number(get(token(i), 3) / 4194304)
             };
-            if bit == 33554432 {
+            if bit == 33554432 || bit == update_base_type() {
                 let actual = get(token(i), 3) / 4194304;
-                let expected = variant_type(i);
+                let expected = if bit == update_base_type() { wrap_mul(target(i), 4) } else { variant_type(i) };
                 out(",\"expected\":\"");
                 out(payload_name(expected));
                 out("\",\"actual\":\"");
@@ -271,6 +272,18 @@ fn rules(i: u64, flags: u64) -> unit needs { native, stdout, args } {
     };
     if (flags & 32768) != 0 {
         finding(i, 32768, "record-arity", "Supply exactly one argument per record field.")
+    };
+    if (flags & positional_record()) != 0 {
+        finding(i, positional_record(), "positional-record", "Label each record argument with its field name.")
+    };
+    if (flags & invalid_update()) != 0 {
+        finding(i, invalid_update(), "record-update", "Record update base must be last. Use distinct field labels and one ..base expression in a record constructor.")
+    };
+    if (flags & mixed_record_arguments()) != 0 {
+        finding(i, mixed_record_arguments(), "mixed-record-arguments", "Mixed record arguments. Label every field when using labels or a ..base expression.")
+    };
+    if (flags & update_base_type()) != 0 {
+        finding(i, update_base_type(), "record-update-base", "Record update base type mismatch. Use a value of the same record type.")
     };
     if (flags & 4194304) != 0 {
         finding(i, 4194304, "record-field-type", "A record field must be bool, u64 or a bounded u64.")

@@ -1,7 +1,9 @@
-// The shared reader skips calls immediately after ':' as possible type
-// names. Restore a labeled argument's call before walking its graph edge.
-fn labeled_call(i: u64, caller: u64) -> unit needs { native } {
-    if argument_label(wrap_sub(i, 2)) && alpha(first(i)) && call_syntax(i) {
+// Readers that treat ':' as a type annotation or '.' as a projection
+// can skip a call starting a field value or update base. Keep any call
+// already linked by the reader, including its place in the incoming list.
+fn argument_call(i: u64, caller: u64) -> unit needs { native } {
+    let prefix = wrap_sub(i, 2);
+    if (argument_label(prefix) || lint_update_start(prefix)) && alpha(first(i)) && call_syntax(i) {
         if cell(link(i)) == 0 {
             let to = resolve(i);
             add_site(i, 1, symbol_id(caller), if to != 0 && get(to, 10) == 3 { 0 } else { to })
@@ -33,7 +35,7 @@ fn cycles() -> unit needs { native } {
                     set(82, get(d, 13))
                 } else {
                     put(d, 12, after(i));
-                    if first(before(i)) == 58 { labeled_call(i, d) };
+                    if first(before(i)) == 58 || first(before(i)) == 46 { argument_call(i, d) };
                     let to = target(i);
                     // A nominal type, constructor or projection has no body.
                     if to != 0 && get(to, 10) == 0 {
@@ -68,6 +70,13 @@ fn variant_type(i: u64) -> u64 needs { native } {
     binding_type(wrap_add(field_token(target(i), i), 2))
 }
 
+// expression_result strips outer parentheses. Reserve type 5 locally
+// for a known result used as a variant payload or update base.
+fn argument_type(value: u64, end: u64) -> u64 needs { native } {
+    let result_kind = expression_result(value, end);
+    if result_kind != 0 { 5 } else { value_service(cell(66), cell(67)) }
+}
+
 // A resolved qualifier survives a misspelled variant. The name to its
 // right is never a call to a same-named function in the global namespace.
 fn check_variant(key: u64, pattern: bool) -> unit needs { native } {
@@ -81,10 +90,7 @@ fn check_variant(key: u64, pattern: bool) -> unit needs { native } {
                 put(token(key), 3, get(token(key), 3) | wrap_mul(count, 4194304))
             } else {
                 let value = wrap_add(key, 2);
-                // expression_result also strips outer parentheses. Reserve
-                // type 5 locally for a known result passed as a payload.
-                let result_kind = expression_result(value, argument_end(value, mate(after(key))));
-                let actual = if result_kind != 0 { 5 } else { value_service(cell(66), cell(67)) };
+                let actual = argument_type(value, argument_end(value, mate(after(key))));
                 let expected = variant_type(key);
                 if actual != 0 && actual != expected {
                     note(key, 33554432);

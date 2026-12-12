@@ -115,15 +115,13 @@ fn effects(d: u64) -> unit needs { native } {
         let i = wrap_add(body_start(d), j);
         let kind = role(i);
         // Constructors are pure. Visit calls in their arguments normally.
-        if kind == 1 {
-            if constructor(i) { record_arity(i) } else {
-                // The indexer deliberately leaves a bare enum call unresolved.
-                let nominal = if target(i) == 0 && record_name(i) { resolve(i) } else { 0 };
-                if nominal != 0 && get(nominal, 10) == 3 {
-                    note(i, 536870912);
-                    put(token(i), 3, get(token(i), 3) | wrap_mul(cell(nominal), 4194304))
-                } else { use_effects(i, required(i)) }
-            }
+        if kind == 1 && !constructor(i) {
+            // The indexer deliberately leaves a bare enum call unresolved.
+            let nominal = if target(i) == 0 && record_name(i) { resolve(i) } else { 0 };
+            if nominal != 0 && get(nominal, 10) == 3 {
+                note(i, 536870912);
+                put(token(i), 3, get(token(i), 3) | wrap_mul(cell(nominal), 4194304))
+            } else { use_effects(i, required(i)) }
         };
         if kind >= 2 && kind <= 4 && target(i) != 0 && handler_service(i) == 0 { note(i, 512) }
     }

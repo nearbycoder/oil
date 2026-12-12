@@ -25,12 +25,17 @@ fn select_rules(flag: bytes, include: bool, all: u64) -> unit needs { native, ar
     }
 }
 
-fn default_rules() -> u64 {
-    65535 | 4194304 | 8388608 | 16777216 | 33554432 | 67108864 | 134217728 | 268435456 | 536870912
-}
-
 fn discarded_result() -> u64 { 1073741824 }
 fn swallowed_error() -> u64 { 2147483648 }
+fn positional_record() -> u64 { 4294967296 }
+fn invalid_update() -> u64 { 8589934592 }
+fn update_base_type() -> u64 { 17179869184 }
+fn mixed_record_arguments() -> u64 { 34359738368 }
+
+fn default_rules() -> u64 {
+    65535 | 4194304 | 8388608 | 16777216 | 33554432 | 67108864 | 134217728 | 268435456 | 536870912 |
+        invalid_update() | update_base_type() | mixed_record_arguments()
+}
 
 fn take_option(flag: bytes) -> bool needs { native, args } {
     if cell(6) < argc() && equal(arg(cell(6)), flag) {
@@ -40,13 +45,13 @@ fn take_option(flag: bytes) -> bool needs { native, args } {
 }
 
 fn options() -> unit needs { native, args, stdout } {
-    let strict = 1073741823;
+    let strict = 65536 | 131072 | 262144 | 524288 | 1048576 | 2097152;
     let must_use = discarded_result() | swallowed_error();
-    let all = strict | must_use;
+    let all = default_rules() | strict | must_use | positional_record();
     set(53, default_rules());
     if argc() == 1 && equal(arg(0), "--help") {
         set(51, 1);
-        out("{\"schema\":\"oil.lint.v1\",\"ok\":true,\"usage\":\"olint [--json] [--context] [[--strict] [--must-use] [--exclude CODE]... | --only CODE [--only CODE]...] [--] [files...]\",\"rules\":[");
+        out("{\"schema\":\"oil.lint.v1\",\"ok\":true,\"usage\":\"olint [--json] [--context] [[--strict] [--must-use] [--require-labels] [--exclude CODE]... | --only CODE [--only CODE]...] [--] [files...]\",\"rules\":[");
         rules(0, all);
         out("]}\n");
         flush();
@@ -61,10 +66,14 @@ fn options() -> unit needs { native, args, stdout } {
         set(53, 0);
         select_rules("--only", true, all)
     } else {
-        let strict_first = take_option("--strict");
-        let check_results = take_option("--must-use");
-        if strict_first || (check_results && take_option("--strict")) { set(53, strict) };
-        if check_results { set(53, cell(53) | must_use) };
+        // Accept each independent group once, in any order.
+        for j in range(3) {
+            if (cell(53) & strict) == 0 && take_option("--strict") { set(53, cell(53) | strict) };
+            if (cell(53) & must_use) == 0 && take_option("--must-use") { set(53, cell(53) | must_use) };
+            if (cell(53) & positional_record()) == 0 && take_option("--require-labels") {
+                set(53, cell(53) | positional_record())
+            }
+        };
         select_rules("--exclude", false, all)
     };
     if cell(6) < argc() {

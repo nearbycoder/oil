@@ -272,10 +272,18 @@ fn variant_call(i: u64, stop: u64) -> bool needs { native } {
 fn projection_type(i: u64, stop: u64) -> u64 needs { native } {
     let key = before(stop);
     let close = wrap_sub(stop, 3);
-    if wrap_add(i, 3) <= stop && role(key) == 7 && target(key) != 0 && get(target(key), 10) == 2 &&
+    // An older reader can miss the receiver in ..p.x. Recover a bare
+    // receiver from the same live bindings used to type ..p.
+    let d = if role(key) == 7 { target(key) } else {
+        if close == i && simple_projection(i) && lint_update_start(wrap_sub(i, 2)) {
+            let p = lookup(i);
+            if p != 0 && record_type(get(p, 5)) { get(p, 5) / 4 } else { 0 }
+        } else { 0 }
+    };
+    if wrap_add(i, 3) <= stop && d != 0 && get(d, 10) == 2 &&
         (close == i || (first(close) == 41 && (mate(close) == i ||
             (mate(close) == after(i) && role(i) == 1)))) {
-        let field = field_token(target(key), key);
+        let field = field_token(d, key);
         if field != 0 { service_type(wrap_add(field, 2)) } else { 0 }
     } else { 0 }
 }
@@ -478,19 +486,75 @@ fn argument_count(i: u64) -> u64 needs { native } {
     let close = mate(after(i));
     set(87, wrap_add(i, 2));
     set(88, 0);
+    set(105, 0);
+    set(106, 0);
     while cell(87) < close {
-        let end = argument_end(cell(87), close);
-        if end > cell(87) { inc(88) };
+        let start_at = cell(87);
+        let end = argument_end(start_at, close);
+        if end > start_at {
+            inc(88);
+            // Track the first top-level base and preceding argument
+            // styles (1 positional, 2 labeled) for record constructors.
+            if cell(105) == 0 {
+                if lint_update_start(start_at) { set(105, start_at) } else {
+                    set(106, cell(106) | if argument_label(start_at) { 2 } else { 1 })
+                }
+            }
+        };
         set(87, after(end))
     };
     cell(88)
 }
 
-fn record_arity(i: u64) -> unit needs { native } {
+// Check the overrides independently of arity. Cells 110..125 store the
+// distinct field declaration tokens seen so far (at most 16 per record).
+fn check_overrides(i: u64, base: u64) -> unit needs { native } {
+    let close = mate(after(i));
+    let value = wrap_add(base, 2);
+    let end = argument_end(value, close);
+    if value == end || after(end) < close {
+        note(base, invalid_update())
+    } else {
+        if cell(63) == 0 { check_update_base(i, base, end) };
+        set(87, wrap_add(i, 2));
+        set(88, 0);
+        while cell(87) < base {
+            let key = cell(87);
+            let comma = argument_end(key, base);
+            let field = if argument_label(key) { field_token(target(i), key) } else { 0 };
+            if field == 0 || wrap_add(key, 2) >= comma ||
+                fold j in range(cell(88)) with seen = false { seen || get(110, j) == field } {
+                note(key, if argument_label(key) { invalid_update() } else { mixed_record_arguments() });
+                set(87, base)
+            } else {
+                put(110, cell(88), field);
+                inc(88);
+                set(87, after(comma))
+            }
+        }
+    }
+}
+
+fn record_arguments(i: u64) -> unit needs { native } {
     let count = argument_count(i);
-    if count != get(target(i), 4) {
-        note(i, 32768);
-        put(token(i), 3, get(token(i), 3) | wrap_mul(count, 4194304))
+    if cell(105) != 0 {
+        check_overrides(i, cell(105))
+    } else {
+        if count != get(target(i), 4) {
+            note(i, 32768);
+            put(token(i), 3, get(token(i), 3) | wrap_mul(count, 4194304))
+        };
+        if cell(106) == 1 { note(i, positional_record()) };
+        if cell(106) == 3 { note(i, mixed_record_arguments()) }
+    }
+}
+
+fn check_update_base(i: u64, base: u64, end: u64) -> unit needs { native } {
+    let actual = argument_type(wrap_add(base, 2), end);
+    if cell(66) >= cell(67) { note(base, invalid_update()) };
+    if actual != 0 && actual != wrap_mul(target(i), 4) {
+        note(i, update_base_type());
+        put(token(i), 3, get(token(i), 3) | wrap_mul(actual, 4194304))
     }
 }
 
@@ -813,8 +877,8 @@ fn local_token(i: u64, end: u64) -> unit needs { native } {
         };
         put(4070000, cell(62), after(i))
     };
-    // Even unresolved fields and constructor labels are never local reads.
-    if alpha(c) && first(before(i)) != 46 && !argument_label(i) {
+    // Fields and labels are never reads. A name after two dots is a value.
+    if alpha(c) && (first(before(i)) != 46 || lint_update_start(wrap_sub(i, 2))) && !argument_label(i) {
         if is_name(i, "run") && first(after(i)) == 40 { run_effects(i) };
         if c == 108 && role(i) == 1 && target(i) == 0 && handle_call(i) { handle_use(i) };
         if c == 102 && (is_name(i, "for") || is_name(i, "fold")) { loop_header(i, end) };
@@ -889,6 +953,8 @@ fn scopes(d: u64) -> unit needs { native } {
     for j in range(body_length(d)) {
         let i = wrap_add(body_start(d), j);
         flow(i, get(d, 3));
+        // Check the base with parameters and preceding aliases still live.
+        if alpha(first(i)) && constructor(i) { record_arguments(i) };
         if cell(63) == 0 { local_token(i, get(d, 3)) }
     };
     if cell(63) == 0 { check_try_block(get(d, 3), !is_name(get(d, 5), "result")) };
