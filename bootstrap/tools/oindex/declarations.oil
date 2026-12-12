@@ -410,13 +410,14 @@ fn bind_type_name(d: u64, t: u64) -> unit needs { native } {
 }
 fn bind_type_parameter(d: u64, t: u64) -> unit needs { native } {
     let count = annotation_arguments(t);
-    // Options accept scalar payloads only, with no inference slot.
-    if count != 0 && !typed_option_at(t) {
+    // An option can bind a record parameter, but is not an inference
+    // site in a function signature or local annotation.
+    if count != 0 && (get(d, 10) == 2 || !typed_option_at(t)) {
         for j in range(count) { bind_type_name(d, annotation_argument(t, j)) }
     } else { bind_type_name(d, t) }
 }
 // Slot 1 is the entire input. Slots 2..5 identify the first occurrence
-// within a record instance or the two sides of result<T,E>.
+// within a record instance, a result or an optional field.
 fn inference_slot(t: u64, key: u64) -> u64 needs { native } {
     if type_parameter_ref(t) == key { 1 } else {
         fold j in range(annotation_arguments(t)) with slot = 0 {
@@ -475,7 +476,8 @@ fn parameters(d: u64) -> unit needs { native, stdout, args } {
         let t = signature_type(d);
         if fields && typed_option_at(t) {
             let payload = wrap_add(t, 2);
-            if !is_name(payload, "u64") && !is_name(payload, "bool") && !is_name(payload, "bytes") {
+            if type_parameter_ref(payload) == 0 &&
+                !is_name(payload, "u64") && !is_name(payload, "bool") && !is_name(payload, "bytes") {
                 syntax(payload, "expected_option_payload")
             };
             let slot = type_parameter_slot(d);

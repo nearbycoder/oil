@@ -701,7 +701,7 @@ fields = b",".join(f"x{i}:u64".encode() for i in range(16))
 assert len(query(b"record R(" + fields + b",);")["declarations"][0]["fields"]) == 16
 query(b"record R(" + fields + b",last:bool);", error="field_limit")
 # Field locations and constructor arguments stay indexed by source field.
-# Physical word limits include one extra tag per concrete option.
+# Physical word limits include one extra tag per option.
 options = b"a:option<u64>,b:option<bytes>,c:option<bool>"
 seven = b"record R(" + options + b",id:u8);"
 eight = b"record R(" + options + b",d:option<u64>);"
@@ -711,7 +711,15 @@ assert len(query(eight)["declarations"][0]["fields"]) == 4
 query(eight + enum, error="expected_variant_type")
 query(b"record R(" + options + b",d:option<u64>,extra:bool);", error="record_word_limit")
 query(b"record R(a:u8,b:u8,c:u8,d:u8,e:u8,f:u8,g:u8,extra:option<bool>);", error="record_word_limit")
-for payload in (b"T", b"Missing", b"slice", b"u8", b"unit"):
+generic = b"record R<A,B,C,D>(a:option<D>,b:option<A>,c:option<C>,d:option<B>);"
+row, = query(generic, "--calls")["declarations"]
+assert [f["type"] for f in row["fields"]] == [f"option<{p}>" for p in "DACB"]
+assert [s["name"] for s in row["calls"]] == list("DACB")
+query(generic.replace(b");", b",extra:u64);"), error="record_word_limit")
+query(b"record R<T,U>(x:option<T>);", error="unused_type_parameter")
+query(b"record R(x:option<T>);", error="expected_option_payload")
+query(b"record R<T>(x:option<T>=);", error="expected_option_type")
+for payload in (b"U", b"Missing", b"slice", b"u8", b"unit"):
     query(b"record R<T>(v:T,x:option<" + payload + b">);", error="expected_option_payload")
 query(b"record R(x:option<i64>);", error="unsupported_signed_payload")
 query(b"record R(x:option<option<u64>>);", error="expected_option_type")

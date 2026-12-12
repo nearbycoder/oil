@@ -843,7 +843,7 @@ generic_field = b"record Entry<T>(note:option<bytes>,key:T);export fn key(e:Entr
 entry, = docs(generic_field, "--contract")["records"]
 assert entry["typeParameters"] == ["T"]
 assert entry["fields"] == [{"name": "note", "type": "option<bytes>"}, {"name": "key", "type": "T"}]
-for invalid, error in [(b"option<T>", "expected_option_payload"),
+for invalid, error in [(b"option<U>", "expected_option_payload"),
                        (b"option<i64>", "unsupported_signed_payload"),
                        (b"option<bool,bytes>", "expected_option_type")]:
     broken = generic_field.replace(b"option<bytes>", invalid)
