@@ -141,6 +141,7 @@ fn source_code(message: bytes) -> bytes needs { native } {
             } else {
                 if equal(message, "possible division by zero") || equal(message, "possible addition overflow") || equal(message, "possible underflow") || equal(message, "possible multiplication overflow") || equal(message, "slice outside workspace") ||
                     equal(message, "empty integer range") || equal(message, "integer bound exceeds type") || equal(message, "integer overflow") || equal(message, "constant outside declared range") ||
+                    equal(message, "array length must be 1..8") || equal(message, "array index out of bounds") ||
                     equal(message, "i64 literal out of range") || equal(message, "possible i64 overflow") ||
                     equal(message, "argument outside declared range") || equal(message, "return outside declared range") || equal(message, "binding outside declared range") || equal(message, "field outside declared range") {
                     "range"
@@ -1638,8 +1639,14 @@ fn option_scalar(t: u64) -> bool {
     t >= 1 && t <= 3
 }
 
+// IDs 21..28 follow the temporary decimal type. Each array is a distinct
+// product of 1..8 u64 words without consuming a nominal descriptor.
+fn is_fixed_array(t: u64) -> bool {
+    t >= 21 && t <= 28
+}
+
 fn is_product(t: u64) -> bool {
-    t >= 5 && (is_result(t) || is_option(t) || is_record(t))
+    t >= 5 && (is_result(t) || is_option(t) || is_fixed_array(t) || is_record(t))
 }
 
 fn payload_type(t: u64, success: bool) -> u64 {
@@ -1654,7 +1661,7 @@ fn value_width(t: u64) -> u64 needs { native } {
         let d = record_base(t);
         let width = getn(548000, sub(d, 530000) / 34);
         if width < 16 { width } else { width / 16 }
-    } else { 1 }
+    } else { if is_fixed_array(t) { sub(t, 20) } else { 1 } }
 }
 
 fn type_width(t: u64) -> u64 needs { native } {
@@ -1741,7 +1748,7 @@ fn type_parameters() -> unit needs { native, args, stdout } {
 }
 
 // Keep the ordinary decimal signature for scalar parameters. Digit 7
-// indexes i64, a nominal type, specialized result, option, callback or type variable. Digit 9
+// indexes i64, a nominal type, array, specialized result, option, callback or type variable. Digit 9
 // denotes a borrowed slice. The top 16 bits of the signature metadata
 // index the exact types in parameter order.
 fn parameter_digit(t: u64) -> u64 needs { native, args, stdout } {
@@ -1947,6 +1954,15 @@ fn typename() -> u64 needs { native, args, stdout } {
             need("]")
         };
         if signed { 8 } else { 1 }
+    } else { if c == 91 {
+        inc(5);
+        must(eat("u64"), "array element type must be u64");
+        must(eat(";"), "expected ; before array length");
+        let at = offset();
+        let n = constant_expression(false);
+        must(eat("]"), "expected ] after array length");
+        require(n >= 1 && n <= 8, "array length must be 1..8", at);
+        add(20, n)
     } else {
         // Nominal types and type parameters must start with an uppercase letter.
         if c >= 65 && c <= 90 {
@@ -1965,7 +1981,7 @@ fn typename() -> u64 needs { native, args, stdout } {
                 } }
             } }
         }
-    }
+    } }
 }
 
 fn payload_id(t: u64) -> u64 {
@@ -3415,11 +3431,28 @@ fn project_field() -> unit needs { native, args, stdout } {
     set(18, getn(bounds, 1))
 }
 
+// As for a positional record, register zero holds the last element.
+// Only constant syntax can select a register, even under a range guard.
+fn project_element() -> unit needs { native, args, stdout } {
+    must(is_fixed_array(cell(9)), "expected an array");
+    inc(5);
+    let at = offset();
+    let i = constant_expression(false);
+    must(eat("]"), "expected ] after array index");
+    must(!at_word("="), "arrays are immutable");
+    let n = value_width(cell(9));
+    require(i < n, "array index out of bounds", at);
+    read_field(sub(sub(n, 1), i));
+    result_type(1)
+}
+
 fn infix() -> unit needs { native, args, stdout } {
-    if cell(97) != 0 {
-        let t = cell(5);
-        let entry = cell(wrap_add(550000, t));
-        if (entry & 8388607) == 1 && packed_get(entry / 67108864) == 46 {
+    let t = cell(5);
+    let entry = cell(wrap_add(550000, t));
+    if (entry & 8388607) == 1 {
+        let c = packed_get(entry / 67108864);
+        if c == 91 { project_element() };
+        if c == 46 && cell(97) != 0 {
             let next = put_cell(5, wrap_add(t, 1));
             project_field()
         }
@@ -4129,8 +4162,8 @@ fn substitution(t: u64) -> u64 needs { native } {
 fn skip_call_argument() -> unit needs { native } {
     set(112, 0);
     while cursor() < cell(4) && (cell(112) != 0 || (!at_word(",") && !at_word(")") && !at_word("}"))) {
-        if at_word("(") || at_word("{") { inc(112) };
-        if at_word(")") || at_word("}") { dec(112) };
+        if at_word("(") || at_word("{") || at_word("[") { inc(112) };
+        if at_word(")") || at_word("}") || at_word("]") { dec(112) };
         inc(5)
     }
 }
@@ -4166,7 +4199,8 @@ fn write_scalar_type(t: u64) -> unit needs { native, stdout } {
     if t == 5 { write("result") };
     if t == 6 { write("slice") };
     if t == 8 { write("i64") };
-    if t == 9 { write("borrow slice") }
+    if t == 9 { write("borrow slice") };
+    if is_fixed_array(t) { write("[u64;"); write(sub(t, 20)); write("]") }
 }
 
 fn write_callback_type(t: u64) -> unit needs { native, stdout } {
@@ -4401,7 +4435,9 @@ fn product_argument(expected: u64, actual: u64) -> unit needs { native, args, st
             "option argument mismatch"
         } else { if is_result(expected) || is_result(actual) {
             "result argument mismatch"
-        } else { "record argument mismatch" } }, sub(pos(f(2)), 10000))
+        } else { if is_fixed_array(expected) || is_fixed_array(actual) {
+            "array argument mismatch"
+        } else { "record argument mismatch" } } }, sub(pos(f(2)), 10000))
     } } }
 }
 
@@ -4987,6 +5023,26 @@ fn simple(t: u64, c: u64, k: u64) -> unit needs { native, args, stdout } {
     } }
 }
 
+// State 60 holds the number of earlier elements on the stack in slot 4.
+// Evaluate each element once, in order, before assembling the product.
+fn fixed_element() -> unit needs { native, args, stdout } {
+    require(cell(9) == 1, "array element must be u64", sub(pos(f(6)), 10000));
+    let n = add(f(4), 1);
+    let comma = eat(",");
+    if eat("]") {
+        pop_fields(n);
+        result_type(add(20, n));
+        state(2)
+    } else {
+        must(comma, "expected , or ] in array literal");
+        must(n < 8, "array literal exceeds 8 elements");
+        push_value();
+        save(4, n);
+        save(6, cursor());
+        expr(1, 1)
+    }
+}
+
 fn prefix() -> unit needs { native, args, stdout } {
     let next = put_cell(cell(8), 2);
     // Read the expected integer type only for decimal tokens. A leading
@@ -5015,6 +5071,13 @@ fn prefix() -> unit needs { native, args, stdout } {
             state(59);
             expr(10, 8)
         } }
+    } else { if c == 91 {
+        inc(5);
+        must(!at_word("]"), "empty array literal");
+        state(60);
+        save(4, 0);
+        save(6, cursor());
+        expr(1, 1)
     } else { if c == 33 && eat("!") {
         state(4);
         expr(10, 0)
@@ -5064,7 +5127,7 @@ fn prefix() -> unit needs { native, args, stdout } {
                 }
             }
         }
-    } }
+    } } }
 }
 
 // Slots 5..6 save the incoming interval and 7..8 hold the else arm's.
@@ -5158,7 +5221,7 @@ fn loop_target() -> u64 needs { native, args, stdout } {
             let s = cell(p);
             let n = getn(p, 4);
             must(s < 20 || s > 22 || n == 0, "loop control cannot cross fold");
-            must(!((s == 3 && n >= 3) || (s == 6 && n != 0) || s == 51), "loop control with pending operands");
+            must(!((s == 3 && n >= 3) || ((s == 6 || s == 60) && n != 0) || s == 51), "loop control with pending operands");
             if s == 22 || (s == 8 && getn(p, 14) != 0) { p } else { 0 }
         }
     };
@@ -5647,6 +5710,7 @@ fn loops(s: u64) -> unit needs { native, args, stdout } {
 }
 
 fn other_step(s: u64) -> unit needs { native, args, stdout } {
+    if s == 60 { fixed_element() };
     if s == 3 {
         let op = f(2);
         let priority = f(4);
@@ -6001,7 +6065,13 @@ fn scan_callback_scopes(d: u64, start: u64, length: u64) -> unit needs { native,
             graph_scope(t, add(t, 1), if mask != 0 && shadows_function(d, head) { 0 } else { mask })
         } };
         if (ch == 41 || ch == 125) && cell(127) != 0 { graph_close(t, ch == 41) };
-        if ch == 59 {
+        // Keep bracket depth above the 16 callback bits in each scope.
+        // Literal commas must not advance the enclosing call's mask, and
+        // the semicolon in [u64; N] does not end a let declaration.
+        let slot = add(1990000, cell(127));
+        if ch == 91 { set(slot, add(cell(slot), 65536)) };
+        if ch == 93 && cell(slot) >= 65536 { set(slot, sub(cell(slot), 65536)) };
+        if ch == 59 && cell(slot) < 65536 {
             // Publish let and borrow only after their own semicolon.
             // A nested block in the initializer has its own statement start.
             let first = getn(1991000, cell(127));
@@ -6011,8 +6081,7 @@ fn scan_callback_scopes(d: u64, start: u64, length: u64) -> unit needs { native,
             };
             put(1991000, cell(127), add(t, 1))
         };
-        if ch == 44 || ch == 40 {
-            let slot = add(1990000, cell(127));
+        if (ch == 44 || ch == 40) && cell(slot) < 65536 {
             if ch == 44 { set(slot, cell(slot) / 2) };
             let name = add(t, 1);
             if (cell(slot) & 1) != 0 && kind(name) == 1 &&

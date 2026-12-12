@@ -1,0 +1,32 @@
+const WIDTH: u64 = 1 + 2;
+
+fn main() -> unit needs { stdout } {
+    // Even a projection evaluates every element once, in source order.
+    print([sample(10), sample(20), sample(30),][WIDTH - 2]);
+    let original: [u64; WIDTH] = [0, 42, 18446744073709551615];
+    let copy = original;
+    let rotated = fold i in range(2) with a = copy {
+        [a[1], a[WIDTH - 1], a[0]]
+    };
+    print(rotated[0]);
+    print(original[0]);
+    let d = rotated[2];
+    if d > 0 { print(84 / d) };
+    print((if d == 0 { original } else { rotated })[1]);
+    print(match ok(7) { ok(x) { [x] } err(e) { [e] } }[0]);
+
+    // The callback stays visible throughout the initializer of its namesake.
+    let increment: [u64; 1] = [apply([40, 41], increment)];
+    print(increment[0])
+}
+
+fn sample(n: u64) -> u64 needs { stdout } {
+    print(n);
+    n
+}
+
+fn apply(pair: [u64; WIDTH - 1], f: fn(u64) -> u64) -> u64 {
+    f(pair[1])
+}
+
+fn increment(n: u64) -> u64 { wrap_add(n, 1) }
