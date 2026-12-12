@@ -10,7 +10,7 @@ d=$(mktemp -d)
 trap 'rm -rf -- "$d"' EXIT
 export OIL="$PWD/seeds/oil-linux-$host"
 sources=(tools/oindex/{scan,declarations,buffer}.oil tools/olint/builtins.oil
-         tools/oguard/{flow,walk,expressions,report,main}.oil)
+         tools/oguard/{constants,flow,walk,expressions,report,main}.oil)
 lint=(tools/oindex/{scan,declarations,links,buffer}.oil
       tools/olint/{report,options,expressions,flow,builtins,effects,bindings,analysis,main}.oil)
 "$OIL" check "${sources[@]}"

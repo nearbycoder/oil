@@ -89,6 +89,10 @@ Driver errors use `oil.guard.v1` with `ok: false` and `error.code`.
 Compiler rejections retain the seed's `oil.check.v1` diagnostic. Its
 `file` is the zero-based input index as a string, including `"0"` for stdin.
 Reader and walker errors retain the shared `oil.index.v1` error envelope.
+If a compiler accepts a call absent from both the bundle and the worker's
+builtin catalogue, the worker stops with `guard_unknown_call`. Unknown
+match patterns and unresolved enum variants also stop analysis. Check the
+compiler and tool versions together before interpreting a report.
 
 ## What counts
 
@@ -97,6 +101,11 @@ resolver and the [olint builtin catalogue](../olint/builtins.oil). It
 tracks bare and typed result parameters, local bindings and fold states.
 Result types flow through aliases, constructors, calls in the supplied
 bundle, builtins, `run`, parentheses and checked control expressions.
+Generic record labels and field names are separate from local bindings.
+Record updates evaluate their supplied values and the base expression.
+Pure callback parameters take precedence over a same-named function or
+builtin, including `process_exit`. Passing or forwarding a callback name
+does not discharge any result.
 
 A read discharges the binding on that path. Matching, trying, returning or
 evaluating a result as an argument counts. Copying to a new local transfers
@@ -105,13 +114,28 @@ the reason starts with a letter or digit. Parameters and fold states cannot
 opt out. Names such as `ignored`, `_` and `_discard_` still require a read.
 
 The worker unions pending bindings at joins. It models both arms of an
-`if` including an omitted `else`, result and enum matches, short-circuit
-`&&` and `||`, and direct `process_exit` calls. A failed `try` skips to the
-end of the innermost block. Outer bindings continue after that block.
+`if` including an omitted `else`, result, option and enum matches,
+short-circuit `&&` and `||`, and direct `process_exit` calls. Direct
+constructors and their immutable aliases narrow the set of reachable
+arms. Options introduce no result obligation, but the worker tracks any
+results read or produced by their arms.
+
+Enum guards run in order for each variant. For example, in
+`Event.A(x) if valid(p) { ... }`, the read of `p` also covers the next
+`Event.A` arm when the guard fails. An interleaved `Event.B` arm still
+needs its own read. A guard such as `x && valid(p)` can skip the read,
+leaving `p` pending on that path.
+
+A failed `try` skips to the end of the innermost block. Outer bindings
+continue after that block.
 Loop jumps leave only the scopes they cross. A loop body can run zero
-times unless its condition or literal range proves otherwise. A result
-pending at entry can only be consumed during a visit, so one body visit
-covers possible pending outer bindings. Iteration locals start fresh.
+times unless its condition or range proves otherwise. Direct range limits
+can be literals or named unsigned constants. The worker evaluates checked
+constant initializers once, including arithmetic and references to earlier
+constants. It treats arbitrary expressions in the loop header as unknown.
+A result pending at entry can only be consumed during a visit, so one
+body visit covers possible pending outer bindings. Iteration locals
+start fresh.
 
 This is a bounded intraprocedural check. It treats unknown conditions as
 independent, so correlated conditions or guaranteed nonempty dynamic
@@ -127,7 +151,10 @@ Run [verify.sh](verify.sh) with Bash, Python 3 and Linux core utilities.
 It checks and builds the worker with the host seed for both Linux targets,
 compares the examples against lint and runs their executables, enumerates
 256 branch combinations, and tests scopes, loops, short-circuiting,
-locations, reader limits and failure statuses. A temporary build of
+locations, reader limits and failure statuses. The suite includes the
+compiler's generic record, option, guarded match and callback examples,
+192 constant expressions and [targeted result checks](tests/check.py).
+A temporary build of
 `bootstrap/oil.oil` checks record-update examples. Set `QEMU_AARCH64` on
 x64 or `QEMU_X86_64` on ARM64 to also check programs with the other seed,
 compare both target images byte for byte and require identical reports

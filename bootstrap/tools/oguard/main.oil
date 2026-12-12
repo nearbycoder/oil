@@ -1,6 +1,7 @@
 fn inspect(d: u64) -> unit needs { native, args, stdout } {
     set(7, get(d, 2));
     set(40, 1);
+    set(44, d); // Resolve callback parameters in this function only.
     block(0);
     for p in range(get(d, 4)) {
         let key = parameter_token(d, p);
@@ -30,6 +31,10 @@ fn main() -> unit needs { native, args, fs, stdin, stdout } {
     inputs();
     if snapshots { set(6, 1) };
     parse();
+    for i in range(cell(8)) {
+        let d = decl(i);
+        if get(d, 10) == 4 { cache_constant(d) }
+    };
     set(300, 2);
     for j in range(63) { put(301, j, wrap_mul(pending_bit(j), 2)) };
     for i in range(cell(8)) {

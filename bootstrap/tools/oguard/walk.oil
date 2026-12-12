@@ -1,13 +1,15 @@
 // Walk checked bodies in evaluation order. Use the indexer's token cursor
-// (7) and explicit continuations in cells 2922000..2938383. Each has a
-// state and seven scratch fields. Cell 43 returns the expression kind.
+// (7) and explicit continuations in cells 2922000..2954767. Each has a
+// state, seven scratch fields and space for eight variant path masks
+// (calls use 8 and 9 for callback positions and a known enum tag).
+// Cell 43 returns the kind.
 // 1..4 operand, operator, grouped value, call argument
 // 10..12 next statement, binding initializer, statement value
 // 20..22 condition, then arm, else arm
 // 23..26 range limit, loop body, while condition, fold initializer
-// 30..31 match subject, match arm
+// 30..32 match subject, match arm, enum guard
 fn top() -> u64 needs { native } {
-    wrap_add(2922000, wrap_mul(wrap_sub(cell(42), 1), 8))
+    wrap_add(2922000, wrap_mul(wrap_sub(cell(42), 1), 16))
 }
 fn push(state: u64) -> unit needs { native, args, stdout } {
     if cell(42) == 2048 { syntax(cell(7), "guard_depth_limit") };
@@ -29,7 +31,7 @@ fn block(saved: u64) -> unit needs { native, args, stdout } {
 // the nearest loop. A while-continue must still pass the condition again.
 fn jump(i: u64) -> unit needs { native, args, stdout } {
     let loop = fold j in range(cell(42)) with target = 0 {
-        let f = wrap_sub(top(), wrap_mul(j, 8));
+        let f = wrap_sub(top(), wrap_mul(j, 16));
         if target == 0 && cell(f) == 24 { f } else { target }
     };
     if loop == 0 { syntax(i, "guard_loop_target") };
@@ -129,35 +131,74 @@ fn conditional(f: u64, state: u64) -> unit needs { native, args, stdout } {
     }
 }
 
-// The checked match is exhaustive. Fork from the state *after* evaluating
-// its subject, including when the subject itself is a conditional.
-fn arms(f: u64, state: u64) -> unit needs { native, args, stdout } {
+// Keep the false path of each guard for the next arm of that variant.
+// Other variants may be interleaved and nested matches have their own masks.
+fn variant_path(f: u64, tag: u64, variant: u64) -> u64 needs { native, args, stdout } {
+    let d = resolve(tag);
+    if d == 0 || get(d, 10) != 3 || get(d, 4) > 8 { syntax(tag, "guard_unknown_enum") };
+    let entry = fold i in range(get(d, 4)) with path = 0 {
+        if same_name(variant_token(d, i), variant) { wrap_add(f, wrap_add(8, i)) } else { path }
+    };
+    if entry == 0 { syntax(variant, "guard_unknown_variant") };
+    let kind = get(f, 3);
+    if kind >= 11 && !same_name(wrap_sub(kind, 11), variant) { set(entry, 0) };
+    entry
+}
+
+fn arm_pattern(f: u64) -> unit needs { native, args, stdout } {
+    let tag = ident();
+    let entry = if take(".") { variant_path(f, tag, ident()) } else { 0 };
+    if entry == 0 && !is_name(tag, "ok") && !is_name(tag, "err") &&
+        !is_name(tag, "some") && !is_name(tag, "none") { syntax(tag, "guard_unknown_pattern") };
+    let kind = get(f, 3);
+    let skipped = (kind == 2 && is_name(tag, "err")) || (kind == 3 && is_name(tag, "ok")) ||
+        (kind == 9 && is_name(tag, "none")) || (kind == 10 && is_name(tag, "some"));
+    set(40, if entry != 0 { cell(entry) } else { if skipped { 0 } else { get(f, 1) } });
+    let saved = cell(41);
+    if entry != 0 || !is_name(tag, "none") {
+        expect("(", "guard_expected_pattern");
+        let key = ident();
+        expect(")", "guard_expected_pattern");
+        introduce(key, 0)
+    };
+    if take("if") {
+        if entry == 0 { syntax(tag, "guard_expected_variant") };
+        put(f, 4, entry);
+        put(f, 5, saved);
+        set(f, 32);
+        push(1)
+    } else { block(saved) }
+}
+
+// Fork from the state after evaluating the subject. Only paths that
+// finish a selected body can reach the continuation of the match.
+fn next_arm(f: u64, state: u64) -> unit needs { native, args, stdout } {
     if state == 30 {
         expect("{", "guard_expected_match");
         put(f, 1, cell(40));
         put(f, 3, cell(43));
+        for i in range(8) { put(f, 8 + i, cell(40)) };
         set(f, 31)
     } else { put(f, 2, get(f, 2) | cell(40)) };
     if take("}") {
         set(40, get(f, 2));
         set(43, joined(cell(43)));
         pop()
-    } else {
-        let tag = ident();
-        if take(".") { let variant = ident(); };
-        expect("(", "guard_expected_pattern");
-        let key = ident();
-        expect(")", "guard_expected_pattern");
-        let skipped = (get(f, 3) == 2 && is_name(tag, "err")) || (get(f, 3) == 3 && is_name(tag, "ok"));
-        set(40, if skipped { 0 } else { get(f, 1) });
-        block(cell(41));
-        introduce(key, 0)
-    }
+    } else { arm_pattern(f) }
+}
+
+fn arms(f: u64, state: u64) -> unit needs { native, args, stdout } {
+    if state == 32 {
+        set(get(f, 4), cell(49));
+        set(40, cell(48));
+        set(f, 31);
+        block(get(f, 5))
+    } else { next_arm(f, state) }
 }
 
 // A result pending before a loop can only be removed by an iteration.
-// One visit therefore suffices. Include the empty path unless a literal
-// positive range rules it out. Fold state is fresh on each visit.
+// One visit therefore suffices. Include the empty path unless a positive
+// literal or constant rules it out. Fold state is fresh on each visit.
 fn iteration(f: u64, state: u64) -> unit needs { native, args, stdout } {
     if state == 24 {
         set(40, get(f, 3) | if get(f, 2) == 0 { 0 } else { cell(40) });

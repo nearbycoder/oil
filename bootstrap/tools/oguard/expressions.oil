@@ -3,6 +3,8 @@
 fn argument(f: u64) -> unit needs { native, args, stdout } {
     let callee = get(f, 4);
     let index = get(f, 6);
+    let callbacks = get(f, 8);
+    put(f, 8, callbacks / 2);
     put(f, 6, wrap_add(index, 1));
     set(f, 4);
     if here(")") {
@@ -11,12 +13,14 @@ fn argument(f: u64) -> unit needs { native, args, stdout } {
             abandoning(0, callee);
             set(40, 0)
         };
-        set(43, if callee == 0 { 0 } else { call_kind(callee) });
+        set(43, if callee == 0 { get(f, 9) } else { call_kind(callee) });
         set(f, 2)
     } else {
-        if callee != 0 && ((index == 0 && is_name(callee, "defer")) ||
-            (index == 1 && (is_name(callee, "and_then") || is_name(callee, "recover")))) {
-            let handler = ident();
+        let deferred = callee != 0 && ((index == 0 && is_name(callee, "defer")) ||
+            (index == 1 && (is_name(callee, "and_then") || is_name(callee, "recover"))));
+        if (callbacks & 1) != 0 || deferred {
+            let target = ident();
+            if !here(",") && !here(")") { syntax(target, "guard_expected_callback") }
         } else {
             if first(wrap_add(cell(7), 1)) == 58 { inc(7); inc(7) };
             if take(".") { expect(".", "guard_expected_update") };
@@ -36,10 +40,18 @@ fn atom(f: u64) -> unit needs { native, args, stdout } {
     } else {
         if first(i) == 34 { inc(7); set(43, 0) } else {
             let key = ident();
-            let variant = first(cell(7)) == 46 && first(wrap_add(cell(7), 2)) == 40;
-            if variant { inc(7); inc(7) };
+            let variant = if first(cell(7)) == 46 && first(wrap_add(cell(7), 2)) == 40 {
+                inc(7);
+                ident()
+            } else { 0 };
             if take("(") {
-                put(f, 4, if variant { 0 } else { key });
+                // A pure callback can shadow a result producer or even
+                // process_exit. Its signature rules out either behavior.
+                let direct = variant == 0 && callback_parameter(cell(44), key) == 0;
+                let d = if direct { resolve(key) } else { 0 };
+                put(f, 4, if direct { key } else { 0 });
+                put(f, 8, if d == 0 { 0 } else { callback_mask(d) });
+                put(f, 9, if variant == 0 { 0 } else { wrap_add(variant, 11) });
                 put(f, 6, 0);
                 argument(f)
             } else {

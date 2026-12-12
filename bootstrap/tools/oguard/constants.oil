@@ -1,0 +1,74 @@
+// A checked unsigned constant can prove that a range is empty or nonempty.
+// The driver has already checked every intermediate and the indexer has
+// parsed the initializer. Evaluate it once in declaration order, reusing
+// the delimiter stack after parse and caching values on the declaration.
+fn constant_value(i: u64) -> u64 needs { native, args, stdout } {
+    if digit(first(i)) {
+        fold j in range(size(i)) with n = 0 {
+            wrap_add(wrap_mul(n, 10), wrap_sub(src(wrap_add(start(i), j)), 48))
+        }
+    } else {
+        let d = constant_target(i);
+        if d == 0 || get(d, 11) == 0 { syntax(i, "guard_unknown_constant") };
+        get(d, 12)
+    }
+}
+
+fn constant_priority(c: u64) -> u64 {
+    if c == 40 || c == 41 || c == 59 { 0 } else {
+        if c == 124 { 1 } else { if c == 94 { 2 } else {
+            if c == 38 { 3 } else { if c == 43 || c == 45 { 4 } else { 5 } }
+        } }
+    }
+}
+
+fn constant_apply(i: u64, x: u64, y: u64) -> unit needs { native, args, stdout } {
+    let op = first(i);
+    if op == 43 { set(52, wrap_add(x, y)) };
+    if op == 45 { set(52, wrap_sub(x, y)) };
+    if op == 42 { set(52, wrap_mul(x, y)) };
+    if op == 38 { set(52, x & y) };
+    if op == 94 { set(52, x ^ y) };
+    if op == 124 { set(52, x | y) };
+    if op == 47 || op == 37 {
+        if y == 0 { syntax(i, "guard_constant_operator") } else {
+            set(52, if op == 47 { x / y } else { x % y })
+        }
+    }
+}
+
+// Each stack entry stores an operator token and the preceding operand.
+// Pop equal precedence first. A closing ')' or ';' reduces the whole group.
+fn cache_constant(d: u64) -> unit needs { native, args, stdout } {
+    set(51, 4050000);
+    set(52, 0);
+    for j in range(wrap_sub(get(d, 3), get(d, 2))) {
+        let i = wrap_add(wrap_add(get(d, 2), 1), j);
+        let c = first(i);
+        if digit(c) || alpha(c) { set(52, constant_value(i)) } else {
+            let priority = constant_priority(c);
+            if c != 40 {
+                while cell(51) > 4050000 {
+                    let frame = wrap_sub(cell(51), 2);
+                    let op = cell(frame);
+                    if first(op) == 40 || constant_priority(first(op)) < priority { break };
+                    constant_apply(op, get(frame, 1), cell(52));
+                    set(51, frame)
+                }
+            };
+            if c == 41 {
+                if cell(51) == 4050000 { syntax(i, "guard_constant_close") };
+                set(51, wrap_sub(cell(51), 2))
+            } else {
+                if c != 59 {
+                    if cell(51) == 4051024 { syntax(i, "guard_constant_limit") };
+                    set(cell(51), i);
+                    put(cell(51), 1, cell(52));
+                    set(51, wrap_add(cell(51), 2))
+                }
+            }
+        }
+    };
+    put(d, 11, 1);
+    put(d, 12, cell(52))
+}

@@ -1,7 +1,8 @@
 // Cell 40 is the union of the pending results on paths reaching the cursor.
 // Bit 0 means reachable, even with no obligations. Slots in 200..262 hold
 // binding tokens, 300..363 their bits (plus an end sentinel), 400..462
-// their kinds. Only results and names that can hide loop jumps need slots.
+// their kinds. Also track known tags and bindings hiding contextual
+// names (none, break and continue). Options never carry obligations.
 // The checker rejects shadowing and allows at most 32 simultaneous results.
 fn pending_bit(slot: u64) -> u64 needs { native } { get(300, slot) }
 fn outer_mask(count: u64) -> u64 needs { native } { wrap_sub(pending_bit(count), 1) }
@@ -16,17 +17,32 @@ fn find_slot(i: u64) -> u64 needs { native } {
 
 // Expression kinds: 0 ordinary, 1 result, 2 ok, 3 err. Keep literal
 // booleans (4/5) and zero/positive limits (6/7) for direct branches only.
+// 8 carries Boolean path masks. 9 and 10 are known some and none values.
+// Larger values store a known enum variant's token index plus 11.
 fn is_result(kind: u64) -> bool { kind >= 1 && kind <= 3 }
 fn joined(kind: u64) -> u64 { if is_result(kind) { 1 } else { 0 } }
 
-fn call_kind(i: u64) -> u64 needs { native } {
-    if is_name(i, "ok") { 2 } else {
-        if is_name(i, "err") { 3 } else {
-            let d = resolve(i);
-            let result_call = if d != 0 {
-                get(d, 10) == 0 && is_name(get(d, 5), "result")
-            } else { is_name(i, "run") || (builtin(i) & result_flag()) != 0 };
-            if result_call { 1 } else { 0 }
+fn builtin_kind(i: u64) -> u64 needs { native, args, stdout } {
+    if is_name(i, "defer") || is_name(i, "and_then") || is_name(i, "recover") { 0 } else {
+        // A newer compiler may know an operation missing from our
+        // catalogue. Its return type cannot be assumed.
+        let flags = builtin(i);
+        if flags == unknown_flag() { syntax(i, "guard_unknown_call") };
+        if (flags & result_flag()) != 0 { 1 } else { 0 }
+    }
+}
+
+fn call_kind(i: u64) -> u64 needs { native, args, stdout } {
+    let d = resolve(i);
+    if d != 0 {
+        if get(d, 10) == 0 && is_name(get(d, 5), "result") { 1 } else { 0 }
+    } else {
+        if is_name(i, "ok") { 2 } else {
+            if is_name(i, "err") { 3 } else {
+                if is_name(i, "some") { 9 } else {
+                    if is_name(i, "run") { 1 } else { builtin_kind(i) }
+                }
+            }
         }
     }
 }
@@ -41,13 +57,14 @@ fn discard(i: u64) -> bool needs { native } {
 }
 
 fn introduce(i: u64, kind: u64) -> unit needs { native, args, stdout } {
-    if is_result(kind) || transfer_name(i) {
+    let tagged = is_result(kind) || kind >= 9;
+    if tagged || transfer_name(i) || is_name(i, "none") {
         let slot = cell(41);
         if slot == 63 { syntax(i, "guard_binding_limit") };
         put(200, slot, i);
         // A non-result named break or continue only hides a jump. In
         // particular, Boolean path masks belong to one expression.
-        put(400, slot, if is_result(kind) { kind } else { 0 });
+        put(400, slot, if tagged { kind } else { 0 });
         inc(41);
         set(link(i), 0);
         if cell(40) != 0 && is_result(kind) {
@@ -66,7 +83,12 @@ fn finding() -> u64 { 1099511627776 }
 fn first_use(entry: u64) -> u64 { (entry / 1048576) & 1048575 }
 fn read_name(i: u64) -> u64 needs { native } {
     let slot = find_slot(i);
-    if slot == cell(41) { 0 } else {
+    if slot == cell(41) {
+        let d = constant_target(i);
+        if d == 0 { if is_name(i, "none") { 10 } else { 0 } } else {
+            if get(d, 12) == 0 { 6 } else { 7 }
+        }
+    } else {
         let kind = get(400, slot);
         if is_result(kind) && cell(40) != 0 {
             let key = link(get(200, slot));

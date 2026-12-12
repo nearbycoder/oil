@@ -2,6 +2,7 @@
 from itertools import product
 import json
 from pathlib import Path
+from runpy import run_path
 import subprocess
 import sys
 
@@ -209,6 +210,92 @@ fn again(x:u64,b:bool)->result{ok(x)}
     print(f"{len(cases)} focused flow cases passed")
 
 
+def current_flow():
+    declarations = """
+const Width:u64 = 3;
+const Count:u64[1..=Width*8] = ((2 + Width * 2) / 2 - 3) % 2;
+const Empty:u64 = (18446744073709551615 & Count ^ Count | 0);
+record Pair<T>(p:T, q:T);
+enum Event { A(bool), B(u64) }
+fn use(r:result)->unit{match r{ok(v){}err(e){}}}
+fn valid(r:result)->bool{match r{ok(v){true}err(e){false}}}
+fn fetch(x:u64)->result{err(x)}
+fn indirect(fetch:fn(u64)->u64, process_exit:fn(u64)->unit, after:result)->unit{
+    let ordinary = fetch(1);
+    process_exit(ordinary);
+    let missed = err(2);
+    use(after)
+}
+fn forward(f:fn(u64)->u64, g:fn(u64)->unit)->unit{indirect(f,g,fetch(2))}
+fn read<T>(pair:Pair<T>, input:result<u64,bytes>)->result<u64,bytes>{input}
+"""
+    # Each case has its own parameter p. A guard's false paths affect
+    # only later arms for the same variant, even when other tags intervene.
+    pending = ("p", "scope-end", True)
+    unused = ("p", "scope-end", False)
+    cases = [
+        ("for i in range(Count){use(p)}", []),
+        ("for i in range(Empty){let dead=fetch(i);use(p)}", [unused]),
+        ("let x:Pair<u64>=Pair(p:Count,q:Empty);let y=Pair(p:0,..x);", [unused]),
+        ('let x:result<u64,bytes>=err("bad");let lost=read(Pair(1,2),x);use(p)',
+         [("lost", "scope-end", False)]),
+        ("match a{Event.A(x) if valid(p){} Event.B(y){use(p)} Event.A(z){}}", []),
+        ("match a{Event.A(x) if valid(p){} Event.B(y){} Event.A(z){}}", [pending]),
+        ("match a{Event.A(x) if x&&valid(p){} Event.B(y){use(p)} Event.A(z){}}", [pending]),
+        ("match a{Event.A(x) if x||valid(p){use(p)} Event.B(y){use(p)} Event.A(z){}}", []),
+        ("match a{Event.A(x) if true{use(p)} Event.A(z){let dead=fetch(2);} Event.B(y){use(p)}}", []),
+        ("match a{Event.A(x) if false{use(p)} Event.B(y){} Event.A(z){}}", [unused]),
+        ("let event=Event.A(true);match event{Event.A(x) if valid(p){} Event.B(y){} Event.A(z){}}", []),
+        ("match Event.B(1){Event.A(x) if valid(p){} Event.B(y){} Event.A(z){}}", [unused]),
+        ("match a{Event.A(x) if x{use(p)} Event.B(y){use(p)} Event.A(z) if valid(p){} Event.A(w){}}", []),
+        ("match a{Event.A(x) if if x{process_exit(2);false}else{false}{} Event.A(z){use(p)} Event.B(y){use(p)}}",
+         [("p", "process_exit", True)]),
+        ("for i in range(1){let r=p;match a{Event.A(x) if if x{continue;false}else{false}{} "
+         "Event.A(z){use(r)} Event.B(y){use(r)}}}", [("r", "continue", True)]),
+        ("let r=match a{Event.A(x) if x{p} Event.B(y){p} Event.A(z){p}};", [("r", "scope-end", False)]),
+        ("match o{none{}some(n){use(p)}}", [pending]),
+        ("match o{some(n){use(p)}none{use(p)}}", []),
+        ("let v:option<u64>=none;let w=v;match w{some(n){let dead=fetch(n);}none{use(p)}}", []),
+        ("let v=some(1);match v{some(n){use(p)}none{let dead=fetch(1);}}", []),
+        ("let none=o;match none{some(n){}none{use(p)}}", [pending]),
+        ("let none=p;match o{some(n){}none{}}", [("none", "scope-end", False)]),
+        ("let some=p;match some(1){some(n){}none{}}", [("some", "scope-end", False)]),
+        ("let r=match o{none{err(2)}some(n){ok(n)}};use(p)", [("r", "scope-end", False)]),
+        ("match a{Event.A(x) if match o{some(n){valid(p)}none{valid(p)}}{} "
+         "Event.B(y){use(p)} Event.A(z){}}", []),
+    ]
+    source = [declarations]
+    expected = [("indirect", "missed", "scope-end", False)]
+    for index, (body, findings) in enumerate(cases):
+        name = f"current{index}"
+        source.append(f"fn {name}(p:result,a:Event,o:option<u64>)->unit needs{{native}}{{{body}}}")
+        expected.extend((name, *finding) for finding in findings)
+    program = "\n".join([*source, "fn main()->unit{}"])
+    report = fixture("current-flow", program, len(expected))
+    actual = [(program[row["owner"]["byte"]:row["owner"]["endByte"]], row["binding"],
+               row["exit"]["kind"], row["firstUse"] is not None) for row in report["diagnostics"]]
+    assert actual == expected, (set(expected) - set(actual), set(actual) - set(expected))
+    stdin = checked([scratch / "current-flow.oil"], len(expected), stdin=True)
+    assert json.loads(run([driver], program.encode(), 1)) == stdin
+    print(f"{len(cases)} current syntax cases and callback shadowing passed")
+
+
+def constant_ranges():
+    # Reuse the compiler suite's independent Python arithmetic oracle.
+    # Each XOR must be zero. A wrong value makes a dropped result reachable.
+    program, output = run_path("tests/const/verify.py")["arithmetic"]()
+    limits = [program.split("fn main", 1)[0]]
+    loops = []
+    for i, expected in enumerate(output.decode().splitlines()):
+        limits.append(f"const Empty{i}:u64=R{i}^{expected};")
+        loops.append(f"for j in range(Empty{i}){{let lost=ok(j);}};")
+    limits.append("const One:u64=" + "(" * 512 + "1" + ")" * 512 + ";")
+    loops.append("for k in range(One){let live=ok(k);}")
+    report = fixture("constants", "\n".join([*limits, "fn main()->unit{", *loops, "}"]), 1)
+    assert report["tracked"] == 1 and report["diagnostics"][0]["binding"] == "live"
+    print(f"{len(loops) - 1} constant arithmetic cases and maximum grouping depth passed")
+
+
 def bundles():
     # The producer is in a later file. Labels, string contents, function
     # identifiers and a callback of the same name are not binding uses.
@@ -272,6 +359,11 @@ def limits():
         (b"fn f()->unit{let p=" + b"(" * 2100 + b"ok(1)" + b")" * 2100 + b";}", "guard_depth_limit"),
         (b"fn f()->unit{" + b"let x=ok(1);" * 64 + b"}", "guard_binding_limit"),
         (b"fn f()->unit{(}", "mismatched_delimiter"),
+        (b"fn f()->unit{let lost=new_builtin();}", "guard_unknown_call"),
+        (b"const A:u64=B;", "guard_unknown_constant"),
+        (b"fn f()->unit{match x{Unknown.A(n){}}}", "guard_unknown_enum"),
+        (b"fn f()->unit{match x{other(n){}}}", "guard_unknown_pattern"),
+        (b"fn f()->unit{match x{none if true{}}}", "guard_expected_variant"),
         (b";" * 524289, "token_limit"),
     ]:
         for cpu, prefix, _ in machines:
@@ -289,7 +381,8 @@ def corpus():
     }
     files = [Path(p) for p in ("oil.oil", "result-fold.oil", "bounds.oil", "tests/try/bindings.oil",
                                "tests/services/plan.oil")]
-    for root in ("tests/typed/pass", "tests/parametric/pass", "tests/loop-control"):
+    for root in ("tests/typed/pass", "tests/parametric/pass", "tests/loop-control",
+                 "tests/generic-records/pass", "tests/match-guards/pass", "tests/option/pass", "tests/callbacks"):
         files.extend(sorted(Path(root).glob("*.oil")))
     for path in files:
         wanted = expected.get(str(path), [])
@@ -303,6 +396,8 @@ if __name__ == "__main__":
     examples()
     branches()
     flow()
+    current_flow()
+    constant_ranges()
     bundles()
     limits()
     corpus()
