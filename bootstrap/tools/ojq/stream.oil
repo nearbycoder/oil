@@ -116,7 +116,10 @@ fn js_refill() -> u64 needs { native, stdin, stdout, fs, args } {
     j_flush();
     while j_peek() == 256 && cell(12072) != 0 {
         let lines = cell(12082);
-        if j_source() { j_set(12278, wrap_add(cell(12278), lines)) }
+        if j_source() {
+            j_set(12278, wrap_add(cell(12278), lines));
+            j_set(12279, 0)
+        }
     };
     j_peek()
 }
@@ -597,7 +600,7 @@ fn js_resync(state: u64) -> unit needs { native, stdin, stdout, fs, args } {
         // A new file starts a fresh line even when its predecessor lacks LF.
         j_flush();
         while j_peek() != 10 && j_peek() != 256 { j_inc(0) };
-        let lf = j_eat(10);
+        if j_eat(10) { j_inc(12279) };
         j_set(12268, 1)
     } else {
         while js_peek() != 30 && js_peek() != 256 { let discarded = js_take(); };
@@ -666,6 +669,19 @@ fn js_read_event(catching: bool) -> u64 needs { native, stdin, stdout, stderr, f
         }
     };
     cell(12266)
+}
+
+// Input metadata counts complete lines read from the current file, whereas
+// parse diagnostics count only line breaks consumed by the parser. An error
+// recovery can skip a physical line without moving its diagnostic position.
+// Look only in the page already available. A location query must never block.
+fn js_input_line() -> u64 needs { native } {
+    let lines = wrap_add(cell(12082), cell(12279));
+    if cell(12271) != 10 && cell(0) < cell(1) {
+        let start = wrap_add(256, cell(0));
+        let end = wrap_add(256, cell(1));
+        if packed_find(start, wrap_sub(end, start), 10) != end { wrap_add(lines, 1) } else { lines }
+    } else { lines }
 }
 
 fn js_next() -> u64 needs { native, stdin, stdout, stderr, fs, args } {
