@@ -1,0 +1,150 @@
+"""Check an externally reviewed collection without importing or executing submissions."""
+import argparse
+import json
+from pathlib import Path
+import re
+import sys
+
+HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE))
+from run import FILES, SUITE_SHA256, TRIALS, checked, decode, digest, prepared, read, validate
+
+PILOT_SHA256 = "57dc2ece759b40e5c7743a346006925982d00b8f6fabb02f89d99a98df769eb0"
+PINS = ("runnerSha256", "modelSnapshotSha256", "trialSha256", "checksumsSha256")
+CLAIMS = ("isolatedContexts", "automaticFirstReplies", "toolsDisabled")
+LIMIT = 4 * 1024 * 1024
+
+
+def require(condition, message):
+    if not condition:
+        raise ValueError(message)
+
+
+def review_file(args):
+    doc = decode(checked(args.review, args.review_sha256))
+    require(doc.get("schema") == "oil.external.review.v1", "expected an external review")
+    require(doc.get("origin") == "independent", "internal runs and controls are excluded")
+    for field in ("reviewer", "runId"):
+        require(isinstance(doc.get(field), str) and doc[field].strip(), f"missing {field}")
+    for field in PINS:
+        require(re.fullmatch("[a-f0-9]{64}", doc.get(field, "")), f"missing or invalid {field}")
+    for field in CLAIMS:
+        require(doc.get(field) is True, f"unverified {field}")
+    return doc
+
+
+def collection(root, checksum):
+    # Derive every allowed path locally. Never open a path from an incoming checksum list.
+    for folder in (root, root / "logs", root / "replies"):
+        require(not folder.is_symlink() and folder.is_dir(), f"invalid directory {folder.name}")
+    require({p.name for p in root.iterdir()} == {"SHA256SUMS", "collection.json", "logs", "replies"},
+            "unexpected collection contents")
+    values = checked(root / "SHA256SUMS", checksum)
+    paths = [root / "collection.json"]
+    for subdir, extensions in (("logs", ("stderr", "usage")), ("replies", ("json", "raw"))):
+        folder = root / subdir
+        allowed = {f"{task}.{ext}" for task in FILES for ext in extensions}
+        for p in folder.iterdir():
+            require(p.name in allowed, f"unexpected {subdir} entry")
+            paths.append(p)
+    lines = []
+    for path in sorted(paths):
+        require(not path.is_symlink() and path.stat().st_size <= LIMIT, "linked or oversized file")
+        lines.append(f"{digest(read(path))}  {path.relative_to(root)}\n")
+    require(values == "".join(lines).encode(), "collection checksums do not match files")
+    return decode(read(root / "collection.json"))
+
+
+def known_answers():
+    # Read pinned hashes only. No reference source or private cases enter a prompt.
+    suite = checked(HERE.parent / "tasks/SHA256SUMS", SUITE_SHA256)
+    known = {}
+    for line in suite.decode().splitlines():
+        sha, path = line.split("  ")
+        if path.startswith("private/answers/"):
+            known[sha] = "reference"
+        if path.endswith("/solution.oil"):
+            known[sha] = "starter"
+    pilot = decode(checked(HERE.parent / "pilot/trial-report.json", PILOT_SHA256))
+    for response in pilot["responses"].values():
+        known[response["answerSha256"]] = "pilot"
+    return known
+
+
+def audit(args):
+    review = review_file(args)
+    args.run_id = review["runId"]
+    args.trial_sha256 = review["trialSha256"]
+    args.source = args.collection / "replies"
+    _, trial, prompts = prepared(args.trial, args.trial_sha256)
+    first = args.trial / "first"
+    require(not first.exists() and not first.is_symlink(), "expected a preparation without captures")
+    require(trial["prepareSha256"] == digest(read(TRIALS / "prepare.py")), "preparer mismatch")
+    for field in ("seconds", "maxOutputTokens"):
+        require(type(trial[field]) is int and trial[field] > 0, f"missing {field} budget")
+    for field in ("seedSha256", "guideSha256"):
+        require(re.fullmatch("[a-f0-9]{64}", trial[field]), f"invalid {field}")
+    archive = collection(args.collection, review["checksumsSha256"])
+    require(archive["schema"] == "oil.collection.v1" and archive["fileLimit"] == LIMIT,
+            "unexpected collection version or file limit")
+    for field in ("runnerSha256", "runId", "trialSha256"):
+        require(archive[field] == review[field], f"review mismatch for {field}")
+    for field in ("order", "model", "seconds", "maxOutputTokens"):
+        require(archive[field] == trial[field], f"trial mismatch for {field}")
+    require(archive["collectorSha256"] == digest(read(HERE / "collect.py")), "collector mismatch")
+    require(len(archive["attempts"]) == len(prompts), "expected every attempt")
+    replies = validate(args, trial)
+    known = known_answers()
+    matches, outcomes = {}, {}
+    for i, task in enumerate(trial["order"]):
+        event = archive["attempts"][i]
+        row, raw = replies[task]
+        meta = decode(read(args.source / f"{task}.json"))
+        require(event["requestId"] == f"{args.run_id}/{i + 1:02d}" and
+                all(event[key] == value for key, value in meta.items()), f"event mismatch for {task}")
+        require(event["outcome"] == row["status"] and event["replyBytes"] == len(raw)
+                and event["promptBytes"] == len(prompts[task]) and type(row["elapsedMs"]) is int,
+                f"missing or inconsistent metrics for {task}")
+        logs = args.collection / "logs"
+        require(event["stderrBytes"] == len(read(logs / f"{task}.stderr")), f"stderr mismatch for {task}")
+        if row["status"] in ("answer", "empty", "refusal", "missing"):
+            exit_code = {"answer": 0, "empty": 0, "refusal": 3, "missing": 4}[row["status"]]
+            require(type(event["exitCode"]) is int and event["exitCode"] == exit_code
+                    and event["reason"] is None, f"exit mismatch for {task}")
+        elif row["status"] == "timeout":
+            require(event["reason"] == "deadline" and type(event["exitCode"]) is int,
+                    f"missing timeout evidence for {task}")
+        else:
+            require(isinstance(event["reason"], str) and event["reason"],
+                    f"missing error evidence for {task}")
+        if row["status"] == "answer":
+            usage = decode(read(logs / f"{task}.usage"))
+            for field in ("inputTokens", "outputTokens"):
+                require(type(usage.get(field)) is int and usage[field] == row.get(field),
+                        f"missing or inconsistent {field} for {task}")
+            require(row["outputTokens"] <= trial["maxOutputTokens"], f"token budget exceeded for {task}")
+            require(row["elapsedMs"] <= 1000 * trial["seconds"], f"time budget exceeded for {task}")
+        outcomes[task] = row["status"]
+        if row["replySha256"] in known:
+            matches[task] = known[row["replySha256"]]
+    return {"decision": "quarantine" if matches else "reviewable", "fixtureMatches": matches,
+            "outcomes": outcomes, "attempts": len(outcomes), "runId": args.run_id,
+            "collectorSha256": archive["collectorSha256"], "prepareSha256": trial["prepareSha256"],
+            "reviewSha256": args.review_sha256, **{k: review[k] for k in PINS},
+            **{k: trial[k] for k in ("model", "suiteSha256", "seedSha256", "guideSha256")}}
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("trial", type=Path, metavar="PREPARED")
+    parser.add_argument("collection", type=Path)
+    parser.add_argument("review", type=Path)
+    parser.add_argument("--review-sha256", required=True)
+    options = parser.parse_args()
+    try:
+        report = audit(options)
+    except (OSError, KeyError, ValueError, TypeError, AttributeError, RecursionError) as exc:
+        report = {"decision": "rejected", "reason": str(exc)}
+    print(json.dumps({"schema": "oil.external.audit.v1", "heldOut": False,
+                      "scope": "public-suite-v1", **report}, indent=2))
+    sys.exit({"reviewable": 0, "quarantine": 1, "rejected": 2}[report["decision"]])

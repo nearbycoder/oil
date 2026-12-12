@@ -82,10 +82,10 @@ with failures, and 2 for a setup or controller error. Import a complete
 archive even when collection exits 1. Keep an interrupted archive for
 audit and never replay its tasks under the same run ID. Existing output
 directories are refused. Keep the printed `checksumsSha256` independently.
-Before import compare it with `SHA256SUMS` and verify the archived files.
+For an external collection, complete the [intake audit](#audit-an-external-collection)
+before importing the exact same read-only files.
 
 ```sh
-(cd "$work/collection" && sha256sum SHA256SUMS && sha256sum -c SHA256SUMS)
 python3 -IB "$tool" import "$work/prepared" "$work/collection/replies" "$work/bundle" \
     --trial-sha256 "$trial_hash" --run-id run-001 > "$work/import.json"
 ```
@@ -99,6 +99,51 @@ Shared model services can carry state across process launches. A genuine
 held-out study also needs independently sourced tasks and checks that
 were unavailable during training and tuning. The public tasks here can
 exercise that workflow but cannot establish lack of prior exposure.
+
+## Audit an external collection
+
+On a trusted checkout, run the [read-only audit](audit.py) on an archive
+produced by the collector above. Keep the inputs stable. This command
+never runs a model, compiler or submitted code. It reads hashes of known
+local answers from pinned manifests. Keep this step separate from drafting.
+
+```sh
+python3 -IB bench/agent/external/audit.py "$work/prepared" "$work/collection" \
+    "$work/review.json" --review-sha256 "$review_hash" > "$work/audit.json"
+```
+
+Obtain `review_hash` from the independent reviewer through a trusted
+channel. A digest supplied alongside the returned archive cannot establish
+its origin. The reviewer checks the original requests and environment
+records, then supplies a JSON object with these fields.
+
+| Field | Required evidence |
+| --- | --- |
+| `schema`, `origin` | `oil.external.review.v1` and `independent` |
+| `reviewer`, `runId` | Reviewer identity and the preassigned run ID |
+| `trialSha256`, `checksumsSha256` | Independently retained plan and collection digests |
+| `runnerSha256`, `modelSnapshotSha256` | SHA-256 of the reviewed executable and the exact weights or immutable model revision manifest |
+| `isolatedContexts`, `automaticFirstReplies`, `toolsDisabled` | Each must be JSON `true` following independent review |
+
+The audit checks the frozen plan and collection hashes, checks the
+preparer and collector against this checkout, and compares all five
+ordered events with their metadata, raw replies and stream sizes.
+Prepare with both time and output-token budgets. This audit requires
+both token counts in `usage.json` for nonempty answers. Unmeasured runs
+remain available to the ordinary importer. Missing attempts, errors,
+refusals, empty replies and timeouts stay in the denominator.
+
+| Exit | Decision | Interpretation |
+| --- | --- | --- |
+| 0 | `reviewable` | Evidence and files agree. Retain the audit with the import receipt. |
+| 1 | `quarantine` | A reply exactly matches an internal pilot answer, reference solution or public starter. Preserve the full batch for review. |
+| 2 | `rejected` | Missing evidence, invalid files, inconsistent metrics or a version mismatch. The report includes a reason. |
+
+Identical source may arise independently. A different digest cannot
+exclude copying or prior exposure. The model identity and isolation
+claims rely on the reviewer's records. Every decision carries
+`heldOut: false` because suite v1 is public. Generic directory and JSONL
+imports lack this collection evidence and do not receive audit status.
 
 ## Collection format
 
@@ -193,6 +238,10 @@ are public. Require independent evidence of these conditions and use
 fresh hidden tasks for release decisions.
 
 ## Verify locally
+
+Run `python3 -IB bench/agent/external/test_audit.py -v` to check synthetic
+archives, incomplete evidence, mismatched events and fixture quarantine
+without executing any submitted source.
 
 Run `python3 -IB bench/agent/external/test_collect.py -v` for fake local
 executables in a detached collector. These tests cover exact first replies,
