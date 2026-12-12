@@ -1,0 +1,123 @@
+"""Differential checks for the freestanding Oil AWK interpreter.
+
+Pass the built oawk command after the script, including a QEMU runner when
+cross-testing. Inputs are generated deterministically. GNU awk is a test
+oracle only. The production executable runs with an empty search path.
+"""
+import csv
+import io
+import itertools
+import os
+from pathlib import Path
+import random
+import shutil
+import subprocess
+import sys
+
+
+def rows(lines):
+    return ("\n".join(lines) + "\n").encode()
+
+
+def expressions(rng):
+    data = rows(f"{rng.randrange(-45, 46):04} {rng.randrange(1, 45):03} word" for _ in range(90))
+    for expression in [
+        '2^3^2, (2^3)^2, -3^2, 2^-3, (-3)^2',
+        'x=y=$1, x+=2*$2, y-=$2, x/=2, y^=2, y%=5, x, y',
+        'x=$1, x++, ++x, x--, --x, x',
+        '($1 == 2), ($1 == "2"), ($1 < 10), ($1 < "10")',
+        '"[" $1 "]", "x" $1 + $2 "!", $1 $2 + $1',
+        'i=2, x=$(i++)++, i, x, $2, $3, $0',
+        '($1 ? $2/$1 : ($2 ? "undefined" : "empty"))',
+        '($1 && 100/$1), ($1 || ++n), n+0',
+        'a[$1,$2]++, a[$1,$2], ++a[$1,$2], length(a)',
+        'int($1/$2), $1%$2, $1-int($1/$2)*$2',
+        'length($1), length(), length($4), index($3,"or"), substr($3,0,2)',
+        'toupper($3), tolower("ABC"), substr($3,2), index($0,"")',
+    ]:
+        yield ["{print " + expression + "}"], data
+
+    for _ in range(25):
+        parts = [rng.choice(["$1", "$2", "NR", "($2-3)", "int($1/3)", "-7", "2^3"]) for _ in range(4)]
+        expression = parts[0] + "".join(rng.choice([" + ", " * ", " - "]) + a for a in parts[1:])
+        yield ["{print " + expression + "}"], data
+
+
+def flow():
+    for body in [
+        'a[1]=2; a[2]=3; for(k in a){delete a; a["xyz"]=1; total+=k} print total,length(a)',
+        'a["x"]=1; a["y"]=2; for(k in a){for(j in a){n++}} print n',
+        'a[1]=2; a[2]=3; a[3]=4; for(k in a){if(k==2)continue;s+=k} print s',
+        'for(i=0;i<40000;i++){a[i]=i;delete a[i]} print length(a)',
+        'for(i=0;i<3000;i++) a[i]=1; for(k in a) if(k%3) delete a[k]; print length(a)',
+        'for(i=0;i<20;++i) {j=0; do {++j; if(j==2) continue; if(j>i) break; s+=j} while(j<6)} print s',
+        'print "before"; exit 3} END {print "after"; exit 9',
+    ]:
+        yield ["BEGIN{" + body + "}"], b""
+    data = rows(["mark", "a 2", "stop", "b 5", "mark", "stop", "tail"])
+    yield ['/^mark/,/^stop/ {print NR} /^a/,/^b/ {print $0}'], data
+    yield ['{if ($1=="stop") next; s+=$2} END{print s,NR}'], data
+
+
+def patterns(rng):
+    data = rows("".join(t) for n in range(5) for t in itertools.product("ab1", repeat=n))
+    for pattern in ["a*", "^", "a+", "a?b*", "([ab]+)([0-9]?)", "[[:digit:]]+",
+                    "^a*", "b|a+", "^$", ".$", "b*", "a|b|1"]:
+        for action in [
+            r'n=gsub(/PAT/,"[&]");print n,$0',
+            r'n=sub(/PAT/,"&&"); print n,$0',
+            r'print gensub(/PAT/,"\\2/\\1","g")',
+            r'print gensub(/PAT/,"\\1-\\0",2)',
+            r'print match($0,/PAT/,m),RSTART,RLENGTH,m[0],m[1],m[2],m[1,"start"]',
+        ]:
+            yield ["{" + action.replace("PAT", pattern) + "}"], data
+    data = rows("".join(rng.choices("aA ,;:#\t.1", k=rng.randrange(21))) for _ in range(100))
+    for sep in ['" "', '""', '","', '/ /', '/,/', '/./', '/a*/', '/[:;]+/', '//',
+                '"[[:digit:]]+"', '/^a+/', '"a*"', '"[ ,]+"']:
+        yield ['{n=split($0,a,' + sep + ',b);print n,length(b);'
+               'for(i=0;i<=n;i++)print "[" a[i] "]","(" b[i] ")"}'], data
+    source = io.StringIO(newline="")
+    writer = csv.writer(source)
+    for _ in range(600):
+        writer.writerow(rng.choices(["a", "b,b", "7", '"q"', " x\ny ", "", "a,b,", '""""'],
+                                    k=rng.randrange(8)))
+    yield ["--csv", '{n=split($0,a);print NF,n,$1;for(i=1;i<=n;i++)print i,a[i],$i}'], source.getvalue().encode()
+
+
+def formatting(rng):
+    for body in [
+        r'printf "[%*.*f] %s %3c\n",-8,2,123.456,"test",65',
+        'print sprintf("%.3s|%-4s|%%", "abcdef",sprintf("%03d",7))',
+        'printf "%c%c%c",65,0,66',
+        'OFMT="%.2f"; CONVFMT="%.5g"; print 1/3, "[" 1/3 "]", 4.0',
+    ]:
+        yield ["BEGIN{" + body + "}"], b""
+    for _ in range(32):
+        value = rng.choice([0, 1, 4.7, 2.51, -3.5, 32, 223, -42, 1000, 1.24e-6])
+        kinds = "dfegGiouxX"
+        fmt = "".join("%" + rng.choice(["+", "#", "-", "0", " ", "+0", "#0", "-#"])
+                      + rng.choice(["", "8", "5", "3"]) + rng.choice(["", ".0", ".1", ".4"])
+                      + kind + "|" for kind in kinds)
+        yield ['BEGIN{printf "' + fmt + '",' + ",".join([str(value)] * len(kinds)) + "}"], b""
+
+
+def check(command):
+    if not command:
+        raise SystemExit("Pass the oawk executable, optionally preceded by QEMU")
+    command = [shutil.which(command[0]) or command[0], *command[1:]]
+    rng = random.Random(6533)
+    env = dict(os.environ, LC_ALL="C")
+    count = 0
+    for args, data in itertools.chain(expressions(rng), flow(), patterns(rng), formatting(rng)):
+        expected = subprocess.run(["gawk", *args], input=data, capture_output=True, timeout=15, env=env)
+        actual = subprocess.run([*command, *args], input=data, capture_output=True, timeout=20,
+                                env=dict(env, PATH=""))
+        if expected.returncode not in (0, 9) or (expected.returncode, expected.stdout) != (actual.returncode, actual.stdout):
+            raise AssertionError((args, data[:80], expected.returncode, actual.returncode,
+                                  expected.stdout[:150], actual.stdout[:150], expected.stderr[:100], actual.stderr[:100]))
+        count += 1
+    print(f"{Path(command[-1]).name} passed {count} generated interpreter comparisons")
+
+
+if __name__ == "__main__":
+    check(sys.argv[1:])
