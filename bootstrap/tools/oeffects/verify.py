@@ -710,7 +710,7 @@ def diff_errors():
             assert e["combinedByte"] == e["byte"] + side * (valid.stat().st_size + 1)
     for src, code in [
         (b"// ovis export old\nfn g()->unit{}", "unknown_export"),
-        (b"// ovis export g\nprivate fn g()->unit{}", "unknown_export"),
+        (b"// ovis export g\nprivate fn g()->unit{}", "private_export"),
         (b"// ovis export g more\nfn g()->unit{}", "invalid_export"),
         (b"// ovis export g\nexport fn g()->u64{1}", "duplicate_export"),
         (b"fn g()->unit{} // ovis export g", "misplaced_export"),

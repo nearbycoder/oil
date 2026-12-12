@@ -122,7 +122,7 @@ an empty snapshot. Keep inputs stable. Each path occurrence is read once.
 The public functions are Oil's `export fn` and functions named in
 [`// ovis export NAME` headers](../ovis/#declare-a-surface). The shared
 header parser checks the exact name and owning file. A header naming
-a `private fn` gives `unknown_export`. Types and constants have no
+a `private fn` gives `private_export`. Types and constants have no
 effect rows. An ordinary `main` or helper is outside the public surface.
 Supply closed bundles without `use`. Run `ovis` separately for project
 lock, import and visibility checks.
