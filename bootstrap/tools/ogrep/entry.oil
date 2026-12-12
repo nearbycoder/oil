@@ -34,7 +34,14 @@ fn search_path(path: bytes) -> unit needs { native, fs, stdin, stdout } {
                 walk_paths(path);
                 set(97, 0)
             } else {
-                explicit_file(path, false)
+                if cell(182) >= 4 {
+                    match bytes_to_cells(path, 2601000, 4095) {
+                        ok(n) { path_save_time(n, 160, false) }
+                        err(code) { path_status(2) }
+                    }
+                } else {
+                    explicit_file(path, false)
+                }
             }
         }
         err(code) { path_status(2) }
@@ -45,9 +52,9 @@ fn search_path(path: bytes) -> unit needs { native, fs, stdin, stdout } {
 // stream resumes at its original position when reaching the "-" operand.
 fn input_path(path: bytes) -> unit needs { native, fs, stdin, stdout } {
     if equal(path, "-") {
-        explicit_file("<stdin>", true)
+        if cell(182) >= 4 { set(2600067, 1) } else { explicit_file("<stdin>", true) }
     } else {
-        if cell(95) == 1 && cell(126) == 0 {
+        if cell(95) == 1 && cell(126) == 0 && cell(182) < 4 {
             match stdin_save() {
                 ok(saved) {
                     search_path(path);
@@ -62,6 +69,60 @@ fn input_path(path: bytes) -> unit needs { native, fs, stdin, stdout } {
             search_path(path)
         }
     }
+}
+
+// Time-sorted listing and searching use the same global index. Retain
+// the original recursive flag for binary handling on discovered files.
+fn timed_files() -> unit needs { native, fs, stdin, stdout } {
+    let count = cell(2600066);
+    let list = wrap_sub(4194304, count);
+    set(2600059, 3);
+    path_order(list, count);
+    set(2600059, 0);
+    for i in range(count) {
+        if cell(9) == 1 && cell(120) == 0 { break };
+        let item = cell(wrap_add(list, i));
+        let tag = cell(wrap_add(item, 2));
+        let n = tag & 4095;
+        let start = wrap_mul(wrap_add(item, 3), 8);
+        for j in range(n) {
+            let saved = put_cell(wrap_add(2601000, j), packed_get(wrap_add(start, j)));
+        };
+        if cell(126) == 1 {
+            // Format the whole path as one prefix, including separators.
+            path_list(item, n, 0, 0)
+        } else {
+            set(97, tag / 4096);
+            if n >= bytes_remaining() { path_status(2) } else {
+                explicit_file(bytes_from_cells(2601000, n), false)
+            }
+        }
+    };
+    set(97, 0);
+    if cell(126) == 1 { path_flush() }
+}
+
+// A pipe has no timestamp. It sorts last in ascending order and first
+// in descending order. Save stdin once if a file can redirect it first.
+fn timed_inputs() -> unit needs { native, fs, stdin, stdout } {
+    let stream = cell(2600067) != 0;
+    let last = stream && (cell(182) & 1) == 0;
+    if stream && !last { explicit_file("<stdin>", true) };
+    if last && cell(126) == 0 {
+        match stdin_save() {
+            ok(saved) {
+                timed_files();
+                match stdin_restore() {
+                    ok(restored) {}
+                    err(code) { let failed = fault("ogrep: could not restore stdin", code); }
+                }
+            }
+            err(code) { let failed = fault("ogrep: could not save stdin", code); }
+        }
+    } else {
+        timed_files()
+    };
+    if last && (cell(9) == 0 || cell(120) != 0) { explicit_file("<stdin>", true) }
 }
 
 // Read bounded raw option data without applying search decoding or limits.
@@ -249,6 +310,9 @@ fn main() -> unit needs { native, fs, args, stdin, stdout, stderr } {
         path_types_ready();
         if cell(127) == 1 { prepare_ansi() };
         set(120, 1);
+        if cell(182) >= 4 {
+            set(2600065, if cell(250) == 0 { 3500000 } else { wrap_add(3520000, cell(252)) })
+        };
         if paths == 0 {
             if cell(126) == 1 || cell(213) == 1 {
                 if cell(76) == 0 { set(11, 1) };
@@ -264,6 +328,7 @@ fn main() -> unit needs { native, fs, args, stdin, stdout, stderr } {
                 }
             }
         };
+        if cell(182) >= 4 { timed_inputs() };
         if cell(120) == 2 {
             let error = write_error("ogrep: could not search one or more inputs\n");
         };

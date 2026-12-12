@@ -17,6 +17,7 @@ printf 'one\nOil and oil\n' | ./ogrep -Fino --column oil
 ./ogrep -n '^fn (search|scan)' main.oil entry.oil
 ./ogrep -g '*.oil' --sort path -- '-> u64' .
 ./ogrep --files -g '*.oil' .
+./ogrep --sortr modified -l 'TODO' .
 printf 'name=oil\n' | ./ogrep -r '$2:$1' '(\w+)=(\w+)'
 printf 'first\nsecond\n' | ./ogrep -Un 'first\nsecond'
 ./ogrep --help
@@ -74,7 +75,7 @@ search stops immediately and overrides earlier input errors.
 | `--ignore-file PATH`, `--no-ignore-files`, `--glob-case-insensitive` | Load or suppress explicit ignores and change glob case handling |
 | `--no-ignore`, `-u`, `-uu`, `-uuu` | Disable ignore rules, then also include hidden and binary files |
 | `-d N`, `--max-filesize N[K\|M\|G]` | Limit depth or file size during traversal |
-| `--sort path`, `--sortr path`, `-j1` | Sort each directory forward or backward, single-threaded |
+| `--sort ORDER`, `--sortr ORDER`, `-j1` | Order by path, modification time or access time, single-threaded |
 
 ## Matching and streaming
 
@@ -227,10 +228,24 @@ Use `-a --encoding=none` for raw text or `--null-data` to split at NUL.
 
 ## Paths and limits
 
-[Directory walks](paths/README.md) are deterministic and single-threaded.
-Each explicit root is processed in argument order. Recursive searches skip hidden
-entries, ignored files and binary inputs by default. Explicit files are
-searched directly. Use `--no-ignore-parent`, `--no-ignore-dot`,
+[Directory walks](paths/README.md) are single-threaded.
+By default each root is processed in argument order and each directory
+in filename order. Use `--sortr path` to reverse filenames within each
+directory. Use `--sort none` to keep the filesystem's directory order.
+The aliases `--sort-files` and `--no-sort-files` select `path` and `none`.
+The last sorting option wins.
+
+`--sort modified` and `--sort accessed` order files across all roots and
+input lists, oldest first. Use `--sortr` for newest first. Equal timestamps
+keep discovery order. An explicit stdin operand comes last for ascending
+time and first for descending time. Time sorting collects paths and
+timestamps before searching, so reading a file cannot change its place.
+The index and packed names share up to 694,304 cells with input lists.
+Exhausting this space returns status 2. Creation time is unavailable.
+
+Recursive searches skip hidden entries, ignored files and binary inputs
+by default. Explicit files are searched directly.
+Use `--no-ignore-parent`, `--no-ignore-dot`,
 `--no-ignore-vcs`, `--no-ignore-exclude`, `--no-require-git` or
 `--ignore-file-case-insensitive` to adjust ignore handling. Parent
 rules are limited to named relative ancestors under the current directory.

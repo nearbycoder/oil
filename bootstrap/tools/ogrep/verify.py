@@ -275,6 +275,40 @@ def cases(modern):
         yield [*args, "-e", pattern], data
 
 
+def sort_cases(modern):
+    # Times interleave across directories, include a pre-epoch value and
+    # differ by one nanosecond. Equal keys must keep discovery order.
+    tree = Path("times")
+    (tree / "sub").mkdir(parents=True)
+    for i, (name, modified) in enumerate((
+        ("last.txt", 300), ("sub/first.txt", -100), ("middle.rs", 101),
+        ("sub/middle.txt", 100), ("tie.txt", 101), (".hidden", 50),
+    )):
+        path = tree / name
+        path.write_bytes(b"miss\n" if name == "tie.txt" else b"foo\nfoo\n")
+        os.utime(path, ns=(1_000_000_000 * (6 - i), modified))
+    (tree / "link").symlink_to("sub/first.txt")
+    # Only list files before checking access order. Searching their
+    # contents with either executable can update these timestamps.
+    for option in ("--sort", "--sortr"):
+        yield [option, "accessed", "--files", "--hidden", "times"], b""
+        yield [option, "accessed", "--files", "-0", "times/last.txt", "times/sub"], b""
+    for order in ("--sort modified", "--sortr=modified"):
+        for mode in ("--files", "--files -L0 --path-separator=| --color=always",
+                     "--files -g *.txt", "-nC1 foo", "-c --include-zero foo",
+                     "-m1 -n foo", "-l0 foo", "--files-without-match foo", "-q missing"):
+            yield [*order.split(), *mode.split(), "times"], b""
+        for mode in ("--files", "-n foo", "-q foo", "-q absent"):
+            yield [*order.split(), *mode.split(), "times/last.txt", "-", "times/sub",
+                   "missing", "times/last.txt"], b"foo stdin\n"
+        if modern:
+            yield [*order.split(), "--in0=-", "-n", "foo"], b"times/last.txt\0times/sub\0times/tie.txt"
+    for order in ("--sort=none", "--sortr none", "--sortr path --sort-files",
+                  "--sort modified --no-sort-files", "--sort accessed --sortr path",
+                  "--sort-files --sort=modified", "--sort invalid"):
+        yield [*order.split(), "--files", "times"], b""
+
+
 def command_cases(modern):
     """Check the public CLI with rg's normal regex mode and explicit path order."""
     sample = (b"cat\ncatalog\nCAt food\ncat 42\nfoo:1\ncar 5\nDog\n\tcat!\n\n"
@@ -288,6 +322,7 @@ def command_cases(modern):
     for flags in ("-F", "--fixed-strings", "--no-fixed-strings",
                   "-F --no-fixed-strings", "--no-fixed-strings -F"):
         yield [*flags.split(), "a.c"], sample
+    yield from sort_cases(modern)
 
     # Check per-file reset of numbers, byte offsets, context, limits and
     # status with repeated paths, stdin and a missing file between hits.
@@ -670,6 +705,10 @@ def verify(command):
         (["--files", "--in", "-"], b"x\n" * 8193, b"more than 8192 expanded paths"),
         (["--files", "--in0", "-"], b"x" * 4096, b"path in list exceeds"),
         (["--files", "--in", "-"], b"x" * 524289, b"option input exceeds"),
+        # A full list leaves 150,016 cells for sorted paths. Multiple
+        # files per root exceed the remaining space before any output.
+        (["--files", "--sort=modified", "--in", "-"], (b"repo" + b"/" * 59 + b"\n") * 8192,
+         b"time sort storage exhausted"),
         (["-B2", "x"], b"q" * 2500000 + b"\n" + b"q" * 2000000, b"exceed window"),
         (["-U", r"x\ny"], b"x" * 4000001, b"multiline input exceeds"),
         (["-r", "y" * 8193, "x"], b"x\n", b"replacement exceeds"),

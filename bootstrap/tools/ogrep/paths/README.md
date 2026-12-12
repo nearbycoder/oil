@@ -1,8 +1,8 @@
 # Freestanding ogrep traversal
 
 The Linux x64 and ARM64 search commands share [paths.oil](../paths.oil). It walks
-directories iteratively in depth-first order, sorting each directory by unsigned
-filename bytes with an in-place heapsort. It follows symlinks only on request.
+directories iteratively in depth-first order. By default an in-place heapsort
+orders each directory by unsigned filename bytes. It follows symlinks only on request.
 When following a link, it checks the device and inode against active ancestors
 so that a cycle is an error while sibling aliases remain searchable. With
 `--one-file-system`, the walk skips directories on other devices. A link to a
@@ -60,13 +60,20 @@ through status only. Output written before a traversal error is retained.
 | 179 | Disable `.git/info/exclude` |
 | 180 | Allow `.gitignore` outside a repository |
 | 181 | Fold ASCII case for automatically discovered ignore rules |
-| 182 | Reverse path order |
+| 182 | 0 path, 1 reverse path, 2 directory order, 4–5 modification time, 6–7 access time |
 | 183 | Stay on the root device when descending |
 | 185 | Fold ASCII case for all command-line globs |
 | 186 | Disable explicit ignore files |
 | 187 | Listing separator byte plus one, or zero for the default slash |
 
-All switches use 1 for enabled and 0 for disabled.
+Boolean switches use 1 for enabled and 0 for disabled.
+
+Time sorting is a CLI operation. The walker visits directories in filesystem
+order, saving each selected path with its timestamp. After all roots the
+CLI sorts the saved indexes and lists or searches the files. Odd time modes
+reverse the timestamp comparison. Ties always retain the order of discovery.
+The stored recursive flag keeps binary detection separate for discovered
+files and explicit filenames.
 
 ## Selection rules and limits
 
@@ -107,6 +114,7 @@ inside a visible directory. Hidden directories remain skipped by default.
 | Scratch space and path buffer | Cells 2,600,000 through 2,619,999 |
 | Globs, brace expansions, type data and explicit ignore filenames | 80,000 cells starting at 2,620,000 |
 | Active directory stack, entry indexes and ignore data | 800,000 cells starting at 2,700,000 |
+| Time sorting | Cells 3,500,000 through 4,194,303, shared with `--in` and `--in0` |
 | Immutable byte snapshots | 8 MiB shared across the process |
 
 Directory records are packed. Each entry uses its filename length plus
@@ -123,6 +131,11 @@ the affected entry or subtree. Immutable snapshots persist for the life of
 the process. Directory and metadata reads use borrowed cell paths and
 need no snapshots. A call to `search_file` still needs a snapshot, as do
 reads of ignore sources and linked worktree metadata.
+
+Time sorting stores two timestamp cells, a length and recursive flag in
+one cell, one index cell, and the filename rounded up to whole eight-byte
+cells. Records grow upward after any input lists and indexes grow downward.
+An overlap returns status 2 before the first search.
 
 ## Verification
 

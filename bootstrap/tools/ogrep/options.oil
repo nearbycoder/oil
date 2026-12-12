@@ -14,6 +14,7 @@
 // 98 search binary, 99 skipped binary, 100..119 regex engine,
 // 120 aggregate status, 121 hidden, 122 follow, 123 no-ignore, 124 depth + 1,
 // 125 file size + 1, 126 list files, 127 ANSI color, 176..183 path controls, 184 replacements,
+// 182 order (0 path, 2 unsorted, 4 modified, 6 accessed, low bit reverses).
 // 185..187 path options, 188 engine, 189 multiline, 190 dotall, 191..195 separators,
 // 196..198 headings, 199 vimgrep, 200..201 long lines, 202..204 patterns, 205 catalog,
 // 206..209 formatting, 210..213 pattern files, 214..221 replacements, 222..229 decoder,
@@ -316,8 +317,15 @@ fn operand(key: u64, index: u64, skip: u64) -> unit needs { native, args } {
     if key == 103 || key == 71 || key == 256 || key == 260 || key == 116 || key == 84 || key == 265 || key == 266 { save_glob(key, index, skip) };
     if key == 257 { set(125, wrap_add(size_option(s, skip), 1)) };
     if key == 258 || key == 259 {
-        check(option_suffix(s, skip, "path"), "ogrep: only path sorting is supported at argument", index);
-        set(182, if key == 259 { 1 } else { 0 })
+        let reverse = if key == 259 { 1 } else { 0 };
+        if option_suffix(s, skip, "none") { set(182, 2) } else {
+            if option_suffix(s, skip, "modified") { set(182, 4 | reverse) } else {
+                if option_suffix(s, skip, "accessed") { set(182, 6 | reverse) } else {
+                    check(option_suffix(s, skip, "path"), "ogrep: unsupported sort order at argument", index);
+                    set(182, reverse)
+                }
+            }
+        }
     };
     if key == 109 || key == 65 || key == 66 || key == 67 || key == 100 || key == 106 {
         let n = number_option(s, skip, len(s));
@@ -412,6 +420,8 @@ fn switch(c: u64, word: bytes, index: u64) -> unit needs { native } {
         if cell(91) >= 3 { set(14, 0); set(98, 1) }
     };
     if equal(word, "--files") { flag(126, 1) };
+    if equal(word, "--sort-files") { flag(182, 0) };
+    if equal(word, "--no-sort-files") { flag(182, 2) };
     if equal(word, "--no-config") {
         set(24, 1)
     };
@@ -578,6 +588,7 @@ fn usage() -> unit needs { stdout } {
     print("  --files   --hidden   -L  follow links   --no-ignore   --ignore-file FILE");
     print("  -g GLOB   -G GLOB  exclude   --iglob GLOB   --glob-case-insensitive   --one-file-system");
     print("  -t TYPE   -T TYPE   --type-list   --type-add SPEC   --type-clear TYPE");
-    print("  -d N  maximum depth   --max-filesize N[K|M|G]   --sort path   --sortr path   -j1");
+    print("  -d N  maximum depth   --max-filesize N[K|M|G]   -j1");
+    print("  --sort ORDER   --sortr ORDER  reverse   ORDER is path, modified, accessed or none");
     print("  -u  include ignored files   -uu  also hidden   -uuu  also binary")
 }

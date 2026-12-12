@@ -62,14 +62,50 @@ fn path_filename_before(a: u64, b: u64) -> bool needs { native } {
     if cell(182) == 1 { left > right } else { left < right }
 }
 
+// Time order spans all roots. Equal timestamps retain discovery order
+// even with --sortr. The offset of each saved record increases monotonically.
+fn path_time_before(a: u64, b: u64) -> bool needs { native } {
+    let seconds = cell(a) != cell(b);
+    let x = if seconds { cell(a) } else { cell(wrap_add(a, 1)) };
+    let y = if seconds { cell(b) } else { cell(wrap_add(b, 1)) };
+    if x == y { a < b } else { if (cell(182) & 1) != 0 { x > y } else { x < y } }
+}
+
 fn path_before(a: u64, b: u64) -> bool needs { native } {
     if cell(2600059) == 0 { path_filename_before(a, b) } else {
         if cell(2600059) == 1 {
             path_text_before(wrap_add(a, 3), cell(wrap_add(a, 1)), wrap_add(b, 3), cell(wrap_add(b, 1)))
         } else {
-            path_text_before(cell(wrap_add(a, 1)), cell(wrap_add(a, 2)), cell(wrap_add(b, 1)), cell(wrap_add(b, 2)))
+            if cell(2600059) == 3 { path_time_before(a, b) } else {
+                path_text_before(cell(wrap_add(a, 1)), cell(wrap_add(a, 2)), cell(wrap_add(b, 1)), cell(wrap_add(b, 2)))
+            }
         }
     }
+}
+
+// Records grow from the end of any --in data toward a descending array
+// of indexes. Store timestamps before opening any files for searching,
+// since the search itself can change their access times. The high bit of
+// signed seconds is flipped for unsigned comparisons before the epoch.
+fn path_save_time(n: u64, metadata: u64, recursive: bool) -> unit needs { native } {
+    let record = cell(2600065);
+    let index = wrap_sub(4194303, cell(2600066));
+    let data = wrap_add(record, 3);
+    let next = wrap_add(data, wrap_add(n, 7) / 8);
+    if next > index {
+        let failed = fault("ogrep: time sort storage exhausted at file", cell(2600066));
+    };
+    let field = wrap_add(metadata, if cell(182) >= 6 { 10 } else { 8 });
+    path_set(record, cell(field) ^ 9223372036854775808);
+    path_set(wrap_add(record, 1), cell(wrap_add(field, 1)));
+    path_set(wrap_add(record, 2), n | if recursive { 4096 } else { 0 });
+    let dest = wrap_mul(data, 8);
+    for i in range(n) {
+        let saved = packed_set(wrap_add(dest, i), cell(wrap_add(2601000, i)));
+    };
+    path_set(index, record);
+    path_set(2600065, next);
+    path_next(2600066)
 }
 
 fn path_swap(a: u64, b: u64) -> unit needs { native } {
@@ -167,7 +203,7 @@ fn path_directory(n: u64, frame: u64, depth: u64) -> unit needs { native, fs } {
                 };
                 if cell(2600004) != stop { path_status(2) } else {
                     let limit = cell(2600005);
-                    path_order(list, wrap_sub(limit, list));
+                    if cell(182) < 2 { path_order(list, wrap_sub(limit, list)) };
                     path_set(frame, cell(2600000));
                     path_set(wrap_add(frame, 1), n);
                     path_set(wrap_add(frame, 2), list);
@@ -196,7 +232,7 @@ fn path_cycle() -> bool needs { native } {
 
 fn path_type(kind: u64) -> u64 needs { native, fs } {
     let follow = cell(122) == 1;
-    if cell(183) != 0 || kind == 0 || (kind == 8 && cell(125) != 0) || (follow && (kind == 10 || kind == 4)) {
+    if cell(183) != 0 || kind == 0 || (kind == 8 && (cell(125) != 0 || cell(182) >= 4)) || (follow && (kind == 10 || kind == 4)) {
         match file_info_at(2601000, 2600100, follow) {
             ok(value) { (cell(2600100) / 4096) & 15 }
             err(code) { path_status(2); 0 }
@@ -1349,7 +1385,7 @@ fn path_visit(frame: u64, row: u64) -> unit needs { native, fs, stdin, stdout } 
             path_status(2)
         } else {
             if slash { path_set(wrap_add(2601000, n), 47) };
-            let listing = kind == 8 && cell(126) == 1 && cell(125) == 0 && cell(183) == 0;
+            let listing = kind == 8 && cell(126) == 1 && cell(125) == 0 && cell(183) == 0 && cell(182) < 4;
             if listing && cell(2600010) == 0 && cell(wrap_add(frame, 8)) == 0 {
                 if cell(121) == 1 || packed_get(name) != 46 { path_list(frame, prefix, name, count) }
             } else {
@@ -1367,9 +1403,11 @@ fn path_visit(frame: u64, row: u64) -> unit needs { native, fs, stdin, stdout } 
                             path_push(total, cell(wrap_add(frame, 4)))
                         } else {
                             if actual == 8 && (cell(125) == 0 || cell(2600101) < cell(125)) {
-                                if cell(126) == 1 { path_list(frame, prefix, name, count) } else {
-                                    if total >= bytes_remaining() { path_status(2) } else {
-                                        path_status(search_file(bytes_from_cells(2601000, total)))
+                                if cell(182) >= 4 { path_save_time(total, 2600100, true) } else {
+                                    if cell(126) == 1 { path_list(frame, prefix, name, count) } else {
+                                        if total >= bytes_remaining() { path_status(2) } else {
+                                            path_status(search_file(bytes_from_cells(2601000, total)))
+                                        }
                                     }
                                 }
                             }
