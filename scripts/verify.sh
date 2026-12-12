@@ -40,6 +40,7 @@ bootstrap/tests/lib/verify.sh
 bootstrap/tests/targets/verify.sh
 python3 bootstrap/tests/targets/test_pixels.py
 python3 bootstrap/tests/local/verify.py
+python3 bootstrap/tests/local/listener.py
 bootstrap/models/examples/verify.sh
 bootstrap/models/lifecycle/verify.sh
 bootstrap/models/concurrency/verify.sh

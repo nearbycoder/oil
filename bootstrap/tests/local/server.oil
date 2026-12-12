@@ -1,0 +1,67 @@
+// Test peer for a private local stream. No display or other service needed.
+fn expect_value(outcome: result) -> u64 needs { native } {
+    match outcome {
+        ok(n) { n }
+        err(code) {
+            let ignored = fault("unexpected errno", code);
+            0
+        }
+    }
+}
+
+fn expect_error(outcome: result, expected: u64) -> unit needs { native } {
+    match outcome {
+        ok(n) {
+            let ignored = fault("unexpected success", n);
+        }
+        err(code) {
+            if code != expected {
+                let ignored = fault("wrong errno", code);
+            }
+        }
+    }
+}
+
+fn assert_equal(a: u64, b: u64) -> unit needs { native } {
+    if a != b {
+        let ignored = fault("unexpected value", a);
+    }
+}
+
+fn main() -> unit needs { args, native, local, stdin, stdout } {
+    let path = arg(0);
+    expect_error(local_listen(""), 22);
+    expect_error(local_listen(arg(1)), 36);
+    expect_error(local_listen(arg(2)), 98);
+    expect_error(local_accept(1), 9);
+    for i in range(96) {
+        let h = expect_value(local_listen(path));
+        expect_error(local_listen(path), 16);
+        assert_equal(expect_value(local_close(h)), 0);
+        expect_error(local_close(h), 9)
+    };
+    let h = expect_value(local_listen(path));
+    expect_error(local_accept(wrap_sub(h, 1)), 9);
+    expect_error(local_read(h, 0, 1), 9);
+    expect_error(local_write(h, 0, 1), 9);
+    expect_error(local_wait(h, 60001), 22);
+    assert_equal(expect_value(local_wait(h, 0)), 0);
+    print("ready");
+    for i in range(2) {
+        assert_equal(expect_value(local_wait(h, 4000)), 1);
+        let client = expect_value(local_accept(h));
+        expect_error(local_accept(h), 16);
+        assert_equal(expect_value(local_read(client, 0, 1)), 1);
+        assert_equal(expect_value(local_write(client, 0, 1)), 1);
+        assert_equal(expect_value(local_close(client)), 0);
+        expect_error(local_close(client), 9)
+    };
+    assert_equal(expect_value(local_close(h)), 0);
+    expect_error(local_wait(h, 0), 9);
+    let next = expect_value(local_listen(path));
+    print("replace");
+    assert_equal(read_byte(), 65);
+    expect_error(local_close(next), 116);
+    expect_error(local_close(next), 9);
+    print("done")
+}

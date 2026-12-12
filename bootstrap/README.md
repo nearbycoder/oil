@@ -354,12 +354,14 @@ arena stops the program with status 2. Validate untrusted input first.
 ## Local streams and time
 
 Both Linux targets support one blocking [Unix-domain stream](https://man7.org/linux/man-pages/man7/unix.7.html)
-per process through direct kernel calls. All six functions return `result`.
+and one independent local listener per process. These functions return `result`.
 Match `ok(value)` or `err(errno)` with positive Linux error numbers. The
 pathname has type `bytes` and the other arguments and payloads are `u64`.
 
 | Call | Required effects | Successful result |
 | --- | --- | --- |
+| `local_listen(path)` | `local` | New listener handle for a private pathname of 1–107 bytes |
+| `local_accept(listener)` | `local` | Block for a connection and return its stream handle |
 | `local_connect(path)` | `local` | Fresh nonzero handle for a pathname of 1–107 bytes |
 | `local_read(handle, start, count)` | `local, native` | Bytes read, or zero at EOF. Each received byte replaces one cell. |
 | `local_write(handle, start, count)` | `local, native` | Bytes sent from the low byte of each cell, including zeros |
@@ -377,6 +379,21 @@ of 0–60,000 ms, then read to distinguish input, EOF and errors. The timeout
 applies only to the wait. Invalid ranges or timeouts return `err(22)`.
 Stale handles return `err(9)` even after reconnecting. A second simultaneous
 connection returns `err(16)`. The client supplies any protocol and authentication.
+
+Use a private directory that other processes cannot modify. Binding
+creates a socket with mode 0600, restores the process umask, and refuses
+an occupied name. `local_wait` also works on the listener. Close each
+accepted stream before the next accept. Explicitly close the listener
+to remove its socket path. Close checks the pinned device and inode,
+leaving a detected replacement alone and returning `err(116)`. The
+identity check and removal use separate kernel calls, so the directory
+must remain under the application's control. An abrupt exit can leave
+the socket file behind. The runtime keeps one private page for listener
+generations once listening has been requested.
+
+Run `python3 bootstrap/tests/local/listener.py` for an
+[Oil server](tests/local/server.oil) exchanging binary data with a local
+peer, including repeated open/close and path replacement checks.
 
 Run `python3 bootstrap/tests/local/verify.py` from the project root for an
 [Oil client](tests/local/client.oil) and an isolated test peer in a temporary
