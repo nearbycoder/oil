@@ -1,15 +1,15 @@
 {
   "schema": "oil.install.v1",
-  "revision": "ce00dac7259bb99bf4568956485356433e791f67",
+  "revision": "0d56f999b622a965743b305270eedc120f4c09f0",
   "example": "fn main() -> unit needs { stdout } { print(42) }",
   "artifacts": [
     {
       "target": "linux-x64",
       "filename": "oil-linux-x64",
-      "url": "https://nearbycoder.github.io/oil/oil-linux-x64?v=05e72e297f65",
-      "bytes": 268165,
-      "sha256": "05e72e297f6526e41ceacef5c97ab67237e798bbfe3f7ae56ccf0b95819346c0",
-      "documentation": "https://github.com/nearbycoder/oil/tree/ce00dac7259bb99bf4568956485356433e791f67/bootstrap",
+      "url": "https://nearbycoder.github.io/oil/oil-linux-x64?v=0aea52c9dd45",
+      "bytes": 268809,
+      "sha256": "0aea52c9dd45810e88915239634628d84bf1182370c4ec656534f7508dd76b09",
+      "documentation": "https://github.com/nearbycoder/oil/tree/0d56f999b622a965743b305270eedc120f4c09f0/bootstrap",
       "checkArgs": [
         "check",
         "--json",
@@ -25,10 +25,10 @@
     {
       "target": "linux-arm64",
       "filename": "oil-linux-arm64",
-      "url": "https://nearbycoder.github.io/oil/oil-linux-arm64?v=58614c088581",
-      "bytes": 294796,
-      "sha256": "58614c0885813d8e3b254a4376d95d501859a737c200163345924dbbe7ec2492",
-      "documentation": "https://github.com/nearbycoder/oil/tree/ce00dac7259bb99bf4568956485356433e791f67/bootstrap",
+      "url": "https://nearbycoder.github.io/oil/oil-linux-arm64?v=0e91d39e48b6",
+      "bytes": 295488,
+      "sha256": "0e91d39e48b68a58c351b31768c29c6c0e2e6e90dbeb80b0ec38f59af750bb49",
+      "documentation": "https://github.com/nearbycoder/oil/tree/0d56f999b622a965743b305270eedc120f4c09f0/bootstrap",
       "checkArgs": [
         "check",
         "--json",
@@ -44,10 +44,10 @@
     {
       "target": "macos-arm64",
       "filename": "oil-macos-arm64",
-      "url": "https://nearbycoder.github.io/oil/oil-macos-arm64?v=10ebb47f0047",
+      "url": "https://nearbycoder.github.io/oil/oil-macos-arm64?v=656d5a3c806d",
       "bytes": 214928,
-      "sha256": "10ebb47f0047d1475bec4aba07c38eb546c7948363fa9149adc94bac7aa4de85",
-      "documentation": "https://github.com/nearbycoder/oil/tree/ce00dac7259bb99bf4568956485356433e791f67/bootstrap/targets/macos",
+      "sha256": "656d5a3c806d0d6f5d8ba48e0ab550f46f46cabe2bd303ec5e790c78307b4cd6",
+      "documentation": "https://github.com/nearbycoder/oil/tree/0d56f999b622a965743b305270eedc120f4c09f0/bootstrap/targets/macos",
       "checkArgs": [
         "check",
         "--json",
@@ -63,10 +63,10 @@
     {
       "target": "windows-x64",
       "filename": "oil-windows-x64.exe",
-      "url": "https://nearbycoder.github.io/oil/oil-windows-x64.exe?v=2aa3c1c74ee3",
-      "bytes": 237056,
-      "sha256": "2aa3c1c74ee3149d26dcf652c6c2b52eac680e4453da37b2ff6f61b0c914fe1a",
-      "documentation": "https://github.com/nearbycoder/oil/tree/ce00dac7259bb99bf4568956485356433e791f67/bootstrap/targets/windows",
+      "url": "https://nearbycoder.github.io/oil/oil-windows-x64.exe?v=f34c79f5198c",
+      "bytes": 238080,
+      "sha256": "f34c79f5198c6d1c5c186499c9ee1c01ef84d9d620fb7c60696071e12e777fc0",
+      "documentation": "https://github.com/nearbycoder/oil/tree/0d56f999b622a965743b305270eedc120f4c09f0/bootstrap/targets/windows",
       "checkArgs": [
         "check",
         "--json",
