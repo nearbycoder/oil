@@ -70,7 +70,9 @@ fn is_array(t: u64) -> bool { t > ARRAY_BASE && t <= ARRAY_BASE + ARRAY_LIMIT }
 fn value_width(t: u64) -> u64 needs { native } {
     let d = record_base(t);
     if is_nominal(d) { get(d, if is_enum(d) { 2 } else { 4 }) } else {
-        if is_array(t) { sub(t, ARRAY_BASE) } else { if t == 64 { 0 } else { 1 } }
+        if is_array(t) { sub(t, ARRAY_BASE) } else {
+            if is_option(t) { 2 } else { if t == 64 { 0 } else { 1 } }
+        }
     }
 }
 
@@ -79,7 +81,7 @@ fn width(t: u64) -> u64 needs { native } {
         let a = value_width(payload_type(t, true));
         let b = value_width(payload_type(t, false));
         add(1, if a > b { a } else { b })
-    } else { if is_option(t) { 2 } else { value_width(t) } }
+    } else { value_width(t) }
 }
 
 fn slot_type(d: u64, i: u64) -> u64 needs { native } {

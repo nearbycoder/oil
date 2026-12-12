@@ -175,12 +175,13 @@ fn payload_name(allow_enum: bool) -> u64 needs { native } {
 fn result_annotation() -> u64 needs { native } {
     if eat("<") {
         let start = pos(cursor());
-        let success = if eat("[") {
-            let t = array_annotation();
-            require(value_width(t) <= 7 && at_word(",") && is_at(add(cursor(), 1), "u64"),
-                    "invalid result payload type", start);
-            t
-        } else { payload_name(true) };
+        let success = if eat("[") { array_annotation() } else {
+            if eat("option") { option_annotation(0) } else { payload_name(true) }
+        };
+        if is_array(success) || is_option(success) {
+            require(value_width(success) <= 7 && at_word(",") && is_at(add(cursor(), 1), "u64"),
+                    "invalid result payload type", start)
+        };
         must(eat(","), "expected comma between result payload types");
         let error = payload_name(true);
         must(eat(">"), "expected > after result payload types");
@@ -867,14 +868,15 @@ fn check_export(t: u64, at: u64) -> unit needs { native } {
     require(!is_result(t) || t == 5, "cannot export typed result: host ABI requires result<u64, u64>", at)
 }
 
-// Arrays and instantiated records follow the native 16-word calling
-// limit. Exclude top-level result and option tags. Existing concrete
+// Arrays, option successes and instantiated records follow the native
+// 16-word limit. Exclude only top-level result and option tags. Concrete
 // record-only signatures may occupy all 64 physical slots.
 fn check_argument_slots(d: u64) -> unit needs { native } {
     if get(d, 4) > 16 {
         let limited = fold i in range(cell(5)) with found = false {
             let t = get(binding(i), 1);
-            found || t >= INSTANCE || is_array(t) || (is_result(t) && is_array(payload_type(t, true)))
+            let success = if is_result(t) { payload_type(t, true) } else { 0 };
+            found || t >= INSTANCE || is_array(t) || is_array(success) || is_option(success)
         };
         if limited {
             let limit = fold i in range(cell(5)) with n = 16 {
@@ -990,7 +992,7 @@ fn pad_payload(tagged: u64, t: u64) -> unit needs { native } {
     for i in range(sub(width(tagged), add(1, value_width(t)))) { constant(0) }
 }
 
-// Widen i32 fields (including an enum tag inside a result) by spilling
+// Widen i32 fields (including enum and option tags in results) by spilling
 // only the suffix above the first i32. Plain i64s need no temporaries.
 fn pack_payload(tagged: u64, t: u64) -> unit needs { native } {
     let n = value_width(t);
@@ -2052,7 +2054,9 @@ fn begin_argument() -> unit needs { native } {
             save(8, index);
             expression(1, field_context(field(7)))
         } else {
-            expression(1, 0)
+            // Only a typed ok can supply the missing type in ok(none).
+            let t = if field(5) == 3 && is_result(field(12)) { payload_type(field(12), true) } else { 0 };
+            expression(1, if is_option(t) { t } else { 0 })
         }
     }
 }

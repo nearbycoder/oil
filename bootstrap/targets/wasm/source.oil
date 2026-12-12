@@ -269,6 +269,9 @@ fn closes_annotation(i: u64) -> bool needs { native } {
     (i >= 4 && is_at(sub(i, 4), ":") && is_at(sub(i, 3), "option") && is_at(sub(i, 2), "<")) ||
     (i >= 6 && is_at(sub(i, 6), ":") && is_at(sub(i, 5), "result") &&
         is_at(sub(i, 4), "<") && is_at(sub(i, 2), ",")) ||
+    (i >= 9 && is_at(sub(i, 9), ":") && is_at(sub(i, 8), "result") &&
+        is_at(sub(i, 7), "<") && is_at(sub(i, 6), "option") && is_at(sub(i, 5), "<") &&
+        is_at(sub(i, 3), ">") && is_at(sub(i, 2), ",")) ||
     (open >= 3 && is_at(sub(open, 3), ":") && is_at(sub(open, 2), "result") &&
         is_at(sub(open, 1), "<") && is_at(sub(i, 3), "]") && is_at(sub(i, 2), ",")) ||
     closes_record(i)

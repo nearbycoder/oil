@@ -26,7 +26,18 @@ function shared(compile, reject, args, tmp) {
   for (const line of readFileSync(join(failures, "expected.tsv"), "utf8").trim().split("\n")) {
     const [name, message] = line.split("\t");
     const reason = diagnostics.get(name) ?? new RegExp("^" + message + " ");
-    reject("", reason, [...args, join(failures, name), "-o", dest]);
+    const path = join(failures, name);
+    // Older native fixtures reject even the now-supported u64 error.
+    if (name === "nested-result.oil") {
+      const source = readFileSync(path, "utf8");
+      if (source.includes("result<option<bool>, u64>")) {
+        compile(source, undefined, args).api.main();
+        reject(source.replace(">, u64>", ">, bool>"), reason, [...args, "-o", dest]);
+        assert(!existsSync(dest));
+        continue;
+      }
+    }
+    reject("", reason, [...args, path, "-o", dest]);
     assert(!existsSync(dest));
   }
 }
