@@ -220,7 +220,7 @@ def execute(command, spec, root, env=ENV, *, timeout=TIMEOUT, limit=PIPE_LIMIT):
         return Capture(None, stderr=str(exc).encode(), error="exec-error")
 
 
-def experiment(case, command, env=ENV):
+def experiment(case, reference, command, env=ENV):
     """Run the original argv and stdin in the same fresh tree as the native peer."""
     with tempfile.TemporaryDirectory(prefix="oil-conformance-") as folder:
         root = Path(folder)
@@ -230,7 +230,7 @@ def experiment(case, command, env=ENV):
             return compare(
                 case, Capture(None, stderr=str(exc).encode(), error="fixture-error"), None
             )
-        native = execute([PEERS[case.tool]], case.spec, root)
+        native = execute([reference], case.spec, root)
         oil = None
         if not native.error and native.status == case.spec["status"]:
             oil = execute(command, case.spec, root, env)
@@ -362,13 +362,26 @@ def measure(target=HOST, only=(), pattern="", qemu=None):
     tools = sorted({case.tool for case in cases})
     prefix, env, engine = runner(target, qemu)
     references = {}
+    paths = {}
+    missing = {}
     for tool in tools:
-        _, info = describe_program(PEERS[tool], ENV)
+        try:
+            paths[tool], info = describe_program(PEERS[tool], ENV)
+        except (ValueError, OSError, subprocess.SubprocessError) as exc:
+            info = {"error": "reference-error"}
+            missing[tool] = Capture(None, stderr=str(exc).encode(), error="reference-error")
         references[tool] = {"name": PEERS[tool], **info}
     with tempfile.TemporaryDirectory(prefix="oil-parity-") as folder:
         root = Path(folder)
         provenance = build(root, tools, target, prefix, env)
-        rows = [experiment(case, [*prefix, root / target / case.tool], env) for case in cases]
+        rows = []
+        for case in cases:
+            tool = case.tool
+            if tool in missing:
+                rows.append(compare(case, missing[tool], None))
+            else:
+                # Use the exact path hashed above even after chdir into the fixture.
+                rows.append(experiment(case, paths[tool], [*prefix, root / target / tool], env))
     return {
         "schema": SCHEMA,
         "target": target,
@@ -401,7 +414,14 @@ def validate_observation(obs, label):
             status is None
             and size == 0
             and obs["error"]
-            in {"exec-error", "fixture-error", "timeout", "stdout-limit", "stderr-limit"},
+            in {
+                "reference-error",
+                "exec-error",
+                "fixture-error",
+                "timeout",
+                "stdout-limit",
+                "stderr-limit",
+            },
             f"invalid failure for {label}",
         )
     else:
@@ -459,7 +479,13 @@ def validate(report, *, current=True):
     for tool in tools:
         ref = refs[tool]
         require(
-            ref["name"] == PEERS[tool] and valid_digest(ref["sha256"]) and ref["version"],
+            ref == {"name": PEERS[tool], "error": "reference-error"}
+            or (
+                "error" not in ref
+                and ref["name"] == PEERS[tool]
+                and valid_digest(ref["sha256"])
+                and ref["version"]
+            ),
             f"invalid reference for {tool}",
         )
         sources = info["sources"][tool]
@@ -478,10 +504,18 @@ def validate(report, *, current=True):
         require(case.identity().items() <= row.items(), f"wrong case or order for {label}")
         native = row["native"]
         validate_observation(native, label)
+        require(
+            ("error" in refs[case.tool]) == (native.get("error") == "reference-error"),
+            f"wrong reference availability for {label}",
+        )
         ran = not native.get("error") and native["status"] == case.spec["status"]
         require(ran == (row["oil"] is not None), f"invalid skip for {label}")
         if ran:
             validate_observation(row["oil"], label)
+            require(
+                row["oil"].get("error") not in ("fixture-error", "reference-error"),
+                f"invalid Oil error for {label}",
+            )
         require(row["result"] == outcome(row), f"incorrect result for {label}")
     require(report["summary"] == summary(rows), "incorrect totals")
     if current:
@@ -505,9 +539,14 @@ def load_report(path, *, current=True):
 
 def progress(previous, current):
     """Compare reports validated against the same suite, allowing Oil changes."""
-    for field in ("target", "runner", "limits", "selection", "groups", "references"):
+    for field in ("target", "runner", "limits", "selection", "groups"):
         require(previous[field] == current[field], f"incompatible baseline {field}")
     require(status(previous) != 2, "incomplete baseline")
+    for tool, ref in current["references"].items():
+        if "error" not in ref:
+            require(
+                ref == previous["references"][tool], f"incompatible baseline references for {tool}"
+            )
     before = previous["build"]
     after = current["build"]
     if before["target_seed_sha256"] == after["target_seed_sha256"]:

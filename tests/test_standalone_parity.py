@@ -101,10 +101,12 @@ class BoundedCommands(unittest.TestCase):
 
     def test_native_failures_exclude_oil_and_are_visible(self):
         with mock.patch.object(parity, "execute", return_value=Capture(2)) as run:
-            self.assertEqual(parity.experiment(case(), ["oil"])["result"], "skipped")
+            self.assertEqual(parity.experiment(case(), "rg", ["oil"])["result"], "skipped")
             self.assertEqual(run.call_count, 1)
             self.assertEqual(
-                parity.experiment(case(files={"../escape": "bad"}), ["oil"])["native"]["error"],
+                parity.experiment(case(files={"../escape": "bad"}), "rg", ["oil"])["native"][
+                    "error"
+                ],
                 "fixture-error",
             )
             self.assertEqual(run.call_count, 1)
@@ -118,10 +120,10 @@ class BoundedCommands(unittest.TestCase):
             return Capture(0, b"foo")
 
         with mock.patch.object(parity, "execute", side_effect=observe) as run:
-            result = parity.experiment(scenario, ["emulator", "tool"])
+            result = parity.experiment(scenario, "/native/rg", ["emulator", "tool"])
             self.assertEqual(result["result"], "match")
             a, b = run.call_args_list
-            self.assertEqual(a.args[0], ["rg"])
+            self.assertEqual(a.args[0], ["/native/rg"])
             self.assertEqual(b.args[0], ["emulator", "tool"])
             self.assertEqual(a.args[2], b.args[2])
             self.assertFalse(a.args[2].exists())
@@ -182,6 +184,32 @@ class Build(unittest.TestCase):
 
 
 class Report(unittest.TestCase):
+    def test_a_missing_reference_is_explicit_and_does_not_hide_other_tools(self):
+        cases = [Case("odu-edge", case().spec), case()]
+        with (
+            mock.patch.object(parity, "select", return_value=(cases, {})),
+            mock.patch.object(
+                parity,
+                "describe_program",
+                side_effect=[
+                    ValueError("missing du"),
+                    ("/pinned/rg", {"version": "v", "sha256": "5" * 64}),
+                ],
+            ),
+            mock.patch.object(parity, "build", return_value={}),
+            mock.patch.object(
+                parity, "experiment", return_value=parity.compare(cases[1], Capture(0), Capture(0))
+            ) as experiment,
+        ):
+            report = parity.measure()
+        self.assertEqual(parity.status(report), 2)
+        self.assertEqual(report["summary"]["total"]["match"], 1)
+        self.assertEqual(report["summary"]["total"]["skipped"], 1)
+        self.assertEqual(experiment.call_count, 1)
+        self.assertEqual(experiment.call_args.args[1], "/pinned/rg")
+        self.assertIn("missing du", report["records"][0]["native"]["stderr"])
+        self.assertIsNone(report["records"][0]["oil"])
+
     def test_summary_orders_tools_and_counts_nonzero_matches_separately(self):
         rows = [
             parity.compare(case(), Capture(0), Capture(0)),
@@ -392,9 +420,11 @@ class Baseline(unittest.TestCase):
             parity.progress(bad, ok)
         bad["comparison"] = parity.progress(ok, bad)
         self.assertEqual(parity.status(bad), 2)
-        for field in ["target", "limits", "selection", "runner", "groups", "references"]:
+        for field in ["target", "limits", "selection", "runner", "groups"]:
             with self.assertRaisesRegex(ValueError, field):
                 parity.progress({**ok, field: None}, ok)
+        with self.assertRaisesRegex(ValueError, "references"):
+            parity.progress({**ok, "references": {"ogrep": {"name": "rg"}}}, ok)
         changed = copy.deepcopy(ok)
         changed["build"]["images"]["ogrep"] = "7" * 64
         with self.assertRaisesRegex(ValueError, "image changed"):
