@@ -36,11 +36,28 @@ def options():
         codes = {rule["code"] for rule in info["rules"]}
         assert "empty-range" in codes and len(codes) == len(info["rules"])
         for args, code in [(("--only",), "missing_rule"), (("--only", "maybe"), "unknown_rule"),
+                           (("--only", "unused-result", "--only", "typo"), "unknown_rule"),
+                           (("--exclude", "empty-range", "--exclude"), "missing_rule"),
+                           (("--strict", "--exclude", "maybe"), "unknown_rule"),
+                           (("--only", "unused-binding", "--exclude", "unused-result"), "unknown_option"),
                            (("--strict", "--only", "empty-range"), "unknown_option")]:
             r = subprocess.run([*cmd, *args], input=b"", capture_output=True, timeout=10)
             assert r.returncode == 2 and not r.stderr and json.loads(r.stdout)["error"]["code"] == code
     check(b"fn run0()->unit{for j in range(0){}}", [("empty-range", b"0")],
           ("--json", "--only", "empty-range"))
+
+
+def selections():
+    source = b"fn f(x:u64)->unit{let a=2;let b=err(1);for i in range(0){}}"
+    selected = [("unused-parameter", b"x"), ("empty-range", b"0")]
+    check(source, selected, ("--only", "empty-range", "--only", "unused-parameter", "--only", "empty-range"))
+    check(source, selected, ("--json", "--strict", "--exclude", "unused-binding", "--exclude", "unused-result"))
+    check(source, [("unused-result", b"b")], ("--exclude", "empty-range", "--exclude", "empty-range"))
+    check(source, [], ("--exclude", "unused-result", "--exclude", "empty-range"))
+    info = json.loads(subprocess.check_output([*COMMANDS[0], "--help"], timeout=10))
+    # Excluding every catalogue entry also exercises strict-only high bits.
+    exclude = [word for rule in info["rules"] for word in ("--exclude", rule["code"])]
+    check(source, [], ("--strict", *exclude))
 
 
 def fixtures(work):
@@ -281,6 +298,7 @@ if __name__ == "__main__":
     if sys.argv[3]:
         COMMANDS.append(sys.argv[3:5])
     options()
+    selections()
     comparisons()
     masks()
     bounds()

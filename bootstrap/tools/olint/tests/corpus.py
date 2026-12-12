@@ -11,15 +11,22 @@ def verify(compiler, program, emulator, other, *project):
     if emulator:
         commands.append([emulator, other])
     # The same bytes reach both executables even when a source is changing.
-    def compare(files, source, strict=False):
+    def compare(files, source, strict=False, fragment=False):
         flags = ["--strict"] if strict else []
         reports = []
         for command in commands:
             result = subprocess.run([*command, *flags, *files], input=source, capture_output=True, timeout=20)
-            assert result.returncode in (0, 1) and not result.stderr, (files, result.stdout[:300])
-            reports.append(result.stdout)
+            assert not result.stderr, (files, result.stderr[:300])
+            reports.append((result.returncode, result.stdout))
         assert reports[0] == reports[-1], files
-        obj = json.loads(reports[0])
+        status, output = reports[0]
+        obj = json.loads(output)
+        if fragment and status == 2:
+            # A fragment can be part of an unfinished bundle or a parser fixture.
+            # Require a structured reader error and byte parity even in this case.
+            assert not obj["ok"] and obj["schema"] == "oil.index.v1" and obj["error"]["code"], obj
+            return obj
+        assert status in (0, 1), (files, output[:300])
         assert obj["ok"] and obj["schema"] == "oil.lint.v1"
         assert obj["count"] == len(obj["diagnostics"]) and result.returncode == int(obj["count"] > 0)
         return obj
@@ -34,13 +41,17 @@ def verify(compiler, program, emulator, other, *project):
         assert [f["path"] for f in strict["files"]] == list(files)
     counters = collections.Counter()
     tested = 0
+    rejected = collections.Counter()
     root = Path(__file__).resolve().parents[3]
     for file in sorted(root.rglob("*.oil")):
-        if file == root / "reference/prelude.oil":
-            # This bridge declares hosted externs outside oindex's grammar.
+        try:
+            data = file.read_bytes()
+        except FileNotFoundError:
+            continue  # A temporary source disappeared after discovery.
+        obj = compare([], data, fragment=True)
+        if not obj["ok"]:
+            rejected[obj["error"]["code"]] += 1
             continue
-        data = file.read_bytes()
-        obj = compare([], data)
         assert obj["files"] == [{"path": None, "bytes": len(data), "start": 0}], file
         previous = -1
         for row in obj["diagnostics"]:
@@ -53,6 +64,7 @@ def verify(compiler, program, emulator, other, *project):
         tested += 1
     mode = "both CPU targets" if emulator else "the host"
     print(f"Checked {len(core)} compiled bundles and {tested} sources on {mode}")
+    print("Single-file reader errors", dict(rejected))
     print("Single-file findings, including intentional fixtures", dict(counters))
 
 

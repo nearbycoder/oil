@@ -24,7 +24,15 @@ out/olint --strict bootstrap/models/fixed.oil bootstrap/models/counter.oil
 Read stdin with no files. File operands use compiler order, with one LF
 inserted between each pair. Pass `--` before a path beginning with a dash.
 The optional `--json` flag comes first. JSON is also the default output.
-Use `--only CODE` for just one rule, including a strict rule.
+Repeat `--only CODE` to select a set of rules, including strict rules.
+Alternatively, repeat `--exclude CODE` after the optional `--strict` flag
+to remove rules. The two modes are exclusive. Repeating the same code has
+no additional effect. Findings always follow source order.
+
+```bash
+out/olint --only unused-result --only unchecked-diagnostic bootstrap/effects.oil
+out/olint --strict --exclude unused-parameter bootstrap/effects.oil
+```
 
 ```bash
 printf '%s\n' 'fn test(x:u64)->bool{x==x}' | out/olint --only self-comparison
@@ -115,8 +123,9 @@ user-mode emulator path for execution and byte comparisons on both CPUs.
 Verification uses Bash, Python 3 and `readelf`. It covers positive and
 negative examples, suggested edits, compiler primitive signatures,
 large reports, malformed bundles and a scan of bootstrap Oil files.
-The corpus includes deliberate failures, so its single-file findings
-are reported separately from the checked application bundles.
+The corpus includes incomplete bundles and deliberate failures. The scan
+compares structured reader errors as well as findings on both targets.
+The checked application bundles must always parse and pass default lint.
 
 ## Updating compiler contracts
 

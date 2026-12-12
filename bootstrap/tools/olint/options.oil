@@ -6,33 +6,46 @@ fn usage_error(code: bytes) -> unit needs { native, stdout } {
     process_exit(2)
 }
 
+// Resolve each code independently, so a valid rule cannot hide a later typo.
+// Inclusion starts with an empty set and can select strict rules directly.
+fn select_rules(flag: bytes, include: bool, all: u64) -> unit needs { native, args, stdout } {
+    while cell(6) < argc() && equal(arg(cell(6)), flag) {
+        inc(6);
+        if cell(6) == argc() { usage_error("missing_rule") };
+        let previous = cell(53);
+        set(51, 2);
+        set(53, 0);
+        set(54, cell(6));
+        rules(0, all);
+        set(51, 0);
+        let bit = cell(53);
+        if bit == 0 { usage_error("unknown_rule") };
+        set(53, if include { previous | bit } else { previous & (all ^ bit) });
+        inc(6)
+    }
+}
+
 fn options() -> unit needs { native, args, stdout } {
     let all = 4294967295;
     set(53, 65535);
     if argc() == 1 && equal(arg(0), "--help") {
         set(51, 1);
-        out("{\"schema\":\"oil.lint.v1\",\"ok\":true,\"usage\":\"olint [--json] [--strict | --only CODE] [--] [files...]\",\"rules\":[");
+        out("{\"schema\":\"oil.lint.v1\",\"ok\":true,\"usage\":\"olint [--json] [[--strict] [--exclude CODE]... | --only CODE [--only CODE]...] [--] [files...]\",\"rules\":[");
         rules(0, all);
         out("]}\n");
         flush();
         process_exit(0)
     };
     if cell(6) < argc() && equal(arg(cell(6)), "--json") { inc(6) };
-    if cell(6) < argc() && equal(arg(cell(6)), "--strict") {
-        inc(6);
-        set(53, all)
+    if cell(6) < argc() && equal(arg(cell(6)), "--only") {
+        set(53, 0);
+        select_rules("--only", true, all)
     } else {
-        if cell(6) < argc() && equal(arg(cell(6)), "--only") {
+        if cell(6) < argc() && equal(arg(cell(6)), "--strict") {
             inc(6);
-            if cell(6) == argc() { usage_error("missing_rule") };
-            set(51, 2);
-            set(53, 0);
-            set(54, cell(6));
-            rules(0, all);
-            set(51, 0);
-            if cell(53) == 0 { usage_error("unknown_rule") };
-            inc(6)
-        }
+            set(53, all)
+        };
+        select_rules("--exclude", false, all)
     };
     if cell(6) < argc() {
         let word = arg(cell(6));
