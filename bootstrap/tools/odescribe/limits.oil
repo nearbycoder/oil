@@ -1,0 +1,110 @@
+// Decode the guards that feed each diagnostic. The immediate belongs to
+// the comparison, not necessarily to the error's byte-offset argument.
+record Limits(source: u64, tokens: u64, functions: u64, image: u64,
+              imports: u64, path: u64, maps: u64, constants: u64);
+record Declarations(arguments: u64, locals: u64, ranges: u64, records: u64,
+                    fields: u64, variants: u64, parameters: u64, depth: u64);
+record Targets(x64: u64, arm64: u64);
+
+fn compared(p: u64) -> u64 needs { native, stdout } {
+    if arm() {
+        let w = word(sub(p, 4));
+        if w == 3942711327 {
+            // CMP X0,X1 after a MOVZ and optional MOVK of the limit.
+            let high = (word(sub(p, 8)) & 4292870175) == 4070572033;
+            seek(sub(p, if high { 12 } else { 8 }));
+            arm_number(1)
+        } else {
+            // CMP X0,#imm12 with an optional left shift by twelve.
+            require((w & 4286579711) == 4043309087);
+            mul((w / 1024) & 4095, if (w & 4194304) == 0 { 1 } else { 4096 })
+        }
+    } else {
+        if code(sub(p, 6), "483d") { word(sub(p, 4)) } else {
+            require(code(sub(p, 4), "4883f8") && packed_get(sub(p, 1)) < 128);
+            packed_get(sub(p, 1))
+        }
+    }
+}
+
+fn guard_limit(message: bytes, inclusive: bool) -> u64 needs { native, stdout } {
+    let site = anchor(message);
+    let p = sub(site, width(7, 8));
+    seek(p);
+    if inclusive { expect("0f96c00fb6c050", "e0879f9ae00f1ff8") }
+    else { expect("0f92c00fb6c050", "e0279f9ae00f1ff8") };
+    compared(p)
+}
+
+fn branch_limit(message: bytes, inclusive: bool) -> u64 needs { native, stdout } {
+    let site = anchor(message);
+    let p = sub(site, width(6, 8));
+    seek(p);
+    if inclusive { expect("0f86", "48000054") } else { expect("0f82", "42000054") };
+    let skip = if arm() { destination(false) } else { add(site, word(take(4))) };
+    require(skip > site && skip < end());
+    compared(p)
+}
+
+// read_input stores the source budget in the second local. Check the
+// comparison with the first local (combined start) before using it.
+fn source_limit() -> u64 needs { native, stdout } {
+    let site = anchor("combined source too large");
+    let store = sub(site, width(19, 24));
+    let high = (word(sub(store, 4)) & 4292870175) == 4070572032;
+    seek(sub(store, width(5, if high { 8 } else { 4 })));
+    let n = number();
+    expect("488945f0488b45f8483b45f00f96c00fb6c050", "a0031ef8a0035ff8a1035ef81f0001ebe0879f9ae00f1ff8");
+    require(pc() == site);
+    n
+}
+
+// The argument guard adds the extra tag slots to the base word budget.
+fn argument_limit() -> u64 needs { native, stdout } {
+    let site = anchor("too many argument slots");
+    seek(sub(site, width(29, 40)));
+    let n = argument();
+    expect("488b042518030010594801c8594839c10f96c00fb6c050",
+           "0200a2d2408c41f9e10741f82000008be10741f83f0000ebe0879f9ae00f1ff8");
+    require(pc() == site);
+    n
+}
+
+fn limits() -> Limits needs { native, stdout } {
+    let source = source_limit();
+    let tokens = branch_limit("too many tokens", true);
+    let functions = guard_limit("too many functions", false);
+    let image = branch_limit("output too large", false);
+    let imports = guard_limit("too many import files", false);
+    let path = guard_limit("import path too long", true);
+    let maps = guard_limit("too many map inputs", true);
+    let constants = guard_limit("too many constants", false);
+    require(source > 0 && tokens > cell(4) && functions > cell(4) && image > 0 &&
+            imports > 0 && path > 0 && maps > 0 && constants > 0);
+    Limits(source, tokens, functions, image, imports, path, maps, constants)
+}
+
+fn declarations() -> Declarations needs { native, stdout } {
+    let arguments = argument_limit();
+    let locals = branch_limit("too many local slots (limit 64)", true);
+    let ranges = guard_limit("too many signature ranges", false);
+    let records = guard_limit("too many records", false);
+    let fields = guard_limit("too many record fields", false);
+    let variants = guard_limit("too many variants", false);
+    let parameters = guard_limit("too many type parameters", false);
+    let depth = guard_limit("constant expression nesting limit", false);
+    require(arguments > 0 && locals > 0 && ranges > 0 && records > 0 &&
+            fields > 0 && variants > 0 && parameters > 0 && depth > 0);
+    Declarations(arguments, locals, ranges, records, fields, variants, parameters, depth)
+}
+
+// e_machine identifies the installed compiler's default. Verify the
+// explicit target choices separately in the Linux driver.
+fn targets() -> Targets needs { native, stdout } {
+    let stop = anchor("unsupported target");
+    seek(sub(stop, 112));
+    let x64 = next_literal(stop);
+    let arm64 = next_literal(stop);
+    require(same(x64, "linux-x64") && same(arm64, "linux-arm64") && next_literal(stop) == 0);
+    Targets(x64, arm64)
+}

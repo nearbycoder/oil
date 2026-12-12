@@ -1,0 +1,240 @@
+// Keep ELF virtual addresses equal to packed offsets. Cells 0..3 hold
+// e_machine, exclusive image end, decode cursor and search position.
+// Never map, execute or write the inspected file.
+const BASE: u64 = 4194304;
+const MAX_IMAGE: u64 = 16777216;
+
+fn add(a: u64, b: u64) -> u64 { wrap_add(a, b) }
+fn sub(a: u64, b: u64) -> u64 { wrap_sub(a, b) }
+fn mul(a: u64, b: u64) -> u64 { wrap_mul(a, b) }
+fn set(i: u64, v: u64) -> unit needs { native } { let saved = put_cell(i, v); }
+
+fn fail(code: bytes) -> unit needs { native, stdout } {
+    write("{\"schema\":\"oil.describe.v1\",\"ok\":false,\"error\":{\"code\":\"");
+    write(code);
+    print("\"}}");
+    process_exit(2)
+}
+
+fn require(okay: bool) -> unit needs { native, stdout } {
+    if !okay { fail("unsupported_compiler") }
+}
+
+fn arm() -> bool needs { native } { cell(0) == 183 }
+fn width(x64: u64, a64: u64) -> u64 needs { native } { if arm() { a64 } else { x64 } }
+fn end() -> u64 needs { native } { cell(1) }
+fn pc() -> u64 needs { native } { cell(2) }
+
+fn seek(p: u64) -> unit needs { native, stdout } {
+    require(p >= BASE + 176 && p <= end());
+    set(2, p)
+}
+
+fn take(n: u64) -> u64 needs { native, stdout } {
+    let p = pc();
+    require(n <= sub(end(), p));
+    set(2, add(p, n));
+    p
+}
+
+// All fixed-width lookahead is within the zero-padded workspace. Branch
+// destinations and variable spans must be in the actual file.
+fn word(p: u64) -> u64 needs { native } { packed_word(p) & 4294967295 }
+
+fn read_image(path: bytes) -> unit needs { native, fs, stdin, stdout } {
+    match redirect_input(path) {
+        ok(fd) {}
+        err(code) { fail("io") }
+    };
+    set(1, BASE);
+    while end() <= BASE + MAX_IMAGE {
+        match packed_read(end(), sub(BASE + MAX_IMAGE + 1, end())) {
+            ok(n) {
+                if n == 0 { break };
+                set(1, add(end(), n))
+            }
+            err(code) { fail("io") }
+        }
+    };
+    if end() > BASE + MAX_IMAGE { fail("image_too_large") };
+    let size = sub(end(), BASE);
+    set(0, word(BASE + 18) & 65535);
+    // Oil emits a sectionless ELF64 ET_EXEC with two PT_LOAD segments.
+    if size < 256 || packed_word(BASE) != 282584257676671 || packed_word(BASE + 8) != 0 ||
+       (word(BASE + 16) & 65535) != 2 || (!arm() && cell(0) != 62) || word(BASE + 20) != 1 ||
+       packed_word(BASE + 24) != BASE + 176 || packed_word(BASE + 32) != 64 ||
+       packed_word(BASE + 40) != 0 || word(BASE + 48) != 0 || packed_word(BASE + 52) != 8593604672 ||
+       word(BASE + 60) != 0 || packed_word(BASE + 64) != 21474836481 || packed_word(BASE + 72) != 0 ||
+       packed_word(BASE + 80) != BASE || packed_word(BASE + 88) != BASE ||
+       packed_word(BASE + 96) != size || packed_word(BASE + 104) != size ||
+       packed_word(BASE + 112) != 65536 || packed_word(BASE + 120) != 25769803777 ||
+       packed_word(BASE + 128) != 0 || packed_word(BASE + 136) != 268435456 ||
+       packed_word(BASE + 144) != 268435456 || packed_word(BASE + 152) != 0 ||
+       packed_word(BASE + 160) != 41943048 || packed_word(BASE + 168) != 65536 ||
+       (arm() && size % 4 != 0) { fail("invalid_image") }
+}
+
+// Short instruction templates use the same byte order as ins() in oil.oil.
+fn nibble(c: u64) -> u64 { if c <= 57 { sub(c, 48) } else { sub(c, 87) } }
+fn code(p: u64, hex: bytes) -> bool needs { native } {
+    fold i in range(len(hex) / 2) with same = true {
+        let k = mul(i, 2);
+        same && packed_get(add(p, i)) == add(mul(nibble(byte_or(hex, k, 0)), 16),
+                                               nibble(byte_or(hex, add(k, 1), 0)))
+    }
+}
+
+fn expect(x64: bytes, a64: bytes) -> unit needs { native, stdout } {
+    let hex = if arm() { a64 } else { x64 };
+    require(code(take(len(hex) / 2), hex))
+}
+
+fn prologue(p: u64) -> bool needs { native } {
+    if arm() {
+        word(p) == 2847898621 && word(add(p, 4)) == 2432697341 && word(add(p, 8)) == 3507487743
+    } else {
+        word(p) == 3850979413 && word(add(p, 4)) == 15499592 && (word(add(p, 8)) & 16777215) == 2
+    }
+}
+
+fn epilogue(p: u64) -> bool needs { native } {
+    if arm() {
+        word(p) == 2432697279 && word(add(p, 4)) == 2831252477 && word(add(p, 8)) == 3596551104
+    } else { (word(p) & 65535) == 50121 }
+}
+
+fn body(p: u64) -> unit needs { native, stdout } {
+    seek(p);
+    require(prologue(take(width(11, 12))))
+}
+
+// Only used for the small compiler helpers adjacent to a diagnostic.
+fn frame(p: u64, forward: bool) -> u64 needs { native, stdout } {
+    set(3, p);
+    while true {
+        let step = width(1, 4);
+        let at = if forward { add(cell(3), step) } else { sub(cell(3), step) };
+        require(at >= BASE + 176 && at < end() && (if forward { sub(at, p) } else { sub(p, at) }) <= 4096);
+        set(3, at);
+        if prologue(at) { break }
+    };
+    cell(3)
+}
+
+fn branch(p: u64, call: bool) -> bool needs { native } {
+    if arm() { word(p) / 67108864 == (if call { 37 } else { 5 }) }
+    else { packed_get(p) == (if call { 232 } else { 233 }) }
+}
+
+// E8/E9 rel32 and BL/B imm26. The complete image lies below 2^28.
+fn destination(call: bool) -> u64 needs { native, stdout } {
+    let p = take(width(5, 4));
+    require(branch(p, call));
+    let dest = if arm() { add(p, mul(word(p), 4)) & 268435455 }
+               else { add(pc(), word(add(p, 1))) & 4294967295 };
+    require(dest >= BASE + 176 && dest < end());
+    dest
+}
+
+fn call_site(args: u64) -> u64 needs { native, stdout } {
+    let dest = destination(true);
+    if args != 0 {
+        let p = take(4);
+        if arm() { require(word(p) == add(2432697343, mul(args, 16384))) }
+        else { require(code(p, "4883c4") && packed_get(add(p, 3)) == mul(args, 8)) }
+    };
+    dest
+}
+
+fn arm_part(reg: u64, base: u64) -> u64 needs { native, stdout } {
+    let w = word(take(4));
+    require((w & 4292870175) == add(base, reg));
+    (w / 32) & 65535
+}
+
+// Constant operands of registrations and limit checks fit in 32 bits.
+fn arm_number(reg: u64) -> u64 needs { native, stdout } {
+    let low = arm_part(reg, 3531603968);
+    if (word(pc()) & 4292870175) == add(4070572032, reg) {
+        add(low, mul(arm_part(reg, 4070572032), 65536))
+    } else { low }
+}
+
+fn number() -> u64 needs { native, stdout } {
+    if arm() { arm_number(0) } else {
+        if packed_get(pc()) == 184 { word(add(take(5), 1)) }
+        else { expect("31c0", ""); 0 }
+    }
+}
+
+fn push() -> unit needs { native, stdout } { expect("50", "e00f1ff8") }
+fn argument() -> u64 needs { native, stdout } {
+    let n = number();
+    push();
+    n
+}
+
+// literal() emits a forward branch over a NUL-terminated string and
+// alignment padding, then loads the address of its first byte.
+fn literal() -> u64 needs { native, stdout } {
+    let target = destination(false);
+    let p = pc();
+    require(target > p && target % 4 == 0);
+    let zero = packed_find(p, sub(target, p), 0);
+    require(zero < target && sub(target, zero) <= 4);
+    for i in range(sub(target, zero)) { require(packed_get(add(zero, i)) == 0) };
+    seek(target);
+    require(number() == p);
+    p
+}
+
+fn same(p: u64, text: bytes) -> bool needs { native } {
+    let n = len(text);
+    n <= 127 && packed_get(add(p, n)) == 0 && (fold i in range(n) with yes = true {
+        yes && packed_get(add(p, i)) == byte_or(text, i, 0)
+    })
+}
+
+// Match exact diagnostic literals, including their jump and address load.
+// The search uses two initial bytes to skip the bulk of the image.
+fn anchor(text: bytes) -> u64 needs { native, stdout } {
+    let pair = add(byte_or(text, 0, 0), mul(byte_or(text, 1, 0), 256));
+    set(3, BASE + 256);
+    while true {
+        let p = packed_find_pair(cell(3), sub(end(), cell(3)), pair);
+        require(p < end());
+        let site = sub(p, width(5, 4));
+        if branch(site, false) && same(p, text) {
+            seek(site);
+            require(literal() == p);
+            set(3, site);
+            break
+        };
+        set(3, add(p, 1))
+    };
+    cell(3)
+}
+
+// In the alias dispatcher there are also jumps over ordinary code.
+// Only a jump followed at its destination by a load of the intervening
+// literal's address qualifies. Return zero at the end of the region.
+fn next_literal(stop: u64) -> u64 needs { native, stdout } {
+    set(3, 0);
+    while pc() < stop {
+        let at = pc();
+        if branch(at, false) {
+            let p = add(at, width(5, 4));
+            let dest = if arm() { add(at, mul(word(at) & 67108863, 4)) }
+                       else { add(p, word(add(at, 1))) };
+            if dest > p && dest < stop && (if arm() {
+                word(dest) == add(3531603968, mul(p & 65535, 32)) &&
+                word(add(dest, 4)) == add(4070572032, mul(p / 65536, 32))
+            } else { packed_get(dest) == 184 && word(add(dest, 1)) == p }) {
+                set(3, literal());
+                break
+            }
+        };
+        let skipped = take(width(1, 4));
+    };
+    cell(3)
+}

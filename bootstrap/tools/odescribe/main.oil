@@ -1,0 +1,162 @@
+use image;
+use inventory;
+use limits;
+
+fn command() -> bytes needs { args, native, stdout } {
+    let n = argc();
+    if n == 0 { fail("usage") };
+    let mode = if n == 1 { "list" } else { arg(1) };
+    if !(((equal(mode, "list") || equal(mode, "info")) && n <= 2) ||
+         ((equal(mode, "lookup") || equal(mode, "returns")) && n == 3) ||
+         (equal(mode, "requires") && n >= 3) || equal(mode, "allows") ||
+         (equal(mode, "accepts") && n <= 5)) { fail("usage") };
+    mode
+}
+
+fn type_code(key: bytes) -> u64 needs { native, stdout } {
+    let t = fold i in range(6) with found = 0 {
+        let id = add(i, 1);
+        if same(label(id), key) { id } else { found }
+    };
+    if t == 0 { fail("unknown_type") };
+    t
+}
+
+fn effect_bit(key: bytes) -> u64 needs { native, stdout } {
+    let index = fold i in range(32) with found = 0 {
+        if effect(i) != 0 && same(effect(i), key) { add(i, 1) } else { found }
+    };
+    if index == 0 { fail("unknown_effect") };
+    fold i in range(sub(index, 1)) with bit = 1 { mul(bit, 2) }
+}
+
+fn query(mode: bytes) -> u64 needs { args, native, stdout } {
+    if equal(mode, "lookup") {
+        let key = arg(2);
+        let name = fold i in range(cell(4)) with found = 0 {
+            let row = entry(i);
+            if same(row.name, key) { row.name } else { found }
+        };
+        if name == 0 { fail("unknown_name") };
+        name
+    } else {
+        fold i in range(sat_sub(argc(), 2)) with v = 0 {
+            let key = arg(add(i, 2));
+            if equal(mode, "requires") || equal(mode, "allows") {
+                v | effect_bit(key)
+            } else { add(mul(v, 10), type_code(key)) }
+        }
+    }
+}
+
+fn selected(row: Entry, mode: bytes, value: u64) -> bool needs { native } {
+    if equal(mode, "lookup") { row.name == value } else {
+        if equal(mode, "returns") { row.ret == value } else {
+            if equal(mode, "accepts") { row.params == value } else {
+                let common = row.mask & value;
+                if equal(mode, "allows") { common == row.mask } else { common == value }
+            }
+        }
+    }
+}
+
+// Only validated ASCII identifiers and target names reach stdout from the ELF.
+fn quoted(p: u64) -> unit needs { native, stdout } {
+    write("\"");
+    match packed_write(p, length(p)) {
+        ok(n) {}
+        err(code) { process_exit(2) }
+    };
+    write("\"")
+}
+
+fn effects(mask: u64) -> unit needs { native, stdout } {
+    write("[");
+    let rest = fold i in range(32) with bits = mask {
+        if (bits & 1) != 0 {
+            quoted(effect(i));
+            if bits > 1 { write(",") }
+        };
+        bits / 2
+    };
+    write("]")
+}
+
+fn signature(row: Entry) -> unit needs { native, stdout } {
+    write("{\"name\":");
+    quoted(row.name);
+    write(",\"args\":[");
+    let rest = fold i in range(3) with scale = 100 {
+        if scale > 0 {
+            let digits = row.params / scale;
+            if digits >= 10 { write(",") };
+            if digits != 0 { quoted(label(digits % 10)) }
+        };
+        scale / 10
+    };
+    write("],\"returns\":");
+    quoted(label(row.ret));
+    write(",\"needs\":");
+    effects(row.mask);
+    if row.impl != 0 { write(",\"aliasOf\":"); quoted(row.impl) };
+    write("}")
+}
+
+fn budgets(l: Limits, d: Declarations) -> unit needs { stdout } {
+    write("{\"sourceBytes\":"); write(l.source);
+    write(",\"tokenSlots\":"); write(l.tokens);
+    write(",\"functions\":"); write(l.functions);
+    write(",\"imageBytes\":"); write(l.image);
+    write(",\"importFiles\":"); write(l.imports);
+    write(",\"importPathBytes\":"); write(l.path);
+    write(",\"mapInputs\":"); write(l.maps);
+    write(",\"constants\":"); write(l.constants);
+    write(",\"argumentWords\":"); write(d.arguments);
+    write(",\"localSlots\":"); write(d.locals);
+    write(",\"signatureRanges\":"); write(d.ranges);
+    write(",\"records\":"); write(d.records);
+    write(",\"recordFields\":"); write(d.fields);
+    write(",\"enumVariants\":"); write(d.variants);
+    write(",\"typeParameters\":"); write(d.parameters);
+    write(",\"constantDepth\":"); write(d.depth);
+    write("}")
+}
+
+fn main() -> unit needs { args, native, fs, stdin, stdout } {
+    let mode = command();
+    read_image(arg(0));
+    let builds = targets();
+    read_types();
+    read_effects();
+    read_registrations();
+    let registered = cell(4);
+    let l = limits();
+    let d = declarations();
+    read_aliases();
+    let value = query(mode);
+    write("{\"schema\":\"oil.describe.v1\",\"ok\":true,\"target\":");
+    quoted(if arm() { builds.arm64 } else { builds.x64 });
+    write(",\"targets\":[");
+    quoted(builds.x64);
+    write(",");
+    quoted(builds.arm64);
+    write("],\"capabilities\":");
+    effects(cell(5));
+    write(",\"registered\":"); write(registered);
+    write(",\"signatures\":"); write(cell(4));
+    write(",\"limits\":"); budgets(l, d);
+    if !equal(mode, "info") {
+        write(",\"builtins\":[");
+        let count = fold i in range(cell(4)) with n = 0 {
+            let row = ordered(i);
+            if selected(row, mode, value) {
+                if n != 0 { write(",") };
+                signature(row);
+                add(n, 1)
+            } else { n }
+        };
+        write("],\"count\":");
+        write(count)
+    };
+    print("}")
+}

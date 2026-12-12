@@ -1,0 +1,227 @@
+// Cells 4..7 hold the row count, capability mask, group count and
+// insertion cursor. Label and row references point into the loaded ELF.
+const TYPES: u64 = 16;
+const EFFECTS: u64 = 32;
+const GROUPS: u64 = 64;
+const ORDER: u64 = 128;
+const ROWS: u64 = 1152;
+record Entry(name: u64, params: u64, ret: u64, mask: u64, impl: u64);
+
+fn length(p: u64) -> u64 needs { native } { sub(packed_find(p, 128, 0), p) }
+
+fn identifier(p: u64) -> u64 needs { native, stdout } {
+    let n = length(p);
+    require(p != 0 && n > 0 && n <= 127);
+    for i in range(n) {
+        let c = packed_get(add(p, i));
+        require(c == 95 || sub(c | 32, 97) < 26 || (i > 0 && sub(c, 48) < 10))
+    };
+    p
+}
+
+// All compared names have already passed identifier().
+fn compare(a: u64, b: u64) -> u64 needs { native } {
+    if a == b { 0 } else {
+        let n = add(length(a), 1);
+        fold i in range(n) with order = 0 {
+            if order != 0 { order } else {
+                let x = packed_get(add(a, i));
+                let y = packed_get(add(b, i));
+                if x == y { 0 } else { if x < y { 1 } else { 2 } }
+            }
+        }
+    }
+}
+
+fn label(t: u64) -> u64 needs { native } { cell(add(TYPES, t)) }
+fn effect(i: u64) -> u64 needs { native } { cell(add(EFFECTS, i)) }
+
+// Read write_scalar_type's guarded writes. Only the six scalar codes
+// representable in current builtin registrations are public here.
+fn read_types() -> unit needs { native, stdout } {
+    let last = anchor("borrow slice");
+    body(frame(last, false));
+    let writer = fold i in range(6) with prev = 0 {
+        let t = add(i, 1);
+        expect("488b4510", "a00b40f9");
+        let skip = if arm() {
+            require(word(take(4)) == add(4043309087, mul(t, 1024)));
+            expect("", "40000054");
+            destination(false)
+        } else {
+            expect("4883f8", "");
+            require(packed_get(take(1)) == t);
+            expect("0f85", "");
+            let delta = word(take(4));
+            add(pc(), delta)
+        };
+        let name = identifier(literal());
+        for j in range(i) { require(compare(name, label(add(j, 1))) != 0) };
+        set(add(TYPES, t), name);
+        push();
+        let dest = call_site(1);
+        require(skip == pc() && (i == 0 || prev == dest));
+        dest
+    };
+    require(pc() < last && writer < pc())
+}
+
+// Follow the zero-argument call just before effects() tests the returned
+// bit for duplication. Each successful eat jumps to the same epilogue.
+// The final need has no conditional branch.
+fn read_effects() -> unit needs { native, stdout } {
+    let check = anchor("duplicate effect");
+    seek(sub(check, width(27, 32)));
+    let parser = call_site(0);
+    body(parser);
+    let exit = sub(frame(parser, true), width(2, 12));
+    require(epilogue(exit));
+    while pc() < exit {
+        let name = identifier(literal());
+        push();
+        let test = call_site(1);
+        require(prologue(test));
+        let conditional = if arm() { word(pc()) == 3036676160 } else { code(pc(), "4885c07505") };
+        let next = if conditional {
+            let condition = take(width(5, 4));
+            destination(false)
+        } else { exit };
+        let bit = number();
+        require(bit != 0 && bit < 4294967296 && count_ones(bit) == 1 && (cell(5) & bit) == 0);
+        for i in range(32) { if effect(i) != 0 { require(compare(name, effect(i)) != 0) } };
+        set(add(EFFECTS, trailing_zeros(bit)), name);
+        set(5, cell(5) | bit);
+        if conditional { require(destination(false) == exit && next < exit) };
+        require(pc() == next)
+    };
+    require(cell(5) != 0 && pc() == exit)
+}
+
+fn entry(i: u64) -> Entry needs { native } {
+    let p = add(ROWS, mul(i, 5));
+    Entry(cell(p), cell(add(p, 1)), cell(add(p, 2)), cell(add(p, 3)), cell(add(p, 4)))
+}
+
+fn ordered(i: u64) -> Entry needs { native } { entry(cell(add(ORDER, i))) }
+
+fn insert(row: Entry) -> unit needs { native, stdout } {
+    let n = cell(4);
+    require(n < 1024);
+    let p = add(ROWS, mul(n, 5));
+    set(p, row.name);
+    set(add(p, 1), row.params);
+    set(add(p, 2), row.ret);
+    set(add(p, 3), row.mask);
+    set(add(p, 4), row.impl);
+    set(7, add(ORDER, n));
+    while cell(7) > ORDER {
+        let prior = sub(cell(7), 1);
+        let other = entry(cell(prior));
+        let order = compare(other.name, row.name);
+        if order == 0 {
+            require(other.impl != 0 && row.impl != 0 && compare(other.impl, row.impl) == 1)
+        };
+        if order != 2 { break };
+        set(cell(7), cell(prior));
+        set(7, prior)
+    };
+    set(cell(7), n);
+    set(4, add(n, 1))
+}
+
+// Decode all arguments, including the two code strings for non-inline
+// registrations. Check the call destination and stack cleanup in both cases.
+fn registration(inlined: u64, regular: u64) -> unit needs { native, stdout } {
+    let name = identifier(literal());
+    push();
+    let params = argument();
+    let ret = argument();
+    let mask = argument();
+    require(params <= 999 && ret >= 1 && ret <= 6 && (mask & cell(5)) == mask);
+    let rest = fold i in range(3) with digits = params {
+        let d = digits % 10;
+        require(digits == 0 || d == 1 || d == 2 || d == 3 || d == 6);
+        digits / 10
+    };
+    if branch(pc(), true) {
+        require(call_site(4) == inlined)
+    } else {
+        for i in range(2) { let template = literal(); push() };
+        require(call_site(6) == regular)
+    };
+    insert(Entry(name, params, ret, mask, 0))
+}
+
+// builtin_type, inline_builtin, builtin and the registration groups are
+// consecutive functions. Require the final runtime() to call every prior
+// group exactly once. Never skip past an unrecognized row to find the next.
+fn read_registrations() -> unit needs { native, stdout } {
+    // compile() starts with elf() and runtime().
+    body(frame(anchor("missing model"), false));
+    require(prologue(call_site(0)));
+    let runtime = call_site(0);
+    let common = frame(anchor("builtin names too large"), false);
+    let inlined = frame(common, true);
+    let regular = frame(inlined, true);
+    seek(add(inlined, width(34, 52)));
+    require(call_site(5) == common);
+    seek(add(regular, width(37, 52)));
+    require(call_site(5) == common);
+    seek(frame(regular, true));
+    while true {
+        let start = pc();
+        body(start);
+        if start == runtime {
+            for i in range(cell(6)) {
+                let dest = call_site(0);
+                for j in range(cell(6)) {
+                    let group = add(GROUPS, j);
+                    if cell(group) == dest { set(group, 0) }
+                }
+            };
+            for i in range(cell(6)) { require(cell(add(GROUPS, i)) == 0) }
+        } else {
+            require(cell(6) < 64);
+            set(add(GROUPS, cell(6)), start);
+            set(6, add(cell(6), 1))
+        };
+        require(branch(pc(), false));
+        while !epilogue(pc()) { registration(inlined, regular) };
+        let done = take(width(2, 12));
+        if start == runtime { require(prologue(pc())); break }
+    }
+}
+
+fn alias(name: u64, target: u64, param: u64) -> unit needs { native, stdout } {
+    let n = length(name);
+    require(length(target) == add(n, 1) && packed_get(add(target, n)) == add(48, param));
+    for i in range(n) { require(packed_get(add(target, i)) == packed_get(add(name, i))) };
+    let source = fold i in range(cell(4)) with found = 0 {
+        let row = entry(i);
+        if row.impl == 0 && compare(target, row.name) == 0 { add(i, 1) } else { found }
+    };
+    require(source != 0);
+    let row = entry(sub(source, 1));
+    require(row.params == param && row.ret == 4);
+    insert(Entry(name, row.params, row.ret, row.mask, row.name))
+}
+
+// callee() compares two spellings, checks the signature, retests the
+// first name, then selects a label per argument type in each branch.
+fn read_aliases() -> unit needs { native, stdout } {
+    let check = anchor("expected bytes or u64");
+    let after = pc();
+    let stop = frame(check, true);
+    body(frame(check, false));
+    let first = identifier(next_literal(check));
+    let second = identifier(next_literal(check));
+    require(compare(first, second) != 0 && next_literal(check) == 0);
+    seek(after);
+    require(compare(first, identifier(next_literal(stop))) == 0);
+    for i in range(2) {
+        let name = if i == 0 { first } else { second };
+        alias(name, identifier(next_literal(stop)), 1);
+        alias(name, identifier(next_literal(stop)), 3)
+    };
+    require(next_literal(stop) == 0)
+}
