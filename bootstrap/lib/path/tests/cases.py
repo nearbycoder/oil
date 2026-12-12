@@ -47,3 +47,31 @@ def anchors():
         else:
             end = size + int(rooted and size < len(text.encode()))
         yield (mode, text, ''), (end,)
+
+
+def leaf_samples():
+    for mode, prefix, separator in (
+        ('p', '', '/'), ('p', '/', '/'), ('p', '//', '/'),
+        ('w', '', '\\'), ('w', 'C:', '\\'), ('w', 'e:/', '/'),
+        ('w', '\\', '\\'), ('w', '//遠端/share\\', '/')
+    ):
+        for item in ('one', 'foo.txt', 'résumé.pdf', 'あ', 'archive.tar.gz',
+                     '.git', '.', '..', '...', '.a.b', '..cc', 'name.', 'a b', 'foo..so'):
+            for folder in ('', 'parent' + separator, 'one/../two' + separator * 2):
+                for end in ('', separator * 2):
+                    source = prefix + folder + item + end
+                    parent = prefix + folder.rstrip('/\\')
+                    yield mode, source, item, parent
+    for mode, root in [('p', ''), ('p', '/'), ('p', '//'), ('w', 'C:'), ('w', '\\'),
+                       ('w', 'C:/'), ('w', '//h/s'), ('w', '//h/s/')]:
+        yield mode, root, '', root
+    yield 'p', '////', '', '/'
+    yield 'p', r'proj\file', r'proj\file', ''
+    yield 'w', r'proj\file', 'file', 'proj'
+
+
+def leaves():
+    for mode, source, item, parent in leaf_samples():
+        yield (mode, source, ''), ('v' + item, 'v' + parent)
+    yield ('w', '//host', ''), ('e2', 'e2')
+    yield ('p', 'a' * 4097, ''), ('e1', 'e1')

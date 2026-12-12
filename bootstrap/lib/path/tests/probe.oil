@@ -11,7 +11,23 @@ fn probe_show(value: result) -> unit needs { stdout } {
     }
 }
 
-fn main() -> unit needs { args, stdout } {
+fn probe_extract(text: bytes, span: result) -> unit needs { native, stdout } {
+    match span {
+        ok(value) {
+            match path_copy(text, value, 0, 4096) {
+                ok(size) {
+                    write("v");
+                    let n = write_cells(0, size);
+                    print("")
+                }
+                err(code) { let unused = fault("copy failed", code); }
+            }
+        }
+        err(code) { write("e"); print(code) }
+    }
+}
+
+fn main() -> unit needs { args, stdout, native } {
     let mode = arg(0);
     for i in range(sat_sub(argc(), 1) / 3) {
         let pos = wrap_mul(i, 3);
@@ -23,6 +39,10 @@ fn main() -> unit needs { args, stdout } {
             probe_show(path_volume_end(text, windows));
             probe_show(path_rooted(text, windows));
             probe_show(path_absolute(text, windows))
+        };
+        if equal(mode, "leaf") {
+            probe_extract(text, path_basename(text, windows));
+            probe_extract(text, path_parent(text, windows))
         };
         if equal(mode, "anchor") { probe_show(path_anchor_end(text, windows)) };
         if equal(mode, "separator") {

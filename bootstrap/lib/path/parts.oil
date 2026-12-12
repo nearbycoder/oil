@@ -63,3 +63,37 @@ export fn path_anchor_end(text: bytes, windows: bool) -> result {
         err(code) { err(code) }
     }
 }
+
+// Trim repeated separators without crossing the volume or root.
+fn path_trim_end(text: bytes, windows: bool, anchor: u64, limit: u64) -> u64 {
+    fold i in range(wrap_sub(limit, anchor)) with end = anchor {
+        let pos = wrap_add(anchor, i);
+        if path_is_separator(byte_or(text, pos, 0), windows) { end } else { wrap_add(pos, 1) }
+    }
+}
+
+fn path_leaf_span(text: bytes, windows: bool, anchor: u64) -> u64 {
+    let end = path_trim_end(text, windows, anchor, len(text));
+    let first = fold i in range(wrap_sub(end, anchor)) with start = anchor {
+        let pos = wrap_add(anchor, i);
+        if path_is_separator(byte_or(text, pos, 0), windows) { wrap_add(pos, 1) } else { start }
+    };
+    path_pack(first, end)
+}
+
+export fn path_basename(text: bytes, windows: bool) -> result {
+    match path_anchor_end(text, windows) {
+        ok(anchor) { ok(path_leaf_span(text, windows, anchor) & 67108863) }
+        err(code) { err(code) }
+    }
+}
+
+export fn path_parent(text: bytes, windows: bool) -> result {
+    match path_anchor_end(text, windows) {
+        ok(anchor) {
+            let first = path_span_start(path_leaf_span(text, windows, anchor));
+            ok(path_trim_end(text, windows, anchor, first) & 8191)
+        }
+        err(code) { err(code) }
+    }
+}

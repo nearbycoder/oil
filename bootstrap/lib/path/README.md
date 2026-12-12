@@ -53,6 +53,12 @@ text and checks the entire destination before writing. The returned count
 may be zero. Error 3 indicates a bad source range. Error 4 indicates a
 short or invalid destination.
 
+`path_basename(text, windows)` and `path_parent(text, windows)`
+return source spans. They ignore trailing separators, keep dot names
+literal and leave interior separator spelling unchanged. A root has an
+empty basename and is its own parent. The parent of a single relative
+name is empty. The parent of `C:folder` is `C:`.
+
 ## Tests
 
 Run `./verify.sh` for differential tests. Use `QEMU_AARCH64` on x64
