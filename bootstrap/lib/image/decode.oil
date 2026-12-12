@@ -49,6 +49,49 @@ fn png_truecolor(p: u64, mode: u64, depth: u64) -> u64 needs { native } {
     png_argb(a, png_byte(r, depth), png_byte(g, depth), png_byte(b, depth))
 }
 
+// If the palette is shorter than the range of representable indices,
+// validate every referenced entry before committing the first pixel.
+fn png_indexes(frame: u64, raw: u64, shape: u64, pass: u64) -> bool needs { native } {
+    let depth = png_meta(frame, 8);
+    let entries = png_meta(frame, 5);
+    let w = png_pass_width(shape, pass);
+    let h = png_pass_height(shape, pass);
+    let stride = png_stride(w, depth);
+    fold y in range(h) with valid = true {
+        let row = wrap_add(wrap_add(raw, 1), wrap_mul(y, stride));
+        if !valid { false } else {
+            fold x in range(w) with good = true {
+                let p = wrap_add(row, wrap_mul(x, depth) / 8);
+                good && png_sample(p, x, depth) < entries
+            }
+        }
+    }
+}
+
+fn png_palette_valid(frame: u64, raw: u64, dst: u64) -> bool needs { native } {
+    let depth = png_meta(frame, 8);
+    if png_meta(frame, 9) != 3 || png_meta(frame, 5) > png_sample_max(depth) {
+        true
+    } else {
+        let start = png_meta(frame, 10);
+        let end = fold i in range(png_pass_count(frame)) with pos = raw {
+            let pass = wrap_add(start, i);
+            if pos == 0 || !png_indexes(frame, pos, dst, pass) {
+                0
+            } else { wrap_add(pos, png_pass_size(dst, pass, depth)) }
+        };
+        end != 0
+    }
+}
+
+fn png_indexed(frame: u64, index: u64) -> u64 needs { native } {
+    let p = wrap_add(png_meta(frame, 4), wrap_mul(3, index));
+    let alpha = if index < png_meta(frame, 7) {
+        packed_get(wrap_add(png_meta(frame, 6), index))
+    } else { 255 };
+    png_argb(alpha, packed_get(p), packed_get(wrap_add(p, 1)), packed_get(wrap_add(p, 2)))
+}
+
 fn png_draw_pass(frame: u64, raw: u64, dst: u64, pass: u64) -> unit needs { native } {
     let mode = png_meta(frame, 9);
     let depth = png_meta(frame, 8);
@@ -69,7 +112,9 @@ fn png_draw_pass(frame: u64, raw: u64, dst: u64, pass: u64) -> unit needs { nati
                 let color = if mode == 0 || mode == 4 {
                     png_gray(p, i, mode, depth)
                 } else {
-                    png_truecolor(p, mode, depth)
+                    if mode == 3 { png_indexed(frame, png_sample(p, i, depth)) } else {
+                        png_truecolor(p, mode, depth)
+                    }
                 };
                 let saved = pixel_store(wrap_add(start, wrap_mul(i, dx)), color);
             }
@@ -79,8 +124,8 @@ fn png_draw_pass(frame: u64, raw: u64, dst: u64, pass: u64) -> unit needs { nati
 
 fn png_draw(frame: u64, raw: u64, dst: u64) -> result needs { native } {
     let mode = png_meta(frame, 9);
-    if mode == 3 || png_meta(frame, 6) != 0 {
-        err(9)
+    if !png_palette_valid(frame, raw, dst) || (mode != 3 && png_meta(frame, 6) != 0) {
+        if mode == 3 { err(14) } else { err(9) }
     } else {
         let bits = png_bits(frame);
         let start = png_meta(frame, 10);

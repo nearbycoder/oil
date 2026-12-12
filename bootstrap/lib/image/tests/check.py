@@ -280,6 +280,30 @@ def grayscale():
                 run(["decode"], asset(w, h, depth, mode, interlace, samples), expected=expected)
 
 
+def indexed():
+    w, h = 37, 10
+    for depth in MODES[3]:
+        for entries in (1 << depth, (1 << depth) - 1):
+            table = [bytes(((j * 235 + 18) % 256, j, 255 - j)) for j in range(entries)]
+            alpha = bytes((j * 71) % 256 for j in range(max(entries // 2, 1)))
+            palette = chunk(b"PLTE", b"".join(table))
+            samples = [((i * 37 + i // 5) % entries,) for i in range(w * h)]
+            for extra, transparency in [(palette, b""), (palette + chunk(b"tRNS", alpha), alpha)]:
+                expected = bytearray()
+                for idx, in samples:
+                    expected.extend(table[idx])
+                    expected.append(transparency[idx] if idx < len(transparency) else 255)
+                for interlace in (0, 1):
+                    data = asset(w, h, depth, 3, interlace, samples, extra)
+                    run(["decode"], data, expected=expected)
+            if entries < 1 << depth:
+                # The final pixel of the final pass is invalid. No
+                # preceding pixels may be committed on that failure.
+                samples[-1] = (entries,)
+                for interlace in (0, 1):
+                    run(["decode"], asset(w, h, depth, 3, interlace, samples, palette), 14)
+
+
 def main():
     headers()
     chunks()
@@ -289,6 +313,7 @@ def main():
     filters()
     truecolor()
     grayscale()
+    indexed()
     print(f"{Path(sys.argv[-1]).name} passed {COUNT} PNG comparisons")
 
 
