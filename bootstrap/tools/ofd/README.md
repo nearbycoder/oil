@@ -129,6 +129,12 @@ and 64 extensions of up to 255 bytes fit. The traversal stack holds up to
 4096 frames. Directory records for active ancestors share 21,514,432
 packed bytes. Ordinary file listings copy selected names directly from
 those records into 32 KiB output batches after the ordering cutoff.
+For plain regular files with no active ignore rules or metadata filters,
+a single ASCII basename literal can match directly in the packed listing.
+This includes fixed strings, exact names, literal regexes with optional
+`^` and `$` anchors, and literal globs with optional leading or trailing
+`*`. Case-insensitive Unicode searches use the general matcher when a
+filename contains non-ASCII bytes.
 Up to 128 search patterns share 4,096 bytes including one byte of bookkeeping
 per extra pattern. The compiler accepts up to 256 nested groups including
 the outer expression, 8,192 instructions and repeat counts through 4,096.
@@ -150,4 +156,6 @@ Run `bootstrap/tools/ofd/verify.sh` with Python 3 and fd available. Set
 `QEMU_AARCH64` to a user-mode emulator for Linux ARM64 execution on x64.
 The checks compare executable bytes across seeds, output and status on
 private trees, nested patterns and ignore rules, the ordering transition,
-raw Unix filenames, link cycles and the 16,384-file fixture. Only the large listings compare sorted records.
+raw Unix filenames, link cycles and the 16,384-file fixture. The fixture
+checks file and extension listings, anchored regexes, a glob and a literal
+substring. Only the large listings compare sorted records.

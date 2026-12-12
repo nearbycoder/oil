@@ -737,6 +737,41 @@ fn compile_pattern(start: u64, n: u64) -> unit needs { native } {
     append_op(5, 0)
 }
 
+// Recognize a single literal basename, optionally anchored at either end.
+// Run after compilation so syntax checks and smart case always apply. Regex
+// escapes already have bit 21 set, so e.g. \. is a literal and . is not.
+// Cells 227..229 hold length, anchors (start 1, end 2), and the pair of
+// possible initial bytes. The folded literal occupies 98000..98254.
+fn basename_literal(n: u64) -> unit needs { native } {
+    let mode = cell(8);
+    let first = cell(24000);
+    let last = cell(wrap_add(23999, n));
+    let left = (mode == 0 && first == 94) || (mode == 3 && first == 42);
+    let right = (mode == 0 && last == 36) || (mode == 3 && last == 42);
+    let start = if left { 24001 } else { 24000 };
+    let end = wrap_add(if right { 23999 } else { 24000 }, n);
+    if end > start && wrap_sub(end, start) <= 255 {
+        let length = wrap_sub(end, start);
+        let special = if mode == 0 { "\\.^$|()[]{}*+?" } else { if mode == 3 { "\\[]{}*?" } else { "" } };
+        let simple = fold i in range(length) with valid = true {
+            let token = cell(wrap_add(start, i));
+            let c = literal_value(token);
+            set(wrap_add(98000, i), if cell(23) != 0 { c } else { lower(c) });
+            valid && c < 128 && fold j in range(len(special)) with plain = true {
+                plain && token != byte_or(special, j, 0)
+            }
+        };
+        if simple {
+            let anchored = mode >= 2;
+            let c = cell(98000);
+            let other = if cell(23) == 0 && c >= 97 && c <= 122 { wrap_sub(c, 32) } else { c };
+            set(227, length);
+            set(228, (if left != anchored { 1 } else { 0 }) | (if right != anchored { 2 } else { 0 }));
+            set(229, c | wrap_mul(other, 256))
+        }
+    }
+}
+
 fn pattern(text: bytes) -> unit needs { native } {
     let raw = len(text);
     let extra = cell(99);
@@ -772,7 +807,8 @@ fn pattern(text: bytes) -> unit needs { native } {
         let start = wrap_add(cell(104), 1);
         compile_pattern(start, length)
     };
-    if cell(100) == 0 { set(27, 1) }
+    if cell(100) == 0 { set(27, 1) };
+    if n != 0 && extra == 0 && cell(101) == 0 { basename_literal(n) }
 }
 
 fn consumes(op: u64, val: u64, c: u64) -> bool needs { native } {

@@ -148,6 +148,26 @@ def matching():
     ])
 
 
+def literal_basenames():
+    for name in ["a", "aaa", "aab", "aaab", "aAaAB", "aaab.txt", "aaab.TXT",
+                 "aab.txt.bak", "aabXtxt", "aab$", "^aab", "aab*", "[aab]",
+                 "aab\n", "aab\t.txt", "aab\udcff", "\udcffaab", "ſk", "SK", "sk",
+                 "ſk.rs", "ok.rſ", "ok.RS", "ok.rs", ".rs", "deep/aab", "deep/other",
+                 "a" * 252 + "aab"]:
+        write(name)
+    compare([
+        ["aab"], ["-s", "aab"], ["-i", "AAB"], ["^aab"], ["aab$"], ["^aab$"],
+        [r"\.txt$"], [r"^aab\$"], [r"\^aab$"], [r"aab\*"], [r"aab\x2etxt$"],
+        ["-F", "[aab]"], ["-F", "^aab"], ["-F", "aab$"], ["--exact", "aab*"],
+        ["-g", "*aab*"], ["-g", "*aab"], ["-g", "aab*"], ["-g", "aab"],
+        ["-g", r"aab\*"], ["-g", "*a?b*"], ["-H", "-g", "*.rs"], ["-g", "*.RS"],
+        ["-F", "sk"], ["--exact", "sk"], ["^sk"], ["sk$"], ["-g", "sk"],
+        ["-F", "a" * 252 + "aab"], ["-F", "a" * 253 + "aab"],
+        ["-0", "aab"], ["-q", "aab"], ["-q", "missing"], ["-e", "txt", "aab"],
+        ["-F", "aab", "--and", "txt"], ["-E", "deep", "aab"], ["-p", "deep"],
+    ])
+
+
 def unicode_names():
     for name in ["Δλ.rs", "ΛΣ.rs", "src/λx.rs", "λλλ.rs", "测试.rs", "café.txt", "CafÉ.TXT",
                  "mod.rs", "mod.RS", "MOD.rs", "module.rſ", "module.rS", "foo.K", "foo.K",
@@ -597,12 +617,16 @@ def benchmark():
             suffix = ("rs", "md", "oil", "txt")[(i + j) % 4]
             write(f"pkg{i:03}/part{j:03}.{suffix}", b"x" * ((11 * j + i) % 128))
     flags = ["-j", "1", "-H", "-I", "-t", "f"]
-    compare([[*flags, "", "."], [*flags, "-e", "rs", "", "."]], unordered=True)
+    compare([
+        [*flags, "", "."], [*flags, "-e", "rs", "", "."],
+        [*flags, "-g", "*.rs", "."], [*flags, r"\.rs$", "."],
+        [*flags, "-0", "-F", "art01", "."], [*flags, "^part01", "."],
+    ], unordered=True)
 
 
 if __name__ == "__main__":
     for check in [
-        interface, regular, matching, unicode_names, regex_escapes, boundaries, regex_modes, classes,
+        interface, regular, matching, literal_basenames, unicode_names, regex_escapes, boundaries, regex_modes, classes,
         formatting, colors, custom_colors, path_modes,
         roots, dates, durations, owners, sizes, ignores, ignore_alternatives,
         ancestor_ignores, global_ignores, worktrees,

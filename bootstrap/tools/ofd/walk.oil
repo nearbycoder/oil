@@ -1133,12 +1133,47 @@ fn packed_suffix(name: u64, n: u64, end: u64) -> bool needs { native } {
     }
 }
 
+fn literal_at(at: u64, length: u64) -> bool needs { native } {
+    let sensitive = cell(23) != 0;
+    fold i in range(length) with hit = true {
+        let c = packed_get(wrap_add(at, i));
+        hit && (if sensitive { c } else { lower(c) }) == cell(wrap_add(98000, i))
+    }
+}
+
+fn packed_literal(name: u64, n: u64, end: u64) -> bool needs { native } {
+    let length = cell(227);
+    let anchors = cell(228);
+    if n < length { false } else {
+        // A non-ASCII scalar can fold to one ASCII byte. Use the regular
+        // matcher before comparing byte lengths or positions in that case.
+        if cell(23) == 0 && cell(8) != 3 && packed_find_special(name, n, 0) != end {
+            matches(unpack_name(name, n), n)
+        } else {
+            let last = wrap_sub(end, length);
+            if anchors != 0 {
+                (anchors != 3 || n == length) && literal_at(if anchors == 2 { last } else { name }, length)
+            } else {
+                let limit = wrap_add(last, 1);
+                let pair = cell(229);
+                set(230, packed_find2(name, wrap_sub(limit, name), pair));
+                while cell(230) < limit && !literal_at(cell(230), length) {
+                    let next = wrap_add(cell(230), 1);
+                    set(230, packed_find2(next, wrap_sub(limit, next), pair))
+                };
+                cell(230) < limit
+            }
+        }
+    }
+}
+
 // Keep one packed copy of a directory's displayed prefix. Bytes 320000
 // through 352767 hold pending output, 360000..364095 hold this prefix.
 fn ordinary_run(at: u64, limit: u64, prefix: u64) -> unit needs { native, stdout } {
     let visible = cell(30) >= cell(5);
     let hidden = cell(0) == 1;
     let ext = cell(3);
+    let literal = cell(227) != 0;
     let last = if ext == 1 { cell(wrap_add(2048, cell(2048))) } else { 0 };
     let quick = last >= 97 && last <= 122;
     let maximum = cell(18);
@@ -1161,7 +1196,7 @@ fn ordinary_run(at: u64, limit: u64, prefix: u64) -> unit needs { native, stdout
                     }
                 }
             };
-            if hit {
+            if hit && (!literal || packed_literal(name, n, end)) {
                 if cell(40) == 0 {
                     emit(child(unpack_name(name, n), n, prefix), false)
                 } else {
