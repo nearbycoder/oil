@@ -26,6 +26,8 @@ TARGET = "linux-x64"
 # Declaration order matters. Paths and their hashes are relative to bootstrap/.
 SOURCES = {
     "ogrep": [
+        "lib/utf8/codec.oil",
+        "lib/utf8/packed.oil",
         "lib/utf8/unicode/fold_data.oil",
         "lib/utf8/unicode/classify.oil",
         "lib/utf8/unicode/category.oil",
@@ -56,6 +58,9 @@ SOURCES = {
     ],
     "ojq": [
         "lib/ascii.oil",
+        "lib/utf8/unicode/category.oil",
+        "lib/utf8/unicode/classify.oil",
+        "lib/utf8/unicode/fold_data.oil",
         "tools/ojq/scan.oil",
         "tools/ojq/read.oil",
         "tools/ojq/output.oil",

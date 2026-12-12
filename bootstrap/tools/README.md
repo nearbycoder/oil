@@ -8,10 +8,10 @@ The five destination paths must be new.
 ```sh
 compiler=bootstrap/seeds/oil-linux-x64
 mkdir -p out/freestanding
-"$compiler" build bootstrap/lib/utf8/unicode/{fold_data,classify,category}.oil bootstrap/tools/ogrep/{options,regex,search,main,paths,entry}.oil -o out/freestanding/ogrep
+"$compiler" build bootstrap/lib/utf8/{codec,packed}.oil bootstrap/lib/utf8/unicode/{fold_data,classify,category}.oil bootstrap/tools/ogrep/{options,regex,search,main,paths,entry}.oil -o out/freestanding/ogrep
 "$compiler" build bootstrap/lib/time/{calendar,arithmetic,parse}.oil bootstrap/lib/utf8/codec.oil bootstrap/lib/utf8/unicode/{fold_data,classify}.oil bootstrap/tools/ofd/{options,filter,walk,main}.oil -o out/freestanding/ofd
 "$compiler" build bootstrap/lib/time/calendar.oil bootstrap/tools/odu/{inodes,zone,walk}.oil -o out/freestanding/odu
-"$compiler" build bootstrap/lib/ascii.oil bootstrap/tools/ojq/{scan,read,output,query,contracts,builtins,regex,stream,expression,main}.oil -o out/freestanding/ojq
+"$compiler" build bootstrap/lib/ascii.oil bootstrap/lib/utf8/unicode/{category,classify,fold_data}.oil bootstrap/tools/ojq/{scan,read,output,query,contracts,builtins,regex,stream,expression,main}.oil -o out/freestanding/ojq
 "$compiler" build bootstrap/tools/oawk/{number,regex,records,engine,main}.oil -o out/freestanding/oawk
 ```
 
