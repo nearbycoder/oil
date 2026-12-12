@@ -1,0 +1,71 @@
+use window;
+
+// After two bookkeeping cells, keep two past packets and one incoming packet.
+const USED: u64 = 0;
+const HISTORY: u64 = 1;
+const SIZE: u64 = 10;
+const OLDEST: u64 = (HISTORY + 1) * 8;
+const PREVIOUS: u64 = OLDEST + SIZE;
+const INPUT: u64 = PREVIOUS + SIZE;
+
+private fn receive() -> bool needs { native, stdin } {
+    let reset = put_cell(USED, 0);
+    while true {
+        let used = cell(USED);
+        if used < SIZE {
+            let missing = SIZE - used;
+            match packed_read(INPUT + used, missing) {
+                err(code) { let stopped = fault_status("stdin error", code, 2); }
+                ok(n) {
+                    if n == 0 {
+                        if used == 0 { break };
+                        let stopped = fault_status("truncated packet, missing bytes", missing, 1);
+                    };
+                    let saved = put_cell(USED, sat_add(used, n));
+                }
+            }
+        } else { break }
+    };
+    cell(USED) == SIZE
+}
+
+// Accepted seconds strictly increase. At most two past packets can qualify.
+private fn past(at: u64[OLDEST..=PREVIOUS], present: bool, now: u64) -> Sample needs { native } {
+    if present && sat_sub(now, packed_word(at)) < 3 {
+        sample(packed_get(at + 8), packed_get(at + 9))
+    } else { Sample(load: none, throttled: none) }
+}
+
+private fn report(time: u64, summary: Sample) -> unit needs { stdout } {
+    write(time); write(" ");
+    match summary.load { none { write("-") } some(n) { write(n) } };
+    write(" ");
+    match summary.throttled {
+        none { print("-") }
+        some(on) { print(if on { "true" } else { "false" }) }
+    }
+}
+
+fn main() -> unit needs { native, stdin, stdout } {
+    while receive() {
+        let count = cell(HISTORY);
+        let last: option<u64> = if count == 0 { none } else { some(packed_word(PREVIOUS)) };
+        let time = packed_word(INPUT);
+        match check_sample(last, time, packed_get(INPUT + 8), packed_get(INPUT + 9)) {
+            err(problem) {
+                let stopped = match problem {
+                    Problem.Stale(t) { fault_status("stale second", t, 1) }
+                    Problem.Load(n) { fault_status("invalid load", n, 1) }
+                    Problem.Flag(n) { fault_status("invalid throttle flag", n, 1) }
+                };
+            }
+            ok(current) {
+                let oldest = past(OLDEST, count == 2, time);
+                let previous = past(PREVIOUS, count >= 1, time);
+                report(time, summarize(oldest, previous, current));
+                let moved = packed_copy(OLDEST, PREVIOUS, 2 * SIZE);
+                if count < 2 { let saved = put_cell(HISTORY, count + 1); }
+            }
+        }
+    }
+}

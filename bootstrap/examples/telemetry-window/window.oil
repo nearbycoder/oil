@@ -1,0 +1,49 @@
+// A packet can report either measurement, both, or neither.
+const MISSING: u64 = 255;
+record Sample(load: option<u64>, throttled: option<bool>);
+record Window<T>(oldest: option<T>, previous: option<T>, current: option<T>);
+enum Problem { Stale(u64), Load(u64), Flag(u64) }
+
+// Decode only after validation, including when revisiting old packets.
+fn sample(load: u64, flag: u64) -> Sample {
+    Sample(load: if load == MISSING { none } else { some(load) },
+           throttled: if flag == MISSING { none } else { some(flag == 1) })
+}
+
+fn check_sample(last: option<u64>, time: u64, load: u64, flag: u64) -> result<Sample, Problem> {
+    let stale = match last { none { false } some(t) { time <= t } };
+    if stale { err(Problem.Stale(time)) } else {
+        if load > 100 && load != MISSING { err(Problem.Load(load)) } else {
+            if flag > 1 && flag != MISSING { err(Problem.Flag(flag)) }
+            else { ok(sample(load, flag)) }
+        }
+    }
+}
+
+private fn higher(a: option<u64>, b: option<u64>) -> option<u64> {
+    match a {
+        none { b }
+        some(x) { match b { none { a } some(y) { if x > y { a } else { b } } } }
+    }
+}
+
+private fn peak(w: Window<u64>) -> option<u64> {
+    higher(higher(w.oldest, w.previous), w.current)
+}
+
+private fn either(a: option<bool>, b: option<bool>) -> option<bool> {
+    match a {
+        none { b }
+        some(x) { match b { none { a } some(y) { some(x || y) } } }
+    }
+}
+
+private fn any_throttled(w: Window<bool>) -> option<bool> {
+    either(either(w.oldest, w.previous), w.current)
+}
+
+fn summarize(a: Sample, b: Sample, c: Sample) -> Sample {
+    let loads = Window(oldest: a.load, previous: b.load, current: c.load);
+    let flags = Window(oldest: a.throttled, previous: b.throttled, current: c.throttled);
+    Sample(load: peak(loads), throttled: any_throttled(flags))
+}
