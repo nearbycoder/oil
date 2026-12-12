@@ -1,0 +1,147 @@
+// Each view describes a descriptor, never a copy of the bytes. A root is
+// the first binding in a chain, or the producing token for an inline value.
+// Offset is relative to that root unless we know its packed byte address.
+// An opaque producer is retained for explaining uncertain comparisons.
+record View(root: u64, origin: u64, offset: u64, length: u64, absolute: bool, known_slice: bool, binding: u64);
+record Span(begin: u64, end: u64);
+
+fn unknown() -> u64 { 33554433 }
+fn opaque(i: u64, typed: bool) -> View {
+    View(i, i, 0, unknown(), false, typed, 0)
+}
+
+// Each of 64 live names stores its key, loan end and view. Cell 58 heads
+// a list of active loans via field 8. Slots can be reused after block exit.
+fn slot(n: u64) -> u64 { wrap_add(2922000, wrap_mul(n, 9)) }
+fn bind(key: u64, v: View, typed: bool, end: u64) -> unit needs { native } {
+    let p = slot(cell(51));
+    set(p, key);
+    put(p, 1, end);
+    put(p, 2, if v.binding == 0 { key } else { v.root });
+    put(p, 3, v.origin);
+    put(p, 4, v.offset);
+    put(p, 5, v.length);
+    put(p, 6, if v.absolute { 1 } else { 0 });
+    put(p, 7, if typed || v.known_slice || end != 0 { 1 } else { 0 });
+    inc(51);
+    if end != 0 {
+        put(p, 8, cell(58));
+        set(58, p);
+        inc(53)
+    }
+}
+
+fn view(p: u64) -> View needs { native } {
+    View(get(p, 2), get(p, 3), get(p, 4), get(p, 5), get(p, 6) != 0, get(p, 7) != 0, cell(p))
+}
+
+fn lookup(i: u64) -> View needs { native } {
+    let p = fold n in range(cell(51)) with found = 0 {
+        if same_name(i, cell(slot(n))) { slot(n) } else { found }
+    };
+    if p == 0 { opaque(i, false) } else { view(p) }
+}
+
+fn argument(begin: u64, end: u64) -> Span needs { native } {
+    set(60, begin);
+    while cell(60) < end && first(cell(60)) != 44 {
+        let i = cell(60);
+        set(60, next(if first(i) == 40 || first(i) == 123 { mate(i) } else { i }))
+    };
+    Span(begin, cell(60))
+}
+
+fn inner(s: Span) -> Span needs { native } {
+    set(64, s.begin);
+    set(65, s.end);
+    while cell(64) < cell(65) && first(cell(64)) == 40 && next(mate(cell(64))) == cell(65) {
+        inc(64);
+        set(65, prev(cell(65)))
+    };
+    Span(cell(64), cell(65))
+}
+
+// Only whole, optionally grouped decimal literals in the workspace
+// domain refine an interval. Stop accumulating before a long token wraps.
+fn literal(s: Span) -> u64 needs { native } {
+    if s.begin >= s.end { unknown() } else {
+        let a = inner(s);
+        let i = a.begin;
+        if next(i) != a.end || !digit(first(i)) { unknown() } else {
+            fold j in range(size(i)) with n = 0 {
+                let v = wrap_add(wrap_mul(n, 10), wrap_sub(src(wrap_add(start(i), j)), 48));
+                if v > 33554432 { unknown() } else { v }
+            }
+        }
+    }
+}
+
+fn narrow(v: View, offset: u64, length: u64) -> View {
+    let invalid = v.length != unknown() && offset != unknown() &&
+        (offset >= v.length || (length != unknown() && wrap_add(offset, length) > v.length));
+    let at = if v.offset == unknown() || offset == unknown() { unknown() } else { wrap_add(v.offset, offset) };
+    View(v.root, v.origin, at, if invalid || v.length == 0 { 0 } else { length }, v.absolute, true, v.binding)
+}
+
+fn whole_call(s: Span) -> bool needs { native } {
+    let open = next(s.begin);
+    open < s.end && first(open) == 40 && next(mate(open)) == s.end
+}
+
+fn base_view(s: Span) -> View needs { native } {
+    let i = s.begin;
+    if next(i) == s.end && alpha(first(i)) { lookup(i) } else {
+        if whole_call(s) && is_name(i, "packed_slice") {
+            let a = argument(wrap_add(i, 2), prev(s.end));
+            let offset = literal(a);
+            let length = literal(argument(next(a.end), prev(s.end)));
+            let absolute = offset != unknown();
+            View(i, 0, if absolute { offset } else { 0 }, length, absolute, true, 0)
+        } else {
+            let d = if whole_call(s) && role(i) == 1 { target(i) } else { 0 };
+            opaque(i, d != 0 && get(d, 10) == 0 && is_name(get(d, 5), "slice"))
+        }
+    }
+}
+
+// Peel complete subslice calls. Replay the bounds inside out, preserving
+// the actual named base even when several levels occur in one argument.
+// The parser's nesting limit also bounds this stack of comma positions.
+fn expression(s: Span) -> View needs { native } {
+    let a = inner(s);
+    set(61, a.begin);
+    set(62, a.end);
+    set(63, 0);
+    while cell(61) < cell(62) && is_name(cell(61), "subslice") && whole_call(Span(cell(61), cell(62))) {
+        let base = argument(wrap_add(cell(61), 2), prev(cell(62)));
+        put(4075000, cell(63), base.end);
+        put(4084000, cell(63), prev(cell(62)));
+        inc(63);
+        let part = inner(base);
+        set(61, part.begin);
+        set(62, part.end)
+    };
+    fold n in range(cell(63)) with v = base_view(Span(cell(61), cell(62))) {
+        let k = prev(wrap_sub(cell(63), n));
+        let end = get(4084000, k);
+        let at = argument(next(get(4075000, k)), end);
+        narrow(v, literal(at), literal(argument(next(at.end), end)))
+    }
+}
+
+// 0 disjoint, 1 unknown relationship, 2 overlapping absolute bytes,
+// 3 a common descriptor root. Dynamic offsets never prove separation.
+fn relation(a: View, b: View) -> u64 {
+    let same = a.root == b.root;
+    let comparable = same || (a.absolute && b.absolute);
+    let positioned = a.offset != unknown() && b.offset != unknown();
+    if a.length == 0 || b.length == 0 || (comparable && positioned &&
+        ((a.length != unknown() && wrap_add(a.offset, a.length) <= b.offset) ||
+         (b.length != unknown() && wrap_add(b.offset, b.length) <= a.offset))) {
+        0
+    } else {
+        if same { 3 } else {
+            if comparable && positioned && a.length != unknown() && b.length != unknown() { 2 } else { 1 }
+        }
+    }
+}

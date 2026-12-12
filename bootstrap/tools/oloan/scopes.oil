@@ -1,0 +1,105 @@
+// The indexer has already checked balanced delimiters. Give each opener
+// its closing token, and each binding semicolon its name token. A block
+// opener can also carry the header of a for or fold above the low 19 bits.
+fn next(i: u64) -> u64 { wrap_add(i, 1) }
+fn prev(i: u64) -> u64 { wrap_sub(i, 1) }
+fn mate(i: u64) -> u64 needs { native } { cell(link(i)) & 524287 }
+
+fn assignment(key: u64) -> u64 needs { native } {
+    if first(next(key)) != 58 { next(key) } else {
+        let end = after_type(wrap_add(key, 2));
+        // In result<A,B>=... the scanner joins the last two symbols.
+        if is_name(prev(end), ">=") { prev(end) } else { end }
+    }
+}
+
+// Reuse the parser stack. Cell 50 counts delimiters, 51 visible names
+// and 52 pending control headers. One frame holds the opener, saved name
+// count and beginning of the current statement. Only braces start scopes.
+fn frame(depth: u64) -> u64 { wrap_add(4050000, wrap_mul(depth, 3)) }
+fn reserve_name(key: u64) -> unit needs { native, stdout, args } {
+    if cell(51) == 64 { syntax(key, "binding_limit") };
+    inc(51)
+}
+
+fn statement(p: u64, stop: u64) -> unit needs { native, stdout, args } {
+    let i = get(p, 2);
+    if i < stop && (is_name(i, "let") || borrow_statement(i)) {
+        let key = next(i);
+        let eq = assignment(key);
+        if first(stop) != 59 || !alpha(first(key)) || next(eq) >= stop ||
+            !(is_name(eq, "=") || (is_name(eq, ">=") && typed_result_at(wrap_add(key, 2)))) {
+            syntax(i, "invalid_binding")
+        };
+        set(link(stop), key);
+        reserve_name(key)
+    };
+    put(p, 2, next(stop))
+}
+
+// Control expressions can nest in a range, fold initializer or match
+// subject. Only the matching header's body introduces the loop variables.
+fn loop_scope(header: u64, open: u64) -> unit needs { native, stdout, args } {
+    let paren = wrap_add(header, 4);
+    if paren >= open || !alpha(first(next(header))) || !is_name(wrap_add(header, 2), "in") ||
+        !is_name(prev(paren), "range") || first(paren) != 40 {
+        syntax(header, "invalid_loop")
+    };
+    let after_range = next(mate(paren));
+    reserve_name(next(header));
+    if is_name(header, "fold") {
+        if wrap_add(after_range, 3) >= open || !is_name(after_range, "with") ||
+            !alpha(first(next(after_range))) || !is_name(wrap_add(after_range, 2), "=") {
+            syntax(header, "invalid_loop")
+        };
+        reserve_name(next(after_range))
+    } else { if after_range != open { syntax(header, "invalid_loop") } };
+    set(link(open), wrap_mul(header, 524288))
+}
+
+fn prepare(d: u64) -> unit needs { native, stdout, args } {
+    set(51, get(d, 4));
+    set(52, 0);
+    for j in range(wrap_add(body_length(d), 2)) {
+        let i = wrap_add(get(d, 2), j);
+        let c = first(i);
+        if c == 123 || c == 40 {
+            let p = frame(cell(50));
+            set(p, i);
+            put(p, 1, cell(51));
+            put(p, 2, next(i));
+            inc(50);
+            if c == 123 && j != 0 {
+                let arm = wrap_sub(i, 2);
+                if arm_binding(arm) { reserve_name(arm) } else {
+                    if cell(52) != 0 {
+                        set(52, prev(cell(52)));
+                        let h = get(4109000, cell(52));
+                        if is_name(h, "for") || is_name(h, "fold") { loop_scope(h, i) }
+                    }
+                }
+            }
+        };
+        if c == 59 {
+            let p = frame(prev(cell(50)));
+            if first(cell(p)) != 123 { syntax(i, "invalid_scope") };
+            statement(p, i)
+        };
+        if c == 125 || c == 41 {
+            set(50, prev(cell(50)));
+            let p = frame(cell(50));
+            if c == 125 { statement(p, i) };
+            set(51, get(p, 1));
+            let open = link(cell(p));
+            set(open, cell(open) | i)
+        };
+        if alpha(c) && !projection_member(i) && label_callee(i) == 0 &&
+            (is_name(i, "for") || is_name(i, "fold") || is_name(i, "if") ||
+             is_name(i, "else") || is_name(i, "match") || is_name(i, "while")) {
+            if cell(52) == 8192 { syntax(i, "nesting_limit") };
+            put(4109000, cell(52), i);
+            inc(52)
+        }
+    };
+    if cell(52) != 0 { syntax(get(d, 3), "invalid_scope") }
+}

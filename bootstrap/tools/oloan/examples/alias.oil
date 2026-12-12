@@ -1,0 +1,18 @@
+// The checker allows the write through an ordinary, pre-existing alias.
+// Moving it after the last slice_get changes the result back to zero.
+fn observe(frame: slice) -> result needs { native } {
+    let tail = subslice(frame, 1, 3);
+    let alias: slice = tail;
+    borrow payload = subslice(frame, 2, 2);
+    let before = try slice_get(payload, 0);
+    let saved = try slice_put(alias, 1, 42);
+    let after = try slice_get(payload, 0);
+    ok(wrap_sub(after, before))
+}
+
+fn main() -> unit needs { native, stdout } {
+    match observe(packed_slice(0, 4)) {
+        ok(change) { print(change) }
+        err(code) { process_exit(code) }
+    }
+}

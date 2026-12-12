@@ -1,0 +1,139 @@
+// Visit active loans newest first, keeping the strongest witness for
+// each argument. A shared root wins over a workspace intersection.
+fn inspect(call: u64, position: u64, part: Span, access: View, writing: bool, formal: u64) -> unit needs { native, stdout } {
+    set(66, 0);
+    set(67, 0);
+    set(70, cell(58));
+    let typed = writing || access.known_slice || (formal != 0 && is_name(wrap_add(formal, 2), "slice"));
+    while cell(70) != 0 && cell(67) != 3 {
+        let p = cell(70);
+        if typed || access.root == get(p, 2) {
+            let evidence = relation(access, view(p));
+            if evidence > cell(67) {
+                set(66, p);
+                set(67, evidence)
+            }
+        };
+        set(70, get(p, 8))
+    };
+    if cell(66) != 0 { diagnostic(call, position, part, access, cell(66), cell(67), writing, formal) }
+}
+
+fn slice_write(call: u64, end: u64) -> unit needs { native, stdout } {
+    let part = argument(wrap_add(call, 2), end);
+    if part.begin < part.end {
+        let v = expression(part);
+        let index = literal(argument(next(part.end), end));
+        inspect(call, 1, part, if index == unknown() { v } else { narrow(v, index, 1) }, true, 0)
+    }
+}
+
+// Explicit workspace destinations. put_cell uses cell indices, all other
+// offsets and lengths are bytes. The count for packed_copy is argument 3.
+fn workspace_write(call: u64, end: u64) -> unit needs { native, stdout } {
+    let part = argument(wrap_add(call, 2), end);
+    if part.begin < part.end {
+        let dest = literal(part);
+        let at = if dest != unknown() && is_name(call, "put_cell") { wrap_mul(dest, 8) } else { dest };
+        let length = if is_name(call, "packed_set") { 1 } else {
+            if is_name(call, "packed_put_word") || is_name(call, "put_cell") { 8 } else {
+                let second = argument(next(part.end), end);
+                literal(if is_name(call, "packed_copy") { argument(next(second.end), end) } else { second })
+            }
+        };
+        inspect(call, 1, part, View(call, 0, at, length, true, true, 0), true, 0)
+    }
+}
+
+// The compiler checks a borrow parameter's descriptor contract. A plain
+// slice parameter, generic parameter or unresolved callee gives no such
+// assurance. Do not infer writes from the name or effects of the function.
+fn call_arguments(i: u64, end: u64, d: u64) -> unit needs { native, stdout } {
+    set(68, wrap_add(i, 2));
+    set(69, 0);
+    while cell(68) < end {
+        let part = argument(cell(68), end);
+        let key = if d != 0 && cell(69) < get(d, 4) { parameter_token(d, cell(69)) } else { 0 };
+        let t = wrap_add(key, 2);
+        if part.begin < part.end && (key == 0 || (!borrowed_parameter(key) &&
+            (is_name(t, "slice") || type_parameter_ref(t) != 0))) {
+            inspect(i, next(cell(69)), part, expression(part), false, key)
+        };
+        inc(69);
+        set(68, next(part.end))
+    }
+}
+
+fn inspect_call(i: u64) -> unit needs { native, stdout } {
+    let d = target(i);
+    let end = mate(next(i));
+    if d != 0 {
+        if get(d, 10) == 0 { call_arguments(i, end, d) }
+    } else {
+        if is_name(i, "slice_put") { slice_write(i, end) } else {
+            if is_name(i, "packed_set") || is_name(i, "packed_put_word") || is_name(i, "put_cell") ||
+                is_name(i, "packed_copy") || is_name(i, "packed_remove") || is_name(i, "packed_read") {
+                workspace_write(i, end)
+            } else {
+                if !is_name(i, "slice_get") && !is_name(i, "slice_len") && !is_name(i, "slice_valid") &&
+                    !is_name(i, "subslice") && !is_name(i, "packed_slice") {
+                    call_arguments(i, end, 0)
+                }
+            }
+        }
+    }
+}
+
+fn enter(i: u64) -> unit needs { native } {
+    let p = frame(cell(50));
+    set(p, mate(i));
+    put(p, 1, cell(51));
+    put(p, 2, cell(58));
+    inc(50);
+    let arm = wrap_sub(i, 2);
+    if arm_binding(arm) {
+        bind(arm, opaque(arm, false), false, 0)
+    } else {
+        let header = cell(link(i)) / 524288;
+        if header != 0 {
+            bind(next(header), opaque(next(header), false), false, 0);
+            if is_name(header, "fold") {
+                let key = wrap_add(mate(wrap_add(header, 4)), 2);
+                // Later iterations may receive a different descriptor.
+                bind(key, opaque(header, false), false, 0)
+            }
+        }
+    }
+}
+
+fn analyze(d: u64) -> unit needs { native, stdout } {
+    set(57, cell(d));
+    set(51, 0);
+    set(58, 0);
+    for j in range(get(d, 4)) {
+        let key = parameter_token(d, j);
+        let borrowed = borrowed_parameter(key);
+        let typed = is_name(wrap_add(key, 2), "slice");
+        bind(key, View(key, 0, 0, unknown(), false, typed, 0), typed, if borrowed { get(d, 3) } else { 0 })
+    };
+    enter(get(d, 2));
+    for j in range(body_length(d)) {
+        let i = wrap_add(body_start(d), j);
+        let c = first(i);
+        if c == 123 { enter(i) };
+        if c == 125 {
+            set(50, prev(cell(50)));
+            let p = frame(cell(50));
+            set(51, get(p, 1));
+            set(58, get(p, 2))
+        };
+        if c == 59 && cell(link(i)) != 0 {
+            let key = cell(link(i));
+            let end = if borrow_statement(prev(key)) { cell(frame(prev(cell(50)))) } else { 0 };
+            let typed = first(next(key)) == 58 && is_name(wrap_add(key, 2), "slice");
+            bind(key, expression(Span(next(assignment(key)), i)), typed, end)
+        };
+        if cell(58) != 0 && alpha(c) && role(i) == 1 { inspect_call(i) }
+    };
+    set(50, 0)
+}

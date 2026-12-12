@@ -1,0 +1,364 @@
+"""Run from verify.sh. All generated inputs and executables are private to this run."""
+
+import json
+from pathlib import Path
+import shutil
+import subprocess
+import sys
+
+folder, host, other, emulator, *bundle = sys.argv[1:]
+tmp = Path(folder).resolve()
+runners = [(host, [])]
+if emulator:
+    runners.append((other, [Path(shutil.which(emulator)).resolve()]))
+runs = 0
+checked = 0
+
+
+def invoke(exe, *args, cwd=None, data=b""):
+    proc = subprocess.run([*exe, *args], cwd=cwd, input=data, capture_output=True, timeout=30)
+    assert not proc.stderr, (proc, data[:200])
+    return proc.returncode, proc.stdout
+
+
+def check(*files, cwd=None):
+    global checked
+    code, raw = invoke([tmp / "oil"], "check", "--json", *files, cwd=cwd)
+    assert code == 0 and json.loads(raw)["ok"], (files, raw)
+    checked += 1
+
+
+def run(*args, data=b"", cwd=None, code=0):
+    global runs
+    outputs = [invoke([*runner, tmp / target], *args, cwd=cwd, data=data)
+               for target, runner in runners]
+    status, raw = outputs[0]
+    assert status == code, (args, data[:300], status, raw[:2000])
+    assert all(item == outputs[0] for item in outputs), (args, data[:300])
+    runs += 1
+    return json.loads(raw)
+
+
+def spelling(loc, parts):
+    part = parts[loc["file"]]
+    a, b = loc["byte"], loc["endByte"]
+    assert 0 <= a < b <= len(part), loc
+    assert loc["line"] == 1 + part.count(b"\n", 0, a), loc
+    assert loc["column"] == a - part.rfind(b"\n", 0, a), loc
+    assert loc["combinedByte"] == sum(len(p) + 1 for p in parts[:loc["file"]]) + a, loc
+    return part[a:b]
+
+
+def report(conflicts, unknowns, loans, *, source=None, files=(), cwd=None, flags=()):
+    data = b"" if source is None else source.encode()
+    parts = [(Path(cwd or ".") / f).read_bytes() for f in files] or [data]
+    raw = b"\n".join(parts)
+    exit_code = int(bool(conflicts or (unknowns and "--deny-unknown" in flags)))
+    doc = run(*flags, *files, cwd=cwd, data=data, code=exit_code)
+    assert doc["schema"] == "oil.loan.v1" and doc["ok"] is True, doc
+    assert len(doc["files"]) == len(parts)
+    off = 0
+    for f, part, path in zip(doc["files"], parts, files or [None]):
+        assert f == {"path": path, "start": off, "bytes": len(part)}, f
+        off += len(part) + 1
+    findings = doc["diagnostics"]
+    assert doc["conflicts"] == conflicts and doc["unknowns"] == unknowns, (source, doc)
+    assert doc["count"] == len(findings) == conflicts + unknowns
+    assert doc["loans"] == loans, (source, doc)
+    assert doc["status"] == ("conflict" if conflicts else "unknown" if unknowns else "clear")
+    assert sum(d["kind"] == "conflict" for d in findings) == conflicts
+    assert [d["combinedByte"] for d in findings] == sorted(d["combinedByte"] for d in findings)
+    for d in findings:
+        assert d["kind"] in ("conflict", "unknown") and d["message"]
+        assert (d["kind"] == "conflict") == (d["code"] == "write-during-borrow")
+        assert d["evidence"] in ("same-root", "packed-overlap", "unknown")
+        assert {"owner", "root", "borrow", "scopeEnd", "accessRoot"} <= d.keys()
+        assert spelling(d["scopeEnd"], parts) == b"}"
+        assert d["borrow"]["combinedByte"] < d["combinedByte"] < d["scopeEnd"]["combinedByte"]
+        a, b = d["argumentSpan"]
+        assert d["combinedByte"] < a < b <= len(raw) and d["argument"] > 0
+        for loc in [d, *(v for v in d.values() if isinstance(v, dict))]:
+            spelling(loc, parts)
+    return findings
+
+
+def program(source, conflicts, unknowns, loans):
+    (tmp / "input.oil").write_text(source)
+    check("input.oil", cwd=tmp)
+    return report(conflicts, unknowns, loans, source=source)
+
+
+def examples():
+    for target, runner in runners:
+        assert invoke([*runner, tmp / f"demo-{target}"]) == (0, b"42\n")
+    for paths, counts in [
+        (bundle, (0, 0, 0)),
+        (["oil.oil"], (0, 0, 0)),
+        (["tests/borrows/packet.oil"], (0, 0, 4)),
+        (["examples/frames/src/protocol.oil", "examples/frames/src/main.oil"], (0, 0, 3)),
+        (["tests/typed/pass/borrow.oil"], (0, 0, 2)),
+        (["tests/generics/pass/mixed.oil"], (0, 1, 2)),
+        (["lib/snapshot/snapshot.oil", "lib/snapshot/reuse.oil"], (1, 3, 2)),
+    ]:
+        check(*paths)
+        issues = report(*counts, files=paths)
+        if paths[0].startswith("lib/snapshot"):
+            conflict, = [d for d in issues if d["kind"] == "conflict"]
+            parts = [Path(f).read_bytes() for f in paths]
+            assert conflict["file"] == 1 and spelling(conflict, parts) == b"slice_put"
+            assert spelling(conflict["borrow"], parts) == b"payload"
+    demo = "tools/oloan/examples/alias.oil"
+    check(demo)
+    d, = report(1, 0, 1, files=[demo])
+    part = Path(demo).read_bytes()
+    for field, expected in [("owner", b"observe"), ("root", b"frame"), ("borrow", b"payload"),
+                            ("binding", b"alias"), ("accessRoot", b"frame")]:
+        assert spelling(d[field], [part]) == expected
+    assert spelling(d, [part]) == b"slice_put" and d["evidence"] == "same-root"
+    assert part[slice(*d["argumentSpan"])] == b"alias"
+
+
+def scopes():
+    src = """fn main() -> unit needs { native } {
+        let s = packed_slice(0, 32);
+        let earlier: slice = ((s));
+        let middle = subslice((earlier), 2, 10);
+        let before = slice_put(s, 5, 1);
+        // borrow fake = earlier; slice_put(s, 5, 1)
+        let text = "borrow fake = s; slice_put(s, 5, 1)";
+        if true {
+            borrow loan: slice = (subslice(middle, (2), (3)));
+            let later = ((earlier));
+            let a = slice_put(s, 4, 1);
+            let b = slice_put(later, 5, 1);
+            let c = slice_put((subslice(subslice(middle, 1, 5), 3, 1)), 0, 1);
+            let d = slice_put(later, 7, 1);
+            let e = slice_put(subslice(s, 0, 4), 3, 1);
+            if true {
+                borrow inside = later;
+                let f = slice_put(middle, 2, 1);
+            };
+            let g = slice_put(middle, 2, 1);
+        } else {
+            let loan = s;
+            let h = slice_put(loan, 5, 1);
+        };
+        let after = slice_put(s, 5, 1);
+    }"""
+    found = program(src, 5, 0, 2)
+    raw = src.encode()
+    assert [spelling(d["borrow"], [raw]) for d in found] == [b"loan"] * 3 + [b"inside", b"loan"]
+    assert [spelling(d["binding"], [raw]) for d in found] == [
+        b"s", b"later", b"middle", b"middle", b"middle"]
+    assert raw[slice(*found[2]["argumentSpan"])] == b"(subslice(subslice(middle, 1, 5), 3, 1))"
+
+    program("""fn main()->unit needs{native}{
+        let s=packed_slice(0,4);
+        borrow v=if true { let before=slice_put(s,0,3); s } else { s };
+        let a=slice_put(s,0,4);
+    }""", 0, 1, 1)
+    src = """fn f(s:slice,t:slice)->result needs{native}{
+        borrow original=s;
+        borrow other=t;
+        slice_put(s,0,7)
+    }
+    fn main()->unit{}"""
+    d, = program(src, 1, 0, 2)
+    assert spelling(d["borrow"], [src.encode()]) == b"original"
+    program("""fn borrow(borrow:slice)->unit needs{native}{
+        let shadow=borrow;
+        for i in range(2) {
+            borrow first=subslice(shadow,i,1);
+            let a=slice_put(borrow,i,7);
+        };
+        while false { borrow second=borrow; let b=slice_put(shadow,0,7); break; };
+        let c=slice_put(shadow,1,7);
+    }
+    fn main()->unit needs{native}{let borrow=packed_slice(8,8); borrow(borrow)}""", 2, 0, 2)
+    program("""enum Item { Data(slice), Count(u64) }
+    fn main()->unit needs{native}{
+        let s=packed_slice(0,4);
+        let value=fold i in range(3) with acc=if true{s}else{s} {
+            borrow v=acc;
+            let a=slice_put(acc,i,12);
+            acc
+        };
+        match Item.Data(value) {
+            Item.Data(data) { borrow v=data; let a=slice_put(data,0,7); }
+            Item.Count(count) { let b=slice_put(value,count,7); }
+        };
+        match ok(1) {
+            ok(n){ borrow v=value; let a=slice_put(value,n,7); }
+            err(code){ let a=slice_put(value,code,7); }
+        };
+        let b=slice_put(value,1,7);
+    }""", 3, 0, 3)
+    program("""record Point(x:u64);
+    fn main()->unit needs{native}{
+        let s=packed_slice(0,4);
+        borrow a=s;
+        let n=Point(x:0);
+        let p=Point(x:match slice_put(s,0,5){ok(k){k} err(e){e}},..n);
+    }""", 1, 0, 1)
+    # The compiler itself rejects a write through the view. Still explain
+    # the underlying root when inspecting an incomplete program.
+    report(1, 0, 1, source="fn f(borrow data:slice)->result{let r=data; slice_put(r,1,2)}")
+
+
+def calls():
+    left = """// π and a tab in the next line exercise byte columns.\r
+fn main()->unit needs{native}{
+    let s=packed_slice(16,8);
+    let saved=subslice(s,0,5);
+    borrow view=s;
+    let a=read(view);
+    let b=read(s);
+    let c=slice_get(saved,0);
+    let d=slice_valid(subslice(view,0,2));
+    let e=slice_len(view);
+    let title="κ";\tpass(1,view,(saved));
+    pass(2,s,packed_slice(24,1))
+}"""
+    right = """fn pass(n:u64,borrow ro:slice,dest:slice)->unit needs{native}{
+        let w=slice_put(dest,0,n);
+    }
+    fn read(borrow x:slice)->u64{slice_len(x)}"""
+    paths = ['-first "file".oil', "helper.oil"]
+    for path, text in zip(paths, [left, right]):
+        (tmp / path).write_bytes(text.encode())
+    check("./" + paths[0], paths[1], cwd=tmp)
+    results = report(0, 2, 3, files=paths, cwd=tmp, flags=("--json", "--"))
+    assert results == report(0, 2, 3, files=paths, cwd=tmp, flags=("--deny-unknown", "--"))
+    d, second = results
+    parts = [left.encode(), right.encode()]
+    assert spelling(d, parts) == b"pass" and d["argument"] == 3
+    assert d["code"] == "unknown-call" and d["evidence"] == "same-root"
+    assert d["parameter"]["file"] == 1 and spelling(d["parameter"], parts) == b"dest"
+    assert parts[0][slice(*d["argumentSpan"])] == b"(saved)"
+    assert second["code"] == "unknown-alias" and spelling(second["borrow"], parts) == b"ro"
+    assert second["evidence"] == "unknown"
+    src = """fn keep(s:slice)->slice{s}
+    fn main()->unit needs{native}{
+        let s=packed_slice(16,4);
+        let alias=keep(s);
+        borrow v=s;
+        let a=slice_put(alias,0,1);
+        let b=slice_put(keep(s),1,1);
+    }"""
+    a, b, call = program(src, 0, 3, 1)
+    assert a["code"] == b["code"] == "unknown-alias" and call["code"] == "unknown-call"
+    assert spelling(a["accessOrigin"], [src.encode()]) == b"keep"
+    program("""fn make()->slice{packed_slice(0,2)}
+        fn main()->unit needs{native}{
+            let s=make(); let copy=s; borrow v=copy; let a=slice_put(s,0,1);
+        }""", 1, 0, 1)
+    missing = "fn f(p:slice)->unit{borrow v=p; external(0,subslice(p,0,1),p)}"
+    one, two = report(0, 2, 1, source=missing)
+    assert [one["argument"], two["argument"]] == [2, 3] and "parameter" not in one
+    assert one["code"] == two["code"] == "unknown-call"
+    src = """fn keep(s:slice)->slice{s}
+    fn main()->unit needs{native}{
+        let s=packed_slice(0,4);
+        borrow v=keep(s);
+        let a=slice_put(s,0,1);
+    }"""
+    d, = program(src, 0, 1, 1)
+    assert spelling(d["borrowOrigin"], [src.encode()]) == b"keep"
+
+
+def ranges():
+    # Exhaustively compare literal subviews and single-byte stores over
+    # a six-byte frame, including empty, adjacent and nested intervals.
+    cases = []
+    expected = []
+    for start in range(7):
+        for length in range(7 - start):
+            for i in range(6):
+                name = f"case_{start}_{length}_{i}"
+                cases.append(f"""fn {name}(s:slice)->result needs{{native}}{{
+                    let pre=subslice(s,1,6);
+                    borrow v=subslice(pre,{start},{length});
+                    slice_put(subslice(s,{i+1},1),0,42)
+                }}""")
+                if start <= i < start + length:
+                    expected.append(name.encode())
+    src = "\n".join([*cases, "fn main()->unit{}"])
+    issues = program(src, len(expected), 0, len(cases))
+    assert [spelling(d["owner"], [src.encode()]) for d in issues] == expected
+    src = """fn main()->unit needs{native,stdin}{
+        let frame=packed_slice(4,12);
+        borrow v=subslice(frame,3,3);
+        let a=slice_put(packed_slice(8,8),1,4);
+        let b=slice_put(packed_slice(8,8),2,4);
+        let c=packed_set(6,0);
+        let d=packed_set(7,0);
+        let e=packed_put_word(0,0);
+        let f=put_cell(1,1);
+        let g=put_cell(2,1);
+        let h=packed_copy(6,36,1);
+        let i=packed_copy(6,36,2);
+        let j=packed_remove(8,1,100);
+        let k=packed_read(9,1);
+        let l=packed_copy(7,36,0);
+        let m=packed_set(cell(5),0);
+    }"""
+    results = program(src, 7, 1, 1)
+    assert all(d["evidence"] == "packed-overlap" for d in results[:-1])
+    assert [spelling(d, [src.encode()]) for d in results] == [
+        b"slice_put", b"packed_set", b"packed_put_word", b"put_cell", b"packed_copy",
+        b"packed_remove", b"packed_read", b"packed_set"]
+    assert results[-1]["code"] == "unknown-alias"
+    program("""fn edit(start:u64, pos:u64)->unit needs{native}{
+        let s=packed_slice(start,8);
+        let pre=subslice(s,0,4);
+        borrow right=subslice(s,4,4);
+        let safe=slice_put(pre,pos,1);
+        let possible=slice_put(s,pos,1);
+    }
+    fn main()->unit{}""", 1, 0, 1)
+    # A very large decimal is never folded into a small, disjoint byte.
+    report(1, 0, 1, source="fn f(s:slice)->result{borrow v=subslice(s,2,3);"
+           "slice_put(s,18446744073709551616,1)}")
+
+
+def limits():
+    assert "usage" in run("--help")
+    assert run("--bad", code=2)["error"]["code"] == "unknown_option"
+    assert run("missing.oil", cwd=tmp, code=2)["error"]["code"] == "open"
+    report(0, 0, 0, source="")
+    prefix = b"fn f(s:slice)->unit{borrow v=s; slice_put(s,0,1)}"
+    for problem, data in [
+        ("nul", b"//\0"),
+        ("unclosed_body", prefix + b"fn g()->unit{"),
+        ("mismatched_delimiter", b"fn g()->unit{(}"),
+        ("invalid_binding", prefix + b"fn g()->unit{borrow v=;}"),
+        ("invalid_scope", b"fn g()->unit{f(let x=1;)}"),
+        ("invalid_loop", b"fn g()->unit{for i in range(2) extra {}}"),
+        ("binding_limit", b"fn g()->unit{" + b"let x=1;" * 65 + b"}"),
+        ("nesting_limit", b"fn g()->unit{" + b"(" * 8192),
+        ("source_limit", b" " * 2097153),
+        ("token_limit", b"x " * 524289),
+    ]:
+        err = run(data=data, code=2)
+        assert err["schema"] == "oil.index.v1" and err["ok"] is False and err["error"]["code"] == problem, err
+        assert "diagnostics" not in err
+    report(0, 0, 0, source=" " * 2097152)
+    aliases = "".join(f"let x{i}=x{i-1};" for i in range(1, 63))
+    report(1, 0, 1, source="fn f(x0:slice)->result{" + aliases + "borrow v=x62; slice_put(x0,0,1)}")
+    deep = "subslice(" * 8190 + "s" + ",0,1)" * 8190
+    report(1, 0, 1, source=f"fn f(s:slice)->result{{borrow v=s;slice_put({deep},0,1)}}")
+    # Exercise the output buffer across many flushes with a repeated
+    # binding name in independent scopes.
+    report(512, 0, 512, source="fn f(s:slice)->unit{" +
+           "if true{borrow v=s; let a=slice_put(s,0,1);};" * 512 + "}")
+
+
+examples()
+scopes()
+calls()
+ranges()
+limits()
+print(f"Verified {runs} reports on {', '.join(cpu for cpu, _ in runners)}, "
+      f"{checked} compiler-checked bundles, 168 interval cases and both ELF images")
+if not emulator:
+    print(f"Skipped {other} execution and second-seed comparisons (no emulator configured)")
