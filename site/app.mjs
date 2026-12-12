@@ -160,8 +160,8 @@ if (editor.defaultValue === samples[0][2]) {
   editor.value = editor.defaultValue;
   run("eval", true);
 } else load();
-import { metrics, laboratory, chartCsv } from "./charts.mjs";
-import { suites } from "./studies.mjs";
+import { metrics, laboratory, chartCsv, chartControls } from "./charts.mjs";
+import { suites, requestedStudy } from "./studies.mjs";
 import { onDemand } from "./requests.mjs";
 
 function benchmarks() {
@@ -180,8 +180,22 @@ function benchmarks() {
           ".";
     },
     display(index, data) {
-      // First paint is already in the document. Only redraw on a change.
-      chart(data, !!study || !$("chart").childElementCount);
+      const available = chartControls(data.results, filter, losses);
+      // The initial HTML contains only the default run. Validate the
+      // requested plot before changing the active filters and controls.
+      chart(data, index !== current || !!study || !$("chart").childElementCount, available);
+      filter = available.filter;
+      losses = available.losses;
+      for (const button of filters) {
+        const name = button.dataset.tool;
+        button.hidden = name !== "all" && !available.tools.has(name);
+        button.setAttribute("aria-pressed", name === filter);
+      }
+      document.querySelector(".families").classList.toggle("extended", available.tools.size > 5);
+      document.querySelector(".legend .keys .blood").hidden = !available.blood;
+      $("losses").hidden = !available.blood;
+      for (const button of comparisons)
+        button.setAttribute("aria-pressed", losses === button.dataset.behind);
       study = data;
       current = index;
       const suite = suites[index];
@@ -225,21 +239,21 @@ function benchmarks() {
   let losses = false,
     spread = false,
     commands = false;
-  function chart({ results, environment } = study, redraw = true) {
+  function chart({ results, environment } = study, redraw = true, selection = { filter, losses }) {
     const rows = laboratory(
       results,
       metric(),
       spread,
       commands,
-      filter,
-      losses,
+      selection.filter,
+      selection.losses,
     );
     const caption =
       metric() === 3
         ? "Executable sizes exclude shared libraries. Repeated tasks can use the same binary."
         : measurement(environment, spread);
     if (redraw) {
-      const peer = losses === "native" ? "native tools" : "Blood";
+      const peer = selection.losses === "native" ? "native tools" : "Blood";
       $("chart").innerHTML =
         rows ||
         `<p class="empty-chart">Oil has no higher values than ${peer} in this selection. Clear the filter to see all results.</p>`;
@@ -282,7 +296,9 @@ function benchmarks() {
     chart();
   };
   for (const button of controls) button.disabled = true;
-  selectStudy(0);
+  const initial = requestedStudy(location.search);
+  if (initial) suitePicker.restore(initial);
+  selectStudy(initial);
 }
 benchmarks();
 import { compiler } from "./charts.mjs";

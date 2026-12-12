@@ -747,6 +747,9 @@ textarea::selection {
 .families {
   gap: clamp(20px, 2.5vw, 38px);
 }
+.families.extended {
+  gap: clamp(10px, 1.65vw, 26px);
+}
 .families button {
   font: 500 14px var(--mono);
   color: var(--sub);
@@ -1618,6 +1621,14 @@ footer a:last-child {
   .families {
     gap: 0;
     justify-content: space-between;
+  }
+  .families.extended {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    gap: 0;
+  }
+  .families.extended button {
+    height: 44px;
   }
   .families button {
     font-size: 13px;

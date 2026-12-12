@@ -5,19 +5,35 @@ export const suites = [
     id: "pure",
     label: "Pure Oil · 3",
     file: "./freestanding.json",
-    source: "09eb330bc74c8712749ab3202ccea12e31f75da4/bootstrap/tools",
+    source: "5d8c98d086977d9f2349556fb0a69e75e5cae04b/bootstrap/tools",
     scope:
       "Self-hosted Oil, Blood and native tools on the same inputs. Oil matched 735 cases on x64 and emulated ARM64. Run 3 of 3.",
   },
-  ...["./freestanding-batched2.json", "./freestanding-batched1.json"].map((file, i) => ({
+  ...["./freestanding-parity200-2.json", "./freestanding-parity200-1.json"].map((file, i) => ({
     id: "pure-run-" + (2 - i),
     label: "Pure Oil · " + (2 - i),
     file,
-    source: "09eb330bc74c8712749ab3202ccea12e31f75da4/bootstrap/tools",
+    source: "5d8c98d086977d9f2349556fb0a69e75e5cae04b/bootstrap/tools",
     scope:
       i === 0
-        ? "Run 2 of 3. All three implementations ran unusually slowly. Compare times within this run. All samples are included."
+        ? "Run 2 of 3. GNU du led on allocated space by 0.050 ms. Oil finished sooner in 28 of 31 paired rounds on that task."
         : "Run 1 of 3. Same self-hosted binaries, inputs and reference tools. Outputs checked before timing.",
+  })),
+  {
+    id: "streams",
+    label: "GNU pipes",
+    file: "./streams.json",
+    source: "632059018a907e6e75a0f1e5f48774decdc19333/bootstrap/tools",
+    scope:
+      "Seven standalone Oil commands and GNU coreutils on 65,537 lines of piped input. The five pinned Blood releases cover other commands.",
+  },
+  ...["./freestanding-batched3.json", "./freestanding-batched2.json", "./freestanding-batched1.json"].map((file, i) => ({
+    id: "pure-before-cli-" + (3 - i),
+    label: "Before CLI updates · " + (3 - i),
+    file,
+    source: "09eb330bc74c8712749ab3202ccea12e31f75da4/bootstrap/tools",
+    scope:
+      "After sibling batching in odu, before the CLI updates. All three implementations slowed down in run 2. Run " + (3 - i) + " of 3.",
   })),
   {
     id: "general",
@@ -152,3 +168,9 @@ export const suites = [
       "The first Oil programs used fixed queries. Each ran on the same input as Blood and the native tools.",
   },
 ];
+
+// Resolve only known datasets. No user-supplied URL is ever fetched.
+export function requestedStudy(search) {
+  const id = new URLSearchParams(search).get("suite");
+  return Math.max(0, suites.findIndex((suite) => suite.id === id));
+}

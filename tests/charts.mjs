@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import assert from "node:assert/strict";
-import { metrics, laboratory } from "../site/charts.mjs";
+import { metrics, laboratory, chartControls } from "../site/charts.mjs";
 import { measurement } from "../site/view.mjs";
 for (const [suite, expected] of [
   ["freestanding", /self-hosted compiler/],
@@ -204,12 +204,12 @@ for (const m of metrics.keys()) {
   assert.ok(runs.some((s) => s.includes('"gawk","native"')));
 }
 
-import { suites } from "../site/studies.mjs";
-assert.equal(suites.length, 27);
+import { suites, requestedStudy } from "../site/studies.mjs";
+assert.equal(suites.length, 31);
 assert.equal(suites[0].id, "pure");
 for (const key of ["label", "id", "file"])
   assert.equal(new Set(suites.map((s) => s[key])).size, suites.length);
-assert.equal(suites.filter(({ id }) => id.startsWith("pure")).length, 13);
+assert.equal(suites.filter(({ id }) => id.startsWith("pure")).length, 16);
 const latestPure = read("bench/results/freestanding.json");
 for (const suite of suites) {
   const data = read(
@@ -237,9 +237,38 @@ for (const suite of suites) {
   const bars = laboratory(data.results, 0, false);
   assert.equal(
     bars.split('href="#stream"').length - 1,
-    3 * Object.keys(data.results).length,
+    (suite.id === "streams" ? 2 : 3) * Object.keys(data.results).length,
   );
   assert.doesNotMatch(bars, /Infinity|NaN|undefined/);
+}
+assert.equal(requestedStudy(""), 0);
+assert.equal(requestedStudy("?suite=https://invalid.example"), 0);
+assert.equal(suites[requestedStudy("?suite=streams")].file, "./streams.json");
+const streams = read("bench/results/streams.json");
+const streamTools = ["owc", "ohead", "otail", "ocut", "ouniq", "opaste", "otr"];
+assert.equal(streams.environment.suite, "streams");
+assert.equal(Object.keys(streams.results).length, 14);
+assert.deepEqual(chartControls(streams.results, "ogrep", "blood"), {
+  tools: new Set(streamTools), blood: false, filter: "all", losses: false,
+});
+assert.equal(chartControls(latestPure.results, "owc", "native").filter, "all");
+assert.equal(chartControls(streams.results, "owc", "native").losses, "native");
+assert.equal(chartControls(latestPure.results, "ofd", "blood").filter, "ofd");
+assert.equal(chartControls(latestPure.results, "ofd", "blood").blood, true);
+for (const name of streamTools) {
+  const peer = name.slice(1);
+  for (const m of metrics.keys()) {
+    const markup = laboratory(streams.results, m, true, true, name);
+    assert.equal(markup.split('<span>' + name + '</span>').length - 1, 2);
+    assert.equal(markup.split('<span>' + peer + '</span>').length - 1, 2);
+    assert.equal(markup.split('class="workload"').length - 1, 2);
+    assert.equal(markup.split('title="Run ').length - 1, m === 3 ? 0 : 4 * streams.environment.runs);
+    assert.doesNotMatch(markup, /[Bb]lood|undefined|NaN/);
+    const rows = chartCsv(streams.results, m, name, false, false).trim().split("\r\n");
+    assert.equal(rows.length, 5);
+    assert.ok(rows[1].includes('"' + name + '","oil"'));
+    assert.ok(rows[2].includes('"' + peer + '","native"'));
+  }
 }
 const summary = compatibility({
   "oil-a": { reference: "other", total: 5, passed: 2 },
