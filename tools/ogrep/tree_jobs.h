@@ -75,23 +75,22 @@ static o_num ot_join_worker(ot_worker worker) {
     return status;
 }
 
-static o_num ot_run_batch(void) {
-    size_t count = ot.length;
+static o_num ot_run_batch(size_t base, size_t count) {
     unsigned width = count < ot.workers ? (unsigned)count : ot.workers;
     if (width < 2 || fcntl(STDOUT_FILENO, F_GETFD) < 0)
-        return ot_visit_range(0, count);
+        return ot_visit_range(base, base + count);
     // Flush once before copying stdio state, including earlier explicit
     // operands. The caller handles the first range while workers scan ahead.
     if (fflush(stdout))
         return og_error("failed to flush search output");
     ot_worker workers[OT_MAX_WORKERS] = {0};
     for (unsigned i = 1; i < width; i++)
-        ot_start_worker(workers, i, count * i / width, count * (i + 1) / width);
+        ot_start_worker(workers, i, base + count * i / width, base + count * (i + 1) / width);
     o_num status = 1;
     for (unsigned i = 0; i < width; i++) {
         // If fork or pipe creation failed, search exactly that range here.
         o_num code = workers[i].pid ? ot_join_worker(workers[i])
-                                    : ot_visit_range(count * i / width, count * (i + 1) / width);
+                                    : ot_visit_range(base + count * i / width, base + count * (i + 1) / width);
         if (status == 1 || code == 2)
             status = code;
     }
@@ -99,7 +98,28 @@ static o_num ot_run_batch(void) {
 }
 
 static o_num ot_flush_batch(void) {
-    o_num status = ot_run_batch();
+    o_num status = ot_run_batch(0, ot.length);
     ot_clear_paths();
     return status;
+}
+
+// Reverse and timestamp sorts can interleave directories, explicit files
+// and stdin. Never send stdin or an explicit device to a worker.
+static void ot_emit_sorted(void) {
+    if (!ot_can_batch()) {
+        ot_visit_range(0, ot.length);
+        return;
+    }
+    for (size_t i = 0; i < ot.length;) {
+        size_t start = i;
+        o_bool directory = ot.operands[i].discovered;
+        do {
+            i++;
+        } while (i < ot.length && ot.operands[i].discovered == directory &&
+                 i - start < OT_BATCH_PATHS);
+        if (directory)
+            ot_run_batch(start, i - start);
+        else
+            ot_visit_range(start, i);
+    }
 }

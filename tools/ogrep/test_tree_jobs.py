@@ -28,6 +28,8 @@ def verify(binary):
         for i in range(1121):
             name = f"{i:04}-{'x' * 192}.txt"
             (batch / name).write_bytes(b"one two one\n" if i % 5 else b"two\n")
+            when = 1_700_000_000_000_000_000 + (i * 211 % 1121) * 1_000_000
+            os.utime(batch / name, ns=(when, when))
         (root / "first").write_text("one\n")
         (root / "last").write_text("one\none\n")
         (batch / "odd\nline").write_bytes(b"one\n")
@@ -96,6 +98,10 @@ def verify(binary):
         check(["--heading", "-n", "one", "batch"])
         check(["-C1", "-n", "one", "batch"])
         check(["-n", "one", "batch"], workers=8, limited=True)
+        for order in ["--sortr=path", "--sort=modified", "--sortr=modified"]:
+            check([order, "-c", "one", "batch"], workers=3, observe=True)
+            check([order, "-n", "one", "first", "batch", "last"], workers=4)
+            check([order, "-l", "one", "first", "-", "batch", "last"], workers=4)
         print(f"{count} ordered directory worker checks passed")
 
 

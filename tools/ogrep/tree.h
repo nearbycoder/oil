@@ -1452,7 +1452,7 @@ static o_num o_tree_default(void) {
 static o_num o_tree_finish(void) {
     if (ot.length > 1)
         qsort(ot.operands, ot.length, sizeof *ot.operands, ot_file_order);
-    ot_visit_range(0, ot.length);
+    ot_emit_sorted();
     ot_clear_paths();
     free(ot.operands);
     while (ot.lists) {
