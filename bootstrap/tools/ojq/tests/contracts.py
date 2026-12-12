@@ -220,6 +220,12 @@ def verify(executable, runner):
         compare(["-ncLprimary", 'import "rows" as $r; import "functions" as f; $r::r[1] | f::double'])
         compare(["-nc", 'include "partial"; .'])
         compare(["-nc", 'import "missing" as x; x::foo'])
+        (folder / "primary/tagged.jq").write_text(
+            'module {name:"tagged", "options":[true,1], desc:{"lang":"jq"}};\n'
+            'def square: . * .;\n'
+        )
+        compare(["-ncLprimary", 'import "tagged" as t; 5 | t::square'])
+        compare(["-cLprimary", 'include "tagged"; square'], b'3\n4\n')
         compare(["--bad-option", "."], b"0")
         compare(["-rsz", "."], b"true")
 

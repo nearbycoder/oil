@@ -351,7 +351,7 @@ fn j_mod_tail(path: u64) -> u64 needs { native } {
     tail
 }
 
-fn j_mod_try(root: u64, path: u64, tail: u64, nested: bool, data: bool) -> bool needs { native, fs } {
+fn j_mod_path(root: u64, path: u64, tail: u64, nested: bool, data: bool) -> bytes needs { native } {
     let mark = cell(4);
     if root != 0 && cell(root) != 0 {
         j_mod_copy(root, 0);
@@ -373,7 +373,11 @@ fn j_mod_try(root: u64, path: u64, tail: u64, nested: bool, data: bool) -> bool 
     };
     let name = bytes_from_cells(mark, wrap_sub(cell(4), mark));
     j_set(4, mark);
-    match redirect_input(name) {
+    name
+}
+
+fn j_mod_try(root: u64, path: u64, tail: u64, nested: bool, data: bool) -> bool needs { native, fs } {
+    match redirect_input(j_mod_path(root, path, tail, nested, data)) {
         ok(unused) { true }
         err(code) { false }
     }
@@ -461,6 +465,35 @@ fn j_mod_variable(name: u64) -> u64 needs { native } {
     if cell(12094) == 0 { 0 } else { j_get(cell(12094), 2) }
 }
 
+// A jq module may start with a metadata object. Accept bare or quoted
+// property names and parse each value using the normal JSON decoder.
+fn j_mod_object() -> u64 needs { native, stdin } {
+    let props = j_empty(6);
+    if j_mod_space() == 123 {
+        j_inc(0);
+        while j_mod_space() != 125 {
+            let key = if j_peek() == 34 { j_string() } else { j_bare() };
+            j_mod_check(j_mod_space() == 58 && j_eat(58));
+            let first = j_mod_space();
+            j_attach(props, key, j_read(cell(4)));
+            if j_mod_space() != 125 { j_mod_check(j_eat(44)) }
+        };
+        j_inc(0)
+    };
+    props
+}
+
+fn j_mod_header() -> u64 needs { native, stdin } {
+    if j_mod_space() == 109 {
+        j_mod_check(j_is(j_bare(), "module") && j_mod_space() == 123);
+        let props = j_mod_object();
+        j_mod_check(j_mod_space() == 59 && j_eat(59));
+        props
+    } else {
+        j_empty(6)
+    }
+}
+
 // Only complete definitions may be spliced into the main program. Record
 // the offsets of exported names and local calls while lexing the module.
 // Quoted strings, comments, fields, variables and filter parameters retain
@@ -470,6 +503,8 @@ fn j_mod_names(source: u64) -> u64 needs { native, stdin } {
         let stored = packed_set(wrap_add(256, i), j_get(source, wrap_add(i, 1)));
     };
     j_input(false, cell(source));
+    j_set(12103, j_mod_header());
+    j_set(12102, cell(0));
     let names = j_empty(6);
     let offsets = j_empty(5);
     j_set(12097, 0);
@@ -523,14 +558,22 @@ fn j_mod_names(source: u64) -> u64 needs { native, stdin } {
 
 fn j_mod_qualify(source: u64, name: u64) -> u64 needs { native, stdin } {
     let offsets = j_mod_names(source);
+    let skip = cell(12102);
     if name == 0 {
-        source
+        if skip == 0 {
+            source
+        } else {
+            let text = j_alloc(1);
+            j_mod_copy(source, skip);
+            j_end_text(text)
+        }
     } else {
         let extra = wrap_mul(j_get(offsets, 3), wrap_add(cell(name), 2));
-        j_mod_check(wrap_add(cell(source), extra) <= 4096);
+        j_mod_check(wrap_add(wrap_sub(cell(source), skip), extra) <= 4096);
         let text = j_alloc(1);
         j_set(12101, j_get(offsets, 1));
-        for i in range(cell(source)) {
+        for offset in range(wrap_sub(cell(source), skip)) {
+            let i = wrap_add(skip, offset);
             let next = cell(12101);
             if next != 0 && j_get(next, 1) == i {
                 j_mod_copy(name, 0);
