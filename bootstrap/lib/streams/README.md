@@ -119,3 +119,27 @@ fits. A record crossing the budget stays unread. Error 3 means the very
 first record already exceeds the budget. On nonblocking stdin a would-block
 condition returns any complete records so far, or error 267 when none
 are ready. Other I/O errors fail the probe.
+
+## Buffered stdout
+
+Add [output.oil](output.oil) after page. Call
+`stream_output(h, capacity)` once on a separate allocation. It returns
+the reserved cell count. The following operations need stdout.
+
+* `stream_byte(h, byte)` appends a byte in 0–255 and returns one.
+* `stream_send(h, start, size)` accepts a separate packed span and
+  returns its length. After success the source can be reused. Appends
+  flush earlier bytes as needed. Spans larger than the page bypass it
+  after flushing.
+* `stream_flush(h)` writes queued bytes and returns how many. Call this
+  explicitly at the end and before mixing output with other operations
+  on stdout.
+
+Validation errors precede any flush. A write failure may have emitted
+a prefix. The writer drops its queue and returns the same error on
+every subsequent valid operation to avoid replaying bytes. Use blocking
+stdout for reliable delivery. The `u64` accessors `stream_pending(h)`
+and `stream_sent(h)` report queued bytes and successfully completed
+writes in bytes, respectively. Both return zero on invalid handles.
+The latter counter saturates at the largest `u64` and excludes any
+partial prefix from a failed write.

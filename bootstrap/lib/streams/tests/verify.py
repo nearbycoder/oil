@@ -1,5 +1,6 @@
 """Exercise the Oil stream library on both Linux targets when possible."""
 
+import fcntl
 import os
 import platform
 import subprocess
@@ -104,5 +105,20 @@ for cmd in builds("tests/batch", "page", "input", "records", "batch", "tests/ass
     mixed = b"".join(b"z" * ((i * 5) % 12) + b"\0" for i in range(100))
     for data in (b"", b"\0" * 20, mixed, mixed + b"x" * 12, b"y" * 12):
         run(cmd, data=data, output=batches(data))
+
+for cmd in builds("tests/output", "page", "output", "tests/assert"):
+    data = bytes(range(256))
+    run(cmd, output=b"\xff" + data[:4] + b"\0" + data + data[3:8])
+    with open("/dev/full", "wb") as full:
+        run(cmd, "full", stdout=full, output=None)
+    r, w = os.pipe2(os.O_NONBLOCK)
+    try:
+        # One-page pipes force short writes for larger direct transfers.
+        capacity = fcntl.fcntl(w, fcntl.F_SETPIPE_SZ, 4096)
+        run(cmd, "partial", stdout=w, output=None)
+        assert os.read(r, 131072) == data * (capacity // 256)
+    finally:
+        os.close(w)
+        os.close(r)
 
 print("streams passed")

@@ -1,0 +1,49 @@
+fn main() -> unit needs { native, args, stdout } {
+    let h = 4194295;
+    let big = 18446744073709551615;
+    reject(stream_flush(h), 1);
+    reject(stream_output(big, 1), 1);
+    reject(stream_output(h, 9), 1);
+    expect(checked(stream_output(h, 5)), 9);
+    if equal(arg(0), "partial") {
+        for i in range(131072) { let saved = packed_set(i, i & 255); };
+        reject(stream_send(h, 0, 131072), 267);
+        reject(stream_byte(h, 66), 267);
+        reject(stream_flush(h), 267);
+        expect(stream_sent(h), 0);
+        process_exit(0)
+    };
+    expect(checked(stream_byte(h, 255)), 1);
+    if equal(arg(0), "full") {
+        reject(stream_send(h, 0, 5), 284);
+        reject(stream_send(h, 0, 0), 284);
+        reject(stream_flush(h), 284);
+        reject(stream_byte(h, 0), 284);
+        expect(stream_pending(h), 0);
+        expect(stream_sent(h), 0);
+        process_exit(0)
+    };
+    for i in range(256) { let saved = packed_set(i, i); };
+    expect(checked(stream_send(h, 0, 4)), 4);
+    expect(stream_pending(h), 5);
+    expect(stream_sent(h), 0);
+    reject(stream_send(h, 33554431, 1), 1);
+    reject(stream_send(h, 33554359, 2), 1);
+    reject(stream_send(h, big, 1), 1);
+    reject(stream_send(h, 1, big), 1);
+    reject(stream_byte(h, 256), 1);
+    expect(checked(stream_send(h, 33554432, 0)), 0);
+    expect(stream_pending(h), 5);
+    expect(stream_sent(h), 0);
+    expect(checked(stream_byte(h, 0)), 1);
+    expect(stream_pending(h), 1);
+    expect(stream_sent(h), 5);
+    expect(checked(stream_send(h, 0, 256)), 256);
+    expect(stream_pending(h), 0);
+    expect(stream_sent(h), 262);
+    expect(checked(stream_send(h, 3, 5)), 5);
+    let changed = put_cell(0, 0);
+    expect(checked(stream_flush(h)), 5);
+    expect(checked(stream_flush(h)), 0);
+    expect(stream_sent(h), 267)
+}

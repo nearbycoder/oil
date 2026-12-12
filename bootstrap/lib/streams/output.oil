@@ -1,0 +1,85 @@
+// Slots 2..4 = queued length, first write error, known flushed bytes.
+// Once packed_write fails, a prefix may be visible. Never replay it.
+fn stream_output(h: u64, capacity: u64) -> result needs { native } {
+    stream_init(h, capacity, 1398035023)
+}
+
+fn stream_writer(h: u64) -> bool needs { native } {
+    stream_valid(h, 1398035023) && stream_get(h, 2) <= stream_get(h, 1)
+}
+
+fn stream_pending(h: u64) -> u64 needs { native } {
+    if stream_writer(h) { stream_get(h, 2) } else { 0 }
+}
+
+fn stream_sent(h: u64) -> u64 needs { native } {
+    if stream_writer(h) { stream_get(h, 4) } else { 0 }
+}
+
+fn stream_publish(h: u64, start: u64, size: u64) -> result needs { native, stdout } {
+    match packed_write(start, size) {
+        ok(n) {
+            stream_put(h, 4, sat_add(stream_get(h, 4), n));
+            ok(n)
+        }
+        err(number) {
+            let code = wrap_add(256, number);
+            stream_put(h, 3, code);
+            err(code & 65535)
+        }
+    }
+}
+
+fn stream_flush(h: u64) -> result needs { native, stdout } {
+    if !stream_writer(h) { err(1) } else {
+        if stream_get(h, 3) != 0 { err(stream_get(h, 3) & 65535) } else {
+            let size = stream_get(h, 2);
+            if size == 0 { ok(0) } else {
+                stream_put(h, 2, 0);
+                stream_publish(h, stream_base(h), size)
+            }
+        }
+    }
+}
+
+fn stream_room(h: u64, size: u64) -> result needs { native, stdout } {
+    if stream_get(h, 3) != 0 { err(stream_get(h, 3) & 65535) } else {
+        if size > wrap_sub(stream_get(h, 1), stream_get(h, 2)) {
+            stream_flush(h)
+        } else { ok(0) }
+    }
+}
+
+fn stream_send(h: u64, start: u64, size: u64) -> result needs { native, stdout } {
+    if !stream_writer(h) || !stream_outside(h, start, size) { err(1) } else {
+        match stream_room(h, size) {
+            ok(flushed) {
+                // Avoid a page copy for large spans. Earlier queued data
+                // has already been flushed, preserving byte order.
+                if size > stream_get(h, 1) {
+                    stream_publish(h, start, size)
+                } else {
+                    let used = stream_get(h, 2);
+                    let n = packed_copy(wrap_add(stream_base(h), used), start, size);
+                    stream_put(h, 2, wrap_add(used, n));
+                    ok(n & 33554431)
+                }
+            }
+            err(code) { err(code) }
+        }
+    }
+}
+
+fn stream_byte(h: u64, byte: u64) -> result needs { native, stdout } {
+    if !stream_writer(h) || byte > 255 { err(1) } else {
+        match stream_room(h, 1) {
+            ok(flushed) {
+                let used = stream_get(h, 2);
+                let saved = packed_set(wrap_add(stream_base(h), used), byte);
+                stream_put(h, 2, wrap_add(used, 1));
+                ok(1)
+            }
+            err(code) { err(code) }
+        }
+    }
+}
