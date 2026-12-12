@@ -166,6 +166,7 @@ fn unsigned_limit_at(i: u64) -> u64 needs { native } {
     }
 }
 fn unsigned_type_at(i: u64) -> bool needs { native } { unsigned_limit_at(i) != 0 }
+fn signed_type_at(i: u64) -> bool needs { native } { is_name(i, "i64") }
 fn constant_operator_char(c: u64) -> bool {
     c == 43 || c == 45 || c == 42 || c == 47 || c == 37 || c == 38 || c == 94 || c == 124
 }
@@ -200,19 +201,29 @@ fn constant_expression_end(begin: u64) -> u64 needs { native } {
     };
     if cell(787) == 0 && cell(788) == 0 { cell(786) } else { 0 }
 }
+// Signed endpoints are decimal literals with an optional minus token.
+// Keep the magnitude as source text so the full negative limit survives.
+fn range_endpoint_end(t: u64, begin: u64) -> u64 needs { native } {
+    if signed_type_at(t) {
+        let number = if is_name(begin, "-") { wrap_add(begin, 1) } else { begin };
+        if number < cell(1) && digit(first(number)) { wrap_add(number, 1) } else { 0 }
+    } else { constant_expression_end(begin) }
+}
 fn range_separator(t: u64) -> u64 needs { native } {
-    if wrap_add(t, 7) >= cell(1) || first(wrap_add(t, 1)) != 91 || !unsigned_type_at(t) { 0 } else {
-        let dots = constant_expression_end(wrap_add(t, 2));
+    if wrap_add(t, 7) >= cell(1) || first(wrap_add(t, 1)) != 91 ||
+        (!unsigned_type_at(t) && !signed_type_at(t)) { 0 } else {
+        let dots = range_endpoint_end(t, wrap_add(t, 2));
         if dots != 0 && wrap_add(dots, 4) < cell(1) && first(dots) == 46 &&
-            first(wrap_add(dots, 1)) == 46 && is_name(wrap_add(dots, 2), "=") { dots } else { 0 }
+            first(wrap_add(dots, 1)) == 46 && is_name(wrap_add(dots, 2), "=") &&
+            (!signed_type_at(t) || start(wrap_add(dots, 2)) == wrap_add(start(dots), 2)) { dots } else { 0 }
     }
 }
 // Retain the base type token, skipping argument names and punctuation
-// or the entire range for an unsigned type.
+// or the entire range for an integer type.
 fn after_type(i: u64) -> u64 needs { native } {
     let dots = range_separator(i);
     if dots != 0 {
-        let close = constant_expression_end(wrap_add(dots, 3));
+        let close = range_endpoint_end(i, wrap_add(dots, 3));
         if close != 0 && close < cell(1) && first(close) == 93 { wrap_add(close, 1) } else { wrap_add(i, 1) }
     } else {
         let count = annotation_arguments(i);
@@ -220,6 +231,17 @@ fn after_type(i: u64) -> u64 needs { native } {
             let end = callback_type_end(i);
             if end != 0 { end } else { wrap_add(i, 1) }
         } else { wrap_add(i, wrap_add(2, wrap_mul(count, 2))) }
+    }
+}
+fn check_signed_annotation(t: u64) -> unit needs { native, stdout, args } {
+    if signed_type_at(t) && first(wrap_add(t, 1)) == 91 && after_type(t) == wrap_add(t, 1) {
+        syntax(t, "expected_signed_range")
+    };
+    if is_name(wrap_add(t, 1), "<") {
+        for j in range(annotation_arguments(t)) {
+            let arg = wrap_add(wrap_add(t, 2), wrap_mul(j, 2));
+            if signed_type_at(arg) { syntax(arg, "unsupported_signed_payload") }
+        }
     }
 }
 // Each variant is Name ( type ) with a comma between adjacent variants.
@@ -287,6 +309,8 @@ fn inference_slot(t: u64, key: u64) -> u64 needs { native } {
 }
 fn signature_type(d: u64) -> u64 needs { native, stdout, args } {
     let t = ident();
+    check_signed_annotation(t);
+    if get(d, 8) != 0 && signed_type_at(t) { syntax(t, "unsupported_signed_export") };
     let end = after_type(t);
     if is_name(t, "fn") && (get(d, 10) != 0 || first(wrap_sub(t, 1)) != 58 ||
         end == wrap_add(t, 1) || is_name(end, "needs")) {
@@ -440,7 +464,7 @@ fn close(i: u64, wanted: u64) -> unit needs { native, args, stdout } {
 // Save the enclosing callee on a label's colon. Its token index fits
 // below the role bits, and the declaration may be in a later file.
 // Other colons introduce types, including in blocks inside an argument.
-fn body_colon(d: u64, i: u64) -> unit needs { native } {
+fn body_colon(d: u64, i: u64) -> unit needs { native, stdout, args } {
     let open = get(4050000, wrap_sub(cell(12), 1));
     let boundary = first(wrap_sub(i, 2));
     let callee = wrap_sub(open, 1);
@@ -448,6 +472,7 @@ fn body_colon(d: u64, i: u64) -> unit needs { native } {
         alpha(first(wrap_sub(i, 1))) && alpha(first(callee)) {
         set(link(i), callee)
     } else {
+        check_signed_annotation(wrap_add(i, 1));
         if type_parameter_count(d) != 0 { bind_type_parameter(d, wrap_add(i, 1)) }
     }
 }

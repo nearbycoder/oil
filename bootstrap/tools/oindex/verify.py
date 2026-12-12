@@ -351,6 +351,59 @@ assert query(b"fn f()->u8[0..=256]{}")["declarations"][0]["returns"] == "u8[0..=
 for width in (b"u8", b"u16", b"u32"):
     query(b"enum E{A(" + width + b")}", error="expected_variant_type")
 
+# Both endpoints can have a separate minus token. The spelling survives
+# normalization, including the magnitude of the minimum signed integer.
+signed = b"""record Reading(i64: i64[-500..=500], channel: u8);
+fn adjust(x: i64[- // minimum
+ 9223372036854775808 ..= 9223372036854775807], sample: Reading, y:i64[-020..=-1])->i64[-500..=-0]{
+    let i64:i64[-500..=-0]=-1; i64
+}
+fn read(sample:Reading)->i64{adjust(sample.i64,sample,-12)}
+"""
+doc = query(signed, "--external", "--unresolved", "--arguments", "--locals")
+reading, adjust, read = doc["declarations"]
+assert not doc["unresolved"]
+assert [f["type"] for f in reading["fields"]] == ["i64[-500..=500]", "u8"]
+assert [p["type"] for p in adjust["parameters"]] == [
+    "i64[-9223372036854775808..=9223372036854775807]", "Reading", "i64[-020..=-1]"
+]
+assert adjust["returns"] == "i64[-500..=-0]" and read["returns"] == "i64"
+assert [(l["name"], l["kind"]) for l in adjust["locals"]] == [("i64", "let")]
+assert [(s["kind"], s["target"]) for s in read["calls"]] == [("type", 0), ("call", 1), ("field", 0)]
+assert [signed[a:b] for a, b in read["calls"][1]["arguments"]] == [b"sample.i64", b"sample", b"-12"]
+assert query(signed, "--refs", "i64")["declarations"][0]["calls"] == [read["calls"][2]]
+assert query(signed, "--at", str(signed.index(b"i64[")))["cursor"]["kind"] == "enclosing"
+for bound in (b"-..=0", b"0..=-", b"+1..=2", b"--1..=2", b"0..=N", b"N..=1",
+              b"0..=(2)", b"-1..=1+2", b"-1 . . = 1"):
+    query(b"fn f(x:i64[" + bound + b"])->unit{}", error="expected_signed_range")
+for bad, code in [
+    (b"fn f()->i64[0..=X]{}", "expected_signed_range"),
+    (b"fn f()->unit{let n:i64[-X..=2]=0;}", "expected_signed_range"),
+    (b"record R(x:i64[-1..=2*2]);", "expected_signed_range"),
+    (b"const N:i64=-1;", "expected_constant_type"),
+    (b"enum E{A(i64)}", "expected_variant_type"),
+    (b"fn f(cb:fn(i64)->bool)->unit{}", "expected_callback_type"),
+    (b"fn f(cb:fn()->i64)->unit{}", "expected_callback_type"),
+    (b"fn f(x:Pair<u64,i64>)->unit{}", "unsupported_signed_payload"),
+    (b"fn f()->option<i64>{none}", "unsupported_signed_payload"),
+    (b"fn f()->result<i64,u64>{}", "unsupported_signed_payload"),
+    (b"fn f()->unit{let r:result<u64,i64>=err(-1);}", "unsupported_signed_payload"),
+    (b"export fn f(x:i64)->unit{}", "unsupported_signed_export"),
+    (b"export fn f()->i64{-1}", "unsupported_signed_export"),
+]:
+    query(bad, error=code)
+# The compiler checks endpoint order and magnitude, as for unsigned drafts.
+assert query(b"fn f()->i64[0..=-1]{}")["declarations"][0]["returns"] == "i64[0..=-1]"
+query(b"record R(n:i64);enum E{A(R)}fn f()->result<R,bool>{ok(R(-1))}")
+temperature = Path("tests/signed-native/temperature.oil").read_bytes()
+correct, = query(temperature, "--name", "correct")["declarations"]
+assert [p["type"] for p in correct["parameters"]] == ["i64[-500..=500]", "i64[-20..=20]"]
+assert correct["returns"] == "i64[-500..=500]"
+main, = query(temperature, "--arguments", "--refs", "toward_zero")["declarations"]
+assert [temperature[a:b] for site in main["calls"] for a, b in site["arguments"]] == [
+    b"-9223372036854775808", b"9223372036854775807"
+]
+
 # Constants link from earlier expressions, all type positions and normal
 # code. Preserve the source spelling rather than evaluating expressions.
 constants = b"""const WORD:u64=04;

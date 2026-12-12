@@ -140,6 +140,17 @@ plan("u16", "count", "field", ["definition", "field", "field"],
      b"fn main()->unit{let n=f(7);}")
 plan("u32", "size", "let", ["definition", "read"],
      b"fn f()->u32{let @u32:u32[1..=7]=3;let n:u32=@u32;n}fn main()->unit{let n=f();}")
+plan("i64", "adjust", "function", ["definition", "call"],
+     b"fn @i64(i64:i64[-3..=-1])->i64{i64}fn main()->unit{let i64:i64=@i64(-2);}")
+plan("i64", "offset", "parameter", ["definition", "read"],
+     b"fn f(@i64:i64[-10..=10],x:i64[-1..=1])->i64[-11..=11]{@i64+x}fn main()->unit{let n=f(-2,1);}")
+plan("i64", "minimum", "let", ["definition", "read"],
+     b"fn main()->unit{let @i64:i64=-9223372036854775808;let copy:i64[-9223372036854775808..=-1]=@i64;}")
+plan("i64", "value", "field", ["definition", "field", "field"],
+     b"record Sample(@i64:i64[-500..=500],id:u8);fn f(i64:i64[-20..=20])->i64{Sample(id:1,@i64:i64).@i64}",
+     b"fn main()->unit{let n=f(-1);}")
+plan("i64", "LIMIT", "const", ["definition", "const", "const"],
+     b"const @i64:u64=4;fn main()->unit{let n:i64[-4..=0]=-1;let m:u64[0..=@i64]=@i64;}")
 # The declaration, initializer, field/parameter/return/local bounds and
 # value reads form one rename. Same-spelled fields and variants stay put.
 plan("Count", "Limit", "const", ["definition"] + ["const"] * 8,

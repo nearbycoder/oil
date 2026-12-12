@@ -193,6 +193,18 @@ For example, in `record Packet(tag: u8[1..=127], u16: u16, length: u32);`,
 Renaming the field leaves its type annotation unchanged. Use `oil check`
 to verify that range endpoints and values fit the declared width.
 
+Signed `i64` annotations work on parameters, returns, local bindings and
+record fields, as in the [temperature example](../../tests/signed-native/temperature.oil).
+Each bound is a decimal literal with an optional minus
+sign, as in `i64[-500..=500]`. The index keeps the digits and sign,
+including `-0` and `-9223372036854775808`. A field, function or binding
+named `i64` can be renamed independently of type annotations.
+
+Module constants still require `u64`. The reader rejects direct `i64`
+arguments in generic records, results and options, direct signed enum
+payloads, signed callback types and exported signed signatures. A record
+containing signed fields can itself be a result or enum payload.
+
 The indexer follows parameter and local types, constructor calls, function
 results, grouped expressions, matching branches and fold states. It omits
 unresolved annotations, labels and projections even with `--external`.
@@ -442,7 +454,7 @@ assigned in source order before filtering, and meaningful within this bundle.
   as in `oil check --json`.
 * Declaration `start`, `bodyStart` and exclusive `end` are combined byte
   offsets. Functions report `exported`, `parameters`, `returns` and
-  declared `effects`. Ranges on `u8`, `u16`, `u32` and `u64` retain decimal
+  declared `effects`. Ranges on `u8`, `u16`, `u32`, `u64` and `i64` retain decimal
   spellings and omit whitespace and comments, as in `u8[0..=9]`. A record lists `fields`
   with the same `name`, `type` and `location` as parameters. Its `bodyStart`
   points to `(` and `end` follows `;`. A model lists its `fields`, preserving
