@@ -60,9 +60,9 @@ indexed parameter table with typed results, nominal types and type variables.
 
 Options and results have distinct types. Use an explicit match to
 [convert between them](pass/mixed.oil). The `try` binding and deferred
-effect handlers still require results. Unconstrained generic function parameters, slices,
-records, enums, nested options or results, narrow or ranged payload
-annotations, and `unit` are unsupported. Options cannot be exported,
+effect handlers still require results. A [successful result](../result-options/)
+can carry an option when the error is `u64`. An option itself still
+requires a concrete `u64`, `bool` or `bytes` payload. Options cannot be exported,
 used directly as enum payloads or passed as generic type arguments.
 
 ## Verification

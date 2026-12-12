@@ -1088,9 +1088,6 @@ def option_rejections(source):
     failures = OPTION_TESTS / "fail"
     for line in (failures / "expected.tsv").read_bytes().splitlines():
         name, message = line.split(b"\t")
-        # Exercise direct option successes and the other error types separately.
-        if name == b"nested-result.oil":
-            continue
         # Both compilers reject these files. The Windows subset stops at
         # borrow or export declarations before checking options.
         if name in (b"borrow.oil", b"export.oil"):
@@ -1100,7 +1097,6 @@ def option_rejections(source):
     for text, reason in [
         ("fn some(x:u64)->u64{x}", "duplicate function"),
         ("fn none()->u64{0}", "duplicate function"),
-        ("fn f()->result<option<bool>,bool>{err(false)}", "invalid result payload type"),
         ("enum E{V(option<bool>)}", "invalid variant payload type"),
         ("fn f()->option<u64>{some(none)}", "cannot infer option payload"),
         ("fn f()->unit{let x=if false{some(1)}else{none};}", "cannot infer option payload"),

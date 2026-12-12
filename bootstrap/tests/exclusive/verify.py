@@ -73,10 +73,6 @@ def accepted():
     yield RECORD + program("let row=Row(0,t); borrow b=subslice(s,left(row),1); mutate(t)",
                            LEFT + MUTATE)
     yield RECORD + program("let row=Row(s,0); borrow b=row.left; let w=slice_put(t,0,row.right);")
-    # A call still checks origins. Its body does not inherit the caller's
-    # exact spans, even when the independent descriptor covers the same bytes.
-    yield program(LOAN + "let a=packed_slice(0,4); mutate(a)", MUTATE)
-    yield program(LOAN + "poke()", "fn poke()->unit needs{native}{let w=packed_set(0,2);}")
     # The selected byte, word and cell all start at or beyond the end of s.
     # The independent descriptor itself overlaps the entire loan.
     yield program(LOAN + "let a=packed_slice(0,8); let w=slice_put(a,4,8);"
@@ -88,6 +84,8 @@ def accepted():
 
 def rejected():
     # @ marks the first byte of the conflicting call.
+    yield program(LOAN + "let a=packed_slice(0,4); @mutate(a)", MUTATE), OVERLAP
+    yield program(LOAN + "@poke()", "fn poke()->unit needs{native}{let w=packed_set(0,2);}"), OVERLAP
     yield program(LOAN + "let a=packed_slice(0,4); let w=@slice_put(a,0,8);"), OVERLAP
     for call in ("packed_set(0,2)", "put_cell(0,3)", "packed_put_word(0,4)"):
         yield program(LOAN + f"let w=@{call};"), OVERLAP

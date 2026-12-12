@@ -94,11 +94,11 @@ also exercises transfers and empty ranges.
   [A runtime-selected destination](../loan-views/pass/documented_limits.oil)
   can still change a live view. Shared origins remain protected even
   when the write index is unknown.
-* A helper does not inherit the caller's exact loan spans. For example,
-  borrowing `reader` above and passing the independently created `writer`
-  to a helper that writes index 0 can change byte 0. A helper that calls
-  `packed_set(0, 2)` can do the same. Passing `reader` itself to a mutable
-  parameter still fails the origin check.
+* [Direct helper calls](../helper-loans/) can now expose an overlapping
+  store. The checker can follow one eligible straight-line write through
+  a chain of calls. Conditional writes, additional stores and unknown
+  addresses can still escape that check. Passing the borrowed source
+  itself to a mutable parameter still fails the origin check.
 
 End the loan before reusing the storage or keep the whole destination
 disjoint. Strict checking gives no general guarantee of byte stability,
