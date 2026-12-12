@@ -1,6 +1,6 @@
-import { initRaces } from "./replay.mjs?v=58aa8ca89452";
-import { picker } from "./picker.mjs?v=58aa8ca89452";
-import { samples } from "./samples.mjs?v=58aa8ca89452";
+import { initRaces } from "./replay.mjs?v=a65a881d84e6";
+import { picker } from "./picker.mjs?v=a65a881d84e6";
+import { samples } from "./samples.mjs?v=a65a881d84e6";
 const $ = (id) => document.getElementById(id);
 if ($("levenshtein")) initRaces($("levenshtein"));
 const editor = $("source");
@@ -9,7 +9,7 @@ const example = picker(
   samples.map(([label]) => label),
   load,
 );
-import { gutter, highlight, checked, measurement } from "./view.mjs?v=58aa8ca89452";
+import { gutter, highlight, checked, measurement } from "./view.mjs?v=a65a881d84e6";
 function color() {
   document.querySelector(".gutter").textContent = gutter(editor.value);
   $("color").innerHTML = highlight(editor.value);
@@ -60,7 +60,7 @@ function resetWorker() {
 function run(action = "eval", initial = false) {
   clearTimeout(timer);
   if (timer) resetWorker();
-  if (!worker) worker = new Worker("./worker.mjs?v=58aa8ca89452", { type: "module" });
+  if (!worker) worker = new Worker("./worker.mjs?v=a65a881d84e6", { type: "module" });
   if (!initial) $("status").textContent = "Checking…";
   const fail = (message) => {
     resetWorker();
@@ -160,25 +160,58 @@ if (editor.defaultValue === samples[0][2]) {
   editor.value = editor.defaultValue;
   run("eval", true);
 } else load();
-import { metrics, laboratory, chartCsv } from "./charts.mjs?v=58aa8ca89452";
-import { suites } from "./studies.mjs?v=58aa8ca89452";
+import { metrics, laboratory, chartCsv } from "./charts.mjs?v=a65a881d84e6";
+import { suites } from "./studies.mjs?v=a65a881d84e6";
+import { onDemand } from "./requests.mjs?v=a65a881d84e6";
 
-async function benchmarks() {
-  const studies = await Promise.all(suites.map(({ file }) => loadData(file)));
-  let { results, environment } = studies[0];
-  let suite = suites[0];
-  picker(
-    $("suite"),
-    suites.map(({ label }) => label),
-    (index) => {
-      suite = suites[index];
-      ({ results, environment } = studies[index]);
+function benchmarks() {
+  let study,
+    current = 0;
+  const selectStudy = onDemand((index) => loadData(suites[index].file), {
+    pending(index) {
+      $("chart").setAttribute("aria-busy", "true");
+      $("retry-study").hidden = true;
+      if (index !== current)
+        $("scope").textContent =
+          "Loading " +
+          suites[index].label +
+          "… Showing " +
+          suites[current].label +
+          ".";
+    },
+    display(index, data) {
+      // First paint is already in the document. Only redraw on a change.
+      chart(data, !!study || !$("chart").childElementCount);
+      study = data;
+      current = index;
+      const suite = suites[index];
       $("raw").href = suite.file;
       $("tool-source").href =
         "https://github.com/nearbycoder/oil/tree/" + suite.source;
       $("scope").textContent = suite.scope;
-      chart();
+      $("chart").setAttribute("aria-busy", "false");
+      for (const button of controls) button.disabled = false;
     },
+    failed(index) {
+      suitePicker.restore(current);
+      $("chart").setAttribute("aria-busy", "false");
+      $("scope").textContent =
+        "Couldn’t load " +
+        suites[index].label +
+        ". Showing " +
+        suites[current].label +
+        ".";
+      $("retry-study").hidden = false;
+      $("retry-study").onclick = () => {
+        suitePicker.restore(index);
+        selectStudy(index);
+      };
+    },
+  });
+  const suitePicker = picker(
+    $("suite"),
+    suites.map(({ label }) => label),
+    selectStudy,
   );
   let filter = "all";
   const filters = document.querySelectorAll("[data-tool]");
@@ -192,7 +225,7 @@ async function benchmarks() {
   let losses = false,
     spread = false,
     commands = false;
-  function chart() {
+  function chart({ results, environment } = study, redraw = true) {
     const rows = laboratory(
       results,
       metric(),
@@ -201,27 +234,31 @@ async function benchmarks() {
       filter,
       losses,
     );
-    $("chart").innerHTML =
-      rows ||
-      '<p class="empty-chart">Oil has no higher values than Blood in this selection. Turn off “Behind Blood” to see all results.</p>';
-    $("csv").disabled = !rows;
-    $("spread").hidden = metric() === 3;
-    $("measure").textContent =
+    const caption =
       metric() === 3
         ? "Executable sizes exclude shared libraries. Repeated tasks can use the same binary."
         : measurement(environment, spread);
+    if (redraw)
+      $("chart").innerHTML =
+        rows ||
+        '<p class="empty-chart">Oil has no higher values than Blood in this selection. Turn off “Behind Blood” to see all results.</p>';
+    $("csv").disabled = !rows;
+    $("spread").hidden = metric() === 3;
+    $("measure").textContent = caption;
   }
-  const metric = picker($("metric"), metrics, chart);
+  const metric = picker($("metric"), metrics, () => chart());
+  const controls = document.querySelectorAll(
+    "#metric button, [data-tool], #spread, #losses, #arguments",
+  );
   $("losses").onclick = () => {
     losses = !losses;
     $("losses").setAttribute("aria-pressed", losses);
     chart();
   };
-  $("csv").disabled = false;
   $("csv").onclick = () => {
-    const csv = chartCsv(results, metric(), filter, losses, spread);
+    const csv = chartCsv(study.results, metric(), filter, losses, spread);
     const download = document.createElement("a");
-    download.download = "oil-" + suite.id + "-" + filter + ".csv";
+    download.download = "oil-" + suites[current].id + "-" + filter + ".csv";
     download.href = URL.createObjectURL(
       new Blob([csv], { type: "text/csv;charset=utf-8" }),
     );
@@ -239,14 +276,11 @@ async function benchmarks() {
     $("spread").setAttribute("aria-pressed", spread);
     chart();
   };
-  if (!$("chart").childElementCount) chart();
+  for (const button of controls) button.disabled = true;
+  selectStudy(0);
 }
-benchmarks().catch(
-  () =>
-    ($("measure").textContent =
-      "Showing the most recent saved wall times. Interactive data unavailable."),
-);
-import { compiler } from "./charts.mjs?v=58aa8ca89452";
+benchmarks();
+import { compiler } from "./charts.mjs?v=a65a881d84e6";
 async function loadData(url) {
   const response = await fetch(url);
   if (!response.ok) throw new Error("Cannot load " + url);
@@ -267,24 +301,48 @@ switchRun(["hosted-checks", "pure-checks"], (pure) => {
   $("check-scope").textContent = pure
     ? "Self-hosted Oil, using Linux system calls. Native x64 and emulated ARM64 matched the same number of cases. Includes expected errors."
     : hostedScope;
-  $("case-results").href = pure ? "./standalone-x64.json?v=58aa8ca89452" : "./conformance.json?v=58aa8ca89452";
+  $("case-results").href = pure
+    ? "./standalone-x64.json?v=a65a881d84e6"
+    : "./conformance.json?v=a65a881d84e6";
   $("arm-results").hidden = !pure;
 });
 const sources = [
-  "./compiler.json?v=58aa8ca89452",
-  "./previous-compiler.json?v=58aa8ca89452",
-  "./initial-compiler.json?v=58aa8ca89452",
+  "./compiler.json?v=a65a881d84e6",
+  "./previous-compiler.json?v=a65a881d84e6",
+  "./initial-compiler.json?v=a65a881d84e6",
 ];
-Promise.all(sources.map(loadData))
-  .then((data) => {
-    switchRun(["speed", "prior", "initial"], (index) => {
+const speedButtons = ["speed", "prior", "initial"];
+const firstPlot = $("latency").innerHTML;
+let plotted = 0;
+const getTimings = onDemand(
+  async (index) =>
+    index === 0 && firstPlot
+      ? firstPlot
+      : compiler(await loadData(sources[index])),
+  {
+    pending() {
+      $("latency").setAttribute("aria-busy", "true");
+      $("timing-status").textContent = "Loading samples…";
+    },
+    display(index, plot) {
       $("samples-link").href = sources[index];
-      $("latency").innerHTML = compiler(data[index]);
-    });
-  })
-  .catch(() => {
-    $("samples-link").textContent = "View samples";
-  });
+      $("latency").innerHTML = plot;
+      plotted = index;
+      $("latency").setAttribute("aria-busy", "false");
+      $("timing-status").textContent = "";
+    },
+    failed() {
+      speedButtons.forEach((id, i) =>
+        $(id).setAttribute("aria-pressed", i === plotted),
+      );
+      $("latency").setAttribute("aria-busy", "false");
+      $("timing-status").textContent =
+        "Couldn’t load samples. Choose the run again to retry.";
+    },
+  },
+);
+switchRun(speedButtons, getTimings);
+if (!firstPlot) getTimings(0);
 
 const x64 = $("commands").textContent;
 const arm64 = x64.replace("oil-linux-x64", "oil-linux-arm64");

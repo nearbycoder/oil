@@ -115,21 +115,21 @@
     }
   },
   "build": {
-    "compiler_sha256": "7635ab0723c11ca67c2d86c58b1f2aadb068c1e1f6b75a8ede9e4c1bd6bad17b",
-    "compiler_source_sha256": "f4bfd5fde43554ee59334980c90dc8a88738552556f5c89eac09febb23759818",
+    "compiler_sha256": "de59f8639a43b39b29e4c24e7d021e8b984c8bc84f07e429e9d25ab58286aaf4",
+    "compiler_source_sha256": "5141e776266d07ebb1edbfd9d480a109391bb2431e9e93b0214ce8059429d611",
     "sources": {
       "oawk": {
         "tools/oawk/number.oil": "9cc4c05a0f13356caa807c2452140936ee983007c95a6cfd14bd5923b6ef33a9",
         "tools/oawk/regex.oil": "9b8e61bf5611f673358961e9d920647e3016424fc0c2dba608b125e0d81a285a",
         "tools/oawk/records.oil": "8f50eae351e01548aec0517bd0dbd795f3d650ea03ced2dd3cbecffc5bb7f4ca",
         "tools/oawk/engine.oil": "47549c2754a20aea1c1336f98367c84fa51383526f6cb3471a65b1a66c68dcf0",
-        "tools/oawk/main.oil": "adcd1d4de9461501ccc642bde2159919cb90281407bbf8cb39433e79a77aadbb"
+        "tools/oawk/main.oil": "70266afe2d933ddb46c9c5249d5d6cb6f030078f37c2e3bc973071de9113719a"
       },
       "odu": {
         "lib/time/calendar.oil": "2c158a63edb1b0af17f35ac6882f01690d267e1b7ab9a7d63c80d6ea95fc432f",
         "tools/odu/inodes.oil": "3a480ebc9e3e3e6af123b7fff3a09e5f3cc04c5ed67bbedaf138b578bd82f49e",
         "tools/odu/zone.oil": "fc74801e4df333ee705e1accf5723ef6a945b7d559b216eb313d5f08df0ba917",
-        "tools/odu/walk.oil": "3b2bfb2ede045ea15f19b39f59843ef88aa7eb9006cd5dec6f926596acbdc45b"
+        "tools/odu/walk.oil": "a527bb60e898bf0867f5f4b36ec161ef4a4ca042158c54880b12aa93ceb378d3"
       },
       "ofd": {
         "lib/time/calendar.oil": "2c158a63edb1b0af17f35ac6882f01690d267e1b7ab9a7d63c80d6ea95fc432f",
@@ -149,12 +149,12 @@
         "lib/utf8/unicode/fold_data.oil": "5147d52fc9579f022b103140c55b7a02c9132bc6f0c1e8b0c18d46944f78c389",
         "lib/utf8/unicode/classify.oil": "041780ebe83dfcc8576a22486a7c42af8f8c22929271045357ac152eb3010689",
         "lib/utf8/unicode/category.oil": "9e17ae8838125704a22cca68b6fc4c1659b9dde65a004ede67e5f2831514a9db",
-        "tools/ogrep/options.oil": "99007bf6c95ff67d0955a7f7d3597217125da63c0edfcd6b9e86594c32db1044",
+        "tools/ogrep/options.oil": "4248de5ba228ce565a754955c4e27d77d5707c62a4b5cb602f02f7096d1c6e1a",
         "tools/ogrep/regex.oil": "ba3b0192fd48feb99d39b0b032ee1f87d3ecd8c6b9ef93e3b4a30b05e471d37d",
-        "tools/ogrep/search.oil": "b929229aa79ffba39b1eb784273b33d6135d0b6502fffa1f64951b0064ab64c8",
+        "tools/ogrep/search.oil": "b3e9f186b6ebdc8c45d38be06510d847fea35011dca76eb5e0ea23439d149055",
         "tools/ogrep/decode.oil": "b23eac87be4349af6f0354e77f4458dcd8f62bd2a7b1bd4115f47c14beb40904",
         "tools/ogrep/multiline.oil": "70d6abe65e7ba5341749d34da0e9a33d0f22285ec755998cc736c3f3dedb3c9b",
-        "tools/ogrep/main.oil": "5b3d6d58a7245b606becd12086988ca1fe7b93e5633696c79e1284f8f7a915af",
+        "tools/ogrep/main.oil": "065f9d1fa9424d7b5b363138f9258750a51b216a01efbc921e31b954dcce109d",
         "tools/ogrep/paths.oil": "30d62eba12645c09a0f9826dd7302c6cdf93c44a7a2376c9ef68ea73cefd738f",
         "tools/ogrep/entry.oil": "5b1647570651c4ddfa8ea7547b6e8f09303d31fbb90b57f9ee32dd407911b1b3"
       },
@@ -164,25 +164,25 @@
         "lib/utf8/unicode/classify.oil": "041780ebe83dfcc8576a22486a7c42af8f8c22929271045357ac152eb3010689",
         "lib/utf8/unicode/fold_data.oil": "5147d52fc9579f022b103140c55b7a02c9132bc6f0c1e8b0c18d46944f78c389",
         "tools/oawk/number.oil": "9cc4c05a0f13356caa807c2452140936ee983007c95a6cfd14bd5923b6ef33a9",
-        "tools/ojq/scan.oil": "328ca32b229b510c952ff261bc1e444d44a16d328743dc20aa99389db32d7533",
-        "tools/ojq/read.oil": "161aabe1ae25c9a10bef346565db0d6a3c1b86263d42cd79ee1022f058b83f37",
-        "tools/ojq/output.oil": "d551fd4036822c519a43a421df9d9811b1e122657d2a1006529244538c40e6f5",
+        "tools/ojq/scan.oil": "345c849e05b45845924a7e7f8d05dffa64de8e0c0a620f4e50f39e56f4181f82",
+        "tools/ojq/read.oil": "50f8e2fb4dc6f1d59e8aa05899992809e5a48282200412d6b408eb2645fc90aa",
+        "tools/ojq/output.oil": "f356569ba3a7427a39d03acd47beb376355b0c76f04c4da0dd206f27efcf1e5d",
         "tools/ojq/query.oil": "bde96e7190f7fc942580c94f180c8a664bd5461a5dae3fda9286712c02e63fda",
         "tools/ojq/contracts.oil": "54ee6623a25ad6570ab9587836709cc1d47571dcc03cc364cbdb6bf736786cb8",
         "tools/ojq/builtins.oil": "034d05e1baac2da682234a7c896289c5a059cce9ca7f724464715c1735609d36",
         "tools/ojq/regex.oil": "544a74dbcda6c255d7f751d166289eb95e859fb015042a60a7b577388e86d3b1",
-        "tools/ojq/stream.oil": "33e5d88d97a1aa65ba69c6069ddc4d6fab7acc6aaa7fc74dde4a710a981f9afe",
-        "tools/ojq/expression.oil": "d05c6194b68b257a2e38da6ebefd9cd94264a388641febac448314f4047dd586",
+        "tools/ojq/stream.oil": "8dedf70101deade3398c5118a9719be76012b92bb1f2f5e05ec89f9cae2faf5b",
+        "tools/ojq/expression.oil": "afaa9eb0461028863061881a5e6c3405ffa9ab0e5147a9de22df772b12158a02",
         "tools/ojq/main.oil": "773d8bd33c11b9a3c91d360c8ed8887204d3f1c628d207c242439d6378f792a5"
       }
     },
-    "target_seed_sha256": "7635ab0723c11ca67c2d86c58b1f2aadb068c1e1f6b75a8ede9e4c1bd6bad17b",
+    "target_seed_sha256": "de59f8639a43b39b29e4c24e7d021e8b984c8bc84f07e429e9d25ab58286aaf4",
     "images": {
-      "oawk": "103e747c0e846ec5a22168f01196b91d0c163751b49f2c9a981243d87232d736",
-      "odu": "98b492b1e5ea75c55ea3f4481327c038689cf25c90a3f7d9d13a173256bd5777",
-      "ofd": "fb33547292bfc82c7460ff494ee7bb1213768f3d7195610bfbaa9e0fe98d5b4c",
-      "ogrep": "b2ee973c12a7bb57db0c42a14db39f3b1019b191f199337644395224b0a54e15",
-      "ojq": "8824ca8099a61c842e4f98e006ba53f388c1c254f06af69fb8f72f96f940f2a3"
+      "oawk": "e225e2bcd12289f23bd0e3cf44a3ffaff08a3a1ff7def241f0361a5eaafb1898",
+      "odu": "42f18c184b578a62498706a8555fe204464cc8bc7f1a9e8244a884cc8711f91c",
+      "ofd": "d673939811610ba56c9b166b2de6e1dfbb72cafe495215f52207436a16a76908",
+      "ogrep": "aea9b80e8c1ecb243648b08537dbe83d51ce04d162b11a42ae2d76b74f39614b",
+      "ojq": "31996cabd5136dabc23129d807c9819dfb7fd37f8bd2aea63753b22aeb6d76b3"
     }
   },
   "summary": {
@@ -4008,12 +4008,12 @@
       "native": {
         "status": 0,
         "bytes": 30,
-        "sha256": "b72ada7bbf50c9ba20803dc589b6fa625b14c1abc2d40a2f60c87a506ae3af6c"
+        "sha256": "98d184e2f649f5397843ed80ab378c81937d9184ee2ad954dfed485ecd35c085"
       },
       "oil": {
         "status": 0,
         "bytes": 30,
-        "sha256": "b72ada7bbf50c9ba20803dc589b6fa625b14c1abc2d40a2f60c87a506ae3af6c"
+        "sha256": "98d184e2f649f5397843ed80ab378c81937d9184ee2ad954dfed485ecd35c085"
       },
       "result": "match"
     },
@@ -4232,12 +4232,12 @@
       "native": {
         "status": 0,
         "bytes": 95,
-        "sha256": "bef34c757724e756b0dad9ac6d365d1cdce245f1c3e67378b05c80301adc6a4c"
+        "sha256": "c88dfad2f18d06ee4c572709dd0c2afde41be63ee30461fea48c05f16cf7536a"
       },
       "oil": {
         "status": 0,
         "bytes": 95,
-        "sha256": "bef34c757724e756b0dad9ac6d365d1cdce245f1c3e67378b05c80301adc6a4c"
+        "sha256": "c88dfad2f18d06ee4c572709dd0c2afde41be63ee30461fea48c05f16cf7536a"
       },
       "result": "match"
     },
@@ -4287,12 +4287,12 @@
       "native": {
         "status": 0,
         "bytes": 87,
-        "sha256": "914649961adc83eb01dffcc5001ffcfb21bc1ff17ed97dfca5d0b220eaf8534e"
+        "sha256": "0bbe868f6e1b539ea25f3ccaec917bf4077691f9b60f3a6203a7747746bf1b3b"
       },
       "oil": {
         "status": 0,
         "bytes": 87,
-        "sha256": "914649961adc83eb01dffcc5001ffcfb21bc1ff17ed97dfca5d0b220eaf8534e"
+        "sha256": "0bbe868f6e1b539ea25f3ccaec917bf4077691f9b60f3a6203a7747746bf1b3b"
       },
       "result": "match"
     },
@@ -5419,12 +5419,12 @@
       "native": {
         "status": 0,
         "bytes": 95,
-        "sha256": "1acb7cba6c0f5a2c009d7d10213deb1b9ad3f3d9ac08f6d651c6b31e1b7efa16"
+        "sha256": "ef8e5604cfcafa08a8db5d6b2c2ea83bc28ebf33840d9169fca59f200372e658"
       },
       "oil": {
         "status": 0,
         "bytes": 95,
-        "sha256": "1acb7cba6c0f5a2c009d7d10213deb1b9ad3f3d9ac08f6d651c6b31e1b7efa16"
+        "sha256": "ef8e5604cfcafa08a8db5d6b2c2ea83bc28ebf33840d9169fca59f200372e658"
       },
       "result": "match"
     },
@@ -5865,12 +5865,12 @@
       "native": {
         "status": 0,
         "bytes": 248,
-        "sha256": "5ef9f324496a37494853536724688f9f29b012eeca3009c1d052f71a5610164e"
+        "sha256": "bf34857b6340ef14147dd9a9f80ef04b5921b846f86d9334a97577836bbdbaeb"
       },
       "oil": {
         "status": 0,
         "bytes": 248,
-        "sha256": "5ef9f324496a37494853536724688f9f29b012eeca3009c1d052f71a5610164e"
+        "sha256": "bf34857b6340ef14147dd9a9f80ef04b5921b846f86d9334a97577836bbdbaeb"
       },
       "result": "match"
     },
@@ -11270,7 +11270,8 @@
       "oil": {
         "status": 19,
         "bytes": 0,
-        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "stderr": "b'failure'"
       },
       "result": "match"
     },
@@ -11288,7 +11289,8 @@
       "oil": {
         "status": 5,
         "bytes": 6,
-        "sha256": "bd9cd1edff5e0a54b0aa6b266a94996226adff0c2236c5a6e9b0091f892cd316"
+        "sha256": "bd9cd1edff5e0a54b0aa6b266a94996226adff0c2236c5a6e9b0091f892cd316",
+        "stderr": "b'ojq: error: invalid filter input\\n'"
       },
       "result": "match"
     },
@@ -11306,7 +11308,8 @@
       "oil": {
         "status": 0,
         "bytes": 2,
-        "sha256": "2e6d31a5983a91251bfae5aefa1c0a19d8ba3cf601d0e8a706b4cfa9661a6b8a"
+        "sha256": "2e6d31a5983a91251bfae5aefa1c0a19d8ba3cf601d0e8a706b4cfa9661a6b8a",
+        "stderr": "b'ojq: error: missing id\\n'"
       },
       "result": "match"
     },
@@ -12342,7 +12345,8 @@
       "oil": {
         "status": 17,
         "bytes": 2,
-        "sha256": "4355a46b19d348dc2f57c046f8ef63d4538ebb936000f3c9ee954a27460dd865"
+        "sha256": "4355a46b19d348dc2f57c046f8ef63d4538ebb936000f3c9ee954a27460dd865",
+        "stderr": "b'invalid batch\\n'"
       },
       "result": "match"
     },
@@ -12899,7 +12903,8 @@
       "oil": {
         "status": 23,
         "bytes": 2,
-        "sha256": "4355a46b19d348dc2f57c046f8ef63d4538ebb936000f3c9ee954a27460dd865"
+        "sha256": "4355a46b19d348dc2f57c046f8ef63d4538ebb936000f3c9ee954a27460dd865",
+        "stderr": "b'2\\n'"
       },
       "result": "match"
     }

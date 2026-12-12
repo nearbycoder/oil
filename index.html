@@ -13,33 +13,33 @@
       property="og:image"
       content="https://nearbycoder.github.io/oil/current.webp"
     />
-    <link rel="icon" href="./icon.svg?v=58aa8ca89452" />
+    <link rel="icon" href="./icon.svg?v=a65a881d84e6" />
     <link
       rel="preload"
-      href="./dm-sans.woff2?v=58aa8ca89452"
+      href="./dm-sans.woff2?v=a65a881d84e6"
       as="font"
       type="font/woff2"
       crossorigin
     />
     <link
       rel="preload"
-      href="./instrument-serif.woff2?v=58aa8ca89452"
+      href="./instrument-serif.woff2?v=a65a881d84e6"
       as="font"
       type="font/woff2"
       crossorigin
     />
     <link
       rel="preload"
-      href="./geist-mono.woff2?v=58aa8ca89452"
+      href="./geist-mono.woff2?v=a65a881d84e6"
       as="font"
       type="font/woff2"
       crossorigin
     />
-    <link rel="stylesheet" href="./style.css?v=58aa8ca89452" />
-    <link rel="stylesheet" href="./graphs.css?v=58aa8ca89452" />
-    <link rel="stylesheet" href="./race.css?v=58aa8ca89452" />
-    <link rel="preload" href="./current.webp?v=58aa8ca89452" as="image" />
-    <script type="module" src="./app.mjs?v=58aa8ca89452"></script>
+    <link rel="stylesheet" href="./style.css?v=a65a881d84e6" />
+    <link rel="stylesheet" href="./graphs.css?v=a65a881d84e6" />
+    <link rel="stylesheet" href="./race.css?v=a65a881d84e6" />
+    <link rel="preload" href="./current.webp?v=a65a881d84e6" as="image" />
+    <script type="module" src="./app.mjs?v=a65a881d84e6"></script>
   </head>
   <body>
     <!-- graph art --><svg xmlns="http://www.w3.org/2000/svg" aria-hidden="true" style="position:absolute;width:0;height:0">
@@ -130,7 +130,7 @@
     <header>
       <nav class="wrap">
         <a class="brand" href="#" aria-label="Oil home"
-          ><img src="./logo.svg?v=58aa8ca89452" width="91" height="40" alt="Oil"
+          ><img src="./logo.svg?v=a65a881d84e6" width="91" height="40" alt="Oil"
         /></a>
         <a href="#playground">Playground</a><a href="#benchmarks">Benchmarks</a
         ><a class="nav-start" href="#start">Get started</a
@@ -269,10 +269,11 @@ fn demo() -&gt; u64 {
             <div class="picker" id="metric" data-label="Metric"><button type="button" disabled><svg class="choice-icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0Zm-9-5v5l4 2"/></svg><span>Wall time (ms)</span><span class="chevron"><svg aria-hidden="true" viewBox="0 0 20 20"><path d="m5 8 5 5 5-5"/></svg></span></button></div>
           </div>
         </div>
-        <p id="scope">
+        <p id="scope" role="status">
           Oil frontends with C engines, Blood and native commands. All outputs
           checked before timing. Run 3 of 3.
         </p>
+        <button class="link" id="retry-study" hidden>Retry loading this run</button>
         <div class="lab panel">
           <div class="lab-tools">
             <div
@@ -319,7 +320,7 @@ fn demo() -&gt; u64 {
             Arguments are shown in lab order with escaped whitespace. Each
             command ran in the same directory with redirected stdin.
           </p>
-          <div id="chart" aria-live="polite"><div class="line"><strong>Sparse search<svg class="workload" aria-hidden="true" viewBox="0 0 24 24"><path d="M17 10a7 7 0 1 1-14 0 7 7 0 1 1 14 0Zm-2 5 6 6"/></svg><small class="comparison ahead">Oil · 12.9% below Blood</small></strong><div><div class="bar oil"><span>ogrep</span><div><i style="width:74.61392922888116%"><svg aria-hidden="true" viewBox="0 0 480 16" preserveAspectRatio="none"><use href="#stream"/></svg></i></div><span>2.9183 ms</span></div><div class="bar blood"><span>bgrep</span><div><i style="width:85.65913274698302%"><svg aria-hidden="true" viewBox="0 0 480 16" preserveAspectRatio="none"><use href="#stream"/></svg></i></div><span>3.3503 ms</span></div><div class="bar native"><span>rg</span><div><i style="width:100%"><svg aria-hidden="true" viewBox="0 0 480 16" preserveAspectRatio="none"><use href="#stream"/></svg></i></div><span>3.9112 ms</span></div></div></div><div class="line"><strong>Dense search<svg class="workload" aria-hidden="true" viewBox="0 0 24 24"><path d="M17 10a7 7 0 1 1-14 0 7 7 0 1 1 14 0Zm-2 5 6 6"/></svg><small class="comparison ahead">Oil · 52.4% below Blood</small></strong><div><div class="bar oil"><span>ogrep</span><div><i style="width:37.2681375693844%"><svg aria-hidden="true" viewBox="0 0 480 16" preserveAspectRatio="none"><use href="#stream"/></svg></i></div><span>2.6722 ms</span></div><div class="bar blood"><span>bgrep</span><div><i style="width:78.34927896014058%"><svg aria-hidden="true" viewBox="0 0 480 16" preserveAspectRatio="none"><use href="#stream"/></svg></i></div><span>5.6178 ms</span></div><div class="bar native"><span>rg</span><div><i style="width:99.99999999999999%"><svg aria-hidden="true" viewBox="0 0 480 16" preserveAspectRatio="none"><use href="#stream"/></svg></i></div><span>7.1702 ms</span></div></div></div><div class="line"><strong>Numbered lines<svg class="workload" aria-hidden="true" viewBox="0 0 24 24"><path d="M17 10a7 7 0 1 1-14 0 7 7 0 1 1 14 0Zm-2 5 6 6"/></svg><small class="comparison ahead">Oil · 15.1% below Blood</small></strong><div><div class="bar oil"><span>ogrep</span><div><i style="width:44.49219925215971%"><svg aria-hidden="true" viewBox="0 0 480 16" preserveAspectRatio="none"><use href="#stream"/></svg></i></div><span>3.1056 ms</span></div><div class="bar blood"><span>bgrep</span><div><i style="width:52.429048294437045%"><svg aria-hidden="true" viewBox="0 0 480 16" preserveAspectRatio="none"><use href="#stream"/></svg></i></div><span>3.6596 ms</span></div><div class="bar native"><span>rg</span><div><i style="width:100%"><svg aria-hidden="true" viewBox="0 0 480 16" preserveAspectRatio="none"><use href="#stream"/></svg></i></div><span>6.9801 ms</span></div></div></div><div class="line"><strong>List all files<svg class="workload" aria-hidden="true" viewBox="0 0 24 24"><path d="M2 6a2 2 0 0 1 2-2h5l3 3h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V6Zm0 4h20"/></svg><small class="comparison ahead">Oil · 22.9% below Blood</small></strong><div><div class="bar oil"><span>ofd</span><div><i style="width:23.038369267912536%"><svg aria-hidden="true" viewBox="0 0 480 16" preserveAspectRatio="none"><use href="#stream"/></svg></i></div><span>1.5077 ms</span></div><div class="bar blood"><span>bfd</span><div><i style="width:29.896245587763396%"><svg aria-hidden="true" viewBox="0 0 480 16" preserveAspectRatio="none"><use href="#stream"/></svg></i></div><span>1.9565 ms</span></div><div class="bar native"><span>fd</span><div><i style="width:100%"><svg aria-hidden="true" viewBox="0 0 480 16" preserveAspectRatio="none"><use href="#stream"/></svg></i></div><span>6.5443 ms</span></div></div></div><div class="line"><strong>List .rs files<svg class="workload" aria-hidden="true" viewBox="0 0 24 24"><path d="M2 6a2 2 0 0 1 2-2h5l3 3h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V6Zm0 4h20"/></svg><small class="comparison ahead">Oil · 17% below Blood</small></strong><div><div class="bar oil"><span>ofd</span><div><i style="width:23.17349381997023%"><svg aria-hidden="true" viewBox="0 0 480 16" preserveAspectRatio="none"><use href="#stream"/></svg></i></div><span>1.4324 ms</span></div><div class="bar blood"><span>bfd</span><div><i style="width:27.91367372031321%"><svg aria-hidden="true" viewBox="0 0 480 16" preserveAspectRatio="none"><use href="#stream"/></svg></i></div><span>1.7254 ms</span></div><div class="bar native"><span>fd</span><div><i style="width:100.00000000000001%"><svg aria-hidden="true" viewBox="0 0 480 16" preserveAspectRatio="none"><use href="#stream"/></svg></i></div><span>6.1812 ms</span></div></div></div><div class="line"><strong>Disk usage<svg class="workload" aria-hidden="true" viewBox="0 0 24 24"><path d="M10 3a9 9 0 1 0 11 11H10V3Zm4 0v7h7a9 9 0 0 0-7-7Z"/></svg><small class="comparison ahead">Oil · 10.4% below Blood</small></strong><div><div class="bar oil"><span>odu</span><div><i style="width:89.64367245657567%"><svg aria-hidden="true" viewBox="0 0 480 16" preserveAspectRatio="none"><use href="#stream"/></svg></i></div><span>13.547 ms</span></div><div class="bar blood"><span>bdu</span><div><i style="width:100%"><svg aria-hidden="true" viewBox="0 0 480 16" preserveAspectRatio="none"><use href="#stream"/></svg></i></div><span>15.113 ms</span></div><div class="bar native"><span>du</span><div><i style="width:94.02481389578163%"><svg aria-hidden="true" viewBox="0 0 480 16" preserveAspectRatio="none"><use href="#stream"/></svg></i></div><span>14.21 ms</span></div></div></div><div class="line"><strong>Apparent bytes<svg class="workload" aria-hidden="true" viewBox="0 0 24 24"><path d="M10 3a9 9 0 1 0 11 11H10V3Zm4 0v7h7a9 9 0 0 0-7-7Z"/></svg><small class="comparison ahead">Oil · 14.3% below Blood</small></strong><div><div class="bar oil"><span>odu</span><div><i style="width:85.66023781077544%"><svg aria-hidden="true" viewBox="0 0 480 16" preserveAspectRatio="none"><use href="#stream"/></svg></i></div><span>6.0226 ms</span></div><div class="bar blood"><span>bdu</span><div><i style="width:100%"><svg aria-hidden="true" viewBox="0 0 480 16" preserveAspectRatio="none"><use href="#stream"/></svg></i></div><span>7.0308 ms</span></div><div class="bar native"><span>du</span><div><i style="width:93.9494794333504%"><svg aria-hidden="true" viewBox="0 0 480 16" preserveAspectRatio="none"><use href="#stream"/></svg></i></div><span>6.6054 ms</span></div></div></div><div class="line"><strong>JSON paths<svg class="workload" aria-hidden="true" viewBox="0 0 24 24"><path d="M9 3H7a2 2 0 0 0-2 2v5l-3 2 3 2v5a2 2 0 0 0 2 2h2M15 3h2a2 2 0 0 1 2 2v5l3 2-3 2v5a2 2 0 0 1-2 2h-2"/></svg><small class="comparison ahead">Oil · 15.8% below Blood</small></strong><div><div class="bar oil"><span>ojq</span><div><i style="width:6.996055849223267%"><svg aria-hidden="true" viewBox="0 0 480 16" preserveAspectRatio="none"><use href="#stream"/></svg></i></div><span>11.595 ms</span></div><div class="bar blood"><span>bjq</span><div><i style="width:8.312100162242947%"><svg aria-hidden="true" viewBox="0 0 480 16" preserveAspectRatio="none"><use href="#stream"/></svg></i></div><span>13.776 ms</span></div><div class="bar native"><span>jq</span><div><i style="width:100%"><svg aria-hidden="true" viewBox="0 0 480 16" preserveAspectRatio="none"><use href="#stream"/></svg></i></div><span>165.74 ms</span></div></div></div><div class="line"><strong>JSON names<svg class="workload" aria-hidden="true" viewBox="0 0 24 24"><path d="M9 3H7a2 2 0 0 0-2 2v5l-3 2 3 2v5a2 2 0 0 0 2 2h2M15 3h2a2 2 0 0 1 2 2v5l3 2-3 2v5a2 2 0 0 1-2 2h-2"/></svg><small class="comparison ahead">Oil · 19.2% below Blood</small></strong><div><div class="bar oil"><span>ojq</span><div><i style="width:6.6402816658114405%"><svg aria-hidden="true" viewBox="0 0 480 16" preserveAspectRatio="none"><use href="#stream"/></svg></i></div><span>11.763 ms</span></div><div class="bar blood"><span>bjq</span><div><i style="width:8.218244714391115%"><svg aria-hidden="true" viewBox="0 0 480 16" preserveAspectRatio="none"><use href="#stream"/></svg></i></div><span>14.558 ms</span></div><div class="bar native"><span>jq</span><div><i style="width:100.00000000000001%"><svg aria-hidden="true" viewBox="0 0 480 16" preserveAspectRatio="none"><use href="#stream"/></svg></i></div><span>177.15 ms</span></div></div></div><div class="line"><strong>Sum TSV column<svg class="workload" aria-hidden="true" viewBox="0 0 24 24"><path d="M19 7V4H5l8 8-8 8h14v-3"/></svg><small class="comparison ahead">Oil · 45.8% below Blood</small></strong><div><div class="bar oil"><span>oawk</span><div><i style="width:10.74540174249758%"><svg aria-hidden="true" viewBox="0 0 480 16" preserveAspectRatio="none"><use href="#stream"/></svg></i></div><span>2.1867 ms</span></div><div class="bar blood"><span>bawk</span><div><i style="width:19.812679053174186%"><svg aria-hidden="true" viewBox="0 0 480 16" preserveAspectRatio="none"><use href="#stream"/></svg></i></div><span>4.0319 ms</span></div><div class="bar native"><span>gawk</span><div><i style="width:100%"><svg aria-hidden="true" viewBox="0 0 480 16" preserveAspectRatio="none"><use href="#stream"/></svg></i></div><span>20.35 ms</span></div></div></div><div class="line"><strong>Sum CSV column<svg class="workload" aria-hidden="true" viewBox="0 0 24 24"><path d="M19 7V4H5l8 8-8 8h14v-3"/></svg><small class="comparison ahead">Oil · 56.2% below Blood</small></strong><div><div class="bar oil"><span>oawk</span><div><i style="width:9.846866178334333%"><svg aria-hidden="true" viewBox="0 0 480 16" preserveAspectRatio="none"><use href="#stream"/></svg></i></div><span>8.6088 ms</span></div><div class="bar blood"><span>bawk</span><div><i style="width:22.462105441352076%"><svg aria-hidden="true" viewBox="0 0 480 16" preserveAspectRatio="none"><use href="#stream"/></svg></i></div><span>19.638 ms</span></div><div class="bar native"><span>gawk</span><div><i style="width:100%"><svg aria-hidden="true" viewBox="0 0 480 16" preserveAspectRatio="none"><use href="#stream"/></svg></i></div><span>87.427 ms</span></div></div></div></div>
+          <div id="chart" aria-live="polite"><div class="line"><strong>Sparse search<svg class="workload" aria-hidden="true" viewBox="0 0 24 24"><path d="M17 10a7 7 0 1 1-14 0 7 7 0 1 1 14 0Zm-2 5 6 6"/></svg><small class="comparison ahead">Oil · 17.1% below Blood</small></strong><div><div class="bar oil"><span>ogrep</span><div><i style="width:70.63507695770843%"><svg aria-hidden="true" viewBox="0 0 480 16" preserveAspectRatio="none"><use href="#stream"/></svg></i></div><span>2.5103 ms</span></div><div class="bar blood"><span>bgrep</span><div><i style="width:85.24156560398436%"><svg aria-hidden="true" viewBox="0 0 480 16" preserveAspectRatio="none"><use href="#stream"/></svg></i></div><span>3.0294 ms</span></div><div class="bar native"><span>rg</span><div><i style="width:100%"><svg aria-hidden="true" viewBox="0 0 480 16" preserveAspectRatio="none"><use href="#stream"/></svg></i></div><span>3.5539 ms</span></div></div></div><div class="line"><strong>Dense search<svg class="workload" aria-hidden="true" viewBox="0 0 24 24"><path d="M17 10a7 7 0 1 1-14 0 7 7 0 1 1 14 0Zm-2 5 6 6"/></svg><small class="comparison ahead">Oil · 54.8% below Blood</small></strong><div><div class="bar oil"><span>ogrep</span><div><i style="width:35.22338181718575%"><svg aria-hidden="true" viewBox="0 0 480 16" preserveAspectRatio="none"><use href="#stream"/></svg></i></div><span>2.5718 ms</span></div><div class="bar blood"><span>bgrep</span><div><i style="width:78.00558796943051%"><svg aria-hidden="true" viewBox="0 0 480 16" preserveAspectRatio="none"><use href="#stream"/></svg></i></div><span>5.6955 ms</span></div><div class="bar native"><span>rg</span><div><i style="width:100%"><svg aria-hidden="true" viewBox="0 0 480 16" preserveAspectRatio="none"><use href="#stream"/></svg></i></div><span>7.3014 ms</span></div></div></div><div class="line"><strong>Numbered lines<svg class="workload" aria-hidden="true" viewBox="0 0 24 24"><path d="M17 10a7 7 0 1 1-14 0 7 7 0 1 1 14 0Zm-2 5 6 6"/></svg><small class="comparison ahead">Oil · 14.4% below Blood</small></strong><div><div class="bar oil"><span>ogrep</span><div><i style="width:44.602400753820305%"><svg aria-hidden="true" viewBox="0 0 480 16" preserveAspectRatio="none"><use href="#stream"/></svg></i></div><span>3.2661 ms</span></div><div class="bar blood"><span>bgrep</span><div><i style="width:52.08324798230161%"><svg aria-hidden="true" viewBox="0 0 480 16" preserveAspectRatio="none"><use href="#stream"/></svg></i></div><span>3.8139 ms</span></div><div class="bar native"><span>rg</span><div><i style="width:100%"><svg aria-hidden="true" viewBox="0 0 480 16" preserveAspectRatio="none"><use href="#stream"/></svg></i></div><span>7.3227 ms</span></div></div></div><div class="line"><strong>List all files<svg class="workload" aria-hidden="true" viewBox="0 0 24 24"><path d="M2 6a2 2 0 0 1 2-2h5l3 3h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V6Zm0 4h20"/></svg><small class="comparison ahead">Oil · 22.3% below Blood</small></strong><div><div class="bar oil"><span>ofd</span><div><i style="width:23.070281471248492%"><svg aria-hidden="true" viewBox="0 0 480 16" preserveAspectRatio="none"><use href="#stream"/></svg></i></div><span>1.4696 ms</span></div><div class="bar blood"><span>bfd</span><div><i style="width:29.69812090861996%"><svg aria-hidden="true" viewBox="0 0 480 16" preserveAspectRatio="none"><use href="#stream"/></svg></i></div><span>1.8918 ms</span></div><div class="bar native"><span>fd</span><div><i style="width:100%"><svg aria-hidden="true" viewBox="0 0 480 16" preserveAspectRatio="none"><use href="#stream"/></svg></i></div><span>6.3701 ms</span></div></div></div><div class="line"><strong>List .rs files<svg class="workload" aria-hidden="true" viewBox="0 0 24 24"><path d="M2 6a2 2 0 0 1 2-2h5l3 3h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V6Zm0 4h20"/></svg><small class="comparison ahead">Oil · 17.3% below Blood</small></strong><div><div class="bar oil"><span>ofd</span><div><i style="width:22.916369965978323%"><svg aria-hidden="true" viewBox="0 0 480 16" preserveAspectRatio="none"><use href="#stream"/></svg></i></div><span>1.4482 ms</span></div><div class="bar blood"><span>bfd</span><div><i style="width:27.701558667616112%"><svg aria-hidden="true" viewBox="0 0 480 16" preserveAspectRatio="none"><use href="#stream"/></svg></i></div><span>1.7506 ms</span></div><div class="bar native"><span>fd</span><div><i style="width:100%"><svg aria-hidden="true" viewBox="0 0 480 16" preserveAspectRatio="none"><use href="#stream"/></svg></i></div><span>6.3195 ms</span></div></div></div><div class="line"><strong>Disk usage<svg class="workload" aria-hidden="true" viewBox="0 0 24 24"><path d="M10 3a9 9 0 1 0 11 11H10V3Zm4 0v7h7a9 9 0 0 0-7-7Z"/></svg><small class="comparison ahead">Oil · 11.8% below Blood</small></strong><div><div class="bar oil"><span>odu</span><div><i style="width:88.17731841869998%"><svg aria-hidden="true" viewBox="0 0 480 16" preserveAspectRatio="none"><use href="#stream"/></svg></i></div><span>12.132 ms</span></div><div class="bar blood"><span>bdu</span><div><i style="width:100%"><svg aria-hidden="true" viewBox="0 0 480 16" preserveAspectRatio="none"><use href="#stream"/></svg></i></div><span>13.758 ms</span></div><div class="bar native"><span>du</span><div><i style="width:97.59417951345733%"><svg aria-hidden="true" viewBox="0 0 480 16" preserveAspectRatio="none"><use href="#stream"/></svg></i></div><span>13.427 ms</span></div></div></div><div class="line"><strong>Apparent bytes<svg class="workload" aria-hidden="true" viewBox="0 0 24 24"><path d="M10 3a9 9 0 1 0 11 11H10V3Zm4 0v7h7a9 9 0 0 0-7-7Z"/></svg><small class="comparison ahead">Oil · 7.4% below Blood</small></strong><div><div class="bar oil"><span>odu</span><div><i style="width:92.62119196129855%"><svg aria-hidden="true" viewBox="0 0 480 16" preserveAspectRatio="none"><use href="#stream"/></svg></i></div><span>12.043 ms</span></div><div class="bar blood"><span>bdu</span><div><i style="width:100%"><svg aria-hidden="true" viewBox="0 0 480 16" preserveAspectRatio="none"><use href="#stream"/></svg></i></div><span>13.002 ms</span></div><div class="bar native"><span>du</span><div><i style="width:98.84864752616885%"><svg aria-hidden="true" viewBox="0 0 480 16" preserveAspectRatio="none"><use href="#stream"/></svg></i></div><span>12.852 ms</span></div></div></div><div class="line"><strong>JSON paths<svg class="workload" aria-hidden="true" viewBox="0 0 24 24"><path d="M9 3H7a2 2 0 0 0-2 2v5l-3 2 3 2v5a2 2 0 0 0 2 2h2M15 3h2a2 2 0 0 1 2 2v5l3 2-3 2v5a2 2 0 0 1-2 2h-2"/></svg><small class="comparison ahead">Oil · 12.7% below Blood</small></strong><div><div class="bar oil"><span>ojq</span><div><i style="width:7.484773561869093%"><svg aria-hidden="true" viewBox="0 0 480 16" preserveAspectRatio="none"><use href="#stream"/></svg></i></div><span>12.727 ms</span></div><div class="bar blood"><span>bjq</span><div><i style="width:8.573325679926038%"><svg aria-hidden="true" viewBox="0 0 480 16" preserveAspectRatio="none"><use href="#stream"/></svg></i></div><span>14.578 ms</span></div><div class="bar native"><span>jq</span><div><i style="width:100%"><svg aria-hidden="true" viewBox="0 0 480 16" preserveAspectRatio="none"><use href="#stream"/></svg></i></div><span>170.03 ms</span></div></div></div><div class="line"><strong>JSON names<svg class="workload" aria-hidden="true" viewBox="0 0 24 24"><path d="M9 3H7a2 2 0 0 0-2 2v5l-3 2 3 2v5a2 2 0 0 0 2 2h2M15 3h2a2 2 0 0 1 2 2v5l3 2-3 2v5a2 2 0 0 1-2 2h-2"/></svg><small class="comparison ahead">Oil · 13.8% below Blood</small></strong><div><div class="bar oil"><span>ojq</span><div><i style="width:6.8782589432944565%"><svg aria-hidden="true" viewBox="0 0 480 16" preserveAspectRatio="none"><use href="#stream"/></svg></i></div><span>12.451 ms</span></div><div class="bar blood"><span>bjq</span><div><i style="width:7.980064202460378%"><svg aria-hidden="true" viewBox="0 0 480 16" preserveAspectRatio="none"><use href="#stream"/></svg></i></div><span>14.446 ms</span></div><div class="bar native"><span>jq</span><div><i style="width:100.00000000000001%"><svg aria-hidden="true" viewBox="0 0 480 16" preserveAspectRatio="none"><use href="#stream"/></svg></i></div><span>181.02 ms</span></div></div></div><div class="line"><strong>Sum TSV column<svg class="workload" aria-hidden="true" viewBox="0 0 24 24"><path d="M19 7V4H5l8 8-8 8h14v-3"/></svg><small class="comparison ahead">Oil · 49.5% below Blood</small></strong><div><div class="bar oil"><span>oawk</span><div><i style="width:9.778356551372866%"><svg aria-hidden="true" viewBox="0 0 480 16" preserveAspectRatio="none"><use href="#stream"/></svg></i></div><span>1.8622 ms</span></div><div class="bar blood"><span>bawk</span><div><i style="width:19.37030366360185%"><svg aria-hidden="true" viewBox="0 0 480 16" preserveAspectRatio="none"><use href="#stream"/></svg></i></div><span>3.6889 ms</span></div><div class="bar native"><span>gawk</span><div><i style="width:100%"><svg aria-hidden="true" viewBox="0 0 480 16" preserveAspectRatio="none"><use href="#stream"/></svg></i></div><span>19.044 ms</span></div></div></div><div class="line"><strong>Sum CSV column<svg class="workload" aria-hidden="true" viewBox="0 0 24 24"><path d="M19 7V4H5l8 8-8 8h14v-3"/></svg><small class="comparison ahead">Oil · 55.5% below Blood</small></strong><div><div class="bar oil"><span>oawk</span><div><i style="width:9.887185270735294%"><svg aria-hidden="true" viewBox="0 0 480 16" preserveAspectRatio="none"><use href="#stream"/></svg></i></div><span>8.3811 ms</span></div><div class="bar blood"><span>bawk</span><div><i style="width:22.206794365280007%"><svg aria-hidden="true" viewBox="0 0 480 16" preserveAspectRatio="none"><use href="#stream"/></svg></i></div><span>18.824 ms</span></div><div class="bar native"><span>gawk</span><div><i style="width:100.00000000000001%"><svg aria-hidden="true" viewBox="0 0 480 16" preserveAspectRatio="none"><use href="#stream"/></svg></i></div><span>84.767 ms</span></div></div></div></div>
         </div>
         <p class="fine">
           <span id="measure">Median of 31 runs on one Linux CPU. Oil frontends use C engines, including PCRE2 and libjq.</span> Lower is better. Each workload has its own
@@ -339,10 +340,10 @@ fn demo() -&gt; u64 {
           <a
             class="link"
             id="tool-source"
-            href="https://github.com/nearbycoder/oil/tree/885cfcf9e5320f17eaae9a1f38fe9dcb3b1fa8dd/tools"
+            href="https://github.com/nearbycoder/oil/tree/41df4156468023c581f8259612546b48bfacd3b8/tools"
             >Tool source <svg><use href="#out" /></svg
           ></a>
-          <a class="link" href="./commands.json?v=58aa8ca89452" id="raw" download
+          <a class="link" href="./commands.json?v=a65a881d84e6" id="raw" download
             >Raw samples <svg><use href="#download" /></svg
           ></a>
           <a class="link" href="#levenshtein"
@@ -399,7 +400,7 @@ fn demo() -&gt; u64 {
     <span class="race-result">399.3 ms</span>
   </li><li class="racer is-oil" data-origin="measured" data-ms="478.284314" style="--tint:#ffc459">
     <span class="race-id"><span class="race-rank" aria-hidden="true">05</span>
-    <span class="race-badge" aria-hidden="true"><img src="./icon.svg?v=58aa8ca89452" alt="" width="24" height="24"></span>oil</span>
+    <span class="race-badge" aria-hidden="true"><img src="./icon.svg?v=a65a881d84e6" alt="" width="24" height="24"></span>oil</span>
     <span class="race-path" aria-hidden="true" style="--done:0.6374869320928639"><i><b></b></i></span>
     <span class="race-result">478.28 ms</span>
   </li><li class="racer" data-origin="reported" data-ms="485.3" style="--tint:#fc9760">
@@ -475,7 +476,7 @@ fn demo() -&gt; u64 {
       <div class="race-axis" aria-hidden="true"><span>Language</span><span class="race-scale"><span>Start</span><span>25%</span><span>50%</span><span>75%</span><svg aria-hidden="true" class="race-flag" viewBox="0 0 24 24"><path d="M4 21V4c5-4 11 4 16 0v10c-5 4-11-4-16 0"/></svg></span><span>Median</span></div>
       <ol aria-label="Median time by language"><li class="racer is-oil" data-origin="measured" data-ms="478.284314" style="--tint:#ffc459">
     <span class="race-id"><span class="race-rank" aria-hidden="true">01</span>
-    <span class="race-badge" aria-hidden="true"><img src="./icon.svg?v=58aa8ca89452" alt="" width="24" height="24"></span>oil</span>
+    <span class="race-badge" aria-hidden="true"><img src="./icon.svg?v=a65a881d84e6" alt="" width="24" height="24"></span>oil</span>
     <span class="race-path" aria-hidden="true" style="--done:1"><i><b></b></i></span>
     <span class="race-result">478.28 ms</span>
   </li><li class="racer" data-origin="measured" data-ms="577.886703" style="--tint:#ffae46">
@@ -556,7 +557,7 @@ fn demo() -&gt; u64 {
     <span class="race-result">48.96 ms</span>
   </li><li class="racer is-oil" data-origin="measured" data-ms="49.226415" style="--tint:#ffc459">
     <span class="race-id"><span class="race-rank" aria-hidden="true">02</span>
-    <span class="race-badge" aria-hidden="true"><img src="./icon.svg?v=58aa8ca89452" alt="" width="24" height="24"></span>oil</span>
+    <span class="race-badge" aria-hidden="true"><img src="./icon.svg?v=a65a881d84e6" alt="" width="24" height="24"></span>oil</span>
     <span class="race-path" aria-hidden="true" style="--done:0.994626198149916"><i><b></b></i></span>
     <span class="race-result">49.23 ms</span>
   </li><li class="racer" data-origin="measured" data-ms="50.529546" style="--tint:#ffae46">
@@ -602,20 +603,20 @@ fn demo() -&gt; u64 {
     <p class="fine">Oil’s 478.28 ms is the median of 3 full runs on 88 words. Blood’s 304.9 ms and the other reported times are shown as published. We couldn’t verify a Blood executable for this workload.</p>
     <div class="jump">
       <a class="link" href="https://github.com/nearbycoder/oil/tree/main/bench/levenshtein">Reproduce the race <svg><use href="#out"/></svg></a>
-      <a class="link" href="./levenshtein.json?v=58aa8ca89452" download>Full run samples <svg><use href="#download"/></svg></a>
+      <a class="link" href="./levenshtein.json?v=a65a881d84e6" download>Full run samples <svg><use href="#download"/></svg></a>
     </div>
   </div>
   <div class="race-description" data-note="legacy" hidden>
        <p class="fine">Medians from 3 runs on one AMD RYZEN AI MAX+ 395 w/ Radeon 8060S core. Oil packs up to six cells into one integer and reuses reserved memory.</p>
        <div class="jump">
       <a class="link" href="https://github.com/nearbycoder/oil/tree/main/bench/levenshtein">Reproduce the race <svg><use href="#out"/></svg></a>
-      <a class="link" href="./levenshtein.json?v=58aa8ca89452" download>Full run samples <svg><use href="#download"/></svg></a>
+      <a class="link" href="./levenshtein.json?v=a65a881d84e6" download>Full run samples <svg><use href="#download"/></svg></a>
     </div>
      </div><div class="race-description" data-note="modern" hidden>
        <p class="fine">Medians from 7 runs on one AMD RYZEN AI MAX+ 395 w/ Radeon 8060S core. Oil packs up to six cells into one integer and reuses reserved memory.</p>
        <div class="jump">
       <a class="link" href="https://github.com/nearbycoder/oil/tree/main/bench/levenshtein">Reproduce the race <svg><use href="#out"/></svg></a>
-      <a class="link" href="./levenshtein-kernel.json?v=58aa8ca89452" download>Kernel samples <svg><use href="#download"/></svg></a>
+      <a class="link" href="./levenshtein-kernel.json?v=a65a881d84e6" download>Kernel samples <svg><use href="#download"/></svg></a>
     </div>
      </div>
       </section>
@@ -636,10 +637,10 @@ fn demo() -&gt; u64 {
               href="https://github.com/nearbycoder/oil/tree/main/tests/cases"
               >Explore fixtures <svg><use href="#out" /></svg
             ></a>
-            <a class="link" id="case-results" href="./conformance.json?v=58aa8ca89452" download
+            <a class="link" id="case-results" href="./conformance.json?v=a65a881d84e6" download
               >x64 results <svg><use href="#download" /></svg
             ></a>
-            <a class="link" id="arm-results" href="./standalone-arm64.json?v=58aa8ca89452" download hidden
+            <a class="link" id="arm-results" href="./standalone-arm64.json?v=a65a881d84e6" download hidden
               >ARM64 results <svg><use href="#download" /></svg
             ></a>
           </div>
@@ -663,6 +664,7 @@ fn demo() -&gt; u64 {
           </div>
         </div>
         <p>
+          <span id="timing-status" role="status"></span>
           The reference compiler checks 1,000 functions or rechecks a single
           edit. Both builds compile and link the same flight example.
         </p>
@@ -744,7 +746,7 @@ fn demo() -&gt; u64 {
           the median. Checks share one scale and builds share another. Lower is
           better.
         </p>
-        <a class="link" id="samples-link" href="./compiler.json?v=58aa8ca89452" download
+        <a class="link" id="samples-link" href="./compiler.json?v=a65a881d84e6" download
           >Raw samples <svg><use href="#download" /></svg
         ></a>
       </section>
@@ -761,7 +763,7 @@ fn demo() -&gt; u64 {
               width="400"
               height="400"
               loading="lazy"
-              src="./droplet.webp?v=58aa8ca89452"
+              src="./droplet.webp?v=a65a881d84e6"
               alt=""
             />
           </div>
@@ -812,7 +814,7 @@ cmp ./oil ./second
             href="https://github.com/nearbycoder/oil/blob/main/docs/language.md"
             >Language reference <svg><use href="#out" /></svg
           ></a>
-          <a href="./llms.txt?v=58aa8ca89452"
+          <a href="./llms.txt?v=a65a881d84e6"
             >Agent guide <svg><use href="#out" /></svg
           ></a>
           <a href="https://github.com/nearbycoder/oil/tree/main/examples"
@@ -830,7 +832,7 @@ cmp ./oil ./second
     </main>
     <footer class="wrap">
       <a class="brand" href="#"
-        ><img src="./logo.svg?v=58aa8ca89452" alt="Oil" width="74" height="32" /></a
+        ><img src="./logo.svg?v=a65a881d84e6" alt="Oil" width="74" height="32" /></a
       ><a href="https://github.com/nearbycoder/oil/blob/main/LICENSE"
         >MIT license</a
       ><a href="https://github.com/nearbycoder/oil"
