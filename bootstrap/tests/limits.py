@@ -1,4 +1,5 @@
 """Build boundary-sized programs without checking megabytes of fixtures into git."""
+import json
 import os
 import platform
 import subprocess
@@ -6,9 +7,9 @@ import tempfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-SOURCE = 2 * 1024 * 1024
-TOKENS = 524288
-IMAGE = 9 * 1024 * 1024
+SOURCE = 4 * 1024 * 1024
+TOKENS = 1048576
+IMAGE = 16 * 1024 * 1024
 # The compiler registers each builtin as one token and one function.
 BUILTINS = (ROOT / "oil.oil").read_bytes().count(b'builtin("')
 
@@ -40,7 +41,7 @@ def fixtures(directory):
     chain = b"and_then(" * 31 + b"defer(act,1)" + b",act)" * 31
     huge = source("huge", b"fn act(v:u64,s:bool)->result{ok(10)}"
                   b"fn main()->unit{let plan=" + chain + b";" +
-                  b"if true{let x=run(plan,true);};" * 16000 + b"}")
+                  b"if true{let x=run(plan,true);};" * 32000 + b"}")
 
     # Fill the descriptor table. These two names share a hash bucket.
     count = 16384 - BUILTINS - 1
@@ -53,7 +54,7 @@ def fixtures(directory):
     duplicate = source("duplicate", b"fn widget0018()->unit{}")
     overflow = source("full", b"fn another()->unit{}")
     builds = [
-        ([data, kit, app], f"7\n{size}\n".encode(), 3194304),
+        ([data, kit, app], f"7\n{size}\n".encode(), 6388608),
         ([names, gallery], f"18\n102\n{count-1}\n".encode(), 0),
     ]
     errors = [
@@ -73,6 +74,14 @@ def verify(directory, arch, emulator, builds, errors):
         image = directory / f"app-{arch}-{i}"
         subprocess.run([*compiler, *sources, "-o", image], check=True, timeout=90)
         assert minimum < image.stat().st_size <= IMAGE
+        if i == 0:
+            checked = subprocess.check_output([*compiler[:-1], "check", "--json", *sources],
+                                              timeout=90)
+            report = json.loads(checked)
+            assert report["sourceBytes"] == SOURCE, report
+            assert report["tokens"] == TOKENS - BUILTINS - 1, report
+            assert report["tokenSlots"] == TOKENS, report
+            assert report["imageBytes"] == image.stat().st_size, report
         assert subprocess.check_output([*emulator, image], timeout=15) == expected
     for sources, error in errors:
         dest = directory / "invalid"

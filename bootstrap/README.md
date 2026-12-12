@@ -35,6 +35,16 @@ array. The self-hosted compiler checks the full input each time, so
 `reused` is zero. An input or checking error exits 2 with the first
 diagnostic. Plain `check` retains the terse stderr format.
 
+A successful check reports the following integer counts for the active target.
+Use them to budget a multi-file build before creating an executable.
+
+| Field | What it counts |
+| --- | --- |
+| `sourceBytes` | Combined input bytes, including one separator between files |
+| `tokens` | User tokens, excluding whitespace, comments, builtins and EOF |
+| `tokenSlots` | Total slots occupied, including builtin names and EOF |
+| `imageBytes` | Exact size of the executable a normal build would emit for the host target |
+
 The diagnostic includes the original `file`, zero-based file-local
 `byte`, zero-based `combinedByte`, and one-based `line` and `column`.
 Columns count UTF-8 bytes. A newline inserted between input files counts
@@ -106,16 +116,16 @@ The self-build requires only a seed, Oil source and a Linux kernel.
   applies to `%`, to `step > 0`, and to the else arm of `step == 0` or
   `step <= 0`. Reversed operands work too. The proof belongs to the
   binding inside that branch. Compound conditions are conservative.
-* Each build accepts up to **2 MiB** (2,097,152 bytes) of combined source,
-  including a newline between files. The compiler can hold **524,288 tokens**
+* Each build accepts up to **4 MiB** (4,194,304 bytes) of combined source,
+  including a newline between files. The compiler can hold **1,048,576 tokens**
   including builtins and EOF, 16,384 functions including builtins, and a
-  **9 MiB** executable including ELF headers, runtime and literals. Generated
+  **16 MiB** executable including ELF headers, runtime and literals. Generated
   model code shares the token, function and image budgets. Each limit is
   checked independently before creating the destination.
 * Functions accept up to 16 parameters and 64 live slots. The parser has
   512 frames. The zeroed workspace remains 4,194,304 words. The compiler
-  packs a source span and token kind into one word and eight output bytes
-  into each image word. Invalid workspace accesses terminate.
+  packs eight source or image bytes per word. A token uses a single word
+  for its byte position, 23-bit length and kind. Invalid workspace accesses terminate.
   Capability checks are not an OS sandbox. Keep native effects in trusted code.
 * The compiler uses a separate read/execute segment and a read/write workspace.
   Both backends share the parser, checker and code layout. They use distinct

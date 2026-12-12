@@ -1,10 +1,10 @@
 // Oil's freestanding compiler. One pass over declarations. All locations are
 // byte offsets and all patching happens before opening the destination.
-// Workspace: header 0..63, builtins 128..8191, input 10000..2107151,
-// model driver 2110000..2139997, tokens 2140000..2664288 (one-based),
-// functions 2665000..2779687, locals 2780000..2780511, frames 2781000..2789999,
-// plans 2790000..2987199, output buffer 2990000..2994095, ELF 3000000..4179647,
-// function name buckets 4180000..4188191.
+// Cell addresses: header 0..63, packed text 128..529999 (byte ranges
+// 1024..9999 builtins, 10000..4204303 input, 4210000..4239997 driver),
+// tokens 550001..1598576, functions 1600000..1714687, locals 1720000..1720511,
+// frames 1721000..1729999, plans 1730000..1927199, output 1990000..1994095,
+// ELF 2000000..4097151, function name buckets 4180000..4188191.
 fn add(x: u64, y: u64) -> u64 {
     wrap_add(x, y)
 }
@@ -37,8 +37,8 @@ fn put(base: u64, k: u64, v: u64) -> unit needs { native } {
     set(add(base, k), v)
 }
 
-// Produce a single JSON object for agents. A tagged newline marks every
-// file boundary without reserving a separate table or limiting file count.
+// Valid source never contains a NUL. Store file boundaries as zero bytes,
+// interpreted as newlines by the lexer and as file changes in diagnostics.
 fn json_emit(c: u64) -> unit needs { native, stdout } {
     let sent = emit_byte(c);
 }
@@ -122,7 +122,7 @@ fn source_code(message: bytes) -> bytes needs { native } {
 fn diagnostic(message: bytes, off: u64) -> unit needs { native, args, stdout } {
     // 26 is the first path's argv index. 27 is set only while opening a
     // path, 28 holds errno. Coordinates are byte based, starting at 1.
-    let limit = if off > 2097152 { 2097152 } else { off };
+    let limit = if off > 4194304 { 4194304 } else { off };
     set(40, cell(26));
     set(41, 0);
     set(42, 1);
@@ -132,8 +132,8 @@ fn diagnostic(message: bytes, off: u64) -> unit needs { native, args, stdout } {
         set(41, off)
     } else {
         for i in range(limit) {
-            let c = getn(10000, i);
-            if c == 266 {
+            let c = packed_get(add(10000, i));
+            if c == 0 {
                 inc(40);
                 set(41, add(i, 1));
                 set(42, 1);
@@ -192,14 +192,14 @@ fn pc() -> u64 needs { native } {
 // Eight little-endian bytes per cell. An unaligned x64 displacement can
 // straddle two cells, so patches and appends use the same byte addressing.
 fn image_byte(p: u64, b: u64) -> unit needs { native } {
-    let slot = add(3000000, p / 8);
+    let slot = add(2000000, p / 8);
     let scale = getn(32, p & 7);
     let keep = sub(18446744073709551615, mul(255, scale));
     set(slot, (cell(slot) & keep) | mul(b & 255, scale))
 }
 
 fn emit(b: u64) -> unit needs { native, args, stdout } {
-    require(pc() < 9437184, "output too large", pc());
+    require(pc() < 16777216, "output too large", pc());
     image_byte(pc(), b);
     inc(1)
 }
@@ -438,28 +438,28 @@ fn elf() -> unit needs { native, args, stdout } {
     ins("b83c0000000f05", "a80b80d2010000d4")
 }
 
-// Each token holds a source position, 3 bits of kind and 22 bits of
+// Each token holds a source position, 3 bits of kind and 23 bits of
 // length. Even a single token spanning the entire input fits the low bits.
 fn token(i: u64) -> u64 {
-    add(2140000, i)
+    add(550000, i)
 }
 
 fn pos(i: u64) -> u64 needs { native } {
-    cell(token(i)) / 33554432
+    cell(token(i)) / 67108864
 }
 
 fn size(i: u64) -> u64 needs { native } {
-    cell(token(i)) & 4194303
+    cell(token(i)) & 8388607
 }
 
 fn kind(i: u64) -> u64 needs { native } {
-    (cell(token(i)) / 4194304) & 7
+    (cell(token(i)) / 8388608) & 7
 }
 
 fn tok(p: u64, n: u64, k: u64) -> unit needs { native, args, stdout } {
-    require(cell(4) < 524288, "too many tokens", sub(p, 10000));
+    require(cell(4) < 1048576, "too many tokens", sub(p, 10000));
     inc(4);
-    set(token(cell(4)), mul(p, 33554432) | mul(k, 4194304) | n)
+    set(token(cell(4)), mul(p, 67108864) | mul(k, 8388608) | n)
 }
 
 fn cursor() -> u64 needs { native } {
@@ -474,12 +474,16 @@ fn must(b: bool, s: bytes) -> unit needs { native, args, stdout } {
     require(b, s, offset())
 }
 
+fn token_byte(t: u64, i: u64) -> u64 needs { native } {
+    packed_get(add(pos(t), i))
+}
+
 fn is_at(i: u64, s: bytes) -> bool needs { native } {
     if size(i) != len(s) {
         false
     } else {
         fold j in range(len(s)) with yes = true {
-            yes && getn(pos(i), j) == byte_or(s, j, 256)
+            yes && token_byte(i, j) == byte_or(s, j, 256)
         }
     }
 }
@@ -489,7 +493,7 @@ fn same(i: u64, j: u64) -> bool needs { native } {
         false
     } else {
         fold k in range(size(i)) with yes = true {
-            yes && getn(pos(i), k) == getn(pos(j), k)
+            yes && token_byte(i, k) == token_byte(j, k)
         }
     }
 }
@@ -524,7 +528,7 @@ fn ident() -> u64 needs { native, args, stdout } {
 fn name_bucket(name: u64) -> u64 needs { native } {
     let start = pos(name);
     let hash = fold i in range(size(name)) with h = 2166136261 {
-        mul(h ^ getn(start, i), 16777619)
+        mul(h ^ packed_get(add(start, i)), 16777619)
     };
     add(4180000, mul(hash & 4095, 2))
 }
@@ -532,7 +536,7 @@ fn name_bucket(name: u64) -> u64 needs { native } {
 // Descriptors contain name token, address, packed parameter types, result,
 // required effects, arity and the next descriptor in the same bucket.
 fn fnbase(id: u64) -> u64 {
-    add(2665000, mul(id, 7))
+    add(1600000, mul(id, 7))
 }
 
 fn register(name: u64, address: u64, params: u64, ret: u64, caps: u64, count: u64) -> unit needs { native, args, stdout } {
@@ -552,9 +556,10 @@ fn register(name: u64, address: u64, params: u64, ret: u64, caps: u64, count: u6
 }
 
 fn builtin_type(name: bytes, params: u64, ret: u64, caps: u64, address: u64) -> u64 needs { native, args, stdout } {
-    let p = add(128, cell(12));
+    let p = add(1024, cell(12));
+    require(add(p, len(name)) <= 10000, "builtin names too large", 0);
     for i in range(len(name)) {
-        put(p, i, byte_or(name, i, 0))
+        let stored = packed_set(add(p, i), byte_or(name, i, 0));
     };
     set(12, add(cell(12), len(name)));
     tok(p, len(name), 1);
@@ -838,10 +843,10 @@ fn decimal(c: u64) -> bool {
 
 fn read_input() -> unit needs { native, stdin, args, stdout } {
     let start = cell(3);
-    let limit = 2097152;
+    let limit = 4194304;
     require(start <= limit, "combined source too large", start);
     if start != 0 {
-        put(10000, sub(start, 1), 266)
+        let separator = packed_set(add(9999, start), 0);
     };
     set(3, 0);
     // The end of the last successful read is exclusive. A short page
@@ -858,7 +863,7 @@ fn read_input() -> unit needs { native, stdin, args, stdout } {
                     if i == cell(25) {
                         let remaining = sub(add(limit, 1), i);
                         let count = if remaining < 4096 { remaining } else { 4096 };
-                        match read_cells(add(10000, i), count) {
+                        match packed_read(add(10000, i), count) {
                             ok(length) {
                                 if length == 0 {
                                     set(3, add(i, 1))
@@ -870,7 +875,7 @@ fn read_input() -> unit needs { native, stdin, args, stdout } {
                         }
                     };
                     if cell(3) == 0 {
-                        require(getn(10000, i) > 0 && i < limit, "invalid or oversized source", i)
+                        require(packed_get(add(10000, i)) > 0 && i < limit, "invalid or oversized source", i)
                     }
                 }
             }
@@ -879,8 +884,9 @@ fn read_input() -> unit needs { native, stdin, args, stdout } {
 }
 
 fn lex_byte(p: u64) -> unit needs { native, args, stdout } {
-    let c = cell(p) & 255;
-    let next = getn(p, 1);
+    let raw = packed_get(p);
+    let c = if raw == 0 { 10 } else { raw };
+    let next = packed_get(add(p, 1));
     let mode = cell(20);
     if mode == 5 {
         if c == 10 {
@@ -914,7 +920,7 @@ fn lex_byte(p: u64) -> unit needs { native, args, stdout } {
                         set(20, 5)
                     } else {
                         // A leading $ is private to the generated model driver.
-                        if alpha(c) || decimal(c) || c == 34 || (p >= 2110000 && c == 36) {
+                        if alpha(c) || decimal(c) || c == 34 || (p >= 4210000 && c == 36) {
                             let k = if c == 34 {
                                 3
                             } else {
@@ -957,7 +963,7 @@ fn lex() -> unit needs { native, args, stdout } {
 
 fn number(t: u64) -> u64 needs { native, args, stdout } {
     fold i in range(size(t)) with n = 0 {
-        let d = digit(getn(pos(t), i));
+        let d = digit(token_byte(t, i));
         must(n < 1844674407370955161 || (n == 1844674407370955161 && d <= 5), "integer overflow");
         add(mul(n, 10), d)
     }
@@ -968,7 +974,7 @@ fn literal(t: u64) -> unit needs { native, args, stdout } {
     let address = add(pc(), 4194304);
     set(21, 0);
     for i in range(sub(size(t), 2)) {
-        let c = getn(pos(t), add(i, 1)) & 255;
+        let c = token_byte(t, add(i, 1)) & 255;
         if cell(21) == 1 {
             must(c == 110 || c == 114 || c == 116 || c == 34 || c == 92, "unsupported escape");
             emit(if c == 110 {
@@ -1014,7 +1020,7 @@ fn find_fn(name: u64) -> u64 needs { native } {
 }
 
 fn variable(i: u64) -> u64 {
-    add(2780000, mul(i, 5))
+    add(1720000, mul(i, 5))
 }
 
 fn lookup(name: u64) -> u64 needs { native } {
@@ -1128,7 +1134,7 @@ fn effects() -> u64 needs { native, args, stdout } {
 // Continuations make the parser iterative. A frame owns a state and its
 // scratch slots. Pop returns the expression type in cell 9 and range in 17..18.
 fn frame() -> u64 needs { native } {
-    add(2781000, mul(cell(8), 16))
+    add(1721000, mul(cell(8), 16))
 }
 
 fn f(k: u64) -> u64 needs { native } {
@@ -1194,7 +1200,7 @@ fn plan(prev: u64, d: u64, on_error: bool) -> u64 needs { native, args, stdout }
     let service = getn(d, 2) % 10;
     must(n < 32 && cell(22) < 2900, "effect limit");
     must(prev == 0 || getn(prev, 1) == service, "mismatched service");
-    let base = add(2790000, mul(cell(22), 68));
+    let base = add(1730000, mul(cell(22), 68));
     inc(22);
     set(base, add(n, 1));
     put(base, 1, service);
@@ -1280,7 +1286,7 @@ fn effects_step(s: u64) -> unit needs { native, args, stdout } {
                 must(ty == 1, "expected u64 input");
                 result_type(plan(0, f(3), false))
             } else {
-                must(ty >= 2790000, "expected a deferred effect");
+                must(ty >= 1730000, "expected a deferred effect");
                 need(",");
                 if is_at(t, "run") {
                     push_value();
@@ -2132,8 +2138,8 @@ fn step() -> unit needs { native, args, stdout } {
 // Source for the driver uses spare space between user text and the token table.
 // Only identifier and decimal tokens validated below enter the template.
 fn sim_byte(c: u64) -> unit needs { native, args, stdout } {
-    must(cell(23) < 2139998, "model driver too large");
-    set(cell(23), c);
+    must(cell(23) < 4239998, "model driver too large");
+    let stored = packed_set(cell(23), c);
     inc(23)
 }
 
@@ -2145,7 +2151,7 @@ fn sim_text(s: bytes) -> unit needs { native, args, stdout } {
 
 fn sim_copy(t: u64) -> unit needs { native, args, stdout } {
     for i in range(size(t)) {
-        sim_byte(getn(pos(t), i))
+        sim_byte(token_byte(t, i))
     }
 }
 
@@ -2191,7 +2197,7 @@ fn sim_hooks() -> unit needs { native, args, stdout } {
     let check = sim_callback("invariant", 1, 2);
     need("}");
     must(cursor() == cell(4), "model must be the last declaration");
-    set(23, 2110000);
+    set(23, 4210000);
     sim_text("fn $name()->bytes{\"");
     sim_copy(name);
     sim_text("\"}");
@@ -2426,8 +2432,8 @@ fn compile() -> unit needs { native, args, stdout } {
             sim_driver();
             dec(4);
             set(20, 0);
-            for i in range(sub(cell(23), 2110000)) {
-                lex_byte(add(2110000, i))
+            for i in range(sub(cell(23), 4210000)) {
+                lex_byte(add(4210000, i))
             };
             tok(cell(23), 0, 0);
             declarations(false);
@@ -2455,8 +2461,8 @@ fn write_image() -> unit needs { native, stdout } {
         let left = sub(pc(), begin);
         let count = if left > 4096 { 4096 } else { left };
         for i in range(add(count, 7) / 8) {
-            let w = getn(3000000, add(begin / 8, i));
-            let base = add(2990000, mul(i, 8));
+            let w = getn(2000000, add(begin / 8, i));
+            let base = add(1990000, mul(i, 8));
             set(base, w);
             put(base, 1, w / 256);
             put(base, 2, w / 65536);
@@ -2466,7 +2472,7 @@ fn write_image() -> unit needs { native, stdout } {
             put(base, 6, w / 281474976710656);
             put(base, 7, w / 72057594037927936)
         };
-        let sent = write_cells(2990000, count);
+        let sent = write_cells(1990000, count);
     }
 }
 
@@ -2529,6 +2535,14 @@ fn main() -> unit needs { native, args, fs, stdin, stdout } {
     if cell(26) != 0 {
         write("{\"schema\":\"oil.check.v1\",\"ok\":true,\"count\":");
         write(sub(cell(6), cell(29)));
+        write(",\"sourceBytes\":");
+        write(sub(cell(3), 1));
+        write(",\"tokens\":");
+        write(sub(cell(4), add(cell(29), 1)));
+        write(",\"tokenSlots\":");
+        write(cell(4));
+        write(",\"imageBytes\":");
+        write(pc());
         print(",\"reused\":0,\"diagnostics\":[]}")
     };
     if !checking {
