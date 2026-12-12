@@ -122,13 +122,18 @@ def cases():
                       (0, 0.0, 1, 1.0, 2, 4, -0.25, 0.25, 1.25, 100000000, -1, "1", None, True)]
     matrices = [[], [[]], [[], [], []], [None, None], [None, [], [1, True], [False]],
                 [[], [1, 2], [3]], [[{"r": "hi"}], [[1], [2]]], [[1], None], [None, [1], [2]],
-                [1, 2], [0], [0, [1]], [False], [[] , {}], [[], "x"], {"a": [1, 2], "b": [3]},
+                [1, 2], [0], [0, [1]], [False], [[], {}], [[], "x"], {"a": [1, 2], "b": [3]},
                 [[i * j for i in range(j % 25)] for j in range(128)]]
     yield "transpose", [[value] for value in values + matrices]
     sorted_items = [[], [2], [-2, 0, 0, 1, 4], [None, False, True, 3.0, "", "λ", [1], {"z": 2}],
                     *[[0] + [1] * n + [2, 4, 5] for n in range(20)], None, False, "x", {}]
     yield "bsearch", [[items, key] for items in sorted_items
                       for key in (None, False, -9, 0, 1, 3, 3.5, "", "λ", "無", [1], {"z": 2})]
+    fields = values + strings + [["", None, "", None], [None, False, True, 2.0, 1e-9, -3.2],
+                                 ["x,y", 'quoted "item"', "'", "a\x00b", "\\", "\r\n\t", "油"],
+                                 ["first", ["nested"]], [{}], [f"field{i}" for i in range(1024)]]
+    for name in ("@csv", "@tsv", "@sh"):
+        yield name, [[v] for v in fields]
 
 def run(command, data):
     result = subprocess.run(command, input=data, capture_output=True, timeout=40)
@@ -144,7 +149,7 @@ def fixtures():
         assert all(len(row) == args + 1 for row in rows)
         call = name + ("", "($a)", "($a;$b)")[args]
         query = '.[2] as $a | .[3] as $b | .[1] | try [' + call + '] catch "!"'
-        inputs = [json.dumps([name, *row], allow_nan=False, separators=(",", ":")).encode()
+        inputs = [json.dumps([name.removeprefix("@"), *row], allow_nan=False, separators=(",", ":")).encode()
                   + b"\n" for row in rows]
         output = run(["jq", "-cM", query], b"".join(inputs)).splitlines(keepends=True)
         assert len(output) == len(rows), (name, len(rows), len(output))

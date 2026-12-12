@@ -773,6 +773,55 @@ fn jb_bsearch(input: u64, key: u64) -> u64 needs { native } {
     }
 }
 
+fn jb_quote_field(text: u64, mode: u64) -> unit needs { native, stdout } {
+    if mode != 9 { j_emit(mode) };
+    for i in range(cell(text)) {
+        let c = jb_at(text, i);
+        if c == 0 {
+            j_fixed("\\0")
+        } else {
+            if mode == 9 && (c == 9 || c == 10 || c == 13 || c == 92) {
+                j_emit(92);
+                j_emit(if c == 9 { 116 } else { if c == 10 { 110 } else { if c == 13 { 114 } else { 92 } } })
+            } else {
+                if c == mode && mode == 34 { j_emit(34) };
+                if c == mode && mode == 39 { j_fixed("'\\'") };
+                j_emit(c)
+            }
+        }
+    };
+    if mode != 9 { j_emit(mode) }
+}
+
+// Capture the printer in the arena so numbers follow the normal JSON
+// spelling rules without a temporary string for each field.
+fn jb_delimited(input: u64, mode: u64) -> u64 needs { native, stdout } {
+    let array = cell(input) == 5;
+    let count = if array { j_get(input, 3) } else { 1 };
+    let separator = if mode == 9 { 9 } else { if mode == 34 { 44 } else { 32 } };
+    let text = j_alloc(1);
+    let flags = cell(8);
+    j_set(8, 2);
+    j_set(12180, 1);
+    if array { j_set(12131, j_get(input, 1)) };
+    let valid = fold i in range(count) with good = true {
+        let node = if array { j_get(cell(12131), 1) } else { input };
+        if array { j_set(12131, cell(cell(12131))) };
+        if i != 0 { j_emit(separator) };
+        if good && cell(node) < 5 {
+            if cell(node) == 4 {
+                jb_quote_field(j_get(node, 1), mode)
+            } else {
+                if cell(node) != 0 || mode == 39 { j_json(node) }
+            };
+            true
+        } else { false }
+    };
+    j_set(12180, 0);
+    j_set(8, flags);
+    if valid { j_scalar(4, j_end_text(text)) } else { j_set(4, text); 0 }
+}
+
 fn j_builtin(name: u64, input: u64, first: u64, second: u64) -> u64 needs { native, stdin, stdout } {
     j_set(12120, 0);
     if first == 0 && second == 0 {
@@ -884,6 +933,11 @@ fn j_builtin(name: u64, input: u64, first: u64, second: u64) -> u64 needs { nati
     };
     if first != 0 && second == 0 && cell(input) == 5 && j_is(name, "bsearch") {
         j_set(12120, jb_bsearch(input, first))
+    };
+    if first == 0 && second == 0 {
+        if j_is(name, "csv") && cell(input) == 5 { j_set(12120, jb_delimited(input, 34)) };
+        if j_is(name, "tsv") && cell(input) == 5 { j_set(12120, jb_delimited(input, 9)) };
+        if j_is(name, "sh") { j_set(12120, jb_delimited(input, 39)) }
     };
     cell(12120)
 }
