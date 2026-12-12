@@ -68,8 +68,51 @@ fn decode(n: u64) -> unit needs { native, args, stdout } {
     let sent = value(packed_write(0, wrap_mul(4, wrap_mul(w, h))));
 }
 
+fn encode(n: u64) -> unit needs { native, args, stdout } {
+    if n < 4 { process_exit(98) };
+    let w = png_be16(13);
+    let h = png_be16(15);
+    if n != wrap_add(4, wrap_mul(4, wrap_mul(w, h))) { process_exit(98) };
+    let s = value(raster_surface(13, w, h, wrap_add(w, 3)));
+    for y in range(h) {
+        for x in range(w) {
+            let p = wrap_add(17, wrap_mul(4, wrap_add(x, wrap_mul(y, w))));
+            let rgba = png_be32(p);
+            let color = wrap_mul(rgba & 255, 16777216) | (rgba / 256);
+            let stored = pixel_store(raster_at(s, x, y), color);
+        }
+    };
+    let mode = wrap_sub(byte_or(arg(1), 0, 0), 48);
+    let filter = wrap_sub(byte_or(arg(2), 0, 0), 48);
+    let dst = 11;
+    let size = value(png_encode_size(s, mode));
+    let required = value(png_encode_work(s, mode));
+    let work = if equal(arg(3), "alias") { 16 } else {
+        if equal(arg(3), "unaligned") { 7000001 } else { 7000000 }
+    };
+    let cap = if equal(arg(3), "short") { wrap_sub(size, 1) } else { size };
+    let span = if equal(arg(3), "scratch") { wrap_sub(required, 1) } else { required };
+    for i in range(wrap_add(size, 2)) { let mark = packed_set(wrap_add(10, i), 173); };
+    match png_encode(s, mode, filter, dst, cap, work, span) {
+        ok(total) {
+            if total != size || packed_get(10) != 173 || packed_get(wrap_add(dst, size)) != 173 { process_exit(91) };
+            let sent = value(packed_write(dst, total));
+        }
+        err(code) {
+            for i in range(size) {
+                if packed_get(wrap_add(dst, i)) != 173 { process_exit(92) }
+            };
+            process_exit(code)
+        }
+    }
+}
+
 fn main() -> unit needs { native, args, stdin, stdout } {
     let n = input();
+    if equal(arg(0), "encode") {
+        encode(n);
+        process_exit(0)
+    };
     if equal(arg(0), "decode") {
         decode(n);
         process_exit(0)

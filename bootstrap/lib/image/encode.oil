@@ -1,0 +1,102 @@
+// Noninterlaced 8-bit output. The stored DEFLATE size is exact for any
+// image content. All header, data and checksum ranges are preflighted.
+fn png_encode_raw(s: u64, mode: u64) -> result {
+    if !raster_valid(s) { err(4) } else {
+        if mode != 6 { err(9) } else {
+            let size = png_pass_size(s, 0, wrap_mul(8, png_channels(mode)));
+            if size > 33554432 { err(2) } else { ok(size & 67108863) }
+        }
+    }
+}
+
+export fn png_encode_size(s: u64, mode: u64) -> result {
+    match png_encode_raw(s, mode) {
+        ok(n) {
+            match codec_zlib_stored_size(n) {
+                ok(size) { ok(wrap_add(size, 57) & 67108863) }
+                err(code) { err(code) }
+            }
+        }
+        err(code) { err(code) }
+    }
+}
+
+export fn png_encode_work(s: u64, mode: u64) -> result {
+    match png_encode_raw(s, mode) {
+        ok(n) { ok(wrap_add(n, 2048) & 67108863) }
+        err(code) { err(code) }
+    }
+}
+
+fn png_emit_u32(p: u64, n: u64) -> unit needs { native } {
+    let wrote = codec_u32_write(n, p, 4, true);
+}
+
+fn png_emit_chunk(p: u64, kind: u64, n: u64, table: u64) -> u64 needs { native } {
+    let name = wrap_add(p, 4);
+    let span = wrap_add(n, 4);
+    png_emit_u32(p, n);
+    png_emit_u32(name, kind);
+    match codec_crc32_fast(name, span, 0, table) {
+        ok(crc) { png_emit_u32(wrap_add(name, span), crc); 0 }
+        err(code) { code }
+    }
+}
+
+fn png_frame(s: u64, mode: u64, dst: u64, payload: u64, work: u64) -> result needs { native } {
+    png_emit_u32(dst, 2303741511);
+    png_emit_u32(wrap_add(dst, 4), 218765834);
+    png_emit_u32(wrap_add(dst, 16), raster_width(s));
+    png_emit_u32(wrap_add(dst, 20), raster_height(s));
+    let depth = packed_set(wrap_add(dst, 24), 8);
+    let kind = packed_set(wrap_add(dst, 25), mode);
+    for i in range(3) { let zero = packed_set(wrap_add(dst, 26 + i), 0); };
+    let a = png_emit_chunk(wrap_add(dst, 8), 1229472850, 13, work);
+    let b = png_emit_chunk(wrap_add(dst, 33), 1229209940, payload, work);
+    let c = png_emit_chunk(wrap_add(dst, wrap_add(45, payload)), 1229278788, 0, work);
+    if a != 0 || b != 0 || c != 0 { err(1) } else { ok(wrap_add(57, payload) & 67108863) }
+}
+
+fn png_pack_rows(s: u64, raw: u64) -> unit needs { native } {
+    let width = raster_width(s);
+    let stride = png_stride(width, 32);
+    for y in range(raster_height(s)) {
+        let source = raster_at(s, 0, y);
+        let row = wrap_add(raw, wrap_mul(y, stride));
+        let filter = packed_set(row, 0);
+        for x in range(width) {
+            let color = pixel_load(wrap_add(source, x));
+            let p = wrap_add(wrap_add(row, 1), wrap_mul(x, 4));
+            let r = packed_set(p, (color / 65536) & 255);
+            let g = packed_set(wrap_add(p, 1), (color / 256) & 255);
+            let b = packed_set(wrap_add(p, 2), color & 255);
+            let a = packed_set(wrap_add(p, 3), color / 16777216);
+        }
+    }
+}
+
+fn png_encode_checked(s: u64, mode: u64, dst: u64, cap: u64, work: u64, space: u64) -> result needs { native } {
+    match png_encode_size(s, mode) {
+        ok(size) {
+            let n = png_pass_size(s, 0, wrap_mul(8, png_channels(mode)));
+            if size > cap || wrap_add(n, 2048) > space { err(2) } else {
+                let raw = wrap_add(work, 2048);
+                png_pack_rows(s, raw);
+                match codec_zlib_store(raw, n, wrap_add(dst, 41), wrap_sub(size, 57)) {
+                    ok(bytes_in) { png_frame(s, mode, dst, bytes_in, work) }
+                    err(code) { err(code) }
+                }
+            }
+        }
+        err(code) { err(code) }
+    }
+}
+
+fn png_encode(s: u64, mode: u64, filter: u64, dst: u64, cap: u64, work: u64, space: u64) -> result needs { native } {
+    let status = codec_buffers(dst, cap, work, space);
+    if status != 0 || work % 8 != 0 {
+        if status != 0 { err(status & 7) } else { err(1) }
+    } else {
+        if filter != 0 { err(13) } else { png_encode_checked(s, mode, dst, cap, work, space) }
+    }
+}

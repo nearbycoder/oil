@@ -321,6 +321,29 @@ def transparency_keys():
                 run(["decode"], data, expected=expected)
 
 
+def encoded_image(w, h, mode, method, rgba, raw):
+    data = run(["encode", str(mode), str(method)], struct.pack(">HH", w, h) + rgba)
+    assert data.startswith(header(w, h, 8, mode))
+    length = struct.unpack_from(">I", data, 33)[0]
+    payload = data[41:41 + length]
+    assert data[33:] == chunk(b"IDAT", payload) + END
+    result = zlib.decompress(payload)
+    assert result == raw
+    run(["decode"], data, expected=rgba)
+
+
+def encode():
+    for w, h in [(1, 1), (12, 7), (256, 65), (321, 137)]:
+        rgba = bytes((i * 43 + i // 5) % 256 for i in range(w * h * 4))
+        raw = b"".join(b"\0" + rgba[i:i + w * 4] for i in range(0, len(rgba), w * 4))
+        encoded_image(w, h, 6, 0, rgba, raw)
+    tiny = struct.pack(">HH", 2, 2) + bytes(16)
+    for reason, code in [("short", 2), ("scratch", 2), ("unaligned", 1), ("alias", 3)]:
+        run(["encode", "6", "0", reason], tiny, code)
+    run(["encode", "6", "5"], tiny, 13)
+    run(["encode", "3", "0"], tiny, 9)
+
+
 def main():
     headers()
     chunks()
@@ -332,6 +355,7 @@ def main():
     grayscale()
     indexed()
     transparency_keys()
+    encode()
     print(f"{Path(sys.argv[-1]).name} passed {COUNT} PNG comparisons")
 
 
