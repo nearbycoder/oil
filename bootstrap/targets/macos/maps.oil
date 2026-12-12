@@ -66,18 +66,19 @@ fn preserve_source(n: u64, saving: bool) -> unit needs { native } {
 }
 
 fn mapped_build() -> unit needs { native, args, fs, stdin, stdout } {
-    require(argc() >= 6 && equal(arg(sub(argc(), 2)), "-o"),
+    let first = cell(1718804);
+    let path = arg(cell(1718806));
+    require(argc() >= add(first, 3) && equal(arg(sub(argc(), 2)), "-o"),
             "usage: oil-macos build --map file sources... -o executable", 0);
     let output = arg(sub(argc(), 1));
-    require(len(arg(2)) != 0 && !equal(arg(2), output), "expected separate map path", 0);
-    let count = sub(argc(), 5);
+    require(len(path) != 0 && !equal(path, output), "expected separate map path", 0);
+    let count = sub(argc(), add(first, 2));
     require(count <= 2048, "too many map inputs", 0);
-    set(122, 1);
-    set(80, 3);
-    set(81, add(3, count));
+    set(80, first);
+    set(81, add(first, count));
     set(82, cell(81));
     for i in range(count) {
-        let id = add(3, i);
+        let id = add(first, i);
         let input = redirect(arg(id), 0);
         read_input();
         put(module_slot(id), 4, add(9999, cell(3)))
@@ -95,12 +96,13 @@ fn mapped_build() -> unit needs { native, args, fs, stdin, stdout } {
     };
     save_image(output);
     if overlaps { preserve_source(mach_pos(), false) };
-    let map = redirect(arg(2), 2);
+    let map = redirect(path, 2);
     darwin_map(hash)
 }
 
 fn main() -> unit needs { native, args, fs, stdin, stdout } {
-    if equal(arg(0), "build") && equal(arg(1), "--map") {
+    if equal(arg(0), "build") { driver_options(1, false, true) };
+    if cell(122) != 0 {
         mapped_build()
     } else {
         darwin_plain()

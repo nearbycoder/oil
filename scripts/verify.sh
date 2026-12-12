@@ -33,7 +33,7 @@ examples/pipelines/run.sh --oil --check
 bootstrap/examples/streams/run.sh --check
 python3 bench/report.py --cli
 bootstrap/verify.sh
-for suite in lexing forward imports ranges try services optim records borrows generics variants parametric loop-control labeled updates generic-records match-guards field-guards const option exclusive composed; do
+for suite in lexing forward imports ranges try services optim records borrows generics variants parametric loop-control labeled updates generic-records match-guards field-guards const option exclusive must-use composed; do
     bootstrap/tests/"$suite"/verify.sh
 done
 python3 -IB bootstrap/tests/narrow/verify.py
@@ -92,6 +92,7 @@ bootstrap/examples/checked-config/verify.sh
 bootstrap/examples/telemetry/verify.sh
 bootstrap/examples/workers/verify.sh
 bootstrap/examples/kv/verify.sh
+python3 -IB bootstrap/examples/dispatch/verify.py
 for library in owned snapshot reactor int checked regions channel tasks deadline decimal fixed utf8 codec collections keymap csv raster grid time path files arena inflate image http websocket cli effect game json streams; do bootstrap/lib/"$library"/verify.sh; done
 bootstrap/lib/websocket/verify-session.sh
 for target in wasm windows macos macos-x64; do bootstrap/targets/"$target"/verify.sh; done

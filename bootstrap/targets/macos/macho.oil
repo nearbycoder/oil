@@ -41,35 +41,24 @@ fn darwin_compile() -> unit needs { native, args, fs, stdin, stdout } {
 
 fn main() -> unit needs { native, args, fs, stdin, stdout } {
     let checking = equal(arg(0), "check");
-    let front = checking && equal(arg(1), "--json");
-    let detail = checking && (if front { equal(arg(2), "--detail") } else {
-        equal(arg(sub(argc(), 2)), "--json") && equal(arg(sub(argc(), 1)), "--detail")
-    });
-    let all = checking && (if front { equal(arg(2), "--all") } else {
-        equal(arg(sub(argc(), 2)), "--json") && equal(arg(sub(argc(), 1)), "--all")
-    });
-    let back = checking && !front && (detail || all || equal(arg(sub(argc(), 1)), "--json"));
-    if all { set(114, 1) };
-    let flags = if detail { set(111, 1); 2 } else { if all { 2 } else { 1 } };
-    let first = if checking {
-        if front { add(1, flags) } else { 1 }
-    } else {
-        if equal(arg(0), "build") { 1 } else { 0 }
+    // The optional map driver may already have parsed a build command.
+    if cell(1718805) == 0 {
+        driver_options(if checking || equal(arg(0), "build") { 1 } else { 0 }, checking, false)
     };
+    let first = cell(1718804);
     if checking { set(24, 2) };
     // The shared loader reserves file ID zero. Shorthand builds have
     // their first input at argv[0], so give each path an ID one higher.
     if first == 0 { set(89, 1) };
     let first_id = add(first, cell(89));
-    if front || back { set(26, first_id) };
     let end = if checking {
-        if back { sub(argc(), flags) } else { argc() }
+        cell(1718805)
     } else {
         require(argc() >= add(first, 3) && equal(arg(sub(argc(), 2)), "-o"),
-                "usage: oil-macos [build] sources... -o executable", 0);
+                "usage: oil-macos [build] [--strict-borrows] [--must-use] sources... -o executable", 0);
         sub(argc(), 2)
     };
-    require(end > first, "usage: oil-macos check [--json [--detail|--all]] sources...", 0);
+    require(end > first, "usage: oil-macos check [--strict-borrows] [--must-use] [--json [--detail|--all]] sources...", 0);
     let count = sub(end, first);
     if count <= 2048 {
         set(80, first_id);

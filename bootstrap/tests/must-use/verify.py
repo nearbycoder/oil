@@ -1,0 +1,392 @@
+"""Exercise the optional result check on actual native Linux compilers."""
+import itertools
+import json
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+
+HERE = Path(__file__).resolve().parent
+BOOT = HERE.parents[1]
+sys.path.insert(0, str(HERE.parent))
+from generics.verify import hosts, build
+
+
+def run(command, *args, status=0):
+    p = subprocess.run([*command, *args], capture_output=True, timeout=30)
+    assert p.returncode == status, p
+    return p
+
+
+def check(compiler, *args, ok=True):
+    p = run(compiler, "check", *args, status=0 if ok else 2)
+    assert not p.stderr and p.stdout.count(b"\n") == 1, p
+    report = json.loads(p.stdout)
+    assert report["schema"] == "oil.check.v1" and report["ok"] is ok, report
+    assert bool(report["diagnostics"]) != ok, report
+    return report
+
+
+def located(issue, path, byte, base=0):
+    before = path.read_bytes()[:byte]
+    assert issue["code"] == "discarded-result" and "_discard_REASON" in issue["message"], issue
+    assert issue["file"] == str(path) and issue["byte"] == byte, issue
+    assert issue["combinedByte"] == base + byte, issue
+    assert issue["line"] == before.count(b"\n") + 1, issue
+    assert issue["column"] == byte - before.rfind(b"\n"), issue
+
+
+HEADER = """\
+record Pair(p:u64,q:u64);
+enum Action { A(u64), B(u64) }
+fn use(r:result)->unit{match r{ok(v){}err(e){}}}
+fn valid(r:result)->bool{match r{ok(v){true}err(e){false}}}
+fn fetch()->result{err(3)}
+fn service(x:u64,b:bool)->result<u64,Pair>{if b{ok(x)}else{err(Pair(x,1))}}
+fn relay<T,E>(r:result<T,E>)->result<T,E>{r}
+"""
+
+
+def groups(compiler, path, cases):
+    # One independent body per case. Mark each expected binding with @.
+    # Stay below the checker's 32-diagnostic ceiling in collection mode.
+    for start in range(0, len(cases), 32):
+        expected = []
+        text = HEADER
+        for case in cases[start:start + 32]:
+            if "@" in case:
+                expected.append(len(text.encode()) + case.encode().index(b"@"))
+            text += case.replace("@", "") + "\n"
+        path.write_text(text + "fn main()->unit{}")
+        check(compiler, "--json", path)
+        result = check(compiler, "--json", "--all", "--must-use", path, ok=not expected)
+        rows = result["diagnostics"]
+        assert len(rows) == len(expected), (rows, expected, text)
+        for row, offset in zip(rows, expected):
+            located(row, path, offset)
+
+
+def bindings(compiler, path):
+    cases = [
+        "fn p(@_discard_param:result)->unit{}",
+        "fn q<T,E>(@r:result<T,E>)->unit{}",
+        "fn lost(p:result)->result{fold i in range(1) with @_discard_state=p{ok(i)}}",
+        "fn unused(p:result)->result{fold i in range(0) with state=p{ok(i)}}",
+        "fn early(a:result,@b:result)->result{let n=try a;b}",
+        "fn clean(a:result,b:result)->result{use(b);let n=try a;ok(n)}",
+        "fn bypass(@p:result)->result{let x=try (err(1));p}",
+        "fn known(p:result)->result{let s=ok(1);let x=try s;p}",
+        "fn alias<T,E>(p:result<T,E>)->unit{let @a=relay((p));}",
+        "fn generic()->unit{let a:result<bool,bytes>=ok(true);let @copy=relay(a);}",
+        "fn scalar()->unit{let _=some(true);let z:option<bytes>=none;let v=Pair(1,2);}",
+        "fn typed()->unit{let @r:result<Pair,Action>=err(Action.B(2));}",
+        "fn tag()->unit{let @x:result<slice,bool>=ok(packed_slice(0,1));}",
+        "fn read(p:result)->unit{let _discard_9=p;let _discard_A=fetch();}",
+        "fn report()->unit needs{stderr}{let @log=write_error(\"retry\");}",
+        "fn save()->unit needs{native}{let @failed=slice_put(packed_slice(0,1),0,256);}",
+        "fn local()->unit{let @x=if true{ok(1)}else{err(2)};}",
+        "fn arms()->unit{let @x=match fetch(){ok(n){ok(n)}err(e){err(e)}};}",
+        "fn plan()->unit{let d=defer(service,1);let @r=run(and_then(d,service),true);}",
+        "fn callback()->unit{let @service=ok(2);let _discard_trial=run(defer(service,0),true);}",
+        "fn function()->unit{let @fetch=ok(0);let _discard_demo=fetch();}",
+        "fn label()->unit{let @p=fetch();let v=Pair(p:1,q:2);let n=v.p;}",
+        "fn changing(n:u64[1..=3],p:result)->unit{for i in range(n){use(p)}}",
+        "fn range0(p:result)->unit{for i in range(0){let dropped=fetch();};use(p)}",
+        "fn skip(@p:result)->unit needs{native}{let x=fault(\"bad\",0);use(p)}",
+        "fn exit(@p:result)->unit needs{native}{let x=fault_status(\"bad\",0,2);use(p)}",
+    ]
+    for i, name in enumerate(["_", "_r", "ignored", "_discard", "_discard_", "_discard__why"]):
+        cases.append(f"fn name{i}()->unit{{let @{name}=err(0);}}")
+    # Mark a parameter by putting @ at the beginning of its body below.
+    for i, body in enumerate([
+        "if b{use(p)}else{use(p)}",
+        "@if b{use(p)}",
+        "if b{use(p)};use(p)",
+        "@if false{use(p)}",
+        "if true{use(p)}",
+        "@if b{process_exit(0)};use(p)",
+        "use(p);process_exit(0);let unreachable=fetch();",
+        "if b{let x=p;use(x)}else{let @x=p;}",
+        "let @alias=((p));if b{use(alias)}",
+        "@let r=if b{p}else{fetch()};use(r)",
+        "@match fetch(){err(e){use(p)}ok(v){}}",
+        "match err(2){err(e){use(p)}ok(v){}}",
+        "@match some(2){none{use(p)}some(v){}}",
+        "match some(2){none{}some(v){use(p)}}",
+        "@match a{Action.A(x){use(p)}Action.B(y){}}",
+        "match a{Action.A(x) if valid(p){}Action.B(y){use(p)}Action.A(z){}}",
+        "@match a{Action.A(x) if b&&valid(p){}Action.B(y){use(p)}Action.A(z){}}",
+        "match a{Action.A(x) if b&&valid(p){}Action.B(y){use(p)}Action.A(z){use(p)}}",
+        "@match a{Action.A(x) if b{use(p)}Action.B(y) if valid(p){}Action.A(z){}Action.B(w){}}",
+        "match a{Action.A(x) if true{use(p)}Action.B(y){use(p)}Action.A(z){}}",
+        "@for i in range(1){match a{Action.A(x) if if b{continue;false}else{true}{use(p)}"
+        "Action.A(z){use(p)}Action.B(y){use(p)}}}",
+        "@let r=if b{let n1=try fetch();use(p);ok(n1)}else{p};use(r)",
+        "let r=if b{let n1=try fetch();ok(n1)}else{err(1)};use(r);use(p)",
+        "let r=if b{let @q=p;let n1=try fetch();use(q);ok(n1)}else{p};use(r)",
+        "match (if b{use(p);ok(1)}else{err(1)}){ok(n1){}err(e){use(p)}}",
+        "@if b&&valid(p){}",
+        "if b&&valid(p){}else{use(p)}",
+        "if !(b||valid(p)){}else{use(p)}",
+        "@if b||valid(p)&&n==0{}",
+        "@if false&&valid(p){}",
+        "if false||valid(p){}",
+        "@for i in range(n){use(p)}",
+        "for i in range(2){use(p)}",
+        "@for i in range(1){if b{break};use(p)}",
+        "@for i in range(1){if b{continue};use(p)}",
+        "for i in range(n){let @r=fetch();if b{break};use(r)};use(p)",
+        "for i in range(1){let r=fetch();while b{break};use(r);use(p)}",
+        "while b{let @r=fetch();if n==0{continue};use(r);break};use(p)",
+        "@while b{use(p)}",
+        "while valid(p){break}",
+        "while true{if b{use(p);break}else{continue}}",
+        "@while true{if b{break};use(p)}",
+        "let r=fold i in range(n) with @acc=p{if b{acc}else{err(i)}};use(r)",
+        "let r=fold i in range(n) with @acc=p{let v=try fetch();acc};use(r)",
+        "let r=fold i in range(n) with acc=p{let v=try acc;ok(v)};use(r)",
+        "let @r=fold i in range(n) with acc=p{acc};",
+        "let break=use(p);break",
+    ]):
+        prefix = "@" if body.startswith("@") else ""
+        cases.append(f"fn flow{i}({prefix}p:result,b:bool,n:u64,a:Action)->unit needs{{native}}"
+                     f"{{{body.lstrip('@')}}}")
+    groups(compiler, path, cases)
+
+
+def branches(compiler, path):
+    # Compare joins and early exits against explicit path enumeration.
+    actions = ["", "use(r)", "process_exit(0)", "use(r);process_exit(0)"]
+    cases = []
+    for i, steps in enumerate(itertools.product(range(4), repeat=4)):
+        missing = any(first == 2 or (first == 0 and second in (0, 2))
+                      for first, second in itertools.product(steps[:2], steps[2:]))
+        a, b, c, d = (actions[s] for s in steps)
+        cases.append(f"fn case{i}({'@' if missing else ''}r:result,x:bool,y:bool)->unit needs{{native}}"
+                     f"{{if x{{{a}}}else{{{b}}};if y{{{c}}}else{{{d}}}}}")
+    groups(compiler, path, cases)
+
+
+def slots(compiler, path):
+    # A result can begin at slot 62 (bit 63) even when there are 32 live
+    # results. No payload, tag or anonymous parameter slot is a binding.
+    init = "".join(f"let v{i}=fetch();" for i in range(32))
+    reads = "".join(f"use(v{i});" for i in range(31))
+    full = init + reads
+    args = ",".join(f"r{i}:result" for i in range(16))
+    copies = "".join(f"let c{i}=r{i};" for i in range(16))
+    calls = "".join(f"use(c{i});" for i in range(16))
+    # Last possible guard-table entry: eight variants, 63 live slots.
+    tags = range(8)
+    variants = "enum Last{" + ",".join(f"V{i}(u64)" for i in tags) + "}"
+    first = "".join(f"Last.V{i}(x) if valid(r){{}}" for i in tags)
+    last = "".join(f"Last.V{i}(x){{}}" for i in reversed(tags))
+    padding = "".join(f"let pad{i}=0;" for i in range(59))
+    guarded = "fn high(r:result,t:Last)->unit{" + padding + "match t{" + first + last + "}}"
+    # Keep type declarations in the prefix of the source.
+    path.write_text(variants + HEADER + guarded + "fn main()->unit{}")
+    check(compiler, "--must-use", "--json", path)
+    groups(compiler, path, [
+        "fn all()->unit{" + full + "if true{use(v31)}}",
+        "fn last()->unit{" + full.replace("let v31", "let @v31") + "}",
+        "fn copied(" + args + ")->unit{" + copies + calls + "}",
+        "fn deep(@p:result)->unit{" + "if true{" * 240 + "if false{use(p)}" + "}" * 240 + "}",
+    ])
+
+
+def diagnostics(compiler, tmp, targets):
+    path = tmp / 'main "λ".oil'
+    extra = tmp / "extra.oil"
+    # A later declaration forces a restart after the first nested scope.
+    extra.write_text('fn later()->result<bool,bytes>{err("offline")}')
+    prefix = '// λ\r\nfn main()->unit{if true{let '
+    path.write_text(prefix + 'ignored=ok(1);};let _discard_more=later();}')
+    check(compiler, "--json", path, extra)
+    result = check(compiler, "--must-use", "--json", path, extra, ok=False)
+    issue, = result["diagnostics"]
+    located(issue, path, len(prefix.encode()))
+    for args in [
+        ("--json", "--must-use", path, extra),
+        ("--json", "--must-use", "--all", path, extra),
+        ("--json", "--detail", "--must-use", path, extra),
+        ("--must-use", path, extra, "--json", "--all"),
+        (path, extra, "--must-use", "--json"),
+        (path, extra, "--json", "--must-use", "--detail"),
+        (path, extra, "--json", "--detail", "--must-use"),
+    ]:
+        assert check(compiler, *args, ok=False) == result
+    plain = run(compiler, "check", "--must-use", path, extra, status=2)
+    assert not plain.stdout and b"discarded result" in plain.stderr, plain
+    missing, = check(compiler, "--json", "--must-use", ok=False)["diagnostics"]
+    assert missing["message"].startswith("usage"), missing
+    duplicate, = check(compiler, "--must-use", "--json", "--must-use", path, ok=False)["diagnostics"]
+    assert duplicate["message"] == "duplicate --must-use", duplicate
+    exe, side = tmp / "invalid", tmp / "invalid.map"
+    for target in targets:
+        p = run(compiler, "build", "--must-use", "--map", side, path, extra,
+                "-o", exe, "--target", target, status=2)
+        assert not p.stdout and p.stderr == plain.stderr and not exe.exists() and not side.exists(), p
+
+    extra.write_text('// λ\nfn consume()->unit{let bad=later();}\n' + extra.read_text())
+    for files in [(path, extra), (path,)]:
+        prefix = "use extra;" if len(files) == 1 else ""
+        path.write_text(prefix + "fn main()->unit{consume()}")
+        issue, = check(compiler, "--must-use", "--json", *files, ok=False)["diagnostics"]
+        located(issue, extra, extra.read_bytes().index(b"bad"), path.stat().st_size + 1)
+
+    # Calls still receive detailed type diagnostics. Type errors in a body
+    # take precedence over unread names, including in collection mode.
+    path.write_text("fn f(r:result)->unit{let x=bad;}fn main()->unit{f(ok(1))}"
+                    "fn independent()->unit{let ignored=fetch();}fn fetch()->result{ok(1)}")
+    rows = check(compiler, "--json", "--all", "--must-use", path, ok=False)["diagnostics"]
+    assert [row["code"] for row in rows] == ["name", "discarded-result"], rows
+    path.write_text("fn f(x:u64)->unit{}fn main()->unit{f(true)}")
+    issue, = check(compiler, "--must-use", "--json", "--detail", path, ok=False)["diagnostics"]
+    assert issue["code"] == "call.type" and issue["actualType"] == "bool", issue
+
+    # Bare non-unit expressions already fail. Only result statements gain
+    # the new diagnostic and expression-start location.
+    for expr in ["(fetch())", "err(1)", "service(1,true)", "if true{ok(1)}else{err(2)}",
+                 "match fetch(){err(e){err(e)}ok(v){ok(v)}}", "fold i in range(2) with a=ok(0){a}",
+                 "run(defer(service,0),true)", "relay(fetch())", "some(1)", "42"]:
+        head = HEADER + "fn main()->unit{"
+        path.write_text(head + expr + ";}")
+        old, = check(compiler, "--json", path, ok=False)["diagnostics"]
+        assert old["message"] == "unused expression", old
+        new, = check(compiler, "--json", "--must-use", path, ok=False)["diagnostics"]
+        if expr in ("some(1)", "42"):
+            assert old == new
+        else:
+            located(new, path, len(head))
+            p = run(compiler, "build", "--must-use", path, "-o", exe, status=2)
+            assert not exe.exists() and b"discarded result" in p.stderr, p
+
+
+def combined(compiler, path):
+    # The borrow checker and must-use checker keep independent masks
+    # through branches, guarded matches, callback returns and early try.
+    path.write_text("""\
+record Row<T>(value:T, n:u8);
+enum Event{ Data(slice), End(u64) }
+fn use(r:result)->u64{match r{ok(n){n}err(e){e}}}
+fn missing(r:result,event:Event,row:Row<slice>)->unit{
+    match event {
+        Event.Data(data) if slice_len(data)>0 {let a=use(r);}
+        Event.End(n) {if row.n>0 {let b=use(r);let q=24/row.n;}}
+        Event.Data(data) {let c=use(r);}
+    }
+}
+fn alias(s:slice,t:slice,b:bool,r:result,f:fn(slice)->slice)->result needs{native}{
+    let chosen=if b{f(s)}else{t};
+    borrow v=chosen;
+    let n=try r;
+    slice_put(s,0,n)
+}
+fn early(p:result<slice,u64>,second:result)->result{
+    let status=try p;
+    ok(use(second))
+}
+fn outer(s:slice,r:result)->result needs{native}{
+    borrow loan=s;
+    let a=if true{let n=try r;ok(n)}else{err(1)};
+    slice_put(s,0,use(a))
+}
+fn mask(status:result,b:bool)->unit{
+    let v=match some(true){some(flag){if b{use(status)}else{0}}none{use(status)}};
+}
+fn source(a:Event,s:slice,t:slice)->result needs{native}{
+    let payload=match a{
+        Event.Data(data) if slice_len(data)>0{s}
+        Event.End(n){t}
+        Event.Data(data){t}
+    };
+    borrow loan=payload;
+    slice_put(s,0,0)
+}
+fn main()->unit{}
+""")
+    check(compiler, "--json", path)
+    must = check(compiler, "--json", "--all", "--must-use", path, ok=False)
+    strict = check(compiler, "--json", "--all", "--strict-borrows", path, ok=False)
+    assert [i["code"] for i in must["diagnostics"]] == ["discarded-result"] * 3, must
+    assert [i["message"] for i in strict["diagnostics"]] == [
+        "cannot write to slice while borrowed"] * 3, strict
+    expected = sorted(must["diagnostics"] + strict["diagnostics"], key=lambda i: i["byte"])
+    for args in [
+        ("--must-use", "--strict-borrows", "--json", "--all", path),
+        ("--json", "--strict-borrows", "--all", "--must-use", path),
+        (path, "--strict-borrows", "--json", "--must-use", "--all"),
+    ]:
+        assert check(compiler, *args, ok=False)["diagnostics"] == expected
+
+
+def corpus(compiler):
+    # Existing oguard examples and compiler suites. The opt-in failures
+    # below all compile normally, even when a later read is skipped.
+    examples = BOOT / "tools/oguard/examples"
+    skipped = {
+        examples / "conditional.oil": b"status",
+        examples / "early.oil": b"second:",
+        HERE.parent / "try/bindings.oil": b"quote: result",
+        HERE.parent / "typed/pass/borrow.oil": b"state: result",
+        HERE.parent / "parametric/pass/forwarding.oil": b"b: result<Next",
+        HERE.parent / "parametric/pass/nested.oil": b"b: result<C",
+    }
+    paths = [BOOT / "oil.oil", BOOT / "result-fold.oil", HERE.parent / "try/bindings.oil",
+             *examples.glob("*.oil")]
+    for group in ("typed/pass", "parametric/pass", "typed-effects", "loop-control",
+                  "option/pass", "match-guards/pass"):
+        paths.extend((HERE.parent / group).glob("*.oil"))
+    for path in paths:
+        original = check(compiler, "--json", path)
+        report = check(compiler, "--must-use", "--json", path, ok=path not in skipped)
+        if path in skipped:
+            issue, = report["diagnostics"]
+            located(issue, path, path.read_bytes().index(skipped[path]))
+        else:
+            assert original == report, path
+
+
+def compare_images(compiler, tmp, host, targets, images):
+    src = BOOT / "tools/oguard/examples/handled.oil"
+    for target in targets:
+        groups = [((), ()), (("--must-use",), ()), ((), ("--must-use",)),
+                  (("--must-use",), ("--strict-borrows",)), ((), ("--strict-borrows", "--must-use"))]
+        for i, (before, after) in enumerate(groups):
+            image = tmp / f"{host}-{target}-{i}"
+            side = image.with_suffix(".map")
+            args = [*before, "--map", side, *after]
+            p = run(compiler, "build", *args, src, "-o", image, "--target", target)
+            assert not p.stdout and not p.stderr, p
+            data = image.read_bytes(), side.read_bytes()
+            assert images.setdefault(target, data) == data, (host, target, args)
+            if target == host and i == 1:
+                assert run([*compiler[:-1], image]).stdout == b"failed\nsaved\n"
+
+
+if __name__ == "__main__":
+    if len(sys.argv) > 2 or not sys.platform.startswith("linux"):
+        raise SystemExit("usage on Linux: verify.sh [COMPILERS_DIRECTORY]")
+    runners, targets = hosts()
+    with tempfile.TemporaryDirectory() as folder:
+        tmp = Path(folder)
+        if len(sys.argv) == 2:
+            compilers = Path(sys.argv[1])
+        else:
+            compilers = tmp
+            native = next(host for host, runner in runners.items() if not runner)
+            for target in targets:
+                build([BOOT / "seeds" / f"oil-{native}"], BOOT / "oil.oil",
+                      compilers / f"oil-{target}", target)
+        images = {}
+        for host, runner in runners.items():
+            compiler = [*runner, compilers / f"oil-{host}"]
+            bindings(compiler, tmp / "cases.oil")
+            branches(compiler, tmp / "cases.oil")
+            slots(compiler, tmp / "cases.oil")
+            diagnostics(compiler, tmp, targets)
+            combined(compiler, tmp / "combined.oil")
+            corpus(compiler)
+            compare_images(compiler, tmp, host, targets, images)
+            print(f"{host} passed must-use diagnostics, 256 branch combinations, slot limits, "
+                  "corpus and byte-identical builds with maps")

@@ -8,10 +8,14 @@
 // local field bounds 548512..549535, tokens 550001..1598576,
 // functions 1600000..1714687,
 // failed name buckets 1714688..1718783, borrow state 1718784..1718787,
-// last integer token and value 1718790..1718791, constant initials 1719400..1719527,
+// last integer token and value 1718790..1718791,
+// must-use state 1718800..1718803, driver options 1718804..1718806,
+// guard paths 1718820..1719331, slot bits 1719332..1719395,
+// constant initials 1719400..1719527, known result tags 1719528..1719591,
 // locals 1720000..1720447, pending enum guard branches 1720448..1720959,
 // frames 1721000..1729999, plans 1730000..1927199,
-// call loans 1927200..1928735, code scratch 1930000..1999999,
+// call loans 1927200..1928735, arm paths 1928736..1929247,
+// code scratch 1930000..1999999,
 // ELF 2000000..4097151, range signatures 4097152..4113535, range pairs
 // 4113536..4129919, imports 4130000..4159115, ordered bodies
 // 4160000..4176383, module prefixes 4176384..4178431, constant expression
@@ -111,6 +115,10 @@ fn json_string(text: bytes) -> unit needs { native, stdout } {
     json_emit(34)
 }
 
+fn discard_message() -> bytes {
+    "discarded result (use it on every path or bind with let _discard_REASON)"
+}
+
 fn source_code(message: bytes) -> bytes needs { native } {
     if cell(28) != 0 {
         "io"
@@ -127,7 +135,7 @@ fn source_code(message: bytes) -> bytes needs { native } {
                     equal(message, "argument outside declared range") || equal(message, "return outside declared range") || equal(message, "binding outside declared range") || equal(message, "field outside declared range") {
                     "range"
                 } else {
-                    "check"
+                    if equal(message, discard_message()) { "discarded-result" } else { "check" }
                 }
             }
         }
@@ -1330,6 +1338,80 @@ fn is_result(t: u64) -> bool {
     t == 5 || (t >= 512 && t < 262144)
 }
 
+// Optional, intraprocedural must-use check. Bit zero means reachable, and
+// bit i+1 means the result at local i still needs a read on some path.
+// Every result occupies at least two slots, so slot 63 never needs a bit.
+// Cells 1718801 and 1718802 keep true/ok/some and false/err/none paths
+// separate through expressions. Cell 1718803 holds a dropped name token.
+fn must_use() -> bool needs { native } {
+    cell(1718800) != 0
+}
+
+fn pending() -> u64 needs { native } {
+    cell(1718801) | cell(1718802)
+}
+
+fn paths(yes: u64, no: u64) -> unit needs { native } {
+    set(1718801, yes);
+    set(1718802, no)
+}
+
+fn both_paths(mask: u64) -> unit needs { native } {
+    paths(mask, mask)
+}
+
+fn known_path(yes: bool) -> unit needs { native } {
+    if yes { paths(pending(), 0) } else { paths(0, pending()) }
+}
+
+fn result_bit(slot: u64) -> u64 needs { native } {
+    getn(1719332, slot)
+}
+
+fn intentional_discard(name: u64) -> bool needs { native } {
+    let prefix = "_discard_";
+    // An identifier's only non-alphanumeric byte is underscore.
+    size(name) > len(prefix) && token_byte(name, len(prefix)) != 95 &&
+        fold i in range(len(prefix)) with yes = true {
+            yes && token_byte(name, i) == byte_or(prefix, i, 0)
+        }
+}
+
+// A let can retain a known constructor tag. Parameters and changing fold
+// states always have unknown tags, and cannot opt out by spelling.
+fn track_result(slot: u64, binding: bool) -> unit needs { native } {
+    let tag = if !binding { 0 } else {
+        if cell(1718802) == 0 { 1 } else { if cell(1718801) == 0 { 2 } else { 0 } }
+    };
+    put(1719528, slot, tag);
+    if pending() != 0 && !(binding && intentional_discard(cell(variable(slot)))) {
+        both_paths(pending() | result_bit(slot))
+    }
+}
+
+fn read_result(v: u64) -> unit needs { native } {
+    let slot = sub(v, 1720000) / 7;
+    let tag = getn(1719528, slot);
+    both_paths(pending() & (18446744073709551615 ^ result_bit(slot)));
+    if tag != 0 { known_path(tag == 1) }
+}
+
+// Report only after the body passes type checking. Keep its first dropped
+// name even if that path exits early or the local slot is later reused.
+fn leave_results(first: u64, mask: u64) -> u64 needs { native } {
+    let outer = if first >= 63 { 18446744073709551615 } else { sub(result_bit(first), 1) };
+    if mask > outer {
+        for i in range(sub(cell(7), first)) {
+            let slot = add(first, i);
+            if (mask & result_bit(slot)) != 0 {
+                let name = cell(variable(slot));
+                if cell(1718803) == 0 || name < cell(1718803) { set(1718803, name) }
+            }
+        }
+    };
+    mask & outer
+}
+
 // 16 marks the option type constructor in annotations. IDs 17..19
 // encode its scalar payload, outside both type variables and result pairs.
 fn is_option(t: u64) -> bool {
@@ -2045,11 +2127,34 @@ fn enter(n: u64) -> u64 needs { native, args, stdout } {
     p
 }
 
-fn result_type(t: u64) -> unit needs { native } {
+fn unbounded_type(t: u64) -> unit needs { native } {
     let ty = put_cell(9, t);
     let low = put_cell(17, 0);
     let high = put_cell(18, 18446744073709551615);
     let origins = put_cell(1718785, 0);
+}
+
+fn result_type(t: u64) -> unit needs { native } {
+    unbounded_type(t);
+    if must_use() { both_paths(pending()) }
+}
+
+// A two-way branch saves its alternate entry in slot 13 until switching
+// arms. The merge needs slot 13 for borrow origins, so save outgoing
+// paths in a separate word per continuation and in slot 14.
+fn arm_path() -> u64 needs { native } {
+    add(1928736, sub(cell(8), 1721016) / 16)
+}
+
+fn next_arm() -> unit needs { native } {
+    let other = f(13);
+    set(arm_path(), cell(1718801));
+    save(14, cell(1718802));
+    both_paths(other)
+}
+
+fn join_arms() -> unit needs { native } {
+    paths(cell(arm_path()) | cell(1718801), f(14) | cell(1718802))
 }
 
 fn expr(minimum: u64, expected: u64) -> unit needs { native, args, stdout } {
@@ -2064,6 +2169,7 @@ fn block(expected: u64) -> unit needs { native, args, stdout } {
     let locals = put_cell(wrap_add(p, 1), cell(7));
     let first = put_cell(wrap_add(p, 7), 0);
     let loans = put_cell(wrap_add(p, 10), cell(1718786));
+    if must_use() { save(12, 0) }; // Paths leaving via try.
     let context = put_cell(wrap_add(p, 15), expected);
 }
 
@@ -2324,7 +2430,8 @@ fn absent_option(t: u64) -> unit needs { native, args, stdout } {
     } else {
         immediate(0);
         emit_tag(false);
-        result_type(f(15))
+        result_type(f(15));
+        if must_use() { known_path(false) }
     }
 }
 
@@ -2349,7 +2456,8 @@ fn tagged_constructor(t: u64, ty: u64) -> unit needs { native, args, stdout } {
         };
         emit_tag(success);
         set(9, pair)
-    }
+    };
+    if must_use() && cell(8) != 0 { known_path(!is_at(t, "err")) }
 }
 
 fn effects_step(s: u64) -> unit needs { native, args, stdout } {
@@ -2466,6 +2574,12 @@ fn variant_index(d: u64) -> u64 needs { native, args, stdout } {
     i
 }
 
+// A failed guard carries precisely its false paths to the next arm of
+// the same tag. Mirror the existing per-slot branch table.
+fn guard_paths(entry: u64) -> u64 {
+    add(1718820, sub(entry, 1720448))
+}
+
 // Test each tag only on its first occurrence. A failed guard jumps to
 // the next arm for that tag, where the immutable payload is still in the
 // same local slots. Slot 7 links tag mismatches to the next new tag.
@@ -2488,6 +2602,9 @@ fn variant_arm() -> unit needs { native, args, stdout } {
     let entry = add(table, i);
     let prior = cell(entry);
     require(prior != 1, "duplicate match arm", sub(pos(name), 10000));
+    if must_use() {
+        both_paths(if prior == 0 { f(9) } else { cell(guard_paths(entry)) })
+    };
     if prior == 0 {
         if f(7) != 0 { resolve(f(7)) };
         save(8, add(f(8), 1));
@@ -2534,6 +2651,7 @@ fn variant_match(s: u64) -> unit needs { native, args, stdout } {
         save(7, 0);
         save(8, 0); // Distinct tags tested so far.
         save(12, cell(1718785));
+        if must_use() { save(9, pending()); set(arm_path(), 0); save(14, 0) };
         state(56);
         variant_arm()
     } else {
@@ -2545,6 +2663,11 @@ fn variant_match(s: u64) -> unit needs { native, args, stdout } {
             merge_bounds()
         };
         save_bounds();
+        if must_use() {
+            join_arms();
+            set(arm_path(), cell(1718801));
+            save(14, cell(1718802))
+        };
         if at_word("}") {
             must(f(4) == getn(f(3), 1), "missing match arm");
             inc(5);
@@ -2572,11 +2695,16 @@ fn match_step(s: u64) -> unit needs { native, args, stdout } {
         save(8, cell(9));
         save(9, if success { 1 } else { 0 });
         save(12, cell(1718785));
+        if must_use() {
+            save(13, if success { cell(1718802) } else { cell(1718801) });
+            both_paths(if success { cell(1718801) } else { cell(1718802) })
+        };
         state(53);
         match_arm(success)
     } else {
         restore_locals(f(2));
         if s == 53 {
+            if must_use() { next_arm() };
             save(4, cell(9));
             save_bounds();
             save(5, branch(false));
@@ -2590,6 +2718,7 @@ fn match_step(s: u64) -> unit needs { native, args, stdout } {
             need("}");
             resolve(f(5));
             merge_bounds();
+            if must_use() { join_arms() };
             state(2)
         }
     }
@@ -2628,6 +2757,7 @@ fn header() -> unit needs { native, args, stdout } {
     set(1718785, 0);
     set(1718786, 0);
     set(1718787, 0);
+    if must_use() { both_paths(1); set(1718803, 0) };
     set(73, 1);
     set(99, 0);
     set(124, 0); // Callback parameters in this header.
@@ -2660,6 +2790,7 @@ fn header() -> unit needs { native, args, stdout } {
         must(t != 4, "unit argument");
         if exported { must(t <= 6, "export requires scalar parameters") };
         bind_value(key, t, 0, 0);
+        if must_use() && is_result(t) { track_result(i, false) };
         put(variable(i), 3, cell(70));
         put(variable(i), 4, cell(71));
         record_bounds(cell(73));
@@ -2780,6 +2911,10 @@ fn infix() -> unit needs { native, args, stdout } {
         let high = put_cell(wrap_add(p, 6), cell(18));
         if priority < 3 {
             must(cell(9) == 2, "logical operator expects bool");
+            if must_use() {
+                save(8, if priority == 1 { cell(1718801) } else { cell(1718802) });
+                both_paths(if priority == 1 { cell(1718802) } else { cell(1718801) })
+            };
             let branch_site = put_cell(wrap_add(p, 7), condition(priority == 1));
         } else {
             let site = put_cell(wrap_add(p, 7), cell(1));
@@ -3097,7 +3232,11 @@ fn comparison(op: u64, value: u64) -> unit needs { native, args, stdout } {
 fn apply_operator(op: u64, priority: u64, symbol: u64) -> unit needs { native, args, stdout } {
     if priority < 3 {
         resolve(f(7));
-        result_type(2)
+        unbounded_type(2);
+        if must_use() {
+            let skipped = if priority == 1 { 1718801 } else { 1718802 };
+            set(skipped, cell(skipped) | f(8))
+        }
     } else {
         let lo = cell(17);
         let hi = cell(18);
@@ -3723,6 +3862,11 @@ fn emit_known(d: u64, slots: u64, at: u64) -> unit needs { native, args, stdout 
         set(1718785, getn(call_loans(), 2))
     };
     if cell(9) == 5 && d < fnbase(cell(29)) { unpack_host_result() };
+    if must_use() && d < fnbase(cell(29)) &&
+        (is_at(f(2), "process_exit") || is_at(f(2), "fault") || is_at(f(2), "fault_status")) {
+        let abandoned = leave_results(0, pending());
+        both_paths(0)
+    };
     if cell(72) != 0 {
         let index = (range_signature(d) / 4294967296) & 65535;
         if index != 0 {
@@ -4110,6 +4254,7 @@ fn integer_literal(t: u64, value: u64) -> unit needs { native, args, stdout } {
     let ty = put_cell(9, 1);
     let low = put_cell(17, value);
     let high = put_cell(18, value);
+    if must_use() { both_paths(pending()) }
 }
 
 fn read_name(t: u64) -> unit needs { native, args, stdout } {
@@ -4133,6 +4278,9 @@ fn read_name(t: u64) -> unit needs { native, args, stdout } {
         let origins = put_cell(1718785, getn(v, 5));
         let low = put_cell(17, getn(v, 3));
         let high = put_cell(18, getn(v, 4));
+        if must_use() {
+            if is_result(ty) { read_result(v) } else { both_paths(pending()) }
+        }
     }
 }
 
@@ -4154,7 +4302,8 @@ fn simple(t: u64, c: u64) -> unit needs { native, args, stdout } {
             integer_literal(t, getn(constant, 1))
         } else { if (c == 116 && is_at(t, "true")) || (c == 102 && is_at(t, "false")) {
             immediate(if c == 116 { 1 } else { 0 });
-            result_type(2)
+            result_type(2);
+            if must_use() { known_path(c == 116) }
         } else { if d != 0 && is_enum(d) && lookup(t) == 0 {
             save(2, d);
             save(3, variant_index(d));
@@ -4335,6 +4484,15 @@ fn loop_control() -> bool needs { native } {
 fn loop_transfer() -> unit needs { native, args, stdout } {
     let target = loop_target();
     let exiting = at_word("break");
+    if must_use() {
+        let counted = cell(target) == 22;
+        let first = getn(target, if counted { 3 } else { 9 });
+        let outer = leave_results(first, pending());
+        // A counted continue may end the loop. A while-continue has
+        // to re-evaluate the condition before it can leave.
+        if counted || exiting { put(target, 13, getn(target, 13) | outer) };
+        both_paths(0)
+    };
     if !exiting && cell(target) == 8 {
         jump(getn(target, 14), false)
     } else {
@@ -4355,6 +4513,13 @@ fn conditional(s: u64) -> unit needs { native, args, stdout } {
         must(cell(9) == 2, "expected bool");
         comparison_guard();
         if f(2) == 0 { save(2, condition(false)) };
+        if must_use() {
+            if s == 57 { set(guard_paths(f(3)), cell(1718802)) } else {
+                save(9, cell(7));
+                save(13, cell(1718802))
+            };
+            both_paths(cell(1718801))
+        };
         if s == 57 {
             set(f(3), f(2));
             state(58)
@@ -4372,10 +4537,12 @@ fn conditional(s: u64) -> unit needs { native, args, stdout } {
                 jump(f(14), false);
                 resolve(f(2));
                 if f(10) != 0 { resolve(f(10)) };
+                if must_use() { both_paths(f(13)) };
                 result_type(4);
                 state(2)
             } else {
                 if eat("else") {
+                    if must_use() { next_arm() };
                     if f(12) != 0 { guard_arm(true, f(7), f(8)) };
                     save(3, cell(9));
                     save_bounds();
@@ -4385,6 +4552,7 @@ fn conditional(s: u64) -> unit needs { native, args, stdout } {
                     block(f(15))
                 } else {
                     must(cell(9) == 4, "missing else");
+                    if must_use() { both_paths(pending() | f(13)) };
                     resolve(f(2));
                     state(2)
                 }
@@ -4395,6 +4563,7 @@ fn conditional(s: u64) -> unit needs { native, args, stdout } {
                 set(8, sub(cell(8), 16))
             } else {
                 must(cell(9) == f(3), "branches have different types");
+                if must_use() { join_arms() };
                 merge_bounds();
                 resolve(f(4));
                 state(2)
@@ -4410,6 +4579,11 @@ fn conditional(s: u64) -> unit needs { native, args, stdout } {
 fn try_binding() -> unit needs { native, args, stdout } {
     let at = sub(pos(f(6)), 10000);
     require(is_result(cell(9)), "try expects result", at);
+    if must_use() {
+        // Failure skips to this block's end, preserving outer obligations.
+        save(12, f(12) | leave_results(f(1), cell(1718802)));
+        both_paths(cell(1718801))
+    };
     let error = payload_type(cell(9), false);
     let site = skip_tag(true);
     if f(7) == 0 {
@@ -4440,10 +4614,13 @@ fn end_block() -> unit needs { native, args, stdout } {
         resolve(f(7));
         // An early error may lie outside the final expression's range.
         let origins = cell(1718785) | f(11);
-        result_type(cell(9));
+        unbounded_type(cell(9));
         set(1718785, origins)
     };
     need("}");
+    if must_use() {
+        paths(leave_results(f(1), cell(1718801)), leave_results(f(1), cell(1718802)) | f(12))
+    };
     let p = cell(8);
     restore_locals(f(1));
     set(1718786, f(10));
@@ -4497,6 +4674,7 @@ fn statements(s: u64) -> unit needs { native, args, stdout } {
                 expr(1, f(3))
             } else {
                 state(12);
+                if must_use() { save(2, cursor()) };
                 if loop_control() { loop_transfer() } else { expr(1, f(15)) }
             }
         }
@@ -4516,6 +4694,7 @@ fn statements(s: u64) -> unit needs { native, args, stdout } {
             } else {
                 let slot = cell(7);
                 bind_value(f(2), cell(9), slot, cell(1718785));
+                if must_use() && is_result(cell(9)) { track_result(slot, true) };
                 put(variable(slot), 3, cell(17));
                 put(variable(slot), 4, cell(18));
                 if is_product(cell(9)) {
@@ -4531,7 +4710,11 @@ fn statements(s: u64) -> unit needs { native, args, stdout } {
             } }
         } else {
             if eat(";") {
-                if cell(9) != 4 { reject_body("unused expression", offset()) } else { state(10) }
+                if must_use() && is_result(cell(9)) {
+                    reject_body(discard_message(), sub(pos(f(2)), 10000))
+                } else {
+                    if cell(9) != 4 { reject_body("unused expression", offset()) } else { state(10) }
+                }
             } else {
                 end_block()
             }
@@ -4541,6 +4724,12 @@ fn statements(s: u64) -> unit needs { native, args, stdout } {
 
 fn loop_start() -> unit needs { native, args, stdout } {
     let index = f(3);
+    // The limit and any fold initializer always run. Include the empty
+    // path unless a positive lower bound proves at least one iteration.
+    if must_use() {
+        save(13, if f(12) == 0 { pending() } else { 0 });
+        if f(9) == 0 { both_paths(0) }
+    };
     bind(f(2), 1, index);
     if f(9) != 0 {
         put(variable(index), 4, sub(f(9), 1))
@@ -4560,6 +4749,7 @@ fn loop_start() -> unit needs { native, args, stdout } {
             put(q, 6, 0);
             set(1718787, cell(1718787) | bit)
         };
+        if must_use() && is_result(cell(9)) { track_result(slot, false) };
         if is_product(cell(9)) {
             reserve_fields(cell(9));
             store_product(add(index, 2), cell(9))
@@ -4593,6 +4783,7 @@ fn loops(s: u64) -> unit needs { native, args, stdout } {
         must(cell(9) == 1 && index <= 61, "invalid range");
         // A fold's initializer is a separate expression and overwrites 18.
         save(9, cell(18));
+        if must_use() { save(12, cell(17)) };
         need(")");
         local(add(index, 1), true);
         if f(4) == 1 {
@@ -4650,6 +4841,9 @@ fn loops(s: u64) -> unit needs { native, args, stdout } {
             };
             // A fold can yield its initializer or the body result.
             let roots = if f(4) == 1 { getn(variable(add(index, 2)), 5) | cell(1718785) } else { 0 };
+            // One visit suffices because an outer obligation can only be
+            // removed. The fold state needs a fresh read on every visit.
+            if must_use() { both_paths(leave_results(index, pending()) | f(13)) };
             result_type(cell(9));
             set(1718785, roots);
             restore_locals(index);
@@ -4669,6 +4863,7 @@ fn other_step(s: u64) -> unit needs { native, args, stdout } {
     };
     if s == 4 {
         must(cell(9) == 2, "negation expects bool");
+        if must_use() { paths(cell(1718802), cell(1718801)) };
         ins("4883f001", "000040d2");
         state(2)
     };
@@ -4712,9 +4907,12 @@ fn finish_body() -> unit needs { native, args, stdout } {
     let root = cell(8);
     let name = cell(wrap_add(root, 1));
     let ret = cell(wrap_add(root, 4));
+    if must_use() { let parameters = leave_results(0, pending()); };
     if cell(9) != ret { reject_body("return type mismatch", wrap_sub(pos(name), 10000)) } else {
         if ret == 1 && !fits_bounds(cell(wrap_add(root, 6)), cell(wrap_add(root, 7))) {
             reject_body("return outside declared range", wrap_sub(pos(name), 10000))
+        } else { if cell(1718803) != 0 {
+            reject_body(discard_message(), sub(pos(cell(1718803)), 10000))
         } else {
             epilogue();
             let params = cell(wrap_add(root, 3));
@@ -4724,7 +4922,7 @@ fn finish_body() -> unit needs { native, args, stdout } {
             let returned = mul(cell(1718785), 281474976710656);
             register(name, cell(wrap_add(root, 2)), params, ret, cell(10), slots | cell(125) | wrap_mul(tag, 65536) | returned);
             let done = put_cell(8, 0);
-        }
+        } }
     }
 }
 
@@ -5662,6 +5860,49 @@ fn declarations(user: bool) -> unit needs { native, args, stdout } {
     must(cursor() == limit || (user && at_word("model")), "incomplete program")
 }
 
+// Consume flags only at the edges of the input list. A map filename
+// belongs to --map even if it happens to look like a compiler flag.
+fn driver_option(i: u64, checking: bool, maps: bool) -> bool needs { native, args, stdout } {
+    let flag = arg(i);
+    if equal(flag, "--strict-borrows") { inc(1718784); true } else {
+        if cell(24) != 1 && equal(flag, "--must-use") { inc(1718800); true } else {
+            if maps && equal(flag, "--map") {
+                require(cell(122) == 0, "duplicate --map", 0);
+                set(122, 1);
+                inc(1718804);
+                set(1718806, cell(1718804));
+                true
+            } else {
+                if checking && equal(flag, "--json") { inc(26); true } else {
+                    if checking && equal(flag, "--detail") { inc(111); true } else {
+                        if checking && equal(flag, "--all") { inc(114); true } else { false }
+                    }
+                }
+            }
+        }
+    }
+}
+
+// 1718804..1718805 delimit the remaining arguments; 1718806 is the map
+// path index. Set the first source ID before reporting any JSON error.
+fn driver_options(first: u64, checking: bool, maps: bool) -> unit needs { native, args, stdout } {
+    set(1718804, first);
+    set(1718805, argc());
+    while cell(1718804) < argc() && driver_option(cell(1718804), checking, maps) { inc(1718804) };
+    if checking {
+        while cell(1718805) > cell(1718804) && driver_option(sub(cell(1718805), 1), true, false) { dec(1718805) };
+        let json = cell(26);
+        if json != 0 { set(26, cell(1718804)) };
+        require(json <= 1 && add(cell(111), cell(114)) <= json, "expected --json [--detail|--all]", 0)
+    };
+    require(cell(1718784) <= 1, "duplicate --strict-borrows", 0);
+    if must_use() {
+        require(cell(1718800) == 1, "duplicate --must-use", 0);
+        set(1719332, 2);
+        for i in range(63) { put(1719333, i, mul(result_bit(i), 2)) }
+    }
+}
+
 fn compile() -> unit needs { native, args, fs, stdin, stdout } {
     elf();
     runtime();
@@ -5779,32 +6020,15 @@ fn main() -> unit needs { native, args, fs, stdin, stdout } {
     if checking {
         set(24, 2)
     };
-    let start = if equal(arg(1), "--strict-borrows") { set(1718784, 1); 2 } else { 1 };
-    let front = checking && equal(arg(start), "--json");
-    let detail = checking && (if front { equal(arg(add(start, 1)), "--detail") } else {
-        equal(arg(sub(argc(), 2)), "--json") && equal(arg(sub(argc(), 1)), "--detail")
-    });
-    let all = checking && (if front { equal(arg(add(start, 1)), "--all") } else {
-        equal(arg(sub(argc(), 2)), "--json") && equal(arg(sub(argc(), 1)), "--all")
-    });
-    let back = checking && !front && (detail || all || equal(arg(sub(argc(), 1)), "--json"));
-    if all { set(114, 1) };
-    let flags = if detail { set(111, 1); 2 } else { if all { 2 } else { 1 } };
-    let mapping = equal(arg(0), "build") && equal(arg(start), "--map");
-    let next = if mapping { set(122, 1); add(start, 2) } else { if front { add(start, flags) } else { start } };
-    let first = if (front || mapping) && start == 1 && equal(arg(next), "--strict-borrows") {
-        set(1718784, 1);
-        add(next, 1)
-    } else { next };
-    if front || back { set(26, first) };
-    let building = equal(arg(0), "build") || cell(24) == 1;
+    let build = equal(arg(0), "build");
+    driver_options(1, checking, build);
+    let first = cell(1718804);
+    let mapping = cell(122) != 0;
+    let map_path = cell(1718806);
+    let building = build || cell(24) == 1;
     let explicit = building && equal(arg(sub(argc(), 2)), "--target");
-    let end = if explicit {
-        sub(argc(), 2)
-    } else {
-        if back { sub(argc(), flags) } else { argc() }
-    };
-    require(argc() == 0 || (checking && end > first) || (building && end >= add(first, 3) && equal(arg(sub(end, 2)), "-o")), "usage: oil build [--strict-borrows] [--map file]|model [--strict-borrows] sources... -o destination [--target linux-x64|linux-arm64] or oil check [--strict-borrows] [--json [--detail|--all]] sources...", 0);
+    let end = if explicit { sub(argc(), 2) } else { cell(1718805) };
+    require(argc() == 0 || (checking && end > first) || (building && end >= add(first, 3) && equal(arg(sub(end, 2)), "-o")), "usage: oil build [--strict-borrows] [--must-use] [--map file]|model [--strict-borrows] sources... -o destination [--target linux-x64|linux-arm64] or oil check [--strict-borrows] [--must-use] [--json [--detail|--all]] sources...", 0);
     if explicit {
         let target = arg(add(end, 1));
         require(equal(target, "linux-x64") || equal(target, "linux-arm64"), "unsupported target", 0);
@@ -5824,8 +6048,7 @@ fn main() -> unit needs { native, args, fs, stdin, stdout } {
         };
         if mapping {
             require(count <= 2048, "too many map inputs", 0);
-            let path = arg(add(start, 1));
-            require(len(path) != 0 && !equal(path, arg(sub(end, 1))), "expected separate map path", 0)
+            require(len(arg(map_path)) != 0 && !equal(arg(map_path), arg(sub(end, 1))), "expected separate map path", 0)
         };
         // Large explicit bundles without imports retain the original limits.
         if count <= 2048 {
@@ -5871,7 +6094,7 @@ fn main() -> unit needs { native, args, fs, stdin, stdout } {
         };
         write_span(16000000, pc());
         if mapping {
-            let map = redirect(arg(add(start, 1)), 2);
+            let map = redirect(arg(map_path), 2);
             write_map()
         }
     }
