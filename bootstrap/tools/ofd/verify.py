@@ -14,11 +14,15 @@ def write(path, data=b""):
     p.write_bytes(data)
 
 
-def compare(cases, unordered=False):
+def compare(cases, unordered=False, ls_colors=None):
     runners = [[sys.argv[1]]]
     if len(sys.argv) > 2:
         runners.append(sys.argv[2:])
     env = dict(os.environ, LC_ALL="C", TZ="UTC", NO_COLOR="1", HOME=os.getcwd(), XDG_CONFIG_HOME=os.getcwd())
+    if ls_colors is None:
+        env.pop("LS_COLORS", None)
+    else:
+        env["LS_COLORS"] = ls_colors
     for args in cases:
         delimiter = b"\0" if "-0" in args or "-I0" in args or "--print0" in args else b"\n"
         def run(command):
@@ -223,6 +227,29 @@ def formatting():
         ["--format", all_fields, "", "app"], ["--format", all_fields, "", "."],
         ["--format={}", "--format={/}"], ["--format", "λ {}/{{}} !"],
     ])
+
+
+def colors():
+    for name in ["src/README.md", "src/mod.RS", "src/cli/run.py", "file", "file.oil",
+                 "config.toml", "icon.jpg", "paper.pdf", "obj.o", "a.tar.gz", "LICENSE",
+                 "-flag", "odd-\udcfe", "-dir/file.txt", "other/script"]:
+        write(name)
+    Path("src/cli/run.py").chmod(0o755)
+    Path("other/script").chmod(0o755)
+    Path("other").chmod(0o1777)
+    Path("alias").symlink_to("src")
+    Path("invalid").symlink_to("missing")
+    os.mkfifo("fifo")
+    with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as sock:
+        sock.bind("sock")
+        compare([
+            ["-calways"], ["-c", "always", "-0"], ["-L", "--color=always"],
+            ["--color=always", "--format={/}"], ["--color=always", "--path-separator=::"],
+            ["-calways", "-Csrc"], ["-calways", "-a"], ["-calways", "-tf", "-ers"],
+            ["--hyperlink=auto", "-calways"], ["-calways", "--hyperlink=never"],
+            ["-calways", "--hyperlink", "--format={}"], ["-calways", "-cnever"],
+            ["-cauto"], ["-cnever"], ["-cbad"], ["-calways", "-q"],
+        ])
 
 
 def path_modes():
@@ -464,7 +491,7 @@ def ordering():
     for i in range(20):
         write(f"-more/child-{i:04}")
         write(f"-leaf-{i:04}")
-    compare([["-j1", "--print0"], ["-j1"], ["-j1", "--format", "{/}"],
+    compare([["-j1", "--print0"], ["-j1"], ["-j1", "--format", "{/}"], ["-j1", "-calways"],
              ["-j1", "--path-separator=::"]],
             unordered=True)
 
@@ -520,7 +547,7 @@ def benchmark():
 
 if __name__ == "__main__":
     for check in [
-        interface, regular, matching, unicode_names, boundaries, regex_modes, classes, formatting, path_modes,
+        interface, regular, matching, unicode_names, boundaries, regex_modes, classes, formatting, colors, path_modes,
         roots, dates, durations, owners, sizes, ignores, ignore_alternatives,
         ancestor_ignores, global_ignores, worktrees,
         ordering, batches, many_stats, benchmark,

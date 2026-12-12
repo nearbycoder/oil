@@ -533,7 +533,9 @@ fn apply(op: u64, value: bytes) -> unit needs { native, clock, fs } {
         set(18, if n == 0 { 18446744073709551615 } else { n })
     };
     if op == 8 {
-        require(equal(value, "auto") || equal(value, "never"), "ofd: unsupported color mode", 0)
+        let force = equal(value, "always");
+        require(force || equal(value, "auto") || equal(value, "never"), "ofd: invalid color mode", 0);
+        set(215, if force { 1 } else { 0 })
     };
     if op == 9 {
         let n = len(value);
@@ -589,7 +591,8 @@ fn switch(c: u64, key: bytes, index: u64) -> unit needs { native } {
     if c == 97 || equal(key, "--absolute-path") { flag(117, 1) };
     if equal(key, "--relative-path") { flag(117, 0) };
     if equal(key, "--hyperlink=always") { flag(118, 1) };
-    if equal(key, "--hyperlink") || equal(key, "--hyperlink=auto") || equal(key, "--hyperlink=never") { flag(118, 0) };
+    if equal(key, "--hyperlink") || equal(key, "--hyperlink=auto") { flag(118, 2) };
+    if equal(key, "--hyperlink=never") { flag(118, 0) };
     if equal(key, "--no-hidden") { flag(0, 0) };
     if c == 73 || equal(key, "--no-ignore") { flag(1, 1) };
     if equal(key, "--ignore") { flag(1, 0) };
@@ -678,5 +681,7 @@ fn options() -> unit needs { native, args, clock, fs } {
     require(cell(88) == 0 || cell(6) == 0, "ofd: --max-results conflicts with quiet mode", 0);
     require(cell(11) == 0 || cell(14) == 0, "ofd: --strip-cwd-prefix conflicts with roots", 0);
     let prefix = cell(11) != 0 || cell(14) == 2 || (cell(7) == 1 && cell(14) != 1);
+    if cell(118) == 2 { set(118, cell(215)) };
+    if cell(97) != 0 { set(215, 0) };
     if prefix || cell(117) != 0 { set(29, 1) }
 }

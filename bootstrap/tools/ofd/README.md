@@ -93,7 +93,13 @@ has a broader set of options. Timings for that command do not apply here.
   its final extension. Double braces to escape them. Templates and custom
   separators replace malformed UTF-8, while plain output preserves raw bytes.
   `--hyperlink=always` wraps each label in a percent-encoded file URL.
-  The host comes from Linux procfs when available. Auto mode is plain.
+  The host comes from Linux procfs when available.
+- `-c always` or `--color=always` colors directory prefixes, basenames and
+  trailing directory separators separately. The built-in palette covers
+  common file suffixes, executables, symlinks, broken links, FIFOs and
+  sockets. It is a subset of fd's theme. `--color=auto` stays plain.
+  Hyperlink auto mode follows forced color, even with `--format`, which
+  emits uncolored template text.
 - `-q` suppresses output and exits 1 on no match. Ordinary searches
   exit 0 even when empty. Invalid roots alone exit 1. Parser and workspace
   failures exit 2. `--max-results` and `-1` stop at a discovery-order limit.
@@ -101,7 +107,7 @@ has a broader set of options. Timings for that command do not apply here.
   Diagnostic text is specific to Oil.
 
 For a full option summary, run `./ofd --help`. External command execution,
-detailed listings, forced color and parallel traversal are unsupported.
+detailed listings and parallel traversal are unsupported.
 
 ## Bounds and verification
 

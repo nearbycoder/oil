@@ -298,9 +298,154 @@ fn start_link(start: u64, n: u64) -> unit needs { native, stdout } {
     end_escape()
 }
 
-fn send_path(start: u64, n: u64, directory: bool) -> unit needs { native, stdout } {
+// ANSI styles at 46032..49999 hold a length and normalized SGR parameters.
+// 1280 + d_type selects an indicator. 1296..1302 are executable, orphan,
+// setuid, setgid, sticky writable, writable and sticky overrides.
+fn save_style(text: bytes) -> u64 needs { native } {
+    let at = cell(217);
+    let n = len(text);
+    let next = wrap_add(wrap_add(at, 1), n);
+    require(next <= 50000, "ofd: color style limit", next);
+    set(at, n);
+    load(wrap_add(at, 1), text, 0, n);
+    set(217, next);
+    at
+}
+
+// Suffix records at 102000..104999 store end, style and lowercase bytes.
+fn add_suffix(text: bytes, start: u64, end: u64, style: u64) -> unit needs { native } {
+    let at = cell(218);
+    let payload = wrap_add(at, 2);
+    let n = wrap_sub(end, start);
+    let next = wrap_add(payload, n);
+    require(next <= 105000, "ofd: color suffix limit", next);
+    set(at, next);
+    set(wrap_add(at, 1), style);
+    for i in range(n) { set(wrap_add(payload, i), lower(byte_or(text, wrap_add(start, i), 0))) };
+    set(218, next)
+}
+
+fn suffix_styles(names: bytes, style: u64) -> unit needs { native } {
+    let n = len(names);
+    let unused = fold i in range(wrap_add(n, 1)) with start = 0 {
+        if i == n || byte_or(names, i, 0) == 32 {
+            add_suffix(names, start, i, style);
+            wrap_add(i, 1)
+        } else { start }
+    };
+}
+
+fn prepare_colors() -> unit needs { native } {
+    set(217, 46032);
+    set(218, 102000);
+    let special = save_style("48;5;203;38;5;16");
+    let executable = save_style("1;38;5;203");
+    set(1284, save_style("38;5;81"));
+    set(1290, save_style("38;5;203"));
+    set(1281, save_style("48;5;81;38;5;16"));
+    set(1292, special);
+    set(1296, executable);
+    set(1297, special);
+    set(1298, save_style("41;37"));
+    set(1299, save_style("43;30"));
+    set(1301, save_style("42;34"));
+    suffix_styles(".awk .bash .c .c++ .cc .clj .cpp .cs .css .cxx .dart .diff .el .erl .ex .exs .fish .go .gradle .h .hh .hpp .hs .ipynb .java .js .kt .kts .lua .m .patch .php .pl .py .r .rb .rs .scala .scss .sh .sql .swift .tex .ts .tsx .zsh", save_style("38;5;48"));
+    suffix_styles(".gitignore dockerfile makefile .cfg .cmake .conf .ini .json .nix .toml .yaml .yml", save_style("38;5;149"));
+    suffix_styles(".csv .html .md .rst .txt", save_style("38;5;185"));
+    suffix_styles(".doc .docx .pdf .ppt .pptx .rtf .xls .xlsx", save_style("38;5;186"));
+    suffix_styles(".bak .class .lock .log .o .out .pyc .tmp ~", save_style("38;5;243"));
+    suffix_styles(".7z .bin .bz2 .deb .gz .iso .jar .rar .rpm .tar .tbz .tgz .xz .zip", save_style("4;38;5;203"));
+    suffix_styles(".avi .bmp .eps .flac .flv .gif .ico .jpeg .jpg .m4a .mkv .mov .mp3 .mp4 .ogg .otf .png .psd .svg .tiff .ttf .wav .wmv", save_style("38;5;208"));
+    suffix_styles(".a .dll .exe .so", executable);
+    suffix_styles("readme readme.md readme.txt", save_style("48;5;186;38;5;16"));
+    suffix_styles("license copying", save_style("38;5;249"));
+    suffix_styles("todo todo.txt", save_style("1"))
+}
+
+fn file_style(name: u64, n: u64) -> u64 needs { native } {
+    set(219, 102000);
+    set(220, cell(1288));
+    while cell(219) < cell(218) {
+        let at = cell(219);
+        let next = cell(at);
+        let payload = wrap_add(at, 2);
+        let size = wrap_sub(next, payload);
+        let pos = wrap_sub(wrap_add(name, n), size);
+        if size <= n && fold i in range(size) with hit = true {
+            hit && lower(cell(wrap_add(pos, i))) == cell(wrap_add(payload, i))
+        } { set(220, cell(wrap_add(at, 1))) };
+        set(219, next)
+    };
+    cell(220)
+}
+
+fn entry_style(kind: u64, name: u64, n: u64) -> u64 needs { native, fs } {
+    let mode = cell(46000);
+    let normal = cell(wrap_add(1280, kind));
+    if kind == 8 {
+        if (mode & 2048) != 0 && cell(1298) != 0 { cell(1298) } else {
+            if (mode & 1024) != 0 && cell(1299) != 0 { cell(1299) } else {
+                if (mode & 73) != 0 && cell(1296) != 0 { cell(1296) } else { file_style(name, n) }
+            }
+        }
+    } else {
+        if kind == 4 {
+            let sticky = (mode & 512) != 0;
+            let writable = (mode & 2) != 0;
+            if sticky && writable && cell(1300) != 0 { cell(1300) } else {
+                if writable && cell(1301) != 0 { cell(1301) } else {
+                    if sticky && cell(1302) != 0 { cell(1302) } else { normal }
+                }
+            }
+        } else {
+            if kind == 10 && cell(1297) != 0 {
+                match file_info_at(30000, 46016, true) {
+                    ok(value) { normal }
+                    err(code) { cell(1297) }
+                }
+            } else { normal }
+        }
+    }
+}
+
+fn style_begin(at: u64) -> unit needs { native, stdout } {
+    if at != 0 {
+        send_one(27); send_one(91);
+        for i in range(cell(at)) { send_one(cell(wrap_add(wrap_add(at, 1), i))) };
+        send_one(109)
+    }
+}
+
+fn style_end(at: u64) -> unit needs { native, stdout } {
+    if at != 0 { send_one(27); send_one(91); send_one(48); send_one(109) }
+}
+
+fn color_record(start: u64, n: u64, directory: bool, style: u64) -> unit needs { native, stdout } {
+    let end = wrap_add(start, n);
+    let name = fold i in range(n) with first = start {
+        let p = wrap_add(start, i);
+        if cell(p) == 47 { wrap_add(p, 1) } else { first }
+    };
+    let protect = cell(11) == 0 && cell(start) == 45;
+    let dir = cell(1284);
+    if name > start || protect {
+        style_begin(dir);
+        if protect { send_one(46); separator() };
+        text_range(start, name);
+        style_end(dir)
+    };
+    style_begin(style);
+    text_range(name, end);
+    style_end(style);
+    if directory { style_begin(dir); separator(); style_end(dir) }
+}
+
+fn send_path(start: u64, n: u64, flags: u64) -> unit needs { native, stdout } {
+    let directory = (flags & 1) != 0;
     if cell(118) != 0 { start_link(start, n) };
-    if cell(97) != 0 { format_record(start, n) } else { plain_record(start, n, directory) };
+    if cell(215) != 0 { color_record(start, n, directory, flags / 2) } else {
+        if cell(97) != 0 { format_record(start, n) } else { plain_record(start, n, directory) }
+    };
     if cell(118) != 0 { escape_link(); end_escape() };
     send_one(if cell(7) == 1 { 0 } else { 10 })
 }
@@ -362,7 +507,7 @@ fn pending(order: bool) -> unit needs { native, stdout } {
     if order { sort(count) };
     for i in range(count) {
         let record = cell(wrap_add(100000, i));
-        send_path(wrap_add(record, 2), cell(record), cell(wrap_add(record, 1)) == 1)
+        send_path(wrap_add(record, 2), cell(record), cell(wrap_add(record, 1)))
     };
     set(35, 0)
 }
@@ -381,10 +526,11 @@ fn emit(size: u64, directory: bool) -> unit needs { native, stdout } {
         pending(false);
         set(40, 1)
     };
-    if cell(40) == 1 { send_path(start, n, directory) } else {
+    let flags = wrap_add(wrap_mul(cell(216), 2), if directory { 1 } else { 0 });
+    if cell(40) == 1 { send_path(start, n, flags) } else {
         set(wrap_add(100000, cell(35)), record);
         set(record, n);
-        set(wrap_add(record, 1), if directory { 1 } else { 0 });
+        set(wrap_add(record, 1), flags);
         copy(wrap_add(record, 2), start, n);
         set(41, wrap_sub(next, 105000));
         inc(35)
@@ -696,7 +842,7 @@ fn entry(kind: u64, name: u64, length: u64, prefix: u64, next: u64) -> unit need
     let sized = cell(90) != 0;
     let timed = cell(167) != 0;
     let owned = cell(188) != 0;
-    let stat = timed || owned || kind == 0 || (kind == 4 && (follow || cell(93) != 0)) ||
+    let stat = timed || owned || cell(215) != 0 || kind == 0 || (kind == 4 && (follow || cell(93) != 0)) ||
         (kind == 10 && (follow || sized)) || (kind == 8 && (sized || cell(19) == 1 || cell(20) == 1));
     let check_rules = cell(80) != 1100000;
     let materialized = stat || check_rules || kind == 4 || cell(101) != 0;
@@ -713,6 +859,7 @@ fn entry(kind: u64, name: u64, length: u64, prefix: u64, next: u64) -> unit need
         let selected = actual != 0 && cell(30) >= cell(5) && selected_type(actual) && extensions(name, length) &&
             (if cell(101) != 0 { full_match(wrap_add(prefix, length)) } else { matches(name, length) }) &&
             (!sized || size_matches(actual)) && (!timed || modified_between()) && (!owned || owner_matches());
+        if selected && cell(215) != 0 { set(216, entry_style(actual, name, length)) };
         if actual == 4 {
             let n = wrap_add(prefix, length);
             directory(n, path_value(n), selected, next)

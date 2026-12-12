@@ -38,6 +38,7 @@ fn usage() -> unit needs { stdout } {
     print("  -1, --max-results N      Stop after one or N results");
     print("      --format TEMPLATE    Expand {} {/} {//} {.} {/.} in each record");
     print("      --path-separator SEP Replace slashes within paths");
+    print("  -c, --color WHEN         Use always, never or auto (plain output)");
     print("      --hyperlink=always   Emit terminal hyperlinks");
     print("      --show-errors        Report traversal failures and cycles");
     print("  -h, --help               Show usage");
@@ -58,7 +59,8 @@ fn main() -> unit needs { args, fs, native, stdout, stderr, clock, env } {
     };
     prepare_paths();
     prepare_global();
-    let plain = cell(24) == 0 && cell(97) == 0 && cell(118) == 0;
+    if cell(215) != 0 { prepare_colors() };
+    let plain = cell(24) == 0 && cell(97) == 0 && cell(118) == 0 && cell(215) == 0;
     let metadata = cell(19) != 0 || cell(20) != 0 || cell(90) != 0 || cell(167) != 0 || cell(188) != 0;
     if plain && !metadata && cell(27) == 1 && selected_type(8) { set(174, 1) };
     if cell(11) == 0 { walk(".") } else {
