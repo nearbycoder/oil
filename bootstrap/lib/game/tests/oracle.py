@@ -81,5 +81,31 @@ def random_stream(program):
     check(program, [x for case in cases for x in case], expected)
 
 
+def inputs(program):
+    rng = random.Random(431)
+    all_buttons = 2**21 - 1
+    events = [(1, 1), (1, 1), (2, 1), (3, 0), (1, all_buttons),
+              (2, all_buttons), (1, all_buttons), (3, 0), (3, 0),
+              (2, 1), (1, 1), (0, 0), (3, 0)]
+    events += [(rng.randrange(4), rng.randrange(2**21)) for _ in range(400)]
+    expected = ["e1"] * 6 + [MAX // 2]
+    for age in range(13):
+        expected.extend([int(age in (1, 5, 8, 11)), int(age == 1), int(age == 1)])
+
+    held, pressed, released = set(), set(), set()
+    for kind, mask in events:
+        buttons = {2**i for i in range(21) if mask & 2**i}
+        new = [buttons, held | buttons, held - buttons, held - buttons][kind]
+        pressed.update(new - held)
+        released.update(held - new)
+        held = new
+        expected.extend((sum(held), sum(pressed), sum(released),
+                         0 if 1 not in held else 1 if 1 in pressed else 16))
+        if kind == 3:
+            pressed.clear()
+            released.clear()
+    check(program, [x for pair in events for x in pair], expected)
+
+
 if __name__ == "__main__":
-    {"clock": clock, "random": random_stream}[sys.argv[1]](sys.argv[2:])
+    {"clock": clock, "random": random_stream, "input": inputs}[sys.argv[1]](sys.argv[2:])

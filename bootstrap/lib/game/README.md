@@ -65,6 +65,35 @@ shuffle span returns `err(1)`. A span containing the stream cell returns
 `err(2)`. Errors leave memory unchanged. This generator is predictable
 and intended for simulation only.
 
+## Input between ticks
+
+[input.oil](input.oil) is pure. Assign buttons to the low 21 bits of a mask.
+Each controller starts with state 0. Supply the resulting state to the next
+call, including across display frames where no simulation tick was due.
+
+1. Feed snapshots to `game_input_sample(state, held)` or supply individual
+   events with `game_input_event(state, mask, down)`. A mask may contain
+   multiple buttons. Both return the new state in `ok`.
+2. On the next simulation tick inspect `game_input_held(state)`,
+   `game_input_pressed(state)` and `game_input_released(state)`. All are
+   masks. A short tap can appear in both edge sets. Duplicate events add
+   no edge. The sets preserve neither order nor multiplicity.
+3. For the next tick use **the held mask alone** as state, even if the
+   same display frame has several more simulation steps. This consumes
+   all edges exactly once.
+
+For menu navigation keep one age per repeating button, starting at 0.
+Call `game_input_age(previous, state, button)` once per tick **before**
+consuming edges. Its success value is zero when up and one on a fresh
+press. Otherwise it increments up to 2^63 − 1. A release followed by a
+press restarts the age. `game_input_repeat(age, delay, period)` fires on
+age 1, then on age 1 + delay and every period ticks thereafter. Either
+timing parameter set to zero disables repeats. Use the pressed mask
+directly to respond to taps that ended before the tick.
+
+States fit 63 bits. The sample, event and age operations return `err(1)`
+for oversized states or masks. Age requires exactly one button bit.
+
 ## Verify
 
 Run `bootstrap/lib/game/verify.sh` from the repository root. Bash and Python 3
@@ -73,3 +102,4 @@ Set `QEMU_AARCH64` on Linux x64 or `QEMU_X86_64` on Linux ARM64 to an
 absolute emulator path to compare output images across seeds and execute
 both targets. The clock oracle uses unbounded integer arithmetic. Random streams are checked against
 modular exponentiation, including the seed-1 state after 10,000 draws.
+Input tests track simultaneous transitions with independent Python sets.

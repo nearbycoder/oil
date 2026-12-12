@@ -1,0 +1,32 @@
+fn probe_input_value(r: result) -> u64 {
+    match r { ok(value) { value } err(code) { 18446744073709551615 } }
+}
+
+fn main() -> unit needs { args, stdout } {
+    probe_show(game_input_sample(0, 2097152));
+    probe_show(game_input_event(0, 2097152, false));
+    probe_show(game_input_event(9223372036854775808, 1, true));
+    probe_show(game_input_age(0, 0, 0));
+    probe_show(game_input_age(0, 0, 3));
+    probe_show(game_input_age(0, 0, 2097152));
+    probe_show(game_input_age(18446744073709551615, 1, 1));
+    for i in range(13) {
+        print(if game_input_repeat(i, 4, 3) { 1 } else { 0 });
+        print(if game_input_repeat(i, 0, 3) { 1 } else { 0 });
+        print(if game_input_repeat(i, 4, 0) { 1 } else { 0 })
+    };
+    let last = fold i in range(argc() / 2) with state = 0 {
+        let kind = probe_number(wrap_mul(i, 2));
+        let mask = probe_number(wrap_add(wrap_mul(i, 2), 1));
+        let next = if kind == 0 {
+            probe_input_value(game_input_sample(state, mask))
+        } else {
+            probe_input_value(game_input_event(state, mask, kind == 1))
+        };
+        print(game_input_held(next));
+        print(game_input_pressed(next));
+        print(game_input_released(next));
+        probe_show(game_input_age(15, next, 1));
+        if kind == 3 { game_input_held(next) } else { next }
+    };
+}

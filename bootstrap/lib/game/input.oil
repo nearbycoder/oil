@@ -1,0 +1,58 @@
+// Three 21-bit sets: held now, pressed and released since the last tick.
+export fn game_input_held(state: u64) -> u64 { state & 2097151 }
+export fn game_input_pressed(state: u64) -> u64 { (state / 2097152) & 2097151 }
+export fn game_input_released(state: u64) -> u64 { (state / 4398046511104) & 2097151 }
+
+export fn game_input_sample(state: u64, held: u64) -> result {
+    if state > 9223372036854775807 || held > 2097151 {
+        err(1)
+    } else {
+        let old = game_input_held(state);
+        let edges = old ^ held;
+        let pressed = game_input_pressed(state) | (edges & held);
+        let released = game_input_released(state) | (edges & old);
+        let packed = held | wrap_mul(pressed, 2097152) | wrap_mul(released, 4398046511104);
+        ok(packed & 9223372036854775807)
+    }
+}
+
+export fn game_input_event(state: u64, mask: u64, down: bool) -> result {
+    if mask > 2097151 {
+        err(1)
+    } else {
+        let held = game_input_held(state);
+        let next = if down { held | mask } else { held & (2097151 ^ mask) };
+        game_input_sample(state, next)
+    }
+}
+
+// A re-press between ticks restarts the repeat timer even if still held.
+export fn game_input_age(previous: u64, state: u64, button: u64) -> result {
+    if state > 9223372036854775807 || button > 2097151 || button == 0 || (button & wrap_sub(button, 1)) != 0 {
+        err(1)
+    } else {
+        if (game_input_held(state) & button) == 0 {
+            ok(0)
+        } else {
+            if (game_input_pressed(state) & button) != 0 {
+                ok(1)
+            } else {
+                if previous >= 9223372036854775807 {
+                    ok(9223372036854775807)
+                } else {
+                    ok(wrap_add(previous, 1) & 9223372036854775807)
+                }
+            }
+        }
+    }
+}
+
+// The first repeat follows delay ticks after the initial press.
+// Zero delay or period disables automatic repeats.
+export fn game_input_repeat(age: u64, delay: u64, period: u64) -> bool {
+    if period == 0 {
+        age == 1
+    } else {
+        age == 1 || (delay > 0 && age > delay && wrap_sub(wrap_sub(age, delay), 1) % period == 0)
+    }
+}
