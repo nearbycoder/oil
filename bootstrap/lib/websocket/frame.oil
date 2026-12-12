@@ -1,0 +1,162 @@
+// Packed byte offsets. The frame size includes the header and excludes
+// any following frames. The key is a big-endian integer, zero if unmasked.
+record WsFrame(opcode: u64, fin: bool, masked: bool, key: u64,
+               header_size: u64, payload_size: u64, frame_size: u64);
+
+fn _ws_marker(length: u64) -> u64 {
+    if length < 126 { length } else { if length <= 65535 { 126 } else { 127 } }
+}
+
+fn _ws_extra(marker: u64) -> u64 {
+    if marker < 126 { 0 } else { if marker == 126 { 2 } else { 8 } }
+}
+
+// A control frame cannot even use an extended length marker. Checking
+// this before reading the extension also rejects short invalid prefixes.
+fn _ws_shape(opcode: u64, fin: bool, length: u64) -> result {
+    if opcode <= 2 { ok(0) } else {
+        if opcode < 8 || opcode > 10 { err(5) } else {
+            if !fin || length > 125 || (opcode == 8 && length == 1) { err(8) }
+            else { ok(0) }
+        }
+    }
+}
+
+fn _ws_prefix(first: u64, second: u64, expect_masked: bool) -> result {
+    if (first & 112) != 0 { err(5) } else {
+        if (second >= 128) != expect_masked { err(6) } else {
+            _ws_shape(first & 15, first >= 128, second & 127)
+        }
+    }
+}
+
+fn _ws_length(src: u64, n: u64, marker: u64) -> result needs { native } {
+    let width = _ws_extra(marker);
+    if width == 0 { ok(marker) } else {
+        if n < wrap_add(2, width) { err(4) } else {
+            let length = codec_int_bits(wrap_add(src, 2), width, true, false);
+            if length >= 9223372036854775808 || _ws_marker(length) != marker {
+                err(7)
+            } else { ok(length) }
+        }
+    }
+}
+
+// No payload bytes are needed. Bound the announced length independently
+// of how much of the frame is currently buffered.
+fn ws_header(src: u64, n: u64, expect_masked: bool, limit: u64) -> result<WsFrame, u64> needs { native } {
+    if !codec_span(src, n) { err(1) } else {
+        if n < 2 { err(4) } else {
+            let first = packed_get(src);
+            let second = packed_get(wrap_add(src, 1));
+            let valid = try _ws_prefix(first, second, expect_masked);
+            let marker = second & 127;
+            let length = try _ws_length(src, n, marker);
+            let prefix = wrap_add(2, _ws_extra(marker));
+            let header = if expect_masked { wrap_add(prefix, 4) } else { prefix };
+            if length > limit || !codec_span(header, length) { err(2) } else {
+                if n < header { err(4) } else {
+                    let key = if expect_masked {
+                        codec_int_bits(wrap_add(src, prefix), 4, true, false)
+                    } else { 0 };
+                    ok(WsFrame(first & 15, first >= 128, expect_masked, key,
+                               header, length, wrap_add(header, length)))
+                }
+            }
+        }
+    }
+}
+
+// Use the same key phase when inspecting a masked payload and copying it.
+// Unmasked frames use an all-zero key internally.
+fn _ws_byte(src: u64, i: u64, key: u64) -> u64 needs { native } {
+    let phase = i & 3;
+    let part = if phase == 0 { key / 16777216 } else {
+        if phase == 1 { key / 65536 } else { if phase == 2 { key / 256 } else { key } }
+    };
+    packed_get(wrap_add(src, i)) ^ (part & 255)
+}
+
+// Validate before writing, even when a malformed scalar ends the frame.
+// Skip the status word for a Close reason without restarting the mask.
+fn _ws_text(src: u64, n: u64, key: u64, start: u64) -> result needs { native } {
+    fold i in range(n) with state = ok(start) {
+        let next = try state;
+        if i < next { state } else {
+            let a = _ws_byte(src, i, key);
+            let width = utf8_lead_width(a);
+            if width == 0 || width > wrap_sub(n, i) { err(9) } else {
+                let b = if width >= 2 { _ws_byte(src, wrap_add(i, 1), key) } else { 0 };
+                let c = if width >= 3 { _ws_byte(src, wrap_add(i, 2), key) } else { 0 };
+                let d = if width == 4 { _ws_byte(src, wrap_add(i, 3), key) } else { 0 };
+                match utf8_unpack(a, b, c, d) {
+                    ok(scalar) { ok(wrap_add(i, width)) }
+                    err(code) { err(9) }
+                }
+            }
+        }
+    }
+}
+
+fn _ws_payload(src: u64, n: u64, opcode: u64, fin: bool, key: u64) -> result needs { native } {
+    if opcode == 1 && fin { _ws_text(src, n, key, 0) } else {
+        if opcode == 8 && n != 0 {
+            let code = wrap_mul(_ws_byte(src, 0, key), 256) | _ws_byte(src, 1, key);
+            if (code >= 1000 && code <= 1003) || (code >= 1007 && code <= 1014) ||
+               (code >= 3000 && code <= 4999) {
+                _ws_text(src, n, key, 2)
+            } else { err(10) }
+        } else { ok(0) }
+    }
+}
+
+fn _ws_copy(src: u64, n: u64, dst: u64, key: u64) -> unit needs { native } {
+    if key == 0 {
+        let copied = packed_copy(dst, src, n);
+    } else {
+        for i in range(n) {
+            let stored = packed_set(wrap_add(dst, i), _ws_byte(src, i, key));
+        }
+    }
+}
+
+fn ws_decode(src: u64, n: u64, expect_masked: bool, dst: u64, cap: u64) -> result<WsFrame, u64> needs { native } {
+    let status = codec_buffers(src, n, dst, cap);
+    if status != 0 { err(status) } else {
+        let frame = try ws_header(src, n, expect_masked, cap);
+        if n < frame.frame_size { err(4) } else {
+            let payload = wrap_add(src, frame.header_size);
+            let valid = try _ws_payload(payload, frame.payload_size, frame.opcode, frame.fin, frame.key);
+            _ws_copy(payload, frame.payload_size, dst, frame.key);
+            ok(frame)
+        }
+    }
+}
+
+// Widths and both complete spans have been checked before the first write.
+fn _ws_write_header(dst: u64, opcode: u64, fin: bool, masked: bool, key: u64, n: u64) -> unit needs { native } {
+    let marker = _ws_marker(n);
+    let width = _ws_extra(marker);
+    let first = packed_set(dst, if fin { opcode | 128 } else { opcode });
+    let second = packed_set(wrap_add(dst, 1), if masked { marker | 128 } else { marker });
+    let extension = wrap_add(dst, 2);
+    if width != 0 { let length = codec_int_write(n, extension, width, true, false); };
+    if masked { let mask = codec_u32_write(key, wrap_add(extension, width), 4, true); }
+}
+
+fn ws_encode(opcode: u64, fin: bool, masked: bool, key: u64, src: u64, n: u64, dst: u64, cap: u64) -> result needs { native } {
+    let status = codec_buffers(src, n, dst, cap);
+    if status != 0 { err(status) } else {
+        let shape = try _ws_shape(opcode, fin, n);
+        if key > 4294967295 || (!masked && key != 0) { err(6) } else {
+            let header = wrap_add(if masked { 6 } else { 2 }, _ws_extra(_ws_marker(n)));
+            let size = wrap_add(header, n);
+            if size > cap { err(2) } else {
+                let valid = try _ws_payload(src, n, opcode, fin, 0);
+                _ws_write_header(dst, opcode, fin, masked, key, n);
+                _ws_copy(src, n, wrap_add(dst, header), key);
+                ok(size)
+            }
+        }
+    }
+}
