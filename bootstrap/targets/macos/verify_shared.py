@@ -1,5 +1,6 @@
 """Compare the Darwin backend against the standard Linux backend."""
 from pathlib import Path
+import runpy
 import struct
 import subprocess
 import sys
@@ -117,12 +118,17 @@ def verify(tmp, arch, runner):
     seed = [*runner, f"../../seeds/oil-linux-{arch}"]
     verify_sha(tmp, [*runner, tmp / f"sha-{arch}"])
     verify_checks(tmp, seed, command)
+    # Reuse the independent byte oracle, including the randomized child
+    # views and sentinels that detect writes outside a slice.
+    slices, observations = runpy.run_path("../../tests/slices.py")["program"]()
     cases = [
         (b'fn main()->unit needs{native}{let v=fault("failed",18446744073709551615);}',
          2, (), b"", b"", b"failed 18446744073709551615\n"),
         (b'fn main()->unit needs{native,stdout}{write("out");let v=fault("",0);}',
          2, (), b"out", b"", b" 0\n"),
         (b"fn main()->unit{}", 0),
+        (Path("../../slices.oil").read_bytes(), 0, (), b"255\n255\nerror 34\n0\n"),
+        (slices.encode(), 0, (), observations),
         (b"fn twice(u:u64)->u64{wrap_mul(u,2)}"
          b"fn main()->unit needs{native}{let x:u64=twice(21);process_exit(x)}", 42),
         (b"fn f(n:u64)->u64{if n!=0{65535/n}else{0}}"
@@ -363,6 +369,12 @@ def verify(tmp, arch, runner):
         b'fn main()->unit needs{native}{let n=read_cells(0,8);}',
         b'fn main()->unit needs{stdin}{let n=read_cells(0,8);}',
         b'fn main()->unit{let x=bytes_remaining();}',
+        b'fn main()->unit{let x=packed_slice(33554432,1);}',
+        b'fn main()->unit{let x=packed_slice(18446744073709551615,0);}',
+        b'fn main()->unit{let x:slice=0;}',
+        b'fn main()->unit{let x=subslice(0,0,0);}',
+        b'fn main()->unit{let x=slice_get(packed_slice(0,1),0);}',
+        b'fn main()->unit{let x=slice_put(packed_slice(0,1),0,1);}',
         b'fn main()->unit{let x=bytes_to_cells("",0,1);}',
         b'fn main()->unit needs{native}{let x=bytes_to_cells(1,0,1);}',
         b'fn main()->unit{let x=bytes_from_cells(0,1);}',

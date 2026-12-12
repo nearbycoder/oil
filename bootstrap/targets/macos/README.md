@@ -71,6 +71,8 @@ loops, folds and conditionals share the bootstrap language rules.
 | `packed_find`, `packed_find2`, `packed_find_special`, `packed_find_pair` | `native` |
 | `packed_mask`, `packed_pair_mask`, `packed_count` | `native` |
 | `packed_get`, `packed_word`, `packed_put_word`, `packed_set`, `packed_copy` | `native` |
+| `packed_slice`, `subslice`, `slice_valid`, `slice_len` | None |
+| `slice_get`, `slice_put` | `native` |
 | `cell`, `put_cell` with indices 0 through 4,194,303 | `native` |
 | `fault(message, value)` writes to stderr and exits with status 2 | `native` |
 | `process_exit` with the low eight bits of the status | `native` |
@@ -81,6 +83,15 @@ order. Unaligned word loads and overlapping byte copies are supported.
 All memory operations check the full span before accessing it. Search and
 mask operations follow the [bootstrap packed byte rules](../../README.md#packed-workspace-bytes).
 `packed_count` compares 16 bytes at a time using ARM64 NEON instructions.
+
+[Checked slices](../../slices.oil) view the packed bytes without copying.
+A child must fit within its parent. Empty views at the end are valid.
+Statically impossible workspace ranges fail compilation. Other invalid
+ranges yield invalid slices with length zero. Access returns `ok(byte)`,
+`err(22)` for invalid views, or `err(34)` for an out-of-range index or
+byte. Failed stores leave memory unchanged. The verification script runs
+the [Linux slice tests' byte oracle](../../tests/slices.py) against this
+target as well.
 
 `bytes_to_cells(text, start, capacity)` copies one unsigned byte per cell
 without the string terminator. It returns `ok(length)` on success.

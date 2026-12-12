@@ -157,6 +157,24 @@ fn darwin_packed() -> unit needs { native, args, stdout } {
     jump(cell(44), false)
 }
 
+// An opaque slice stores start + 1 above the 32-bit length. Zero is
+// invalid, including after narrowing. Compare each full u64 argument
+// against the remaining length before constructing a descriptor.
+fn darwin_slices() -> unit needs { native, args, stdout } {
+    builtin("packed_slice", 11, 6, 0, "",
+        "0240a0d21f0002ebe8000054420000cb3f0002eb8800005400040091208000aac0035fd6000080d2");
+    builtin("subslice", 611, 6, 0, "",
+        "400100b4e303002a3f0003ebe8000054630001cb5f0003eb880000542080408b408000aac0035fd6000080d2");
+    builtin("slice_valid", 6, 2, 0, "", "1f0000f1e0079f9a");
+    builtin("slice_len", 6, 1, 0, "", "e003002a");
+    // For valid indices use (x24 - 1) + (descriptor >> 32) + index.
+    // Invalid slices return err(22), bad indices and bytes err(34).
+    builtin("slice_get", 61, 5, 1, "",
+        "200100b4e303002a3f0003eb020100542080408b030700d16068603800f87fd3c0035fd6a00580d2c0035fd6a00880d2");
+    builtin("slice_put", 611, 5, 1, "",
+        "600100b4e303002a3f0003eb420100542080408b030700d15ffc03f1c80000546268203840f87fd3c0035fd6a00580d2c0035fd6a00880d2")
+}
+
 // Direct I/O into packed ranges. The source and remaining length live
 // in x9 and x10. Preserve the original length in x11 for ok(count).
 // A zero-progress write returns err(EIO). Invalid spans return err(EINVAL).
@@ -206,6 +224,7 @@ fn darwin_runtime() -> unit needs { native, args, stdout } {
     darwin_fault();
     darwin_cells();
     darwin_packed();
+    darwin_slices();
     darwin_packed_io();
     darwin_scans();
     darwin_snapshots();
