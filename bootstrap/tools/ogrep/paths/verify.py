@@ -116,6 +116,16 @@ def verify(tmp):
     for spec in ["missing", ":", "empty:", ":*", "a_b:*", "foo-bar:x", "all:*", "a:b:c"]:
         check("--files", "--type-add", spec, "r", files=typed)
     check("--files", "--type-add", "bad:[", "-t", "bad", "r", files=typed)
+    for flags in [("--type-add", "code:include:rust,py", "-t", "code"),
+                  ("--type-add", "code:include:rust,py", "-t", "code", "-T", "py"),
+                  ("--type-add", "code:include:rust", "--type-clear", "rust", "-t", "code"),
+                  ("--type-add", "code:include:rust", "--type-add", "rust:*.py", "-t", "code"),
+                  ("--type-add", "oil:*.oil", "--type-add", "code:include:rust,oil", "-t", "code"),
+                  ("--type-add", "oil:*.oil", "--type-add", "oil:include:oil", "-t", "oil"),
+                  ("--type-add", "one:include:rust", "--type-add", "two:include:one,py", "-t", "two")]:
+        check("--files", *flags, "r", files=typed)
+    for invalid in ["", "noSuchType", "all", "rust,", "rust,,py", "code", "rust,code", "py:rust"]:
+        check("--files", "--type-add", "code:include:" + invalid, "r", files=typed)
     manual = {"r/ex": b"/src/tmp/\n*.old\n!keep.old\n", "src/tmp/no": b"X", "src/d/tmp/yes": b"X",
               "src/keep.old": b"X", "src/n.old": b"X", "src/t": b"X", "other/n.old": b"X"}
     for flags in [(), ("--no-ignore",), ("--no-ignore-files",), ("--no-ignore-parent",)]:

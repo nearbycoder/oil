@@ -745,6 +745,28 @@ fn path_type_separator(first: u64, end: u64, separator: u64) -> u64 needs { nati
     }
 }
 
+// Snapshot pattern references at definition time. A later clear or
+// extension of the referenced type cannot change an existing composite.
+fn path_type_include(row: u64, first: u64, end: u64) -> unit needs { native } {
+    let old = cell(wrap_add(row, 2));
+    path_set(2600057, first);
+    while cell(2600057) <= end {
+        let name = cell(2600057);
+        let comma = path_type_separator(name, end, 44);
+        if comma == name { process_exit(2) };
+        let source = path_type_lookup(name, wrap_sub(comma, name));
+        let head = if source == row { old } else { cell(wrap_add(source, 2)) };
+        if head == 0 { process_exit(2) };
+        path_set(2600058, head);
+        while cell(2600058) != 0 {
+            let part = cell(2600058);
+            path_type_pattern(row, cell(wrap_add(part, 1)), cell(wrap_add(part, 2)));
+            path_set(2600058, cell(part))
+        };
+        path_set(2600057, wrap_add(comma, 1))
+    }
+}
+
 fn path_type_add(spec: bytes) -> unit needs { native } {
     path_type_defaults();
     let start = path_option_text(spec);
@@ -759,8 +781,16 @@ fn path_type_add(spec: bytes) -> unit needs { native } {
     let glob = wrap_add(split, 1);
     if n == 0 || !valid || reserved || glob >= end { process_exit(2) };
     let row = path_type_lookup(start, n);
-    if path_type_separator(glob, end, 58) != end { process_exit(2) };
-    path_type_pattern(row, glob, wrap_sub(end, glob))
+    let second = path_type_separator(glob, end, 58);
+    if second == end {
+        path_type_pattern(row, glob, wrap_sub(end, glob))
+    } else {
+        let keyword = fold i in range(7) with good = second == wrap_add(glob, 7) {
+            good && cell(wrap_add(glob, i)) == byte_or("include", i, 0)
+        };
+        if !keyword { process_exit(2) };
+        path_type_include(row, wrap_add(second, 1), end)
+    }
 }
 
 // Resolve selections after all options. A subsequent type definition can
