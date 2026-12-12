@@ -1,15 +1,23 @@
 // Every chart is one recorded run. Retain exact source revisions when
 // the current tree has moved on, including the freestanding compiler.
 export const suites = [
-  ...["./freestanding.json?v=1014e3fbb61f", "./freestanding-values-2.json?v=1014e3fbb61f", "./freestanding-values-1.json?v=1014e3fbb61f"].map((file, i) => ({
-    id: i === 0 ? "pure" : "pure-run-" + (3 - i),
+  ...["./freestanding.json?v=d511d75b8c2d", "./freestanding-generics-2.json?v=d511d75b8c2d", "./freestanding-generics-1.json?v=d511d75b8c2d"].map((file, i) => ({
+    id: i === 0 ? "pure" : "pure-generics-" + (3 - i),
     label: "Pure Oil · " + (3 - i),
     file,
-    source: "7d582fcc47c9f3654b26102ba0b86a703953107e/bootstrap/tools",
+    source: "9ca126df3940f48675dc3bd4aa0db324a538d126/bootstrap/tools",
     scope:
       "Self-hosted Oil, Blood and native tools on the same inputs. Oil matched 735 cases on x64 and emulated ARM64. Run " + (3 - i) + " of 3.",
   })),
-  ...["./streams.json?v=1014e3fbb61f", "./streams-values-2.json?v=1014e3fbb61f", "./streams-values-1.json?v=1014e3fbb61f"].map((file, i) => ({
+  ...["./freestanding-values-3.json?v=d511d75b8c2d", "./freestanding-values-2.json?v=d511d75b8c2d", "./freestanding-values-1.json?v=d511d75b8c2d"].map((file, i) => ({
+    id: "pure-run-" + (3 - i),
+    label: "Before generics · " + (3 - i),
+    file,
+    source: "7d582fcc47c9f3654b26102ba0b86a703953107e/bootstrap/tools",
+    scope:
+      "Oil after records and enums, before generic functions and the latest disk walker. Run " + (3 - i) + " of 3.",
+  })),
+  ...["./streams.json?v=d511d75b8c2d", "./streams-values-2.json?v=d511d75b8c2d", "./streams-values-1.json?v=d511d75b8c2d"].map((file, i) => ({
     id: i === 0 ? "streams" : "streams-run-" + (3 - i),
     label: "GNU pipes · " + (3 - i),
     file,
@@ -17,7 +25,7 @@ export const suites = [
     scope:
       "Seven Oil commands and GNU coreutils on 65,537 lines of piped input. The pinned Blood tools cover other commands. Run " + (3 - i) + " of 3.",
   })),
-  ...["./freestanding-language-3.json?v=1014e3fbb61f", "./freestanding-language-2.json?v=1014e3fbb61f", "./freestanding-language-1.json?v=1014e3fbb61f"].map((file, i) => ({
+  ...["./freestanding-language-3.json?v=d511d75b8c2d", "./freestanding-language-2.json?v=d511d75b8c2d", "./freestanding-language-1.json?v=d511d75b8c2d"].map((file, i) => ({
     id: "pure-language-" + (3 - i),
     label: "Before records · " + (3 - i),
     file,
@@ -25,7 +33,7 @@ export const suites = [
     scope:
       "Self-hosted Oil, Blood and native tools on the same inputs. Oil matched 735 cases on x64 and emulated ARM64. Run " + (3 - i) + " of 3.",
   })),
-  ...["./streams-language-3.json?v=1014e3fbb61f", "./streams-language-2.json?v=1014e3fbb61f", "./streams-language-1.json?v=1014e3fbb61f"].map((file, i) => ({
+  ...["./streams-language-3.json?v=d511d75b8c2d", "./streams-language-2.json?v=d511d75b8c2d", "./streams-language-1.json?v=d511d75b8c2d"].map((file, i) => ({
     id: "streams-language-" + (3 - i),
     label: "Pipes before records · " + (3 - i),
     file,
@@ -33,7 +41,7 @@ export const suites = [
     scope:
       "Seven Oil commands and GNU coreutils on 65,537 lines of piped input. The pinned Blood tools cover other commands. Run " + (3 - i) + " of 3.",
   })),
-  ...["./freestanding-seek-3.json?v=1014e3fbb61f", "./freestanding-seek-2.json?v=1014e3fbb61f", "./freestanding-seek-1.json?v=1014e3fbb61f"].map((file, i) => ({
+  ...["./freestanding-seek-3.json?v=d511d75b8c2d", "./freestanding-seek-2.json?v=d511d75b8c2d", "./freestanding-seek-1.json?v=d511d75b8c2d"].map((file, i) => ({
     id: "pure-seek-" + (3 - i),
     label: "Before language changes · " + (3 - i),
     file,
@@ -41,7 +49,7 @@ export const suites = [
     scope:
       "Self-hosted Oil, Blood and native tools on the same inputs. Oil matched 735 cases on x64 and emulated ARM64. Run " + (3 - i) + " of 3.",
   })),
-  ...["./streams-seek-3.json?v=1014e3fbb61f", "./streams-seek-2.json?v=1014e3fbb61f", "./streams-seek-1.json?v=1014e3fbb61f"].map((file, i) => ({
+  ...["./streams-seek-3.json?v=d511d75b8c2d", "./streams-seek-2.json?v=d511d75b8c2d", "./streams-seek-1.json?v=d511d75b8c2d"].map((file, i) => ({
     id: "streams-seek-" + (3 - i),
     label: "Earlier GNU pipes · " + (3 - i),
     file,
@@ -49,7 +57,7 @@ export const suites = [
     scope:
       "Seven Oil commands and GNU coreutils on 65,537 lines of piped input. The pinned Blood tools cover other commands. Run " + (3 - i) + " of 3.",
   })),
-  ...["./freestanding-flow-3.json?v=1014e3fbb61f", "./freestanding-flow-2.json?v=1014e3fbb61f", "./freestanding-flow-1.json?v=1014e3fbb61f"].map((file, i) => ({
+  ...["./freestanding-flow-3.json?v=d511d75b8c2d", "./freestanding-flow-2.json?v=d511d75b8c2d", "./freestanding-flow-1.json?v=d511d75b8c2d"].map((file, i) => ({
     id: "pure-flow-" + (3 - i),
     label: "Before stdin seek · " + (3 - i),
     file,
@@ -57,7 +65,7 @@ export const suites = [
     scope:
       "First run series with shorter directory metadata and packed byte scans. The later compiler adds seek support for regular files. Run " + (3 - i) + " of 3.",
   })),
-  ...["./streams-flow-3.json?v=1014e3fbb61f", "./streams-flow-2.json?v=1014e3fbb61f", "./streams-flow-1.json?v=1014e3fbb61f"].map((file, i) => ({
+  ...["./streams-flow-3.json?v=d511d75b8c2d", "./streams-flow-2.json?v=d511d75b8c2d", "./streams-flow-1.json?v=d511d75b8c2d"].map((file, i) => ({
     id: "streams-flow-" + (3 - i),
     label: "Pipes before stdin seek · " + (3 - i),
     file,
@@ -65,7 +73,7 @@ export const suites = [
     scope:
       "Seven commands with short-read backoff, before the regular file shortcut in owc. The input here is a pipe. Run " + (3 - i) + " of 3.",
   })),
-  ...["./freestanding-parity200-3.json?v=1014e3fbb61f", "./freestanding-parity200-2.json?v=1014e3fbb61f", "./freestanding-parity200-1.json?v=1014e3fbb61f"].map((file, i) => ({
+  ...["./freestanding-parity200-3.json?v=d511d75b8c2d", "./freestanding-parity200-2.json?v=d511d75b8c2d", "./freestanding-parity200-1.json?v=d511d75b8c2d"].map((file, i) => ({
     id: "pure-parity200-" + (3 - i),
     label: "Before bulk reads · " + (3 - i),
     file,
@@ -73,7 +81,7 @@ export const suites = [
     scope:
       "Earlier self-hosted tools. GNU du led on allocated space by 0.050 ms in run 2. Run " + (3 - i) + " of 3.",
   })),
-  ...["./streams-3.json?v=1014e3fbb61f", "./streams-2.json?v=1014e3fbb61f", "./streams-1.json?v=1014e3fbb61f"].map((file, i) => ({
+  ...["./streams-3.json?v=d511d75b8c2d", "./streams-2.json?v=d511d75b8c2d", "./streams-1.json?v=d511d75b8c2d"].map((file, i) => ({
     id: "streams-parity200-" + (3 - i),
     label: "Pipes before bulk reads · " + (3 - i),
     file,
@@ -84,12 +92,12 @@ export const suites = [
   {
     id: "streams-initial",
     label: "First pipe run",
-    file: "./streams-initial.json?v=1014e3fbb61f",
+    file: "./streams-initial.json?v=d511d75b8c2d",
     source: "632059018a907e6e75a0f1e5f48774decdc19333/bootstrap/tools",
     scope:
       "The first pipe run, before otail changed recovery after read errors. All 14 workloads use the same input as the later runs.",
   },
-  ...["./freestanding-batched3.json?v=1014e3fbb61f", "./freestanding-batched2.json?v=1014e3fbb61f", "./freestanding-batched1.json?v=1014e3fbb61f"].map((file, i) => ({
+  ...["./freestanding-batched3.json?v=d511d75b8c2d", "./freestanding-batched2.json?v=d511d75b8c2d", "./freestanding-batched1.json?v=d511d75b8c2d"].map((file, i) => ({
     id: "pure-before-cli-" + (3 - i),
     label: "Before CLI updates · " + (3 - i),
     file,
@@ -100,12 +108,12 @@ export const suites = [
   {
     id: "general",
     label: "Hosted · 3",
-    file: "./commands.json?v=1014e3fbb61f",
+    file: "./commands.json?v=d511d75b8c2d",
     source: "41df4156468023c581f8259612546b48bfacd3b8/tools",
     scope:
       "Oil frontends with C engines, Blood and native commands. All outputs checked before timing. Run 3 of 3.",
   },
-  ...["./freestanding-series3.json?v=1014e3fbb61f", "./freestanding-series2.json?v=1014e3fbb61f", "./freestanding-series1.json?v=1014e3fbb61f"]
+  ...["./freestanding-series3.json?v=d511d75b8c2d", "./freestanding-series2.json?v=d511d75b8c2d", "./freestanding-series1.json?v=d511d75b8c2d"]
     .map((file, i) => ({
       id: "pure-before-batch-" + (3 - i),
       label: "Before batching · " + (3 - i),
@@ -114,7 +122,7 @@ export const suites = [
       scope:
         "Before odu batched disk usage for files in the same directory. GNU du led by 0.057 ms on apparent bytes in run 3. Run " + (3 - i) + " of 3.",
     })),
-  ...["./freestanding-tuned3.json?v=1014e3fbb61f", "./freestanding-tuned2.json?v=1014e3fbb61f", "./freestanding-tuned1.json?v=1014e3fbb61f"]
+  ...["./freestanding-tuned3.json?v=d511d75b8c2d", "./freestanding-tuned2.json?v=d511d75b8c2d", "./freestanding-tuned1.json?v=d511d75b8c2d"]
     .map((file, i) => ({
       id: "pure-before-vector-" + (3 - i),
       label: "Before AVX2 · " + (3 - i),
@@ -126,7 +134,7 @@ export const suites = [
   {
     id: "pure-parity",
     label: "Pure Oil · 735",
-    file: "./freestanding-parity.json?v=1014e3fbb61f",
+    file: "./freestanding-parity.json?v=d511d75b8c2d",
     source: "869e4fa1e0d7ec3244d4c51509c232ebed72d1d3/bootstrap/tools",
     scope:
       "The first self-hosted build that matched all 735 selected cases. Before the later search, disk and field scanning changes.",
@@ -134,7 +142,7 @@ export const suites = [
   {
     id: "pure-integrated",
     label: "Pure Oil · Integrated",
-    file: "./freestanding-integrated.json?v=1014e3fbb61f",
+    file: "./freestanding-integrated.json?v=d511d75b8c2d",
     source: "c46c575e084c328e8af7d5939beb3513dbd1af45/bootstrap/tools",
     scope:
       "Self-hosted Oil tools using direct Linux calls, with Blood and native commands on the same inputs. Partial CLI coverage.",
@@ -142,7 +150,7 @@ export const suites = [
   {
     id: "run2",
     label: "Hosted · 2",
-    file: "./previous-run2.json?v=1014e3fbb61f",
+    file: "./previous-run2.json?v=d511d75b8c2d",
     source: "41df4156468023c581f8259612546b48bfacd3b8/tools",
     scope:
       "Run 2 of 3 with identical binaries and inputs. Compare the full sample spread on both disk usage tasks.",
@@ -150,12 +158,12 @@ export const suites = [
   {
     id: "run1",
     label: "Hosted · 1",
-    file: "./previous-run1.json?v=1014e3fbb61f",
+    file: "./previous-run1.json?v=d511d75b8c2d",
     source: "41df4156468023c581f8259612546b48bfacd3b8/tools",
     scope:
       "Run 1 of 3 for the hosted Oil frontends and C engines. Each workload includes both reference commands.",
   },
-  ...["./previous-885cfcf-3.json?v=1014e3fbb61f", "./previous-885cfcf-2.json?v=1014e3fbb61f", "./previous-885cfcf-1.json?v=1014e3fbb61f"]
+  ...["./previous-885cfcf-3.json?v=d511d75b8c2d", "./previous-885cfcf-2.json?v=d511d75b8c2d", "./previous-885cfcf-1.json?v=d511d75b8c2d"]
     .map((file, i) => ({
       id: "prior-hosted-" + (3 - i),
       label: "Before exec · " + (3 - i),
@@ -167,7 +175,7 @@ export const suites = [
   {
     id: "pure-packed",
     label: "Pure · Packed",
-    file: "./freestanding-packed.json?v=1014e3fbb61f",
+    file: "./freestanding-packed.json?v=d511d75b8c2d",
     source: "0eac3ecdf1c806232ca7ca337e50a7ee8d570f24/bootstrap/tools",
     scope:
       "The first packed-byte version of the freestanding tools. Search, JSON and field scans operate on blocks of bytes.",
@@ -175,12 +183,12 @@ export const suites = [
   {
     id: "pure-first",
     label: "Pure · First",
-    file: "./freestanding-first.json?v=1014e3fbb61f",
+    file: "./freestanding-first.json?v=d511d75b8c2d",
     source: "5982d60d0ece8e6d16f1df2615a45b88deac81ed/bootstrap/tools",
     scope:
       "The first freestanding build to pass every workload’s output check. Blood led on all eleven wall-time medians.",
   },
-  ...["./previous-dec11-3.json?v=1014e3fbb61f", "./previous-dec11-2.json?v=1014e3fbb61f", "./previous-dec11-1.json?v=1014e3fbb61f"]
+  ...["./previous-dec11-3.json?v=d511d75b8c2d", "./previous-dec11-2.json?v=d511d75b8c2d", "./previous-dec11-1.json?v=d511d75b8c2d"]
     .map((file, i) => ({
       id: "archive-" + (3 - i),
       label: "Earlier · " + (3 - i),
@@ -192,7 +200,7 @@ export const suites = [
   {
     id: "prior-cli",
     label: "Prior CLI",
-    file: "./previous-cli.json?v=1014e3fbb61f",
+    file: "./previous-cli.json?v=d511d75b8c2d",
     source: "e6f9d87b510134cdc42cda6c3a374f5405d7f860/tools",
     scope:
       "The same commands and inputs before ofd began streaming large searches and oawk began processing rows in blocks.",
@@ -200,7 +208,7 @@ export const suites = [
   {
     id: "first-cli",
     label: "First CLI",
-    file: "./previous-commands.json?v=1014e3fbb61f",
+    file: "./previous-commands.json?v=d511d75b8c2d",
     source: "04c2886b801c80b3d5663218f284dad97fe6b955/tools",
     scope:
       "The first general CLI study used the same commands and inputs, before the changes to the five tools.",
@@ -208,7 +216,7 @@ export const suites = [
   {
     id: "current",
     label: "Focused · 11",
-    file: "./results.json?v=1014e3fbb61f",
+    file: "./results.json?v=d511d75b8c2d",
     source: "main/bench/programs",
     scope:
       "Focused Oil programs implement only the measured tasks. Other commands run their regular frontends.",
@@ -216,7 +224,7 @@ export const suites = [
   {
     id: "previous",
     label: "Previous · 11",
-    file: "./previous-tools.json?v=1014e3fbb61f",
+    file: "./previous-tools.json?v=d511d75b8c2d",
     source: "main/bench/programs",
     scope:
       "The same eleven tasks before the numbered search optimization. Each suite is a separate run on the same machine.",
@@ -224,7 +232,7 @@ export const suites = [
   {
     id: "baseline",
     label: "First build · 6",
-    file: "./initial-tools.json?v=1014e3fbb61f",
+    file: "./initial-tools.json?v=d511d75b8c2d",
     source: "main/bench/programs",
     scope:
       "The first Oil programs used fixed queries. Each ran on the same input as Blood and the native tools.",

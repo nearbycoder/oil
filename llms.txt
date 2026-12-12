@@ -1,5 +1,24 @@
 Oil 0.1 · writing a module
 
+For the self-hosted subset, use bootstrap/seeds/oil-linux-x64, oil-linux-arm64
+or oil-macos-arm64 on the matching host. Run check --json before build.
+See bootstrap/README.md and bootstrap/targets/macos/README.md for limits.
+The self-hosted compilers support result<Success, Error> with up to seven
+words per payload. For example, result<Header, FrameError> lets try forward
+FrameError even when the success type changes. Plain result is result<u64,u64>.
+Use borrow frame = packed_slice(0, n); or fn read(borrow frame: slice) for
+read-only access. Do not return a loan, store it in a result or call slice_put
+through it. Other aliases can still change the underlying bytes. See
+bootstrap/examples/frames for a complete locked package. Run
+bootstrap/tools/oproject/oproject test bootstrap/examples/frames from the root.
+For a shared implementation, declare fn pick<T>(a: T, b: T, left: bool) -> T
+{ if left { a } else { b } }. Call pick(1, 2, true) or pick("a", "b", false).
+Declare one to four type parameters, each used directly in an input.
+Types are inferred from arguments and must agree at every occurrence.
+Use u64, bool, bytes or an unborrowed slice. Keep result payloads concrete.
+
+The examples and commands below target the reference toolchain unless noted.
+
 Start with a single UTF-8 .oil file. Use ASCII identifiers and // comments.
 Files may import siblings with use name; at the top. No implicit casts, mutation,
 recursion, pointers, exceptions, arrays, macros or implicit I/O.
@@ -66,7 +85,7 @@ e.g. {"id":1,"source":"fn id(x: u64) -> u64 { x }","summary":true}.
 The response echoes id and reports reused definitions. Omit summary to get
 signatures, effects, calls and transitive hashes. No code executes in check.
 
-A result carries ok(number) or err(code), both u64. Match both branches in
+A plain result carries ok(number) or err(code), both u64. Match both branches in
 order, e.g. match charge(120, 30) { ok(n) { n } err(code) { 0 } }.
 checked_add, checked_sub, checked_mul and checked_div take two u64 values and
 return result. Error 1 means overflow or underflow. Error 2 means division by zero.

@@ -419,6 +419,39 @@ export function selfhost(study) {
   return study.results.map((row) => buildBars(titles[row.id], row)).join("");
 }
 
+function verifyMedian(ns, median, key) {
+  if (!Array.isArray(ns) || ns.length !== 31 ||
+      ns.some((n) => !Number.isSafeInteger(n) || n <= 0) ||
+      [...ns].sort((a, b) => a - b)[15] / 1e6 !== median)
+    throw new Error("Inconsistent compiler samples for " + key);
+}
+
+export function applicationBuilds(study, scaling) {
+  const projects = { oil: "Oil compiler", ojq: "ojq", gallery: "Crude gallery" };
+  const targets = { "linux-x64": "x64", "linux-arm64": "ARM64" };
+  if (study.runs !== 31 || Object.keys(study.results).length !== 6)
+    throw new Error("Incomplete application study");
+  for (const side of ["before", "after"]) {
+    if (!study.compilers[side]?.sha256 ||
+        study.compilers[side].sha256 !== scaling.compilers[side]?.sha256)
+      throw new Error("Expected the same compiler in both studies");
+  }
+  return Object.entries(projects).flatMap(([project, title]) =>
+    Object.entries(targets).map(([target, cpu]) => {
+      const key = project + "/" + target;
+      const row = study.results[key];
+      if (!row) throw new Error("Missing build " + key);
+      const values = { id: key };
+      for (const side of ["before", "after"]) {
+        const median_ms = row.median_ms[side];
+        verifyMedian(row.samples_ns[side], median_ms, key);
+        values[side] = { median_ms };
+      }
+      return buildBars(title + " · " + cpu, values);
+    })
+  ).join("");
+}
+
 function buildBars(title, { id, before, after }, ordering = false) {
   const ratio = before.median_ms / after.median_ms;
   if (!title || !Number.isFinite(ratio) || ratio <= 0 || before.median_ms <= 0)
@@ -460,12 +493,7 @@ export function compilerScaling(study, ordering = false) {
     if (!programs.has(id) || !targets.has(target) || seen.has(key))
       throw new Error("Unexpected compile job " + key);
     seen.add(key);
-    for (const side of [before, after]) {
-      const ns = [...side.samples_ns].sort((a, b) => a - b);
-      if (ns.length !== study.runs || ns.some((n) => !Number.isSafeInteger(n) || n <= 0) ||
-          ns[15] / 1e6 !== side.median_ms)
-        throw new Error("Inconsistent compiler samples for " + key);
-    }
+    for (const side of [before, after]) verifyMedian(side.samples_ns, side.median_ms, key);
     if (ordering && (!row.forward_input_sha256 || row.forward_input_sha256 === row.input_sha256))
       throw new Error("Expected reordered inputs for " + key);
     return buildBars(programs.get(id) + " · " + targets.get(target), row, ordering);
