@@ -1,75 +1,76 @@
-# Slice-borrow view conformance suite
+# Slice views and live loans on Linux
 
-Executable regression suite for the documented `--strict-borrows` rules in
-[`bootstrap/tests/exclusive/README.md`](../exclusive/README.md).
+The [strict borrow rules](../exclusive/) check both descriptor origins
+and direct writes to known workspace spans. These examples separate
+the two checks and show when a live view can still observe a change.
 
-## Coverage
+## Run
 
-All fixtures are ordinary Oil programs exercising four slice view forms:
-direct copies (`let copy = buf`), subslices (`subslice`), returned views from
-helper functions, and alternative views selected by a `bool` (both through a
-helper and inline `if`).
-
-* [`pass/views_and_scopes.oil`](pass/views_and_scopes.oil): valid reads during
-  active borrows (including nested loans and `borrow` parameters), writes
-  inside a borrow initializer before the loan starts, writes to distinct
-  buffers (including non-returned arguments of helper calls and a third buffer
-  while a bool-selected view is borrowed), and writes after local or parameter
-  borrow scopes end. Checked in both ordinary and `--strict-borrows` modes,
-  built for both Linux targets, and executed against
-  [`pass/views_and_scopes.out`](pass/views_and_scopes.out).
-* [`pass/documented_limits.oil`](pass/documented_limits.oil): explicit
-  executable checks for the documented descriptor-origin limits (below),
-  verified against [`pass/documented_limits.out`](pass/documented_limits.out).
-* [`fail/`](fail/) and [`fail/expected.tsv`](fail/expected.tsv):
-  * `strict-only` cases pass ordinary `check` and `build`, and fail under
-    `--strict-borrows` with exact diagnostic message and byte offset for writes
-    or mutable-parameter passes conflicting with direct copies (source, earlier
-    alias, and later alias), subslices (parent, child, and disjoint sibling),
-    returned views (source and returned view), bool-selected views (left arm,
-    right arm, and merged target), and same-call borrow/mutable parameter
-    conflicts in either order.
-  * [Two ordinary parameters](fail/aliased_params.oil) receive the same
-    slice. The ordinary executable prints [55 and 60](fail/aliased_params.out)
-    as the write through `b` changes the borrowed view of `a`. Strict
-    checking rejects the call to `aliased_params`. The
-    [parameter pair tests](../borrow-conflicts/) cover forwarding and cases
-    where the same argument can safely appear twice.
-  * `both` cases confirm that baseline read-only borrow rules (writing directly
-    through a borrowed view, or passing a borrowed view to a plain `slice`
-    parameter) fail identically in ordinary and `--strict-borrows` modes.
-
-## Explicit limits
-
-As documented in [`bootstrap/tests/exclusive/README.md`](../exclusive/README.md),
-`--strict-borrows` tracks known descriptor origins rather than byte-range
-ownership:
-
-1. **Independent `packed_slice` descriptors**: two separate `packed_slice`
-   calls covering overlapping byte offsets are treated as distinct origins;
-   borrowing one does not block `slice_put` through the other.
-2. **Direct workspace primitives**: `packed_set`, `packed_put_word`, and
-   `put_cell` can still mutate bytes covered by a live `borrow`.
-3. **No general byte-stability or lifetime guarantee**: strict checking does
-   not guarantee byte stability, general ownership, or safety across arena
-   resets.
-
-Limits 1 and 2 are executed directly in
-[`pass/documented_limits.oil`](pass/documented_limits.oil) so the boundary
-between checked descriptor origins and unchecked mutations stays visible.
-
-## Running
-
-From the repository root on Linux x64:
+From the repository root on Linux x64 or ARM64, run
 
 ```sh
 bootstrap/tests/loan-views/verify.sh
 ```
 
-Set `QEMU_AARCH64` on Linux x64 (or `QEMU_X86_64` on Linux ARM64) to exercise
-both Linux compilers and run the compiled binaries for both architectures. An
-optional directory argument overrides `bootstrap/seeds`:
+The [runner](verify.py) uses the native seed to build fresh compilers from
+[oil.oil](../../oil.oil) in a temporary directory. To reuse staged compilers,
+pass their directory as the sole argument. It should contain `oil-linux-x64`
+or `oil-linux-arm64` for each host being tested.
+
+Each compiler builds the passing examples for both Linux targets and runs
+the binaries for its own architecture. Set `QEMU_AARCH64` on x64 or
+`QEMU_X86_64` on ARM64 to run both compiler hosts and their programs.
 
 ```sh
 QEMU_AARCH64=/path/to/qemu-aarch64 bootstrap/tests/loan-views/verify.sh
 ```
+
+## Four independent writes
+
+Each program borrows bytes `[0, 8)` and reads the first byte through
+the same view before and after one write. In ordinary mode the executable
+prints both values. With `--strict-borrows`, each write reports
+`write overlaps borrowed slice` at the start of the call.
+
+| Direct write | Before | After |
+| --- | ---: | ---: |
+| [`slice_put` through a second `packed_slice`](fail/overlap_slice_put.oil) | 10 | 20 |
+| [`packed_set` at byte 0](fail/overlap_packed_set.oil) | 20 | 30 |
+| [`packed_put_word` at byte 0](fail/overlap_packed_put_word.oil) | 30 | 40 |
+| [`put_cell` at cell 0](fail/overlap_put_cell.oil) | 40 | 50 |
+
+[The dynamic example](pass/documented_limits.oil) keeps the same loan
+and selects the destination at runtime. Both ordinary and strict builds
+run twice. With no arguments, all four writes start at byte 0 and the
+view reads [10, 20, 30, 40 and 50](pass/documented_limits.out). With
+an argument, they start at byte 8 (cell 1) and the view reads 10 five
+times. The compiler has no single exact destination for these writes.
+Finish the borrowing block before reusing storage if the bytes must stay
+stable.
+
+## Aliases and scope
+
+[Views and scopes](pass/views_and_scopes.oil) exercises copies, subslices,
+returned views and alternatives selected by a boolean. It checks nested
+loans, reads through borrowed parameters, writes to distinct buffers,
+writes in a loan initializer and writes after a block or call ends.
+The runner compares [its output](pass/views_and_scopes.out) in both modes
+and requires identical target images for each passing program across modes
+and compiler hosts.
+
+The [rejection list](fail/expected.tsv) pairs each diagnostic with a unique
+source snippet. Its first byte gives the expected offset. The runner checks
+the exact message and offset in JSON and in failed builds for both targets.
+A rejected build must exit 2 and leave no executable.
+
+* All 19 `strict-only` cases check, build and run in ordinary mode.
+  The runner compares stdout with the adjacent `.out` file, or expects
+  silence if there is none. Alongside the four writes above, the suite
+  covers writes through aliases, disjoint siblings with a common origin,
+  returned and selected views, and borrow and mutable arguments in either
+  order. [Passing one slice to two ordinary parameters](fail/aliased_params.oil)
+  prints [55 and 60](fail/aliased_params.out). Strict checking reports
+  `arguments alias during a borrow` at the call.
+* Two `both` cases fail identically with or without strict checking.
+  They [write through a borrowed view](fail/write_through_borrow.oil) or
+  [pass it to an ordinary slice parameter](fail/pass_borrow_to_plain_param.oil).

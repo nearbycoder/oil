@@ -15,3 +15,7 @@ same_call_mutable_then_borrow.oil	strict-only	cannot pass borrowed source to mut
 write_through_borrow.oil	both	cannot write through borrowed slice	slice_put(view, 0, 9)
 pass_borrow_to_plain_param.oil	both	borrowed slice requires borrow parameter	peek_plain(view)
 aliased_params.oil	strict-only	arguments alias during a borrow	aliased_params(shared, shared)
+overlap_slice_put.oil	strict-only	write overlaps borrowed slice	slice_put(second, 0, 20)
+overlap_packed_set.oil	strict-only	write overlaps borrowed slice	packed_set(0, 30)
+overlap_packed_put_word.oil	strict-only	write overlaps borrowed slice	packed_put_word(0, 40)
+overlap_put_cell.oil	strict-only	write overlaps borrowed slice	put_cell(0, 50)

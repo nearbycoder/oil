@@ -11,6 +11,7 @@ BOOT = HERE.parents[1]
 TARGETS = {"linux-x64": "QEMU_X86_64", "linux-arm64": "QEMU_AARCH64"}
 STRICT = "--strict-borrows"
 WRITE = "cannot write to slice while borrowed"
+OVERLAP = "write overlaps borrowed slice"
 PASS = "cannot pass borrowed source to mutable parameter"
 FOLD = "fold would alias a borrowed slice"
 LOAN = "borrow v=s;"
@@ -72,14 +73,27 @@ def accepted():
     yield RECORD + program("let row=Row(0,t); borrow b=subslice(s,left(row),1); mutate(t)",
                            LEFT + MUTATE)
     yield RECORD + program("let row=Row(s,0); borrow b=row.left; let w=slice_put(t,0,row.right);")
-    # Independently constructed descriptors and raw workspace operations
-    # are intentionally outside this check, even at identical byte offsets.
-    yield program(LOAN + "let a=packed_slice(0,4); mutate(a); let b=packed_set(0,2);"
-                  "let c=put_cell(0,3); let d=packed_put_word(0,4);", MUTATE)
+    # A call still checks origins. Its body does not inherit the caller's
+    # exact spans, even when the independent descriptor covers the same bytes.
+    yield program(LOAN + "let a=packed_slice(0,4); mutate(a)", MUTATE)
+    yield program(LOAN + "poke()", "fn poke()->unit needs{native}{let w=packed_set(0,2);}")
+    # The selected byte, word and cell all start at or beyond the end of s.
+    # The independent descriptor itself overlaps the entire loan.
+    yield program(LOAN + "let a=packed_slice(0,8); let w=slice_put(a,4,8);"
+                  "let b=packed_set(4,2); let c=put_cell(1,3); let d=packed_put_word(4,4);")
+    # Unknown loan start or write index. A shared origin still conflicts below.
+    yield program("borrow v=packed_slice(cell(8),4); let w=packed_set(0,2);")
+    yield program(LOAN + "let a=packed_slice(0,4); let w=slice_put(a,cell(8),8);")
 
 
 def rejected():
     # @ marks the first byte of the conflicting call.
+    yield program(LOAN + "let a=packed_slice(0,4); let w=@slice_put(a,0,8);"), OVERLAP
+    for call in ("packed_set(0,2)", "put_cell(0,3)", "packed_put_word(0,4)"):
+        yield program(LOAN + f"let w=@{call};"), OVERLAP
+    # Only the final byte of the word reaches the loan at byte eight.
+    yield program("borrow v=t; let w=@packed_put_word(1,4);"), OVERLAP
+    yield program(LOAN + "let alias=s; let w=@slice_put(alias,cell(8),8);"), WRITE
     yield program("let alias=relay(echo,s); borrow view=s; @mutate(alias)", CALLBACK + MUTATE), PASS
     yield program("let alias=relay(echo,s); borrow view=alias; @mutate(s)", CALLBACK + MUTATE), PASS
     yield program("let alias=relay(echo,relay(echo,s)); borrow view=s; @mutate(alias)",

@@ -1,12 +1,14 @@
 # Strict slice borrows on Linux
 
-Both Linux seeds accept `--strict-borrows`. From the repository root on
-Linux x64, run the following commands. On ARM64, set `oil` to
-`bootstrap/seeds/oil-linux-arm64`.
+Use a compiler built from [oil.oil](../../oil.oil) for the current
+`--strict-borrows` checks. From the repository root on Linux x64, run
+the following commands. On ARM64, use `bootstrap/seeds/oil-linux-arm64`
+for the first build.
 
 ```sh
 d=$(mktemp -d)
-oil=bootstrap/seeds/oil-linux-x64
+oil="$d/oil"
+bootstrap/seeds/oil-linux-x64 build bootstrap/oil.oil -o "$oil"
 "$oil" check --strict-borrows --json bootstrap/tests/exclusive/scoped.oil
 "$oil" build --strict-borrows bootstrap/tests/exclusive/scoped.oil -o "$d/example"
 "$d/example"
@@ -61,26 +63,57 @@ subslice also protects the parent. Reads and additional loans are allowed.
   possible conflict can cause rejection. Sibling subslices share a source
   even when their byte ranges are disjoint.
 
+## Direct writes to known workspace spans
+
+A local loan can also protect an exact, nonempty byte range. The compiler
+tracks known `packed_slice` spans through local copies and narrows them
+for exact `subslice` calls. When it detects an overlapping destination
+for a direct write through an independent descriptor or raw address,
+it reports `write overlaps borrowed slice` at the write.
+
+```oil
+fn main() -> unit needs { native } {
+    let reader = packed_slice(0, 4);
+    let writer = packed_slice(0, 8);
+    borrow view = reader;
+    let clear = slice_put(writer, 4, 8);
+    let conflict = packed_set(3, 2);
+}
+```
+
+The loan covers bytes `[0, 4)`. The independent writer covers those bytes
+too, but its selected byte 4 is outside the loan. The next call writes
+byte 3. For `packed_put_word` check all eight bytes starting at the byte
+offset. For `put_cell` the start is eight times the cell index. Even a
+one-byte intersection counts. The [interval suite](../loan-intervals/)
+also exercises transfers and empty ranges.
+
 ## Limits
 
-This is a check on known descriptor origins. Two independent calls to
-`packed_slice` can still describe overlapping bytes. Code can write those
-bytes through the second descriptor or directly through `packed_set`,
-`packed_put_word` or `put_cell`. The check gives no general guarantee of
-byte stability, ownership, or safety across arena resets.
+* An unknown loan start or write index can leave the overlap undecided.
+  [A runtime-selected destination](../loan-views/pass/documented_limits.oil)
+  can still change a live view. Shared origins remain protected even
+  when the write index is unknown.
+* A helper does not inherit the caller's exact loan spans. For example,
+  borrowing `reader` above and passing the independently created `writer`
+  to a helper that writes index 0 can change byte 0. A helper that calls
+  `packed_set(0, 2)` can do the same. Passing `reader` itself to a mutable
+  parameter still fails the origin check.
+
+End the loan before reusing the storage or keep the whole destination
+disjoint. Strict checking gives no general guarantee of byte stability,
+ownership or safety across arena resets.
 
 ## Verification
 
-[Slice view examples](../loan-views/) also compare the ordinary and
-strict builds, including cases where separate descriptors refer to the
-same bytes. Run `bootstrap/tests/loan-views/verify.sh` from the repository
-root to check the examples and exact diagnostic locations.
-Run [the parameter pair suite](../borrow-conflicts/) for forwarding, folds
-and all 120 pairs of a 16-argument function.
+From the repository root run `bootstrap/tests/exclusive/verify.sh`.
+It stages temporary compilers, checks accepted controls and exact
+diagnostics, and runs [scoped.oil](scoped.oil). For both Linux targets
+it compares strict compiler, example and model builds byte for byte with
+the native seed's ordinary builds. Set `QEMU_AARCH64` on Linux x64 or
+`QEMU_X86_64` on Linux ARM64 to run both compiler hosts and their examples.
 
-Run `bootstrap/tests/exclusive/verify.sh`. It stages compilers in a
-temporary directory, checks strict and legacy diagnostics, compares
-strict compiler, example and model builds byte for byte with the original
-seed's output, and runs the example. Set `QEMU_AARCH64` on Linux x64 or
-`QEMU_X86_64` on Linux ARM64 to the local user-mode emulator executable
-to exercise both compiler hosts and both generated targets.
+Run `bootstrap/tests/loan-views/verify.sh` for the [ordinary runtime
+traces and strict rejections](../loan-views/). The [parameter pair
+suite](../borrow-conflicts/) covers forwarding, folds and all 120 pairs
+of a 16-argument function.

@@ -1,0 +1,19 @@
+fn show(borrow view: slice) -> unit needs { native, stdout } {
+    match slice_get(view, 0) {
+        ok(byte) { print(byte) }
+        err(code) { print("read failed") }
+    }
+}
+
+fn main() -> unit needs { native, stdout } {
+    let first = packed_slice(0, 8);
+    let second = packed_slice(0, 8);
+    let init = packed_set(0, 10);
+    borrow view = first;
+    show(view);
+    match slice_put(second, 0, 20) {
+        ok(byte) {}
+        err(code) { print("write failed") }
+    };
+    show(view)
+}

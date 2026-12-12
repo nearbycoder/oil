@@ -1,8 +1,6 @@
-// Explicit regression for the documented --strict-borrows limits:
-// 1. Two independent packed_slice calls over overlapping bytes have distinct
-//    descriptor origins; writing through the second is accepted during a loan.
-// 2. Direct workspace writes (packed_set, packed_put_word, put_cell) are not
-//    tracked against active slice borrows.
+// The loan is exact, but the destination depends on the command line.
+// With no arguments every write changes byte zero. With an argument
+// every write starts just past the loan, at byte eight (cell one).
 
 fn show(r: result) -> unit needs { stdout } {
     match r {
@@ -11,24 +9,29 @@ fn show(r: result) -> unit needs { stdout } {
     }
 }
 
-fn main() -> unit needs { native, stdout } {
-    // Limit 1: independent overlapping packed_slice descriptors.
+fn store(r: result) -> unit needs { stdout } {
+    match r {
+        ok(byte) {}
+        err(code) { write("write failed "); print(code) }
+    }
+}
+
+fn main() -> unit needs { args, native, stdout } {
+    let start = if argc() == 0 { 0 } else { 8 };
     let first = packed_slice(0, 8);
-    let second = packed_slice(0, 8);
-    let init0 = slice_put(first, 0, 10);
+    let second = packed_slice(start, 8);
+    store(slice_put(first, 0, 10));
 
     if slice_valid(first) {
         borrow view = first;
         show(slice_get(view, 0));
-        let via_other_desc = slice_put(second, 0, 20);
+        store(slice_put(second, 0, 20));
         show(slice_get(view, 0));
-
-        // Limit 2: direct workspace primitives touching the same byte offset.
-        let via_packed_set = packed_set(0, 30);
+        let via_packed_set = packed_set(start, 30);
         show(slice_get(view, 0));
-        let via_packed_word = packed_put_word(0, 40);
+        let via_packed_word = packed_put_word(start, 40);
         show(slice_get(view, 0));
-        let via_put_cell = put_cell(0, 50);
+        let via_put_cell = put_cell(start / 8, 50);
         show(slice_get(view, 0))
     }
 }

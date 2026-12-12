@@ -8,7 +8,7 @@ import sys
 import tempfile
 
 HERE = Path(__file__).resolve().parent
-SEEDS = HERE.parents[1] / "seeds"
+BOOT = HERE.parents[1]
 LINUX = {"linux-x64": "QEMU_X86_64", "linux-arm64": "QEMU_AARCH64"}
 STRICT = "--strict-borrows"
 
@@ -64,16 +64,16 @@ def run_check(compiler, *args, ok=True):
     return report
 
 
-def run_build(compiler, src, out, target, strict=False, expect_message=None):
+def run_build(compiler, src, out, target, strict=False, expected_error=None):
     flags = [STRICT] if strict else []
     proc = subprocess.run(
         [*compiler, "build", *flags, src, "-o", out, "--target", target],
         capture_output=True,
         timeout=30,
     )
-    if expect_message is not None:
+    if expected_error is not None:
         assert proc.returncode == 2 and not proc.stdout, (src, flags, target, proc)
-        assert expect_message.encode() in proc.stderr and not out.exists(), (src, flags, target, proc)
+        assert proc.stderr == expected_error and not out.exists(), (src, flags, target, proc)
     else:
         assert proc.returncode == 0 and not proc.stdout and not proc.stderr and out.is_file(), (
             src,
@@ -81,6 +81,11 @@ def run_build(compiler, src, out, target, strict=False, expect_message=None):
             target,
             proc,
         )
+
+
+def run_program(runner, image, expected, *args):
+    proc = subprocess.run([*runner, image, *args], capture_output=True, timeout=15)
+    assert proc.returncode == 0 and not proc.stderr and proc.stdout == expected, (proc, expected)
 
 
 def verify_pass(compiler, runner, host, targets, cases, tmp, images):
@@ -98,49 +103,44 @@ def verify_pass(compiler, runner, host, targets, cases, tmp, images):
             assert data == plain_bin.read_bytes(), (src, host, target)
             assert images.setdefault((src, target), data) == data, (src, host, target)
             if target == host:
-                exec_proc = subprocess.run([*runner, strict_bin], capture_output=True, timeout=15)
-                assert exec_proc.returncode == 0 and not exec_proc.stderr, (src, exec_proc)
-                assert exec_proc.stdout == expected_out, (src, exec_proc.stdout, expected_out)
+                for image in (plain_bin, strict_bin):
+                    run_program(runner, image, expected_out)
+                    if src.name == "documented_limits.oil":
+                        run_program(runner, image, b"10\n" * 5, "disjoint")
             plain_bin.unlink()
             strict_bin.unlink()
 
 
 def verify_fail(compiler, runner, host, targets, cases, tmp):
-    invalid = tmp / f"invalid-{host}"
     for idx, (src, mode, message, offset) in enumerate(cases):
+        error = f"{message} {offset}\n".encode()
+        ordinary = run_check(compiler, "--json", src, ok=mode == "strict-only")
         if mode == "strict-only":
-            run_check(compiler, "--json", src, ok=True)
             plain_bin = tmp / f"strict-only-{idx}-{host}"
             run_build(compiler, src, plain_bin, host, strict=False)
-            if src.name == "aliased_params.oil":
-                ordinary = subprocess.run([*runner, plain_bin], check=True, capture_output=True, timeout=15)
-                assert ordinary.stdout == src.with_suffix(".out").read_bytes() and not ordinary.stderr, ordinary
+            output = src.with_suffix(".out")
+            run_program(runner, plain_bin, output.read_bytes() if output.exists() else b"")
             plain_bin.unlink()
 
-            report = run_check(compiler, STRICT, "--json", src, ok=False)
-            issue, = report["diagnostics"]
-            assert issue["code"] == "check" and issue["message"] == message, (src, issue)
-            assert issue["file"] == str(src) and issue["byte"] == offset, (src, offset, issue)
+        report = run_check(compiler, STRICT, "--json", src, ok=False)
+        issue, = report["diagnostics"]
+        assert issue["code"] == "check" and issue["message"] == message, (src, issue)
+        assert issue["file"] == str(src) and issue["byte"] == issue["combinedByte"] == offset, (src, offset, issue)
+        if mode == "both":
+            assert report == ordinary, (src, ordinary, report)
+        else:
             detail = run_check(compiler, "--json", "--detail", STRICT, src, ok=False)
             assert detail == report, (src, detail, report)
 
             plain_err = subprocess.run([*compiler, "check", STRICT, src], capture_output=True, timeout=15)
             assert plain_err.returncode == 2 and not plain_err.stdout, (src, plain_err)
-            assert plain_err.stderr == f"{message} {offset}\n".encode(), (src, plain_err)
+            assert plain_err.stderr == error, (src, plain_err)
 
-            for target in targets:
-                run_build(compiler, src, invalid, target, strict=True, expect_message=message)
-        else:
-            ordinary = run_check(compiler, "--json", src, ok=False)
-            issue, = ordinary["diagnostics"]
-            assert issue["code"] == "check" and issue["message"] == message, (src, issue)
-            assert issue["file"] == str(src) and issue["byte"] == offset, (src, offset, issue)
-            strict = run_check(compiler, STRICT, "--json", src, ok=False)
-            assert strict == ordinary, (src, ordinary, strict)
-
-            for target in targets:
-                run_build(compiler, src, invalid, target, strict=False, expect_message=message)
-                run_build(compiler, src, invalid, target, strict=True, expect_message=message)
+        for target in targets:
+            invalid = tmp / f"invalid-{idx}-{host}-{target}"
+            if mode == "both":
+                run_build(compiler, src, invalid.with_suffix(".plain"), target, expected_error=error)
+            run_build(compiler, src, invalid, target, strict=True, expected_error=error)
 
 
 def verify(compiler_dir):
@@ -153,13 +153,17 @@ def verify(compiler_dir):
     images = {}
     with tempfile.TemporaryDirectory() as folder:
         tmp = Path(folder)
+        native = next(cpu for cpu, runner in runners.items() if not runner)
         for host, runner in runners.items():
-            compiler = [*runner, compiler_dir / f"oil-{host}"]
+            stage = (compiler_dir or tmp) / f"oil-{host}"
+            if compiler_dir is None:
+                run_build([BOOT / "seeds" / f"oil-{native}"], BOOT / "oil.oil", stage, host)
+            compiler = [*runner, stage]
             verify_pass(compiler, runner, host, targets, pass_cases, tmp, images)
             verify_fail(compiler, runner, host, targets, fail_cases, tmp)
             print(
-                f"{host} verified {len(pass_cases)} runnable programs, "
-                f"{strict_only_count} strict-only rejections, and "
+                f"{host} verified {len(pass_cases)} programs in both modes, "
+                f"{strict_only_count} ordinary runs with strict-only rejections, and "
                 f"{both_count} ordinary+strict rejections across {', '.join(targets)}"
             )
     if len(runners) > 1:
@@ -169,4 +173,4 @@ def verify(compiler_dir):
 if __name__ == "__main__":
     if len(sys.argv) > 2:
         raise SystemExit("usage: verify.sh [COMPILER_DIRECTORY]")
-    verify(Path(sys.argv[1]) if len(sys.argv) == 2 else SEEDS)
+    verify(Path(sys.argv[1]).resolve() if len(sys.argv) == 2 else None)
