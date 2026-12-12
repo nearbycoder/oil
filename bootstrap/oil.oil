@@ -1370,6 +1370,9 @@ fn bind(name: u64, t: u64, slot: u64) -> unit needs { native, args, stdout } {
     let low = put_cell(wrap_add(q, 3), 0);
     let high = put_cell(wrap_add(q, 4), 18446744073709551615);
     let roots = put_cell(wrap_add(q, 5), 0);
+    // Word 6 holds a forwarded parameter for an immutable local, or
+    // back-edge constraints for a changing slice accumulator.
+    if cell(1718784) != 0 && (t == 1 || t == 6) { put(q, 6, 0) };
     if t == 3 || t == 6 || t == 9 { put(1719744, index, 0) };
     if cell(1718784) != 0 && loan_product(t) { put(1719744, index, 0) };
     if cell(1718800) != 0 { put(1719528, index, 0) };
@@ -5059,11 +5062,47 @@ fn store_kind(name: u64) -> u64 needs { native } {
     }
 }
 
+// Call arguments, constructor payloads (including ok and err), plan
+// inputs and run services are eager. An arm, loop, short circuit or
+// previous try can bypass the store.
+fn straight_store() -> bool needs { native } {
+    cell(1721039) == 0 && fold i in range(sub(cell(8), 1721048) / 16) with eager = true {
+        let state = cell(add(1721048, mul(i, 16)));
+        eager && (state == 6 || state == 50 || state == 51)
+    }
+}
+
+// The complete operand must be the builtin call, never a callback with
+// the same spelling or a larger expression ending in the same two reads.
+fn offset_call(first: u64) -> bool needs { native } {
+    is_at(first, "wrap_add") && callback_binding(first) == 0 &&
+        is_at(add(first, 1), "(") && is_at(add(first, 3), ",") && is_at(add(first, 5), ")")
+}
+
+// An immutable copy carries the original parameter number, independent
+// of its own slot. Below the body block require eager evaluation even
+// for a paired slice_put. This also excludes changing fold accumulators,
+// whose word 6 can hold an origin mask instead of a parameter.
+fn alias_operand(v: u64, t: u64, first: u64, unknown: u64) -> u64 needs { native } {
+    if v < variable(0) || v >= variable(cell(7)) || getn(v, 1) != t || getn(v, 6) == 0 ||
+        (cell(8) >= 1721048 && !straight_store()) {
+        unknown
+    } else {
+        let ref = getn(v, 6);
+        if cursor() == add(first, 1) && cell(48) == first { ref } else {
+            if t == 1 && cursor() == add(first, 6) && cell(48) == add(first, 2) &&
+                cell(1718790) == add(first, 4) && cell(1718791) < sub(33554432, ref & 4294967295) &&
+                offset_call(first) {
+                add(ref, cell(1718791))
+            } else { unknown }
+        }
+    }
+}
+
 // A scalar parameter uses its one-based position above a small constant
 // addend. For a slice parameter the low word is zero (never an exact
 // nonempty span). Neither symbolic form can overlap a local loan yet.
-// Recognize only a bare formal or the complete wrap_add(formal, literal)
-// spelling, with the checked reads still identifying both tokens.
+// Resolve the same forms in call arguments and immutable initializers.
 fn store_operand(t: u64) -> u64 needs { native } {
     let value = span_operand(t);
     if (t == 1 && value == 18446744073709551615) || (t == 6 && value == 0) {
@@ -5074,22 +5113,11 @@ fn store_operand(t: u64) -> u64 needs { native } {
         if formal && cursor() == add(first, 1) && cell(48) == first { ref } else {
             if formal && t == 1 && cursor() == add(first, 6) && cell(48) == add(first, 2) &&
                 cell(1718790) == add(first, 4) && cell(1718791) < 33554432 &&
-                is_at(first, "wrap_add") && callback_binding(first) == 0 &&
-                is_at(add(first, 1), "(") && is_at(add(first, 3), ",") && is_at(add(first, 5), ")") {
+                offset_call(first) {
                 ref | cell(1718791)
-            } else { value }
+            } else { if formal { value } else { alias_operand(v, t, first, value) } }
         }
     } else { value }
-}
-
-// Call arguments, constructor payloads (including ok and err), plan
-// inputs and run services are eager. An arm, loop, short circuit or
-// previous try can bypass the store.
-fn straight_store() -> bool needs { native } {
-    cell(1721039) == 0 && fold i in range(sub(cell(8), 1721048) / 16) with eager = true {
-        let state = cell(add(1721048, mul(i, 16)));
-        eager && (state == 6 || state == 50 || state == 51)
-    }
 }
 
 // Grouping and the subject of a match are also eager. Never carry a
@@ -6676,6 +6704,7 @@ fn statements(s: u64) -> unit needs { native, args, stdout } {
                 } else {
                     0
                 });
+                if cell(1718784) != 0 { save(14, cursor()) };
                 if adjacent { set(56, cursor()) };
                 state(11);
                 expr(1, f(3))
@@ -6721,6 +6750,17 @@ fn statements(s: u64) -> unit needs { native, args, stdout } {
                 if cell(1718784) != 0 && cell(1718794) != 0 && loan_product(cell(9)) {
                     if loan_record(cell(9)) { bind_fields(slot) } else {
                         put(1719744, slot, cell(1718794))
+                    }
+                };
+                if cell(1718784) != 0 && f(6) == 0 && (cell(9) == 1 || cell(9) == 6) {
+                    // The annotation and try checks are complete. Use the
+                    // explicit argument start in slot 6, as for defer.
+                    save(4, 1);
+                    save(6, f(14));
+                    let operand = store_operand(cell(9));
+                    if operand >= 4294967296 && operand != 18446744073709551615 &&
+                        (cell(9) == 1 || (operand & 4294967295) == 0) {
+                        put(variable(slot), 6, operand)
                     }
                 };
                 if must_use() {
