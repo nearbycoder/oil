@@ -143,5 +143,11 @@ def formatting():
               b"if a && b || c {\n    foo()\n} else {\n    bar()\n}\n")
 
 
+    argument = b"x" * 50
+    canonical(b"if a&&ready("+argument+b","+argument+b"){go()};next()",
+              b"if a &&\n    ready(\n        "+argument+b",\n        "+argument+
+              b"\n    ) {\n    go()\n};\nnext()\n")
+
+
 if __name__ == "__main__":
     {"streams": streams, "tokens": tokens, "groups": groups, "format": formatting}[sys.argv[1]]()
