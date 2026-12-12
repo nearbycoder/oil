@@ -19,6 +19,7 @@ esac
 d=$(mktemp -d)
 lib=(core.oil reader.oil writer.oil rows.oil stream.oil sink.oil)
 "$oil" build "${lib[@]}" examples/io.oil examples/convert.oil -o "$d/convert"
+"$oil" build "${lib[@]}" builder.oil examples/io.oil examples/number.oil -o "$d/number"
 "$oil" build "${lib[@]}" columns.oil project.oil examples/io.oil examples/select.oil -o "$d/select"
 
 printf 'name,qty\r\n"green,blue",3\r\n' | "$d/convert" csv tsv
@@ -41,8 +42,15 @@ qty,name
   repeat a field. A missing or ambiguous name, missing selected value in
   a short row or an empty input stream fails with status 2. Longer rows
   are valid.
-* Both read stdin and write stdout. Each input or projected row can have
-  up to 4096 fields and 1 MiB of decoded data. Parse errors flush prior
+* [number](examples/number.oil) adds a one-based `row_number` column.
+  It skips an optional leading UTF-8 signature and requires a nonblank
+  header with matching data widths. For example,
+  `printf 'fruit,qty\napple,2\n' | "$d/number"` emits
+  `fruit,qty,row_number` and `apple,2,1`. Including the added column,
+  its limit is 4097 fields and 1 MiB plus 20 decoded bytes per row.
+* All examples read stdin and write stdout. The converter and selector
+  accept up to 4096 fields and 1 MiB of decoded data per input or
+  projected row. Parse errors flush prior
   complete rows and report a zero-based input byte on stderr. Failure
   returns status 2. A failed OS write may leave a partial output record.
 
@@ -138,6 +146,24 @@ row or `ok(0)` at EOF. EOF and errors persist. The stream owns the
 reader and may buffer bytes from later rows. Use one reader per input
 stream. Avoid interleaving direct reads, manual feed calls or redirects.
 
+### Creating or extending records
+
+Load [builder.oil](builder.oil) after core and reader. Use a dedicated
+initialized reader and call `csv_new_row(reader)` for an empty ready row.
+This resets the reader and starts a single record with zero fields.
+Alternatively extend a ready parsed or projected record in place. Input
+width checks apply during parsing and ignore appended fields.
+
+* `csv_add_packed(reader, start, size)` copies a packed span verbatim,
+  including NUL. It can duplicate an existing field in the same record.
+* `csv_add_text(reader, text)` copies a NUL-free Oil `bytes` value of at
+  most 4096 bytes. For large strings prefer the linear packed operation.
+* `csv_add_u64(reader, number)` writes the full unsigned decimal value.
+
+Each add returns the new zero-based column index. A failed add leaves the
+current record intact. Use the same reader accessors and writers as for
+input rows. Finish a record before advancing or reusing the reader.
+
 ### Encoding and writing
 
 [writer.oil](writer.oil) depends only on core. `csv_field_size(start,
@@ -193,7 +219,7 @@ the previous destination record intact.
 | 8 | Output capacity too small for the requested encoding |
 | 9 | Header name absent |
 | 10 | Header name ambiguous |
-| 11 | Literal name exceeds the lookup limit |
+| 11 | Literal name or field exceeds 4096 bytes |
 | 12 | Projected field absent |
 | 13 | Too few fields for configured width |
 | 14 | Too many fields for configured width |

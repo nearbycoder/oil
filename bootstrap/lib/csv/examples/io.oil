@@ -32,6 +32,8 @@ fn next_row(stream: u64, reader: u64, sink: u64) -> bool needs { native, stdin, 
             if code >= 256 {
                 let stopped = fault("CSV input errno", wrap_sub(code, 256));
             };
+            if code == 13 { let stopped = fault("CSV short record at byte", csv_offset(reader)); };
+            if code == 14 { let stopped = fault("CSV long record at byte", csv_offset(reader)); };
             let stopped = fault(reason(code), csv_offset(reader));
             false
         }

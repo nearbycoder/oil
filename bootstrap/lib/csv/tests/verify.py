@@ -86,6 +86,17 @@ def main():
             run(cmd, output=b'",",x\r\n' * 2)
             with open("/dev/full", "wb") as full:
                 subprocess.run([*cmd, "bad"], stdout=full, check=True, timeout=10)
+        for cmd in build(folder, "tests/builder.oil", "core", "reader", "writer", "rows",
+                         "builder", "tests/assertions").values():
+            run(cmd, output=b'"a,""\n",\0\xff,"a,""\n",18446744073709551615\n')
+        for cmd in build(folder, "examples/number.oil", *LIBRARIES, "builder", "examples/io").values():
+            run(cmd, data=b'\xef\xbb\xbf"a",b\r\n1,"x\ny"\r\n2,',
+                output=b'a,b,row_number\n1,"x\ny",1\n2,,2\n')
+            run(cmd, data=b'a,b\n1,2\n3', output=b'a,b,row_number\n1,2,1\n', status=2,
+                stderr=b'CSV short record at byte 9\n')
+            run(cmd, data=b'\n', status=2, stderr=b'CSV expected header at byte 0\n')
+            run(cmd, data=b'a\n' + b'x' * (1048576 + 20), output=b'a,row_number\n', status=2,
+                stderr=b'CSV numbered row too large in record 2\n')
         converters = build(folder, "examples/convert.oil", *LIBRARIES, "examples/io")
         for cmd in converters.values():
             run(cmd)

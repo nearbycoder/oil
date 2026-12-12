@@ -1,0 +1,56 @@
+fn check_text(r: u64, i: u64, wanted: bytes) -> unit needs { native } {
+    expect(value(csv_length(r, i)), len(wanted));
+    let start = value(csv_start(r, i));
+    for j in range(len(wanted)) {
+        expect(packed_get(wrap_add(start, j)), byte_or(wanted, j, 0))
+    }
+}
+
+fn main() -> unit needs { native, stdout } {
+    let r = 4194280;
+    reject(csv_new_row(0), 1);
+    let init = value(csv_init(r, 44, 4, 32));
+    reject(csv_add_u64(r, 1234), 2);
+    expect(value(csv_new_row(r)), 0);
+    expect(csv_fields(r), 0);
+    expect(value(csv_add_text(r, "a,\"\n")), 0);
+    let raw = packed_set(1, 255);
+    expect(value(csv_add_packed(r, 0, 2)), 1);
+    expect(value(csv_add_packed(r, value(csv_start(r, 0)), 4)), 2);
+    reject(csv_add_packed(r, 33554432, 1), 1);
+    reject(csv_add_packed(r, 0, 23), 4);
+    expect(value(csv_add_u64(r, 18446744073709551615)), 3);
+    reject(csv_add_text(r, ""), 3);
+    check_text(r, 2, "a,\"\n");
+    check_text(r, 3, "18446744073709551615");
+    let size = value(csv_encode_row(r, 44, false, false, 0, 64));
+    expect(value(packed_write(0, size)), size);
+    expect(value(csv_new_row(r)), 0);
+    expect(value(csv_add_packed(r, 33554432, 0)), 0);
+    expect(value(csv_row_size(r, 44, false, false)), 3);
+    for i in range(4097) { let copied = put_cell(64 + i, 120); };
+    reject(csv_add_text(r, bytes_from_cells(64, 4097)), 11);
+    expect(csv_fields(r), 1);
+    let all = fold digits in range(20) with power = 1 {
+        expect(value(csv_new_row(r)), 0);
+        expect(value(csv_add_u64(r, power)), 0);
+        expect(value(csv_length(r, 0)), digits + 1);
+        let start = value(csv_start(r, 0));
+        expect(packed_get(start), 49);
+        expect(packed_count(wrap_add(start, 1), digits, 48), digits);
+        expect(value(csv_new_row(r)), 0);
+        expect(value(csv_add_u64(r, wrap_sub(power, 1))), 0);
+        if digits == 0 { check_text(r, 0, "0") } else {
+            expect(value(csv_length(r, 0)), digits);
+            expect(packed_count(value(csv_start(r, 0)), digits, 57), digits)
+        };
+        wrap_mul(power, 10)
+    };
+    let tiny = value(csv_init(r, 44, 3, 1));
+    expect(value(csv_new_row(r)), 0);
+    expect(value(csv_add_text(r, "x")), 0);
+    reject(csv_add_u64(r, 0), 4);
+    reject(csv_add_text(r, "z"), 4);
+    expect(csv_fields(r), 1);
+    check_text(r, 0, "x")
+}
