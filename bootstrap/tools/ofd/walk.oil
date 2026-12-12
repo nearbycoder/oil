@@ -657,6 +657,45 @@ fn entry(kind: u64, name: u64, length: u64, prefix: u64, next: u64) -> unit need
     }
 }
 
+// The low byte of each cell holds the name. A 64-byte mask checks
+// eight characters. Only bits 0, 8, ..., 56 are relevant.
+fn name_end(name: u64, limit: u64) -> u64 needs { native } {
+    let wide_end = wrap_sub(limit, 8);
+    let start = put_cell(31, name);
+    while cell(31) <= wide_end && cell(cell(31)) != 0 {
+        let p = cell(31);
+        let zero = packed_mask(wrap_mul(p, 8), 64, 0) & 72340172838076673;
+        let next = put_cell(31, wrap_add(p, trailing_zeros(zero) / 8));
+    };
+    while cell(cell(31)) != 0 {
+        let next = put_cell(31, wrap_add(cell(31), 1));
+    };
+    cell(31)
+}
+
+// Traverse consecutive regular files with the same path prefix and options
+// while no ancestor ignore rules or metadata filters require individual work.
+fn ordinary_run(at: u64, limit: u64, prefix: u64) -> unit needs { native, stdout } {
+    let visible = cell(30) >= cell(5);
+    let hidden = cell(0) == 1;
+    let ext = cell(3);
+    let last = if ext == 1 { cell(wrap_add(2048, cell(2048))) } else { 0 };
+    let quick = last >= 97 && last <= 122;
+    let maximum = cell(18);
+    while cell(at) < limit && cell(cell(at)) == 8 && cell(28) < maximum {
+        let name = wrap_add(cell(at), 1);
+        let end = name_end(name, limit);
+        let advanced = put_cell(at, wrap_add(end, 1));
+        if visible && (hidden || cell(name) != 46) {
+            let n = wrap_sub(end, name);
+            let tail = cell(wrap_sub(end, 1));
+            if ext == 0 || ((!quick || tail >= 128 || (tail | 32) == last) && extensions(name, n)) {
+                record_leaf(name, n, prefix, false)
+            }
+        }
+    }
+}
+
 fn step() -> unit needs { native, fs, stdout } {
     let at = frame(cell(30));
     let cursor = cell(at);
@@ -667,32 +706,16 @@ fn step() -> unit needs { native, fs, stdout } {
         set(85, cell(wrap_add(at, 7)));
         set(30, wrap_sub(cell(30), 1))
     } else {
-        let name = wrap_add(cursor, 1);
-        set(31, name);
-        // The low byte of each cell holds the name. A 64-byte mask
-        // checks eight characters. Only bits 0, 8, ..., 56 are relevant.
-        while wrap_add(cell(31), 8) <= limit && cell(cell(31)) != 0 {
-            let p = cell(31);
-            let zero = packed_mask(wrap_mul(p, 8), 64, 0) & 72340172838076673;
-            let next = put_cell(31, wrap_add(p, trailing_zeros(zero) / 8));
-        };
-        while cell(cell(31)) != 0 {
-            let next = put_cell(31, wrap_add(cell(31), 1));
-        };
-        let end = cell(31);
-        set(at, wrap_add(end, 1));
-        if cell(0) == 1 || cell(name) != 46 || cell(80) != 1100000 {
-            let prefix = cell(wrap_add(at, 2));
-            let length = wrap_sub(end, name);
-            let kind = cell(cursor);
-            // A regular file with no active ignore rules, name pattern
-            // or metadata constraints only needs the depth and suffix tests.
-            let plain = kind == 8 && cell(174) != 0 && cell(80) == 1100000;
-            if plain {
-                if cell(30) >= cell(5) && (cell(3) == 0 || extensions(name, length)) {
-                    record_leaf(name, length, prefix, false)
-                }
-            } else { entry(kind, name, length, prefix, limit) }
+        let prefix = cell(wrap_add(at, 2));
+        if cell(174) != 0 && cell(80) == 1100000 && cell(cursor) == 8 {
+            ordinary_run(at, limit, prefix)
+        } else {
+            let name = wrap_add(cursor, 1);
+            let end = name_end(name, limit);
+            set(at, wrap_add(end, 1));
+            if cell(0) == 1 || cell(name) != 46 || cell(80) != 1100000 {
+                entry(cell(cursor), name, wrap_sub(end, name), prefix, limit)
+            }
         }
     }
 }
