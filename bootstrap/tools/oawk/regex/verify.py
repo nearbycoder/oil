@@ -44,7 +44,10 @@ def compare(command, cases):
 
 
 def cases():
-    return [
+    classes = "alnum alpha blank cntrl digit graph lower print punct space upper xdigit"
+    alphabet = "".join(map(chr, range(1, 128)))
+    named = [(alphabet, f"[[:{name}:]]+", 0, 0) for name in classes.split()]
+    return named + [
         ("banana", "an", 0, 0), ("banana", "an", 2, 0),
         ("banana", "ba", 1, 0), ("banana", "na", 0, 0),
         ("abc", "abcd", 0, 0), ("", "", 0, 0), ("xyz", "", 3, 0),
@@ -74,6 +77,10 @@ def cases():
         ("?/01234", "[--0]+", 0, 0), ("123", "[^0-9]", 0, 0),
         ("\ny", "[^x]", 0, 0), ("aaAAa", "[A]+", 0, 1),
         ("AazZ", "[a-z]+", 0, 0), ("x-]", r"[\-\]]+", 0, 0),
+        ("a9_2", "[[:alpha:]_][[:digit:]_]+", 0, 0),
+        ("abA", "[[:upper:]]+", 0, 1), ("9 oil", "[^[:space:][:digit:]]+", 0, 0),
+        ("k-o", "[[:alpha:]-]+", 0, 0), ("by", "[[=y=]]", 0, 0),
+        ("cyz", "[[.x.]-[.z.]]+", 0, 0),
     ]
 
 
