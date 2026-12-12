@@ -131,7 +131,20 @@ def verify(tmp, arch, runner):
         (b'fn main()->unit needs{native,stdout}{let done=write_cells(4194303,2);}', 2),
         (b'fn main()->unit needs{native,stdout}{let done=write_cells(0,4097);}', 2),
         (b'fn main()->unit needs{native,stdout}{let done=write_cells(18446744073709551615,1);}', 2),
+        (b'fn main()->unit needs{native,stdout}{print(bytes_remaining());let a=put_cell(0,65);'
+         b'let s=bytes_from_cells(0,1);let b=put_cell(0,255);let t=bytes_from_cells(0,1);'
+         b'let z=bytes_from_cells(4194304,0);print(s);print(t);print(len(z));print(bytes_remaining())}',
+         0, (), b"8388608\nA\n\xff\n0\n8388603\n"),
+        (b'fn main()->unit needs{native}{let v=bytes_from_cells(0,1);}', 2),
+        (b'fn main()->unit needs{native}{let a=put_cell(0,256);let v=bytes_from_cells(0,1);}', 2),
+        (b'fn main()->unit needs{native}{let v=bytes_from_cells(18446744073709551615,0);}', 2),
+        (b'fn main()->unit needs{native}{let v=bytes_from_cells(4194303,2);}', 2),
     ]
+    # Fill the snapshot arena exactly, then attempt one additional terminator.
+    for tail, status in [(b'process_exit(bytes_remaining())', 0),
+                         (b'let v=bytes_from_cells(0,0);', 2)]:
+        cases.append((b'fn main()->unit needs{native}{for i in range(4095){let a=put_cell(i,120);};'
+                      b'for i in range(2048){let v=bytes_from_cells(0,4095);};' + tail + b'}', status))
     for data in (b"", bytes(range(256)) * 16, bytes(range(256)) * 33 + b"\0"):
         cases.append((Path("stream.oil").read_bytes(), 0, (), data, data))
     for start, count in [(0, 0), (0, 4097), (4194304, 1), (2**64 - 1, 2), (1, 2**64 - 1)]:
@@ -195,6 +208,8 @@ def verify(tmp, arch, runner):
         b'fn main()->unit needs{stdout}{let n=write_cells(0,2);}',
         b'fn main()->unit needs{native}{let n=read_cells(0,8);}',
         b'fn main()->unit needs{stdin}{let n=read_cells(0,8);}',
+        b'fn main()->unit{let x=bytes_remaining();}',
+        b'fn main()->unit{let x=bytes_from_cells(0,1);}',
         b'fn main()->unit{let x=cell(0);}',
         b'fn main()->unit{let x=put_cell(0,1);}',
         b'fn main()->unit{write("no")}',

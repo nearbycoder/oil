@@ -95,10 +95,24 @@ fn darwin_cells() -> unit needs { native, args, stdout } {
     jump(cell(44), false)
 }
 
+// Snapshots use a private append-only arena after the workspace.
+// x9 addresses its cursor. Commit x11 only after validating all source
+// cells, copying their values and storing a trailing zero.
+fn darwin_snapshots() -> unit needs { native, args, stdout } {
+    let snapshot = builtin_type("bytes_from_cells", 11, 3, 1, pc());
+    code("e00b40f9e10340f90208a0d2420000eb430300543f0002eb080300540c0f008b");
+    code("0940a0d20903098b2a0140f94b01018b6b0500910210a0d27f0102ebe8010054");
+    code("2021009100000a8be30300aa010100b4848540f8240100b49ffc03f1e8000054");
+    code("64140038210400f141ffff547f0000392b0100f9c0035fd6");
+    jump(cell(44), false);
+    builtin("bytes_remaining", 0, 1, 1, "", "0940a0d20a6b69f80010a0d200000acb")
+}
+
 fn darwin_runtime() -> unit needs { native, args, stdout } {
     darwin_entry();
     darwin_write();
     darwin_cells();
+    darwin_snapshots();
     darwin_read_byte();
     darwin_read_cells();
     darwin_write_cells();

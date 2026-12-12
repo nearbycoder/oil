@@ -48,9 +48,16 @@ conditionals share the bootstrap language rules.
 | `read_cells(start, count)` with 1 to 4,096 bytes, returning `ok(n)` or `err(errno)` | `native, stdin` |
 | `read_byte` with EOF sentinel 256 | `native, stdin` |
 | `argc`, `arg` excluding the executable name | `args` |
+| `bytes_from_cells`, `bytes_remaining` | `native` |
 | `cell`, `put_cell` with indices 0 through 4,194,303 | `native` |
 | `process_exit` with the low eight bits of the status | `native` |
 | `is_arm64`, `len`, `equal`, `byte_or`, wrapping and saturating arithmetic, zero counts | None |
+
+`bytes_from_cells(start, count)` copies cells with values 1 through 255
+into an immutable string. An 8 MiB arena holds all snapshots for the life
+of the program. Each snapshot consumes its length plus one terminator.
+Use `bytes_remaining()` to check capacity. A bad value, an out-of-bounds
+source range or exhausted arena ends the program with status 2.
 
 Normal return yields zero. The combined source limit is 2 MiB.
 Instructions, header and literal data must fit in 1 MiB for ARM64
