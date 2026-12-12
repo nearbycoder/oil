@@ -217,6 +217,33 @@ fn {name}(c: u64) -> u64 {{
 '''
 
 
+def general_categories(root):
+    labels = sorted({category for _, (category,) in properties(root, 'extracted/DerivedGeneralCategory.txt')})
+    assert len(labels) == 30 and all(len(label) == 2 for label in labels)
+    codes = [int.from_bytes(label.encode('ascii'), 'big') for label in labels]
+    slots = bytearray([255]) * 0x110000
+    for span, (category,) in properties(root, 'extracted/DerivedGeneralCategory.txt'):
+        key = labels.index(category)
+        for cp in span:
+            assert slots[cp] == 255
+            slots[cp] = key
+    assert max(slots) < len(codes)
+    digest = sha256()
+    for key in slots:
+        digest.update(labels[key].encode('ascii'))
+    (HERE / 'category.sha256').write_text(digest.hexdigest() + '\n')
+    source = HEADER + packed_table('utf8_category_slot', slots)
+    source += '''
+// The two ASCII letters of the short General_Category name, high byte
+// first. The surrogate range has category Cs. Outside Unicode return 0.
+export fn utf8_general_category(code: u64) -> u64 {
+  if code > 1114111 { 0 } else {
+    let c = utf8_category_slot(code);
+    '''
+    source += tree(list(enumerate(codes))) + '\n  }\n}\n'
+    (HERE / 'category.oil').write_text(source)
+
+
 def classification(root):
     props = [0] * 0x110000
     for span, (category,) in properties(root, 'extracted/DerivedGeneralCategory.txt'):
@@ -273,4 +300,5 @@ if __name__ == '__main__':
     grapheme_examples(Path(sys.argv[1]))
     simple_folding(Path(sys.argv[1]))
     classification(Path(sys.argv[1]))
+    general_categories(Path(sys.argv[1]))
     full_folding(Path(sys.argv[1]))

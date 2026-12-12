@@ -1,0 +1,13 @@
+fn main() -> unit needs { native, stdout } {
+    if utf8_general_category(1114112) != 0 || utf8_general_category(18446744073709551615) != 0 {
+        let ignored = fault("outside Unicode", 0);
+    };
+    for page in range(544) {
+        for i in range(2048) {
+            let category = utf8_general_category(page * 2048 + i);
+            let first = put_cell(2 * i, category / 256);
+            let second = put_cell(2 * i + 1, category & 255);
+        };
+        let sent = write_cells(0, 4096);
+    }
+}
