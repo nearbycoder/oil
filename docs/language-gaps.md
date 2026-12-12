@@ -15,6 +15,9 @@ concrete option fields, loop exits, narrow unsigned integers and immutable
 record updates in the Rust reference compiler and both Linux seeds.
 The Linux seeds also accept checked `i64` arithmetic, an `i32` function
 signature, generic records, typed results and borrowed slices.
+Separate [fixed-array](../bootstrap/tests/native-arrays/) and
+[slice parameter](../bootstrap/tests/borrow-conflicts/) suites cover
+the native features added since the published `9ec3795f` snapshot.
 For execution on other targets, see the
 [portable fixtures](../bootstrap/tests/portable/)
 and the [platform matrix](platform-bootstrap.md).
@@ -23,17 +26,18 @@ and the [platform matrix](platform-bootstrap.md).
 |---|---|---|
 | 1. Common language | [Records and multi-file tests](../bootstrap/tests/records/), [forward calls](../bootstrap/tests/forward/), ranges and loops on Linux and the reference compiler | Keep nominal types intact across modules with private names and aliases. |
 | 2. Types and failures | [Concrete option fields](../bootstrap/tests/record-options/), [generic result payloads](../bootstrap/tests/parametric/), [record-carrying enums](../bootstrap/tests/variants/), exhaustive matches and [checked signed widths](../bootstrap/tests/signed-narrow/) | Store `option<T>` in a [generic record](../bootstrap/tests/generic-records/) and pass the record through a typed result. |
-| 3. Memory | [Read-only slice borrows](../bootstrap/tests/borrows/) reject writes and escapes through a loan. [`--strict-borrows`](../bootstrap/tests/exclusive/) also rejects writes through known aliases on Linux. [Generational ownership](../bootstrap/lib/owned/) checks shared and exclusive loans at runtime. | Reject writes through independently created overlapping slices and access after an arena reset. |
+| 3. Memory | [Read-only slice borrows](../bootstrap/tests/borrows/) reject writes and escapes through a loan. [`--strict-borrows`](../bootstrap/tests/exclusive/) tracks known aliases through direct calls and folds. [Generational ownership](../bootstrap/lib/owned/) checks shared and exclusive loans at runtime. | Reject writes through independently created overlapping slices and access after an arena reset. |
 | 4. Effects | [Typed recovery](../bootstrap/tests/typed-effects/) and a [binary key/value server](../bootstrap/examples/kv/) with 16 concurrent local clients, deadlines and cancellation on Linux | Prove cleanup on cancellation and on error propagation. Support typed success values in plans. |
 | 5. Platforms | Linux x64, Linux ARM64 and [Apple silicon](../bootstrap/targets/macos/) self-host. The [Wasm compiler module](../bootstrap/examples/wasm-compiler/) rebuilds under Node and the [Windows PE generator](../bootstrap/targets/windows/) on native Windows x64. | Execute the [Intel Mac samples](../bootstrap/targets/macos-x64/) on Intel hardware. |
 | 6. Developer tools | [Locked projects and opt-in caching](../bootstrap/tools/oproject/), [scoped rename](../bootstrap/tools/oindex/), formatting, linting and API documentation for generic signatures | Compare incremental diagnostics with clean checks after editing a signature, a constant and an import. |
-| 7. Performance | [Faster forward calls](../bench/order-followup/) and [deep and five-file directory walks](../bench/walk-followup/). The combined seed had lower medians on all 16 build inputs. | Retain direct-order speed across machines and reduce directory-walk losses in individual paired rounds. |
+| 7. Performance | The [callback follow-up](../bench/agent/guard-followup/) reduced steady build time for one callback and 768 forward calls. Direct calls, dependency-ordered source and the compiler build slowed slightly. | Repeat on current seeds and physical ARM64. Keep direct calls and dependency order as controls. |
 
 ## Two compilers, different contracts
 
-The [comparison runner](../scripts/compare-language.py) used the
-[Rust reference compiler](language.md) from `f38c2132` and the Linux
-seeds from `d55ba3ef`. The reference and x64 seed ran on Linux x64.
+The [comparison runner](../scripts/compare-language.py) at `d3b55c5d`
+used a fresh [Rust reference compiler](language.md) build and the Linux
+seeds from `873b4686`. A repeat at `79e38139` with the `be93fe4b` seeds
+matched every row. The reference and x64 seed ran on Linux x64.
 The ARM64 seed ran under QEMU. These probes compare source
 acceptance and first diagnostics from `check --json`. See the
 [portable tests](../bootstrap/tests/portable/) for runtime comparisons.
@@ -177,7 +181,7 @@ either outcome as long as both Linux seeds agree.
 | Overflow signed i8 | Reject | Reject | Reject |
 | Float f32 | Reject | Reject | Reject |
 
-Reproduce from the root of a Linux checkout at `35f23492` with Cargo
+Reproduce from the root of a Linux checkout at `79e38139` with Cargo
 dependencies cached locally. Put the absolute path to
 `qemu-aarch64` in `QEMU_AARCH64` on x64, or use `QEMU_X86_64` on ARM64.
 With no emulator configured, the runner omits the other CPU's column.
@@ -249,6 +253,36 @@ calls](../bootstrap/targets/wasm/#result-abi), use `--wide-results` for
 the full range. The default packed ABI traps on an exported payload above
 the 63-bit limit.
 
+### Array and loan checks outside the 123 probes
+
+With the `873b4686` seeds, Linux and Apple silicon accept immutable
+[fixed arrays](../bootstrap/tests/native-arrays/) of type `[u64; N]`
+for lengths one through eight. Lengths and zero-based indices accept
+unsigned constant expressions including module constants. A local
+cannot select a slot. Each read has the full `u64` range. Both Linux
+compilers checked all 36 positions against equivalent records and
+rejected 70 invalid cases. At `be93fe4b` the native seeds also accept
+[`array_with`](../bootstrap/tests/array-with/) to replace an element
+at a constant index in a copy. Both [Wasm modes](../bootstrap/targets/wasm/#fixed-arrays)
+at `5296a5c0` support constant reads. Updates remain unsupported there.
+
+If a function borrows one ordinary slice parameter while it may write
+through another, [strict checking](../bootstrap/tests/borrow-conflicts/)
+requires distinct origins at the call. Wrappers propagate this constraint.
+Passing one slice twice is valid if the function only reads both.
+Each Linux compiler checked all 120 pairs of 16 parameters. The
+[view suite](../bootstrap/tests/loan-views/) has 15 strict-only rejections
+and two in both modes. Disjoint subslices can share an origin, while
+independent descriptors can overlap without detection. Raw writes bypass
+the check.
+
+On [Apple silicon](platform-bootstrap.md), separate spot checks ran
+[window.oil](../bootstrap/tests/native-arrays/window.oil) with `873b4686`
+and [copy.oil](../bootstrap/tests/array-with/copy.oil) with `be93fe4b`.
+Both rejected [an aliased call](../bootstrap/tests/loan-views/fail/aliased_params.oil)
+in strict mode. These checks give no coverage for the Windows PE generator
+or the Rust reference compiler.
+
 ## What to borrow
 
 | Reference | Useful model for Oil | Design decision for Oil |
@@ -272,7 +306,8 @@ release test. The examples name observable behavior, independent of syntax.
 | Modules | [File-local functions](../bootstrap/tests/private-functions/) allow two modules to use the same private name. Ordinary functions remain shared. [ovis](../bootstrap/tools/ovis/) can require direct imports on locked projects. | Extend privacy to types and constants. Add module aliases and stable interfaces for independent compilation. |
 | Records and variants | Both checkers support [labeled constructors](../bootstrap/tests/labeled/), [immutable updates](../bootstrap/tests/updates/) and guarded enum arms. Linux also accepts [record payloads](../bootstrap/tests/variants/). | Add nested records, tuples and destructuring. Adding a variant should identify every incomplete handler. |
 | Generics and errors | The self-hosted [decoder](../bootstrap/tests/typed/pass/decoder.oil) returns a record or a named error with a byte offset. `try` propagates a matching error type. Linux infers up to four type parameters for generic records and functions, including through `result<T,E>`. Both checkers support concrete option fields. | Carry generic records through results, allow `option<T>` fields and define constraints on type parameters. |
-| Numbers and binary layout | Both checkers treat [`u8`, `u16` and `u32`](../bootstrap/tests/narrow/) as bounds on a machine word. Linux also checks [`i64` intervals](../bootstrap/tests/signed-native/) and [signed widths](../bootstrap/tests/signed-narrow/). Libraries provide [fixed point](../bootstrap/lib/fixed/), [signed conversions](../bootstrap/lib/decimal-signed/) and [software binary32](../bootstrap/lib/float32/). | Add native floats, checked casts, arrays and explicit storage layout. Decode a signed image offset and reject a narrowing conversion that loses data. Define NaN and rounding behavior separately. |
+| Numbers and binary layout | Both checkers treat [`u8`, `u16` and `u32`](../bootstrap/tests/narrow/) as bounds on a machine word. Linux also checks [`i64` intervals](../bootstrap/tests/signed-native/) and [signed widths](../bootstrap/tests/signed-narrow/). Libraries provide [fixed point](../bootstrap/lib/fixed/), [signed conversions](../bootstrap/lib/decimal-signed/) and [software binary32](../bootstrap/lib/float32/). | Add native floats, checked casts and explicit storage layout. Decode a signed image offset and reject a narrowing conversion that loses data. Define NaN and rounding behavior separately. |
+| Arrays | [Native arrays](../bootstrap/tests/native-arrays/) cross internal calls, branches and folds. [oarray](../bootstrap/tools/oarray/) lowers dynamic access, options and nongeneric record elements. | Compile a dynamic lookup of an optional element directly. Distinguish an invalid index from a missing value. Support array fields, nested arrays and generic elements. |
 | Functions and control flow | Direct calls, immutable bindings, [loop exits](../bootstrap/tests/loop-control/), folds and static effect handlers work. Linux also accepts named [pure callbacks](../bootstrap/tests/callbacks/) as parameters. Recursive cycles are rejected. | Allow stored and returned functions, safe captures, controlled local updates, early function return and an explicit recursion policy. Pass a callback through a widget without losing its effect requirements or capturing expired memory. |
 | Memory and lifetimes | [Scoped read-only views](../bootstrap/tests/borrows/), [bounded arenas](../bootstrap/lib/arena/), packed storage and [collections](../bootstrap/lib/collections/) work. Callers coordinate workspace offsets. | Introduce typed slices, unique mutable access, owned buffers, explicit allocators, safe arena reset and cleanup on every exit. Reject mutation through overlapping descriptors while a loan is live and reads after reset. Test allocation failure without aborting the caller. |
 | Effects and resources | [Deferred plans](../bootstrap/lib/effect/) resolve statically, run synchronously and use one or two positional services with [typed failures](../bootstrap/tests/typed-effects/) and a numeric success value. | Allow typed service sets, typed successes, scoped acquisition and release, cancellation and deadlines. Reject an omitted service at compile time and release a file exactly once on success, failure or cancellation. |
@@ -303,8 +338,8 @@ release test. The examples name observable behavior, independent of syntax.
 2. **Make invalid application states hard to express.** Store `option<T>`
    in a generic container and carry it through a typed result. Convert one
    Notes operation from numeric codes to a typed response.
-3. **Make storage and callbacks safe.** Add typed arrays,
-   exclusive borrowing and scoped cleanup needed for a typed event and pixel buffer.
+3. **Make storage and callbacks safe.** Extend arrays to typed event
+   records and dynamic pixel access. Add exclusive borrowing and scoped cleanup.
    Reproduce the same native and Wasm frames and accessibility trees.
 4. **Make projects portable.** Extend the project command with
    incremental builds, project-wide language server support and debugging

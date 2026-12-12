@@ -7,6 +7,11 @@ boundaries. A successful check covers the selected language rules. It
 cannot guarantee successful system calls, valid external data or enough
 memory at runtime.
 
+The published `9ec3795f` snapshot used the `8c1557bd` native seeds.
+The checkout at `d3b55c5d` used `873b4686` for fixed arrays and stricter
+slice checks. The [seeds at `be93fe4b`](../bootstrap/SHA256SUMS) also
+support constant-index array updates.
+
 ## Changes for existing programs
 
 * At `2e2fd1ef`, the Linux checker accepts [guarded subtraction](../bootstrap/tests/ordered-sub/)
@@ -21,7 +26,10 @@ memory at runtime.
   distinguish malformed tokens from incompatible versions, actions and
   actors. Keep the default revision for compatible changes. Bump it
   explicitly when event meanings change.
-
+* With `--strict-borrows`, a [direct call](../bootstrap/tests/borrow-conflicts/)
+  can now fail when two ordinary slice arguments share an origin. If the
+  helper borrows one, move writes through the other outside that loan
+  or pass a distinct buffer.
 * As of `df7a2bd4`, Linux checks `--must-use` through calls that can end the
   process. Match a pending result **before** calling an assertion or helper
   that can exit. [The wire test](../bootstrap/lib/wire/tests/bounds.oil)
@@ -72,8 +80,12 @@ This compares test identities and cannot detect a weakened assertion.
   limit. Changed headers and ambiguous edits still trigger a full check.
   [Signed signature reuse](../bootstrap/tools/ocheck/) at `6736834d`
   permits unchanged `i8`, `i16`, `i32` and `i64` signatures. A new range,
-  width or header still requires a fresh check. Each host matched
-  950 consecutive requests and 610 edits with and without statistics.
+  width or header still requires a fresh check. At `d9a288d1`,
+  [ocheck](../bootstrap/tools/ocheck/#reusing-checked-bodies) can reuse
+  fixed-array signatures after numeric edits to elements or indices.
+  Changing an array length in a signature forces a full check. With `be93fe4b`
+  each Linux host matched 1,080 consecutive requests and 915 edits
+  with and without statistics.
   Use `offset` and `limit` on session queries to page through large graphs.
 * The [locked-project study](../bench/agent/incremental/) matched 1,147
   paired outcomes. Both focused runs missed a failure outside the selected
@@ -191,15 +203,39 @@ the Windows generator and both Wasm modes also accept concrete fields.
 The reference accepts a record of nine scalar fields. The Linux compiler
 limits a record to eight physical words.
 
-[Callbacks](../bootstrap/tests/callbacks/) take named pure
-functions with fixed signatures. They cannot capture local variables.
-The [dispatch example](../bootstrap/examples/dispatch/) uses two standalone
-source transformations for [fixed arrays](../bootstrap/tools/oarray/) and
-[static protocols](../bootstrap/tools/oprotocol/). Their additional syntax
-requires preprocessing and the output goes through the compiler.
-At `0f607270`, fixed reads and `array_with` can use in-scope unsigned
-`let` bindings computed from constant expressions. Dynamic indices still
-require `array_get` or `array_set`, which return a result.
+[Native fixed arrays](../bootstrap/tests/native-arrays/) at `5f4e01f9`
+hold one to eight immutable `u64` values on Linux and Apple silicon.
+Length is part of the type. Lengths and zero-based indices accept
+literals, module constants and checked constant arithmetic. A local
+cannot select a slot. Each read has the full `u64` range. Internal calls
+and folds preserve arrays within the 16 argument words and 64 live slots.
+Each Linux compiler rebuilt both targets, ran three programs in three
+modes, matched all 36 slots against records and checked 70 rejections.
+Array fields, nested arrays, tagged payloads, generic substitutions and
+exported array signatures remain unsupported.
+
+At `ddc5c87d`, [`array_with(a, K, value)`](../bootstrap/tests/array-with/)
+returns a copy with one constant slot replaced. The original and its
+aliases retain their values. Both Linux compilers checked all 36 updates
+and 54 rejections and ran nine programs in three modes. The
+[eight-LED example](../bootstrap/examples/array-kernel/) passes a whole
+array between frames. Each Linux target matched 268 ten-frame runs
+and rejected six invalid inputs.
+
+Both [Wasm modes](../bootstrap/targets/wasm/#fixed-arrays) at `5296a5c0`
+support literals and constant reads. Updates remain unsupported there.
+The [shared tests](../bootstrap/targets/wasm/verify-arrays.mjs) checked
+all 36 positions and matched diagnostics on 67 of 70 native
+rejections. Wasm rejects generic and borrow syntax earlier and accepts
+one unused result that native `--must-use` rejects.
+
+[Callbacks](../bootstrap/tests/callbacks/) take named pure functions
+with fixed signatures. They cannot capture local variables. Both Linux
+targets passed ten programs and 48 rejections. The [dispatch example](../bootstrap/examples/dispatch/)
+still needs [oprotocol](../bootstrap/tools/oprotocol/) for static protocols
+and [oarray](../bootstrap/tools/oarray/) for dynamic bay lookup. The latter
+also supports local constant aliases for fixed reads and `array_with`.
+Dynamic `array_get` and `array_set` return a result.
 
 The [tank gauge](../bootstrap/tools/oprotocol/tanks.oprotocol) combines
 signed intervals, a pure callback and a fallible protocol method. The
@@ -240,14 +276,14 @@ and packed scalar layouts remain open.
 The [telemetry example](../bootstrap/examples/telemetry/#compare-windows-with-latency-budgets)
 uses two named callback policies, optional means, signed summary statistics
 and a typed error when a fourth window has no corresponding budget.
-The three-slot budget array needs the `oarray` source transformation.
+The dynamic index into the three-slot budget array requires `oarray`.
 At `aa96812d`, [oarray](../bootstrap/tools/oarray/) can also lower
 inline optional elements with unsigned, boolean or byte string values.
 The tests distinguish a missing value from zero, false, an empty string
 and an invalid index. The [record examples](../bootstrap/tools/oarray/records.oil)
 also support checked reads and updates of nongeneric records. A value can
 use eight words, and an update returning a tagged result can use seven.
-The native compiler still requires the transform.
+Option and record elements still require the transform.
 
 **Next acceptance test.** Compile a reusable container with inline optional
 elements, nested payloads and indexed access in the compiler. Exercise
@@ -260,12 +296,25 @@ and bounded compile-time evaluation on every supported target.
 The compiler's [`--must-use`](../bootstrap/tests/must-use/) option checks
 result reads on modeled paths. A read alone cannot prove correct recovery.
 [`--strict-borrows`](../bootstrap/tests/exclusive/) rejects mutations through
-tracked aliases of live loans. Separately constructed views and raw memory
-writes can bypass that protection. The flags can be combined.
-The [view examples](../bootstrap/tests/loan-views/) check 14 additional
-strict rejections, two errors in both modes and two runnable programs.
-One demonstrates how two separately constructed descriptors can still
-cover the same bytes.
+tracked aliases of live loans. The flags can be combined. At `9282c9be`,
+[ordinary slice parameters](../bootstrap/tests/borrow-conflicts/) must
+have distinct origins if the callee borrows one while it may write
+through the other. Direct calls propagate this requirement through
+wrappers and changing fold state. Read-only use can share a source.
+Both Linux compilers checked all 120 pairs of 16 parameters, 11 accepted
+cases and 20 strict rejections. At `1d6cf755` the compiler clears
+loan summaries before ordering the generated model driver. The
+[workspace checks](../bootstrap/tests/layout/) compare the bounds and
+lifetimes of callback and loan tables that share storage.
+
+The [view examples](../bootstrap/tests/loan-views/) cover 15 strict-only
+rejections, two errors in both modes and two runnable programs. In
+[one ordinary build](../bootstrap/tests/loan-views/fail/aliased_params.oil),
+a borrowed view reads 55 then 60. Strict checking rejects the call.
+Disjoint subslices of one origin can still conflict. Independent
+descriptors can overlap, and raw workspace writes can bypass a loan.
+Neither mode proves safety across arena resets.
+
 [oproject](../bootstrap/tools/oproject/) carries both choices through
 its caches. In the [result-use matrix](../bootstrap/tests/obligations/),
 846 functions passed and 1,678 failed as expected with either borrow
@@ -489,6 +538,17 @@ from `480db0b7` to `2e2fd1ef` on a project with one callback and 768
 forward calls. Both targets were built on x64. Direct calls and the
 same source ordered by dependency avoided the regression.
 
+The [follow-up](../bench/agent/guard-followup/) tested temporary Linux
+compilers on x64 before the array and loan changes. At `1a5e81f1` the
+compiler skips scope tracking in short bodies with no possible callback
+receiver. Against `f282dda1`, steady build time for the same project
+fell 13.48–13.87% across two runs and both targets. All 256 copy pairs
+favored the change and every output image matched. Direct calls,
+dependency-ordered source and Oil itself took 0.40–0.86% longer.
+A separate comparison against `65061691`, before lexical callback
+tracking, measured a 5.82% improvement for x64 output and 6.42% for
+ARM64 output. The refreshed seeds were outside this study.
+
 In [two physical Apple M6 runs](../bench/agent/apple-tools/) at
 `fbf7c9ff`, eight commands ran 17 workloads against macOS tools.
 Oil had lower medians on 14 workloads in each run. Reading the last
@@ -504,6 +564,10 @@ In the [million-entry study](../bench/agent/million-walk/), freestanding
 ofd used 562 KiB peak RSS at the median and returned the first full
 listing path in 0.575 ms. For a sparse search it buffered results for
 91.177 ms of the 91.259 ms walk. These are warm Linux x64 measurements.
+Separately, [hosted ofd](../tools/ofd/README.md#directory-workers)
+at `68d4afe5` can search directories with up to eight workers. Tests
+compare result sets at one, two and eight workers. Command execution
+stays serial and parallel discovery order can vary.
 
 **Next acceptance test.** Repeat matched builds on newer commits with
 independent compiler copies. Separate cold and warm costs and preserve
@@ -557,23 +621,41 @@ at `e17bd323` scales `i16` samples by `i8` gains, sums in `i32` and
 clips to `i16`. Tests cover all 65,536 sample values per channel and
 split or incomplete frames.
 
-At `8c1557bd`, Apple silicon rebuilt its signed compiler twice,
-reproduced both Linux seeds and five tool builds, and rejected an
-incomplete import and oversized code without creating output. The
-[Windows suite](../bootstrap/targets/windows/README.md#native-windows-verification-over-ssh)
-at `8c1557bd` passed 224 cases on Windows x64 and rebuilt the PE compiler twice.
-The rebuilt compiler generated the Windows-hosted Linux compiler,
-which reproduced both Linux seeds. In earlier testing the Intel Mac compiler rebuilt
-twice using a Linux syscall adapter. The [locked project suite](../bootstrap/targets/macos/tests/projects/)
+The [Apple silicon runtime](../bootstrap/targets/macos/) at `e4d4a652`
+adds `packed_file_info_at` for up to 4,095 path bytes followed by NUL.
+The unmodified [owc](../bootstrap/tools/owc/) ran line and byte counts
+on Apple silicon. Its file-list alignment pass needs `/proc/self/fd/0`
+and ran in the Linux ARM64 adapter. Without procfs, owc streams counts.
+[Native path tests](../bootstrap/targets/macos/tests/tools/cell-path.oil)
+cover both symlink modes, bounds and overlapping output.
+
+The [hardware runs](platform-bootstrap.md) used the compiler source at
+`e4d4a652` matching the seeds recorded at `873b4686`. Apple silicon
+verified 130 signatures and 167 sample and replay runs, rebuilt its
+signed compiler twice and reproduced both Linux seeds and five tools.
+Separate checks ran [window.oil](../bootstrap/tests/native-arrays/window.oil)
+and rejected the aliased call under `--strict-borrows`. At `79e38139`,
+Apple silicon repeated the suite with `be93fe4b` and reproduced both
+Linux seeds. A separate run of [copy.oil](../bootstrap/tests/array-with/copy.oil)
+checked array updates and the order of effects.
+
+The [Windows suite](../bootstrap/targets/windows/README.md#native-windows-verification-over-ssh)
+at `e4d4a652` passed 224 cases on Windows x64 and rebuilt the PE compiler twice.
+The third stage reproduced the Windows-hosted Linux compiler, which
+rebuilt both Linux seeds. The [JSON checks](../bootstrap/tests/pe-json/)
+matched six successes and 51 rejections on Windows.
+
+The [portable suite](../bootstrap/tests/portable/) with `873b4686`
+matched the earlier `8c1557bd` counts. Each Linux target and Apple
+silicon ran 27 programs and rejected 123. Linux ARM64 ran under QEMU.
+Windows x64 on hardware and under Wine ran 23 and rejected 110.
+Each Wasm mode ran 24 and rejected 110. The additional Wasm case passes
+two eight-word records and a boolean. Native backends reject a 17-word call.
+
+In earlier testing the Intel Mac compiler rebuilt twice using a Linux
+syscall adapter. The [locked project suite](../bootstrap/targets/macos/tests/projects/)
 at `6c118c2a` checked 19 tests across five applications and matched the
 12 cross-built images on Apple silicon.
-
-The [portable suite](../bootstrap/tests/portable/) at `8c1557bd` ran 27 programs
-and rejected 123 on each Linux target and on Apple silicon. Windows x64
-on hardware and under Wine ran 23 programs and rejected 110.
-Each Wasm mode ran 24 and rejected 110. Linux ARM64 ran under QEMU.
-The additional Wasm case passes two eight-word records and a boolean.
-The native backends reject a 17-word call.
 
 **Next acceptance test.** Verify Intel Mac execution on hardware,
 match compiler capabilities across targets and close standard library
