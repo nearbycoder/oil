@@ -36,6 +36,7 @@ fn usage() -> unit needs { stdout } {
     print("  -l, --list-details       Show permissions, links, owner, size and UTC time");
     print("      --batch-size N       Sort and align N detailed results at a time");
     print("  -0, --print0             End each result with a zero byte");
+    print("      --stream             Flush the first match, batch the rest in discovery order");
     print("  -q, --quiet              Suppress output and exit 1 on no matches");
     print("  -1, --max-results N      Stop after one or N results");
     print("      --format TEMPLATE    Expand {} {/} {//} {.} {/.} in each record");

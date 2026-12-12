@@ -14,10 +14,15 @@ def write(path, data=b""):
     p.write_bytes(data)
 
 
-def compare(cases, unordered=False, ls_colors=None, time_style=None):
+def targets():
     runners = [[sys.argv[1]]]
     if len(sys.argv) > 2:
         runners.append(sys.argv[2:])
+    return runners
+
+
+def compare(cases, unordered=False, ls_colors=None, time_style=None, stream=False):
+    runners = targets()
     env = dict(os.environ, LC_ALL="C", TZ="UTC", NO_COLOR="1", HOME=os.getcwd(), XDG_CONFIG_HOME=os.getcwd())
     if time_style is None:
         env.pop("TIME_STYLE", None)
@@ -32,11 +37,14 @@ def compare(cases, unordered=False, ls_colors=None, time_style=None):
         def run(command):
             result = subprocess.run([*command, *args], capture_output=True, env=env,
                                     timeout=15, stdin=subprocess.DEVNULL)
-            return result.returncode, sorted(result.stdout.split(delimiter)) if unordered else result.stdout
+            if stream:
+                assert not result.stderr and (not result.stdout or result.stdout.endswith(delimiter))
+            output = sorted(result.stdout.split(delimiter)) if unordered or stream else result.stdout
+            return result.returncode, output
 
         expected = run(["fd"])
         for runner in runners:
-            got = run(runner)
+            got = run([*runner, "--stream"] if stream else runner)
             if got != expected:
                 raise AssertionError((runner, args, got[0], expected[0],
                                       got[1][-210:], expected[1][-210:]))
@@ -46,16 +54,13 @@ def compare(cases, unordered=False, ls_colors=None, time_style=None):
 def interface():
     write("src/code")
     Path("src/back").symlink_to("..")
-    runners = [[sys.argv[1]]]
-    if len(sys.argv) > 2:
-        runners.append(sys.argv[2:])
-    for runner in runners:
+    for runner in targets():
         for flag in ["--help", "-h", "--version", "-V"]:
             info = subprocess.run([*runner, flag], check=True, capture_output=True, timeout=15)
             assert b"ofd" in info.stdout and not info.stderr
             if flag in ["--help", "-h"]:
                 assert all(word in info.stdout for word in [
-                    b"--show-errors", b"--format", b"--owner", b"--list-details", b"--batch-size",
+                    b"--show-errors", b"--format", b"--owner", b"--list-details", b"--batch-size", b"--stream",
                 ])
         loop = subprocess.run([*runner, "-IL", "--show-errors"], check=True,
                               capture_output=True, timeout=15)
@@ -683,6 +688,40 @@ def ordering():
             unordered=True)
 
 
+def streaming():
+    # One match per explicit root fixes discovery order on any filesystem.
+    # A later invalid root writes to the same pipe before the final flush.
+    # This checks *when* the first complete record arrives without a timer.
+    write("z/part000.rs")
+    write("a/part000.md")
+    write("m/part000.txt")
+    roots = ["part000.", "z", "missing", "m", "a", "missing"]
+    error = b"ofd: invalid search root\n"
+    for runner in targets():
+        def merged(*args):
+            return subprocess.check_output([*runner, "-I", "-tf", "-F", *args, *roots],
+                                           stderr=subprocess.STDOUT, timeout=15)
+
+        assert merged("-0") == error * 2 + b"a/part000.md\0m/part000.txt\0z/part000.rs\0"
+        assert merged("--stream", "-0") == b"z/part000.rs\0" + error * 2 + b"m/part000.txt\0a/part000.md\0"
+        assert merged("--format=<{/}>", "--stream") == (
+            b"<part000.rs>\n" + error * 2 + b"<part000.txt>\n<part000.md>\n")
+        assert merged("--stream", "--max-results=2") == b"z/part000.rs\n" + error + b"m/part000.txt\n"
+        for args in (["--stream", "-l"], ["--list-details", "--stream"], ["--stream=always"]):
+            bad = subprocess.run([*runner, *args], capture_output=True, timeout=15)
+            assert bad.returncode == 2 and not bad.stdout and bad.stderr
+
+    write("a/odd-\udcff\n")
+    write("-dash")
+    compare([
+        ["-I", "-0"], ["-I", "-0", "-tf", "", "z", "a", "z"],
+        ["-I", "-td"], ["-I", "-tf", "-0", "-S0b"], ["-I", "-0", "--path-separator=::"],
+        ["-I", "-0", "--format={/}"], ["-I", "-0", "-calways"], ["-I", "-0", "--hyperlink=always"],
+        ["-I", "-q", "part000"], ["-I", "-q", "absent"], ["-I", "absent"],
+        ["-j1", "-I", "-0", "-1"], ["-j1", "-I", "-0", "--max-results=3"],
+    ], stream=True)
+
+
 def batches():
     for n in [1, 2, 7, 8, 9, 15, 16, 17, 31, 32, 33, 63, 64, 65, 127, 128, 129, 255]:
         write("names/" + "x" * n)
@@ -729,6 +768,7 @@ def benchmark():
             suffix = ("rs", "md", "oil", "txt")[(i + j) % 4]
             write(f"pkg{i:03}/part{j:03}.{suffix}", b"x" * ((11 * j + i) % 128))
     flags = ["-j", "1", "-H", "-I", "-t", "f"]
+    compare([[*flags, "-0", "-F", "part000.", "."], [*flags, "-0", "", "."]], stream=True)
     compare([
         [*flags, "", "."], [*flags, "-e", "rs", "", "."],
         [*flags, "-g", "*.rs", "."], [*flags, r"\.rs$", "."],
@@ -745,7 +785,7 @@ if __name__ == "__main__":
         formatting, details, colors, custom_colors, path_modes,
         roots, dates, durations, owners, sizes, ignores, ignore_alternatives,
         ancestor_ignores, global_ignores, worktrees,
-        ordering, batches, many_stats, benchmark,
+        ordering, streaming, batches, many_stats, benchmark,
     ]:
         with TemporaryDirectory() as temp:
             origin = Path.cwd()

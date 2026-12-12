@@ -1,6 +1,13 @@
 // Options live in cells 0..31. Flags indexed by Linux d_type occupy
 // 50..64, roots 256..1279 with offsets 91000..92023, extensions
 // 2048..18431, scratch 19000..23095. Base path starts at 1425000.
+// Ordinary listings start in STAGING or, with --stream, FLUSH_FIRST.
+// Both switch to STREAMING once they can use the packed output path.
+const OUTPUT_MODE: u64 = 40;
+const STAGING: u64 = 0;
+const STREAMING: u64 = 1;
+const FLUSH_FIRST: u64 = 2;
+
 fn set(at: u64, v: u64) -> unit needs { native } {
     let stored = put_cell(at, v);
 }
@@ -610,6 +617,7 @@ fn switch(c: u64, key: bytes, index: u64) -> unit needs { native } {
     if c == 117 || equal(key, "--unrestricted") { flag(0, 1); flag(1, 1) };
     if c == 113 || equal(key, "--quiet") || equal(key, "--has-results") { flag(6, 1) };
     if c == 48 || equal(key, "--print0") { flag(7, 1) };
+    if equal(key, "--stream") { flag(OUTPUT_MODE, FLUSH_FIRST) };
     if c == 70 || equal(key, "--fixed-strings") {
         require(cell(8) == 0 || cell(8) == 1, "ofd: conflicting pattern modes", index);
         flag(8, 1)
@@ -689,7 +697,7 @@ fn options() -> unit needs { native, args, clock, fs } {
     require(details || cell(236) == 0, "ofd: --batch-size requires --list-details", 0);
     if details {
         require(cell(7) == 0 && cell(117) == 0 && cell(97) == 0 && cell(6) == 0 &&
-            cell(88) == 0 && cell(18) != 1, "ofd: incompatible option with --list-details", 0);
+            cell(88) == 0 && cell(18) != 1 && cell(OUTPUT_MODE) == STAGING, "ofd: incompatible option with --list-details", 0);
         set(215, 0);
         set(118, 0)
     };

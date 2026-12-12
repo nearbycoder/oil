@@ -755,12 +755,18 @@ fn emit(size: u64, directory: bool) -> unit needs { native, stdout } {
     let next = wrap_add(wrap_add(record, 2), n);
     // fd streams discovery order once it sees result 1001. Also switch
     // if an unusually long collection outgrows the pending-name arena.
-    if cell(40) == 0 && (cell(35) == 1000 || next > 1100000) {
+    if cell(OUTPUT_MODE) == STAGING && (cell(35) == 1000 || next > 1100000) {
         pending(false);
-        set(40, 1)
+        set(OUTPUT_MODE, STREAMING)
     };
     let flags = wrap_add(wrap_mul(cell(216), 2), if directory { 1 } else { 0 });
-    if cell(40) == 1 { send_path(start, n, flags) } else {
+    if cell(OUTPUT_MODE) != STAGING {
+        send_path(start, n, flags);
+        if cell(OUTPUT_MODE) == FLUSH_FIRST {
+            flush();
+            set(OUTPUT_MODE, STREAMING)
+        }
+    } else {
         set(wrap_add(100000, cell(35)), record);
         set(record, n);
         set(wrap_add(record, 1), flags);
@@ -1250,7 +1256,9 @@ fn ordinary_run(at: u64, limit: u64, prefix: u64) -> unit needs { native, stdout
                 }
             };
             if hit && (all_names || packed_pattern(name, n, end)) {
-                if cell(40) == 0 {
+                // Route the first --stream match through emit for quiet
+                // mode and a flush after the complete record terminator.
+                if cell(OUTPUT_MODE) != STREAMING {
                     emit(child(unpack_name(name, n), n, prefix), false)
                 } else {
                     let count = wrap_add(leading, n);
