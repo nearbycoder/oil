@@ -58,8 +58,9 @@ fn read_sources(index: Index) -> unit needs { native, args, fs, stdin, stderr } 
         let path = source_arg(i);
         let row = file_row(i);
         source_matches(len(path) == packed_word(wrap_add(row, 8)));
-        for j in range(len(path)) {
-            source_matches(byte_or(path, j, 0) == packed_get(wrap_add(wrap_add(row, 16), j)))
+        // Copy once. byte_or would start at the beginning on every byte.
+        for j in range(copy_path(path)) {
+            source_matches(cell(wrap_add(PATH_BUFFER, j)) == packed_get(wrap_add(wrap_add(row, 16), j)))
         }
     };
     // Once frame boundaries are checked the image scratch is free for

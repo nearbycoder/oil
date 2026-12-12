@@ -12,6 +12,9 @@ seed="seeds/oil-$host"
 dir=tools/oaddr
 sources=(targets/macos/{sha256,image}.oil "$dir"/{map,image,snapshot,stack,json,main}.oil)
 "$seed" check --strict-borrows --must-use "${sources[@]}"
+if [[ -n $emulator ]]; then
+    "$emulator" "seeds/oil-$other" check --strict-borrows --must-use "${sources[@]}"
+fi
 for target in "$host" "$other"; do
     "$seed" build oil.oil -o "$tmp/oil-$target" --target "$target"
     "$dir/build.sh" "$tmp/oaddr-$target" "$target"

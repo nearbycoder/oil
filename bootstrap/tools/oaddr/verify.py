@@ -9,6 +9,7 @@ import sys
 
 sys.path.insert(0, "tests/targets")
 from check_elf import check_elf
+from verify_breaks import imported_batch, large_batch, pinned, reject_breaks, verify_breaks
 from verify_stack import frame_limit, invalid_requests, mac_frames, snapshot, source_options, verify_frames
 
 tmp = Path(sys.argv[1])
@@ -22,18 +23,20 @@ BASE = 0x400000
 MASK = (1 << 64) - 1
 
 
-def run(*args, status=0, data=b"", **kwargs):
+def run(*args, status=0, data=b"", diagnostic=None, **kwargs):
     p = subprocess.run(args, input=data, capture_output=True, timeout=60, **kwargs)
     assert p.returncode == status, (args[:12], p.returncode, p.stderr[:512], p.stdout[:256])
     if status == 2:
         assert not p.stdout, (args[:12], p.stdout[:256])
+        if diagnostic is not None:
+            assert p.stderr == diagnostic, (args[:12], p.stderr)
     else:
         assert not p.stderr, (args[:12], p.stderr)
     return p.stdout
 
 
-def query(*args, status=0, data=b""):
-    results = [run(*runner, tmp / f"oaddr-{arch}", *args, status=status, data=data)
+def query(*args, status=0, data=b"", diagnostic=None):
+    results = [run(*runner, tmp / f"oaddr-{arch}", *args, status=status, data=data, diagnostic=diagnostic)
                for arch, runner in runners.items()]
     assert results[0] == results[-1]
     return results[0]
@@ -211,7 +214,7 @@ fn answer() -> u64 {
 # and LFs on either side of the 64-byte index boundary.
 empty = source("empty.oil", b"")
 first = source("part 1.oil", b"//" + b"x"*61 + b"\n\nfn main()->unit needs { stdout } {")
-last = source("part\t2\n\\λ.oil", b"\tprint(1);\r\n" + b" "*130 + b"print(2) }")
+last = source("part:\t2\n\\λ.oil", b"\tprint(1);\r\n" + b" "*130 + b"print(2) }")
 blank = source("blank.oil", b"fn main()->unit{}")
 simple = source("simple.oil", b"fn main()->unit needs{stdout}{print(1);print(2)}")
 for target in [host, other]:
@@ -234,6 +237,8 @@ for target in [host, other]:
     assert [(f["function"], f["location"]["fileIndex"], f["location"]["line"])
             for f in trace["frames"]] == [("base", 1, 4), ("answer", 0, 8), ("main", 0, 5)]
     verify_frames(query, target, exe, side, [app, dep], (functions, rows), escape)
+    verify_breaks(query, exe, side, [app, dep], (functions, rows), escape)
+    reject_breaks(query, run, compiler, target, exe, side, [app, dep], (functions, rows))
     invalid_requests(query, exe, side, [app, dep], (functions, rows))
     if target == host:
         frame_limit(query, exe, side, (functions, rows))
@@ -243,6 +248,7 @@ for target in [host, other]:
         functions, rows = decode(target, exe, side, files)
         boundaries(side, functions, rows)
         verify_frames(query, target, exe, side, files, (functions, rows), escape)
+        verify_breaks(query, exe, side, files, (functions, rows), escape)
     reject_bad_maps(exe, side)
     # Exercise statements inside a generic update and guarded match arms.
     for feature, fixture in (("generic-records", "updates"), ("match-guards", "order")):
@@ -253,11 +259,25 @@ for target in [host, other]:
     exe, side = build("self", target, Path("oil.oil"))
     assert exe.read_bytes() == (tmp / f"oil-{target}").read_bytes()
     functions, rows = decode(target, exe, side, [Path("oil.oil")])
+    # Query the first and last real compiler statements, in reverse.
+    entries = {pc for pc, *_ in functions}
+    statements = [r for r in rows if r[0] not in entries]
+    ends = [statements[-1], statements[0]]
+    opts = pinned(exe, side, [Path("oil.oil")])
+    pcs = query(*opts, "--break", "oil.oil", ends[0][3].split(":", 1)[1],
+                "--break", "oil.oil", ends[1][3].split(":", 1)[1], side)
+    assert [int(line.split()[0], 16) for line in pcs.splitlines()] == [r[0] for r in ends]
     print(f"{target} verified {len(functions)} compiler functions and {len(rows)} source ranges")
 
 query("--image", tmp / f"app-{host}", "--lines", tmp / f"app-{other}.map", status=2)
 query("--load-address", "0", "--lines", tmp / f"app-{host}.map", status=2)
-mac_frames(tmp, host, runners, run, query, app, dep)
+exe, side, rows = mac_frames(tmp, host, runners, run, query, app, dep)
+for base in (None, 0, 0x10009c000, MASK - 3 - rows[1][-1][1]):
+    verify_breaks(query, exe, side, [app, dep], rows, escape, base)
+for base in (1, MASK - rows[1][-1][1] + 1):
+    query(*pinned(exe, side, [app, dep]), "--break", dep, "4", "--load-address", hex(base), side, status=2)
+print("Verified exact and line breakpoints, stale builds, duplicate paths and Mach-O slides")
+imported_batch(tmp, compiler, [host, other], runners, run, query, call_target, escape)
 # The reader must not need to reopen any source.
 app.unlink()
 dep.unlink()
@@ -297,6 +317,7 @@ for i in (0, 1):
     else:
         assert unpack_from("<Q", side.read_bytes(), 56)[0] == calls
         query("--image", image, "--functions", side)
+        large_batch(query, image, side, budget, calls)
 
 # Empty inputs still contribute separators. Check the last legal module
 # ID, then one past it. The second probe must fail before any output.
@@ -309,20 +330,24 @@ for count in (2048, 2049):
         files = [empty] * (count-1) + [blank]
         assert query("--image", image, "--snapshot", *source_options(files), side) == (
             snapshot(image, side, files) + "\n").encode()
+        assert query(*pinned(image, side, files), "--break", empty, "1", side, status=1).startswith(
+            b"??\tambiguous-path\t2047\t")
     else:
         assert not image.exists() and not side.exists()
 
-tail = b"fn main()->unit{\n}\n"
+tail = b"fn main()->unit needs{stdout}{\nprint(1)}\n"
 full = source("full.oil", b"\n"*(4194304-len(tail)) + tail)
 image, side = tmp / "full", tmp / "full.map"
 run(compiler, "build", "--map", side, full, "-o", image)
 assert query("--functions", side).endswith(f"{escape(full)}:{4194305-len(tail)}:4\n".encode())
 assert query("--snapshot", "--source", full, "--image", image, side) == (snapshot(image, side, [full]) + "\n").encode()
+hit = query(*pinned(image, side, [full]), "--break", full, f"{4194306-len(tail)}:1", side)
+assert hit.split()[0] == query("--lines", side).splitlines()[-1].split()[0]
 print("Verified 4 MiB input, 2,048 files and the exact 1,048,576-slot token plus statement budget")
 
 # Linux byte paths and even comment bytes need not be UTF-8. Reject no
 # valid frames and make both fields round-trip without lossy replacement.
-odd = source(os.fsdecode(b'bad-"\xff.oil'), b"fn main()->unit{} // \xff")
+odd = source(os.fsdecode(b'bad-"\xff.oil'), b"fn main()->unit needs{stdout}{print(1)} // \xff")
 image, side = build("bytes", host, odd)
 pc = query("--functions", side).split()[0]
 report = json.loads(query("--image", image, "--source", odd, "--expect", snapshot(image, side, [odd]),
@@ -331,4 +356,8 @@ file = report["files"][0]
 loc = report["frames"][0]["location"]
 assert file["path"] is None and bytes.fromhex(file["pathHex"]) == os.fsencode(odd)
 assert loc["text"] is None and bytes.fromhex(loc["textHex"]) == odd.read_bytes()
+hit = json.loads(query(*pinned(image, side, [odd]), "--json", "--break", odd, "1", side))["breakpoints"][0]
+assert hit["request"] == dict(path=None, pathHex=file["pathHex"], line=1, column=None)
+assert hit["location"]["text"] is None and hit["location"]["textHex"] == loc["textHex"]
+assert hit["statement"] and hit["address"] == hit["rangeStart"] != pc.decode()
 print("Verified batch lookup through real calls, 8,192 frames, exact input digests and lossless JSON")

@@ -224,3 +224,4 @@ def mac_frames(tmp, host, runners, run, query, app, dep):
             p = execute(tmp, runners["linux-arm64"], darwin.read_bytes(), args=args, data=data, mode=mode)
             assert (p.returncode, p.stdout, p.stderr) == (1, result, b"")
     print("Verified Mach-O stack rebasing, signed reader, source snapshots and JSON")
+    return exe, side, rows

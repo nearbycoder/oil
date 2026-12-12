@@ -2,11 +2,12 @@
 
 Resolve Oil program counters to function names, offsets and source
 locations. Read a whole stack from a file or pipe, distinguish saved
-return addresses and produce a single JSON report. The compiler writes
-a separate map on request. Readers on
-Linux x64, Linux ARM64 and Apple silicon can open all three targets'
-maps without the source tree or executable. Both the tool and the
-compiler are freestanding Oil.
+return addresses and produce a single JSON report. To place breakpoints,
+look up statement starts by path, line and optional byte column against a
+saved build snapshot. The compiler writes a separate map on request.
+Readers on Linux x64, Linux ARM64 and Apple silicon can open all three
+targets' maps. Ordinary address lookups need only the map. Both the tool
+and the compiler are freestanding Oil.
 
 ## Try it
 
@@ -54,6 +55,7 @@ oil build --map FILE sources... -o EXE [--target linux-x64|linux-arm64]
 oil-macos build --map FILE sources... -o EXE
 oaddr [--image EXE] [--load-address BASE] [--json] [--] MAP ADDRESS ...
 oaddr --image EXE [--load-address BASE] [--json] --stack FILE [--] MAP
+oaddr --image EXE --expect SHA256 --source FILE ... [--load-address BASE] [--json] --break PATH LINE[:COLUMN] ... [--] MAP
 oaddr [--image EXE] [--load-address BASE] --functions [--] MAP
 oaddr [--image EXE] [--load-address BASE] --lines [--] MAP
 oaddr --image EXE --snapshot --source FILE [--source FILE ...] [--] MAP
@@ -158,6 +160,67 @@ work for positional addresses and listings with `--image`.
   mismatched digest fails the whole request. No source files are opened
   in ordinary map or image lookups.
 
+## Breakpoints
+
+Use the saved `stamp` from the smoke build above to find the first
+statement of `cost`. Its token begins at byte column 5. A second request
+selects the only statement on line 6.
+
+```sh
+"$work/oaddr" --image "$work/demo" --expect "$stamp" \
+    --source bootstrap/smoke.oil --break bootstrap/smoke.oil 2:5 \
+    --break bootstrap/smoke.oil 6 "$work/demo.map"
+```
+
+On the same x64 build this prints
+
+```text
+0x4045e3	resolved	1	bootstrap/smoke.oil:2:5	cost	bootstrap/smoke.oil:2:5
+0x4045f8	resolved	1	bootstrap/smoke.oil:6	main	bootstrap/smoke.oil:6:5
+```
+
+The six TSV fields are address, status, match count, requested position,
+function and resolved location. Use the first field of a `resolved` row
+for a debugger breakpoint, for example `break *0x4045e3` in GDB. On a
+miss, the address and function are `??` and the location is `??:0:0`.
+
+| Status | What the count means |
+| --- | --- |
+| `resolved` | Exactly one recorded statement starts at this position. |
+| `missing-path` | Zero input paths match the supplied bytes. |
+| `ambiguous-path` | Multiple inputs have that exact path, even if some are empty. |
+| `no-statement` | The path is unique and zero statement starts match. |
+| `ambiguous-statement` | Multiple statement starts match. Try a byte column to narrow a line. |
+
+* Supply the matching image, trusted build digest and **all** sources in
+  map order, including imports. `--break` takes the exact compiled path
+  as a separate argument, so a colon in a filename is unambiguous.
+  The reader never opens a path on the strength of a breakpoint request.
+  It does no basename matching, normalization or symlink resolution.
+* Each coordinate takes 1–7 ASCII decimal digits and starts at one.
+  A column counts bytes from the start of the line, including indentation.
+  Only LF starts a line. Leave out the column to search the entire line.
+  An exact column must match the first byte of a statement token.
+  Neither form advances to a nearby statement. A declaration alone,
+  whitespace, a position outside the file and code omitted by
+  `--reachable` yield no statement. Even an exact column can be ambiguous
+  if separate addresses name the same token.
+* Repeat `--break PATH LINE[:COLUMN]` up to 8,192 times, subject to the
+  host's command-line size limit. The reader checks one snapshot and
+  scans the map's statement rows once for the batch. It preserves order
+  and duplicate requests. Keep stack, positional and listing queries
+  separate. Mach-O breakpoint load addresses must be four-byte aligned.
+* Exit 0 means every request resolved. Exit 1 delivers the whole batch,
+  withholding addresses for every missing or ambiguous request. A malformed
+  request, stale source, wrong image or mismatched map exits 2 with empty
+  stdout, even when an earlier request would have resolved.
+
+The addresses come from the compiler's statement table. The reader
+checks the build against the saved snapshot and never derives an address
+by adding a column to a PC. It does no disassembly, cannot establish
+whether a statement will execute and cannot verify the running process's
+load address. Keep the original snapshot and its build inputs trusted.
+
 ## Agent JSON
 
 `--json` works with stack and positional lookups. It writes one
@@ -185,6 +248,16 @@ are lowercase `0x` strings so readers can preserve all 64 bits.
   Invalid UTF-8, including a clipped sequence, yields null for `text` or
   `path` and the original bytes in `textHex` or `pathHex`. Reports can
   disclose source text and paths. Treat their contents as untrusted data.
+
+With `--break`, `--json` writes one `oil.breakpoints.v1` object with
+the same image, snapshot and file fields. Its `breakpoints` array has one
+entry per request. Each includes zero-based `index`, `request` with
+`path`, `line` and nullable `column`, the TSV `status` and `matches`
+count, and boolean `mapped`. The same `pathHex` fallback applies.
+Only a resolved entry adds `address` and the function, range, declaration
+and source fields of a PC hit. Its `statement` is true and its `address`
+equals `rangeStart`. Missing and ambiguous entries contain no candidate
+addresses or excerpts.
 
 ## Scope and limits
 
@@ -257,7 +330,12 @@ It uses Bash, standard command-line tools and Python 3. It builds both
 Linux targets and a signed Mach-O reader, compares mapped and ordinary
 images, independently decodes maps and checks real call destinations.
 It also compares source snapshots with Python, tests corruptions and
-exact limits, and checks file and pipe results byte for byte.
+exact limits, and checks file and pipe results byte for byte. Breakpoint
+checks compare TSV and JSON against decoded rows and forward lookups,
+including split functions, identical images with different maps, repeated
+paths, Mach-O slides and 8,192 queries on a single line of over 200,000
+statements. A 2,048-file build checks every imported breakpoint against a
+decoded direct call and checks that pruned functions return no address.
 Set `QEMU_AARCH64` on x64
 or `QEMU_X86_64` on ARM64 to a local user-mode emulator to run the second
 seed, compiler, example and reader and compare both CPUs' results.

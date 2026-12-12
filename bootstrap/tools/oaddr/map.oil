@@ -5,6 +5,17 @@
 const MAP: u64 = 8388608;
 const MACH_ARM64: u64 = 16777228;
 const MACH_BASE: u64 = 4294967296;
+
+// Source checks and reverse queries reuse the space
+// between the combined source (including its final NUL at 6 MiB) and MAP.
+// The Mach-O writer may have used it, so clear both tables explicitly.
+// Each request points to a shared path or position result, in argv order.
+const RESULTS: u64 = 794624; // 8192 cells
+const PATH_BUFFER: u64 = 802816; // 4095 cells
+const PATHS: u64 = 819200; // 4096 pairs (file + 1, occurrences)
+const POSITIONS: u64 = 851968; // 32768 triples (key, matches, point + 1)
+const RADIX: u64 = 10000000;
+
 record Index(files: u64, functions: u64, points: u64, marks: u64, lines: u64, end: u64, machine: u64, hash: u64);
 record Location(file: u64, line: u64, column: u64);
 
@@ -239,4 +250,91 @@ fn parse_map() -> Index needs { native, stderr } {
     };
     check_ranges(index, arm);
     index
+}
+
+fn position(line: u64, column: u64) -> u64 {
+    wrap_add(wrap_mul(line, RADIX), column)
+}
+
+fn break_path(i: u64) -> bytes needs { native, args } {
+    arg(cell(wrap_add(40960, i)))
+}
+
+// Argument and map validation have already bounded both kinds of path.
+fn copy_path(text: bytes) -> u64 needs { native } {
+    match bytes_to_cells(text, PATH_BUFFER, 4095) {
+        ok(n) { n }
+        err(code) { process_exit(2); 0 }
+    }
+}
+
+// Every --source spelling was checked against its map row. Compare the
+// complete bytes even on a hash collision. No --break path is ever opened.
+fn path_slot(text: bytes) -> u64 needs { native, args } {
+    let n = copy_path(text);
+    let hash = fold i in range(n) with h = 14695981039346656037 {
+        wrap_mul(h ^ cell(wrap_add(PATH_BUFFER, i)), 1099511628211)
+    };
+    set(32, hash % 4096);
+    while true {
+        let slot = wrap_add(PATHS, wrap_mul(cell(32), 2));
+        if cell(slot) == 0 || equal(text, source_arg(wrap_sub(cell(slot), 1))) { break };
+        set(32, wrap_add(cell(32), 1) % 4096)
+    };
+    wrap_add(PATHS, wrap_mul(cell(32), 2))
+}
+
+// All three components fit without overlap, even for the largest map.
+// A positive line keeps zero free for empty slots. Use the high 15 bits
+// of a multiplicative hash so consecutive lines spread across the table.
+fn position_key(file: u64, pos: u64) -> u64 {
+    wrap_add(wrap_mul(file, RADIX * RADIX), pos)
+}
+
+fn position_slot(key: u64) -> u64 needs { native } {
+    set(32, wrap_mul(key, 11400714819323198485) / 562949953421312);
+    while true {
+        let slot = wrap_add(POSITIONS, wrap_mul(cell(32), 3));
+        if cell(slot) == 0 || cell(slot) == key { break };
+        set(32, wrap_add(cell(32), 1) % 32768)
+    };
+    wrap_add(POSITIONS, wrap_mul(cell(32), 3))
+}
+
+fn count_position(key: u64, after: u64) -> unit needs { native } {
+    let slot = position_slot(key);
+    if cell(slot) != 0 {
+        let count = wrap_add(slot, 1);
+        set(count, wrap_add(cell(count), 1));
+        set(wrap_add(slot, 2), after)
+    }
+}
+
+fn index_breaks(index: Index) -> unit needs { native, args } {
+    for i in range(4096 * 2) { set(wrap_add(PATHS, i), 0) };
+    for i in range(32768 * 3) { set(wrap_add(POSITIONS, i), 0) };
+    for i in range(index.files) {
+        let slot = path_slot(source_arg(i));
+        set(slot, wrap_add(i, 1));
+        let count = wrap_add(slot, 1);
+        set(count, wrap_add(cell(count), 1))
+    };
+    for i in range(cell(25)) {
+        let file = path_slot(break_path(i));
+        let result = if cell(wrap_add(file, 1)) == 1 {
+            let key = position_key(wrap_sub(cell(file), 1), cell(wrap_add(49152, i)));
+            let slot = position_slot(key);
+            set(slot, key);
+            slot
+        } else { file };
+        set(wrap_add(RESULTS, i), result)
+    };
+    // Statements are ordered by address, not source. Count exact and
+    // line-only matches in one pass, even across split function bodies.
+    for i in range(index.points) {
+        let place = location(index, point(index, i) / 4294967296);
+        let line = position_key(place.file, position(place.line, 0));
+        count_position(line, wrap_add(i, 1));
+        count_position(wrap_add(line, place.column), wrap_add(i, 1))
+    }
 }

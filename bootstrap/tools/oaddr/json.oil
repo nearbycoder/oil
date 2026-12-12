@@ -56,7 +56,9 @@ fn target(machine: u64) -> bytes {
 }
 
 fn json_begin(index: Index, digest: bytes) -> unit needs { native, stdout } {
-    write("{\"schema\":\"oil.addr.v1\",\"target\":\""); write(target(index.machine));
+    let breaks = cell(25) != 0;
+    write("{\"schema\":\""); write(if breaks { "oil.breakpoints.v1" } else { "oil.addr.v1" });
+    write("\",\"target\":\""); write(target(index.machine));
     write("\",\"loadAddress\":\""); hex(if index.machine == MACH_ARM64 { cell(20) } else { 4194304 });
     write("\",\"imageBytes\":"); write(packed_word(MAP + 16));
     write(",\"imageFnv1a64\":\""); hex(index.hash);
@@ -71,7 +73,18 @@ fn json_begin(index: Index, digest: bytes) -> unit needs { native, stdout } {
         json_text("path", wrap_add(row, 16), packed_word(wrap_add(row, 8)));
         write("}")
     };
-    write("],\"frames\":[")
+    write(if breaks { "],\"breakpoints\":[" } else { "],\"frames\":[" })
+}
+
+fn json_break(i: u64, n: u64, pos: u64, status: bytes, count: u64) -> unit needs { native, stdout } {
+    if i != 0 { write(",") };
+    write("{\"index\":"); write(i);
+    write(",\"request\":{\"line\":"); write(pos / RADIX);
+    write(",\"column\":");
+    if pos % RADIX == 0 { write("null") } else { write(pos % RADIX) };
+    json_text("path", PATH_BUFFER * 8, n);
+    write("},\"status\":\""); write(status);
+    write("\",\"matches\":"); write(count)
 }
 
 // At most 80 bytes before the token and 160 from it. Never include
