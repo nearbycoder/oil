@@ -56,6 +56,10 @@ def cases():
     pairs += [[None, "x"], [False, "x"], [3, 2], [None, None]]
     yield "has", pairs
     yield "in", [[item, owner] for owner, item in pairs]
+    points = [0, 1, 65, 127, 128, 2047, 2048, 55295, 57344, 65535, 65536, 1114111]
+    yield "explode", [[s] for s in strings + ["".join(map(chr, points)), None, 0]]
+    yield "implode", [[a] for a in ([], points, [65.5], [0, 1, 2], [55296, 57343, -1, 1114112],
+                                      [False], [1, "a"], "oops", None)]
 
 def run(command, data):
     result = subprocess.run(command, input=data, capture_output=True, timeout=40)
