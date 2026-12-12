@@ -249,6 +249,20 @@ with the low eight bits of the status. Normal return from main exits with
 zero. See the [runnable input checks](tests/input/file.oil) and run
 `python3 tests/input/verify.py` to exercise the file and stream boundaries.
 
+### Exclusive file output
+
+`file_write_new(path: bytes, start: u64, count: u64) -> result needs { native, fs }`
+writes the low byte of each specified cell to a newly created file. All
+4,194,304 cells are available. A zero-length write creates an empty file.
+The runtime checks the complete range before opening the path. Invalid
+spans give `err(22)`. Existing files and final symlinks, including dangling
+ones, give `err(17)` without replacement. Use a trusted parent directory.
+The mode is 0600 subject to the process umask. Short writes and interrupted
+calls are retried. A successful write and close returns `ok(count)`. A
+write or close failure may leave a partial new file. The function never
+redirects stdin or stdout. This lets a program use `capture_end()` to
+generate a binary snapshot and save it while replying on a live stream.
+
 ### Saving stdin across redirects
 
 `stdin_save()` and `stdin_restore()` both require

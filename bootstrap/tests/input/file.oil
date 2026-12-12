@@ -22,6 +22,30 @@ fn main() -> unit needs { args, fs, native, stdin, stdout } {
         process_exit(257);
         print("unreachable")
     };
+    if equal(arg(0), "save") {
+        let path = arg(1);
+        let empty = arg(2);
+        let huge = 18446744073709551615;
+        check(read_byte(), 65);
+        print("begin");
+        error(file_write_new(path, 4194304, 1), 22);
+        error(file_write_new(path, huge, 2), 22);
+        error(file_write_new(path, 0, huge), 22);
+        for i in range(4194304) { let v = put_cell(i, wrap_add(i, 256)); };
+        check(value(file_write_new(path, 0, 4194304)), 4194304);
+        check(value(file_write_new(empty, 4194304, 0)), 0);
+        for i in range(96) {
+            error(file_write_new(path, 0, 1), 17);
+            error(file_write_new(arg(3), 10, 1), 17);
+            error(file_write_new(arg(4), 10, 1), 17)
+        };
+        for i in range(40) {
+            check(value(file_write_new(arg(wrap_add(5, i)), 4190207, 4097)), 4097)
+        };
+        check(read_byte(), 0);
+        print("end");
+        process_exit(0)
+    };
     if equal(arg(0), "syntax") {
         let stopped = fault_status("syntax error", 18446744073709551615, 259);
         print("unreachable")

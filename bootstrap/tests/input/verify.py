@@ -32,6 +32,28 @@ def source_boundaries(compiler, folder, host):
         assert r.stderr == f"invalid or oversized source {cut}\n".encode(), r
 
 
+def create_files(command, folder):
+    folder.mkdir()
+    full, empty, link, dangling, missing = (folder / n for n in
+                                           ("full", "empty", "link", "dangling", "absent"))
+    link.symlink_to(full)
+    dangling.symlink_to(missing)
+    outputs = [folder / f"part-{n}" for n in range(40)]
+
+    def setup():
+        cap_descriptors()
+        os.umask(0o027)
+
+    r = subprocess.run([*command, "save", full, empty, link, dangling, *outputs],
+                       input=b"A\0", capture_output=True, preexec_fn=setup, timeout=30)
+    assert (r.returncode, r.stdout, r.stderr) == (0, b"begin\nend\n", b""), r
+    data = bytes(range(256)) * 16384
+    assert full.read_bytes() == data and empty.read_bytes() == b""
+    assert all(p.read_bytes() == data[-4097:] for p in outputs)
+    assert link.is_symlink() and dangling.is_symlink() and not missing.exists()
+    assert all(p.stat().st_mode & 0o777 == 0o600 for p in (full, empty, *outputs))
+
+
 def environment(compiler, folder, host, runner, images):
     # Include equal signs in a value and a prefix key before its shorter peer.
     values = {b"OIL_TEST_AB": b"first", b"OIL_TEST_EMPTY": b"",
@@ -76,6 +98,9 @@ def verify():
                 ("native", 'has_env("OIL_TEST_A")', "missing effect"),
                 ("env", 'env(123)', "invalid arguments"),
                 ("env,env", 'has_env("")', "duplicate effect"),
+                ("native", 'file_write_new("x",0,1)', "missing effect"),
+                ("fs", 'file_write_new("x",0,1)', "missing effect"),
+                ("fs,native", 'file_write_new("x",false,1)', "invalid arguments"),
                 ("native", 'file_read("file",0,1)', "missing effect"),
                 ("fs", 'file_read("file",0,1)', "missing effect"),
                 ("fs", 'redirect_input("file")', "missing effect"),
@@ -102,6 +127,7 @@ def verify():
                 assert images.setdefault(target, exe.read_bytes()) == exe.read_bytes()
                 if host != target:
                     continue
+                create_files([*runner, exe], folder / ("save-" + target))
                 for argument, status, message in [
                     ("syntax", 3, b"syntax error 18446744073709551615\n"),
                     ("runtime", 5, b"runtime error 0\n"),
