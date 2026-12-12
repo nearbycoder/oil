@@ -1,7 +1,7 @@
 // Link with oindex's reader, parser and output buffer. The Bash driver
 // supplies opack's relative paths in order and a private working directory.
-// No name search inside bodies or string literals. Only function signatures
-// qualify. The same declaration order drives generation and reporting.
+// Only function signatures qualify as tests. The same declaration order
+// drives generation and reporting.
 fn test_name(t: u64) -> bool needs { native } {
     size(t) >= 5 && fold i in range(5) with yes = true {
         yes && src(wrap_add(start(t), i)) == byte_or("test_", i, 0)
@@ -23,12 +23,12 @@ fn select_test(wanted: bytes) -> unit needs { native, stdout, args } {
         } else { yes }
     };
     if !found {
-        if equal(arg(0), "plan") { print(wanted); process_exit(1) };
+        if !equal(arg(0), "report") { print(wanted); process_exit(1) };
         process_exit(2)
     }
 }
 
-// In plan and report, source paths start at argument 1 unless --only
+// In plan, focus and report, source paths start at argument 1 unless --only
 // pairs precede them. Baseline comparison always uses test_case directly.
 fn selected(d: u64) -> bool needs { native } {
     if cell(6) == 1 { test_case(d) } else { get(d, 11) != 0 }
@@ -40,6 +40,93 @@ fn runnable(d: u64) -> bool needs { native } {
 
 fn file_index(d: u64) -> u64 needs { native } {
     get(token(cell(d)), 4)
+}
+
+fn driver() -> unit needs { native, stdout } {
+    out("fn main()->unit needs{stdout}{\n");
+    for i in range(cell(8)) {
+        let d = decl(i);
+        if selected(d) {
+            if runnable(d) {
+                out("if ");
+                for j in range(size(cell(d))) { out_byte(src(wrap_add(start(cell(d)), j))) };
+                out("(){write(\"1\")}else{write(\"0\")};\n")
+            } else { out("write(\"-\");\n") }
+        }
+    };
+    out("}\n");
+    flush()
+}
+
+// Use the standard replacement for models, split declarations, invalid
+// selections and mentions of main. Even an unselected caller of main can
+// fail the compiler's effect or cycle checks after main is replaced.
+fn can_focus(entry: u64) -> bool needs { native } {
+    let simple = fold i in range(cell(8)) with yes = true {
+        let d = decl(i);
+        yes && get(d, 10) != 1 && (!selected(d) || runnable(d)) &&
+            get(token(get(d, 1)), 4) == get(token(get(d, 3)), 4)
+    };
+    simple && (entry == 0 || fold i in range(cell(1)) with yes = true {
+        yes && (size(i) != 4 || i == cell(entry) || !is_name(i, "main"))
+    })
+}
+
+// In Oil's single namespace every source dependency has an identifier.
+// Follow *all* matching identifiers, including types, deferred callbacks
+// and forward references. A local name can retain extra declarations.
+// Mark on insertion (field 12) so even cycles visit each declaration once.
+// Field 13 links the work stack headed by cell 34.
+fn retain(d: u64) -> unit needs { native } {
+    if d != 0 && get(d, 12) == 0 {
+        put(d, 12, 1);
+        put(d, 13, cell(34));
+        set(34, d)
+    }
+}
+
+// Share the indexer's 64 KiB output buffer with driver(). Large individual
+// declarations bypass the buffer after all earlier bytes have been sent.
+fn copy_declaration(d: u64) -> unit needs { native, stdout } {
+    let begin = start(get(d, 1));
+    let n = wrap_sub(wrap_add(start(get(d, 3)), 1), begin);
+    let off = wrap_add(8192, begin);
+    if wrap_add(cell(30), n) >= 65536 { flush() };
+    if n >= 65536 {
+        send(off, n)
+    } else {
+        let copied = packed_copy(wrap_add(32800000, cell(30)), off, n);
+        set(30, wrap_add(cell(30), copied))
+    };
+    out_byte(10)
+}
+
+fn focus() -> unit needs { native, fs, stdout } {
+    for i in range(cell(8)) {
+        if selected(decl(i)) { retain(decl(i)) }
+    };
+    while cell(34) != 0 {
+        let d = cell(34);
+        set(34, get(d, 13));
+        let begin = wrap_add(cell(d), 1);
+        for j in range(wrap_sub(get(d, 3), begin)) {
+            let t = wrap_add(begin, j);
+            if alpha(first(t)) { retain(resolve(t)) }
+        }
+    };
+    // The runner is compiled from exactly these bytes. Imports have already
+    // been resolved by opack. As in the seed, group types before functions,
+    // preserving declaration order within each group.
+    let created = redirect(".focused.oil", 2);
+    for pass in range(2) {
+        for i in range(cell(8)) {
+            let d = decl(i);
+            if get(d, 12) != 0 && ((get(d, 10) == 0) == (pass == 1)) {
+                copy_declaration(d)
+            }
+        }
+    };
+    driver()
 }
 
 // Print the module to substitute, then write its replacement separately.
@@ -62,24 +149,13 @@ fn plan() -> unit needs { native, args, fs, stdout } {
         let base = cell(file(file_index(entry)));
         send(wrap_add(8192, base), wrap_sub(start(get(entry, 1)), base))
     };
-    out("fn main()->unit needs{stdout}{\n");
-    for i in range(cell(8)) {
-        let d = decl(i);
-        if selected(d) {
-            if runnable(d) {
-                out("if ");
-                for j in range(size(cell(d))) { out_byte(src(wrap_add(start(cell(d)), j))) };
-                out("(){write(\"1\")}else{write(\"0\")};\n")
-            } else { out("write(\"-\");\n") }
-        }
-    };
-    out("}\n");
-    flush();
+    driver();
     if entry != 0 {
         let f = file(file_index(entry));
         let after = wrap_add(start(get(entry, 3)), 1);
         send(wrap_add(8192, after), wrap_sub(wrap_add(cell(f), get(f, 1)), after))
-    }
+    };
+    if equal(arg(0), "focus") && can_focus(entry) { focus() }
 }
 
 // Results use one byte per test in cells 4130000..4146383. Validate the
@@ -165,11 +241,12 @@ fn main() -> unit needs { native, args, fs, stdin, stdout } {
     while !guard && cell(6) < argc() && equal(arg(cell(6)), "--only") {
         set(6, wrap_add(cell(6), 2))
     };
-    if argc() <= cell(6) || !(guard || equal(arg(0), "plan") || equal(arg(0), "report")) { error("usage") };
+    let focused = equal(arg(0), "focus") && cell(6) > 1;
+    if argc() <= cell(6) || !(guard || focused || equal(arg(0), "plan") || equal(arg(0), "report")) { error("usage") };
     inputs();
     parse();
     if guard { compare_baseline() } else {
         for i in range(wrap_sub(cell(6), 1) / 2) { select_test(arg(wrap_add(2, wrap_mul(i, 2)))) };
-        if equal(arg(0), "plan") { plan() } else { report() }
+        if equal(arg(0), "report") { report() } else { plan() }
     }
 }

@@ -121,6 +121,12 @@ def verify_runner(folder, target, runner, before):
     (work / ".results").write_bytes(result)
     report = json.loads(run(work, *helper, "report", *selected, *PATHS))
     assert report == dict(before["suite"], partial=True, passed=2, tests=before["suite"]["tests"][::2])
+    assert run(work, *helper, "focus", *selected, *PATHS).decode().strip() == entry
+    compact = (work / ".focused.oil").read_bytes()
+    assert b"test_shortfall" not in compact and b"use receipt" not in compact
+    assert b"enum Order" in compact and b"record Receipt" in compact
+    run(work, *runner, ROOT / f"seeds/oil-{target}", "build", ".focused.oil", "-o", "compact")
+    assert run(work, *runner, work / "compact") == result
     (work / "partial").write_text(json.dumps(dict(before, suite=report)))
     assert not run(work, *helper, "baseline", "partial", *PATHS, status=2)
 
@@ -134,13 +140,18 @@ def selection(folder):
     only = ["--only", third["name"], "--only", first["name"], "--only", third["name"]]
     focused = project(folder, "test", *only, *options)
     assert focused["suite"] == dict(suite, partial=True, passed=2, tests=[first, third])
-    assert not focused["cache"]["hit"]
+    runner = focused["cache"]["runner"]
+    assert not focused["cache"]["hit"] and not runner["hit"]
     warm = project(folder, "test", *options, *only)
-    assert warm == dict(focused, cache=dict(focused["cache"], hit=True))
+    assert warm == dict(focused, cache=dict(focused["cache"], hit=True, runner=dict(runner, hit=True)))
+    reordered = project(folder, "test", *options, "--only", first["name"], "--only", third["name"])
+    assert reordered["suite"] == focused["suite"]
+    assert reordered["cache"]["runner"]["key"] != runner["key"]
     # Selecting every test produces the same driver as a full run.
     every = project(folder, "test", *options, *only, "--only", second["name"])
     assert every["suite"] == dict(suite, partial=True)
     assert len({r["cache"]["key"] for r in (full, focused, every)}) == 3
+    assert "runner" not in full["cache"] and every["cache"]["runner"]["key"] != runner["key"]
     for report in (focused, every):
         (folder / "partial").write_text(json.dumps(report))
         bad = project(folder, "test", *options, "--baseline", "partial", status=2, stage="baseline")
@@ -154,6 +165,155 @@ def selection(folder):
     for name in ("test_remain", "test_Remaining", "test_remaining_more"):
         bad = project(folder, "test", *options, *only, "--only", name, stage="discover", status=1)
         assert name in bad["message"] and "suite" not in bad and "cache" not in bad
+
+
+def incremental(folder):
+    options = ["--only", "test_remaining"]
+    entries = folder / "cache/oproject-v1"
+
+    def focused(*args, status=0, **kwargs):
+        return project(folder, "test", *options, "--cache-dir", "cache", *args, status=status, **kwargs)
+
+    def relock():
+        (folder / "Oil.lock").write_bytes(run(folder, DRIVER, "lock"))
+
+    cold = focused()
+    runner = cold["cache"]["runner"]
+    image = entries / runner["key"]
+    assert not runner["hit"] and not cold["cache"]["hit"]
+    assert focused("--unlocked")["cache"]["runner"]["key"] != runner["key"]
+
+    # Shift the test within the entry module, including an unrelated edit
+    # to main. A hit must preserve today's locations, even on a cold check.
+    main = folder / PATHS[-1]
+    original = main.read_text()
+    shifted = original.replace("fn main", "fn extra()->bool{false}\nfn main")
+    main.write_text(shifted.replace("order(20, 8)", "order(2, 8)", 1))
+    assert "cache" not in focused(status=2, stage="pack")
+    relock()
+    edited = focused("--timeout", "2")
+    assert not edited["cache"]["hit"] and edited["cache"]["key"] != cold["cache"]["key"]
+    assert edited["cache"]["runner"] == dict(runner, hit=True)
+    assert edited["suite"] != cold["suite"]
+    assert edited["suite"] == project(folder, "test", *options)["suite"]
+    assert focused()["cache"] == dict(edited["cache"], hit=True)
+
+    # Unselected declarations still have to type check. A rejected snapshot
+    # must neither read the runner nor get a successful check entry.
+    main.write_text(shifted.replace("{false}", "{42}"))
+    relock()
+    rejected = focused(status=2, stage="check")
+    assert "runner" not in rejected["cache"] and "suite" not in rejected
+    assert not (entries / rejected["cache"]["key"]).exists()
+    assert rejected["check"] == project(folder, "test", *options, status=2, stage="check")["check"]
+
+    # Both the test and a transitive dependency in a different package
+    # change the executable. Compare each outcome with a fresh full build.
+    vendor = folder / PATHS[0]
+    source = vendor.read_text()
+    changed = []
+    for path, text in [(main, original.replace("== 12", "== 11")),
+                       (vendor, source.replace("wrap_sub(stock, requested)", "wrap_add(stock, requested)"))]:
+        main.write_text(original)
+        path.write_text(text)
+        relock()
+        bad = focused(status=1)
+        assert bad["suite"] == project(folder, "test", *options, status=1)["suite"]
+        assert bad["suite"]["tests"][0]["diagnostic"]["code"] == "E081"
+        assert not bad["cache"]["runner"]["hit"]
+        changed.append(bad["cache"]["runner"]["key"])
+    assert len({*changed, runner["key"]}) == 3
+    vendor.write_text(source)
+    relock()
+
+    # The report and runner have independent integrity checks. Even another
+    # valid focused image under this key must be discarded before execution.
+    good = image.read_bytes()
+    for damaged in (good[:17], good[:-1] + bytes([good[-1] ^ 1]), (entries / changed[0]).read_bytes()):
+        image.write_bytes(damaged)
+        repaired = focused()
+        assert repaired["cache"]["hit"] and repaired["cache"]["runner"] == runner
+        assert image.read_bytes() == good and repaired["suite"] == cold["suite"]
+    image.unlink()
+    image.symlink_to(entries / changed[0])
+    assert "suite" not in focused(stage="cache", status=2)
+    assert image.is_symlink()
+    image.unlink()
+    image.write_bytes(good)
+    (entries / cold["cache"]["key"]).write_bytes(good)
+    repaired = focused()
+    assert not repaired["cache"]["hit"] and repaired["cache"]["runner"] == dict(runner, hit=True)
+    manifest = folder / "Oil.pack"
+    manifest.write_text(manifest.read_text() + "# revised graph\n")
+    relock()
+    assert focused()["cache"]["runner"]["key"] != runner["key"]
+
+
+def dependencies(folder):
+    folder.mkdir()
+    (folder / "Oil.pack").write_text("root demo\npackage demo\nsource lib.oil\n")
+    lib = folder / "lib.oil"
+    source = """record Pair(left:u64,right:u64);
+enum Choice{Both(Pair),One(u64)}
+fn test_flow()->bool{
+    // unused() main()
+    let label = "unused() main()";
+    let job = recover(and_then(defer(first, 1), second), fallback);
+    match run(job, true) { ok(n){value(Choice.Both(Pair(n,8)))==7} err(e){false} }
+}
+fn value(c:Choice)->u64{
+    match c { Choice.Both(p){identity(p.left)} Choice.One(n){n} }
+}
+fn identity<T>(n:T)->T{n}
+fn first(n:u64,s:bool)->result{ok(n)}
+fn second(n:u64,s:bool)->result{err(n)}
+fn fallback(n:u64,s:bool)->result{ok(7)}
+fn unused()->u64{5}
+"""
+    args = ["--unlocked", "--only", "test_flow"]
+
+    def compare(text, status):
+        lib.write_text(text)
+        actual = project(folder, "test", *args, "--cache-dir", "cache", status=status)
+        assert actual["suite"] == project(folder, "test", *args, status=status)["suite"]
+        assert not actual["cache"]["hit"]
+        return actual["cache"]["runner"]
+
+    first = compare(source, 0)
+    assert compare(source.replace("{5}", "{6}"), 0) == dict(first, hit=True)
+    keys = {first["key"]}
+    for old, new, status in [("left:u64,right:u64", "right:u64,left:u64", 1),
+                             ("Both(Pair),One(u64)", "One(u64),Both(Pair)", 0),
+                             ("identity(p.left)", "identity(p.right)", 1),
+                             ("->T{n}", "->T{ n }", 0),
+                             ("ok(n)}\nfn second", "err(n)}\nfn second", 0),
+                             ("err(n)}", "ok(n)}", 1), ("ok(7)", "ok(6)", 1)]:
+        runner = compare(source.replace(old, new), status)
+        assert not runner["hit"] and runner["key"] not in keys
+        keys.add(runner["key"])
+
+    # Exercise both sides of the 64 KiB buffer boundary between declarations.
+    for n in (65535, 65536, 65537):
+        prefix = "fn first(n:u64,s:bool)->result{"
+        suffix = "ok(n)}"
+        large = prefix + " " * (n - len(prefix + suffix)) + suffix
+        assert not compare(source.replace(prefix + suffix, large), 0)["hit"]
+
+    # There is no safe isolated main replacement here. The unselected
+    # caller loses its pure signature when the generated main needs stdout.
+    lib.write_text("fn main()->unit{} fn caller()->unit{main()} fn test_flow()->bool{true}")
+    for cache in ([], ["--cache-dir", "cache"]):
+        rejected = project(folder, "test", *args, *cache, status=2, stage="test-build", stderr=True)
+        assert rejected["check"]["diagnostics"][0]["code"] == "effect"
+        assert "runner" not in rejected.get("cache", {})
+
+    (folder / "Oil.pack").write_text("root demo\npackage demo\nsource lib.oil\nsource tail.oil\n")
+    lib.write_text("fn test_flow()->bool{")
+    (folder / "tail.oil").write_text("true}")
+    for hit in (False, True):
+        split = project(folder, "test", *args, "--cache-dir", "cache")
+        assert split["cache"]["hit"] is hit and "runner" not in split["cache"]
+        assert split["suite"]["passed"] == 1
 
 
 def rename(folder):
@@ -283,6 +443,8 @@ def cases(folder):
         assert one["suite"] == dict(result, partial=True, tests=[row], ok=row["ok"],
                                     passed=int(row["ok"]), failed=int(not row["ok"]))
         keys.add(one["cache"]["key"])
+        if row.get("diagnostic", {}).get("code") == "E080":
+            assert "runner" not in one["cache"]
     assert len(keys) == len(result["tests"])  # Invalid signatures all generate the same runner.
     source.write_text("fn test_library()->bool{true}")
     assert project(folder, "test", "--unlocked")["suite"]["passed"] == 1
@@ -410,6 +572,10 @@ def deadlines(folder):
     # A focused runner must never call the unselected infinite loop.
     focused = project(folder, "test", "--cache-dir", "cache", "--only", "test_first", "--timeout", "1")
     assert focused["suite"]["passed"] == 1 and focused["suite"]["partial"]
+    for hit in (False, True):
+        loop = project(folder, "test", "--cache-dir", "cache", "--only", "test_loop",
+                       "--timeout", "1", status=2)
+        assert loop["timedOut"] and "suite" not in loop and loop["cache"]["runner"]["hit"] is hit
     for attempt in ("cold", "warm", "interrupt", "killed"):
         cancel = attempt in ("interrupt", "killed")
         seconds = "60" if cancel else "1"
@@ -582,6 +748,30 @@ def concurrent(folder):
     assert project(folder, "build", *args[2:], "-o", "warm")["cache"] == {"key": key, "hit": True}
     assert [p.name for p in (folder / "concurrent/oproject-v1").iterdir()] == [key]
 
+    # Concurrent checks of different snapshots can publish the same
+    # focused runner. Every reader must receive a complete, runnable copy.
+    args = [DRIVER, "test", "--cache-dir", folder / "shared", "--only", "test_remaining"]
+    jobs = []
+    for i in range(4):
+        app = shutil.copytree(EXAMPLE, folder / f"app-{i}")
+        main = app / PATHS[-1]
+        main.write_text(main.read_text() + f"fn extra()->u64{{{i}}}\n")
+        (app / "Oil.lock").write_bytes(run(app, DRIVER, "lock"))
+        jobs.append(app)
+    processes = [subprocess.Popen(args, cwd=app, stdout=subprocess.PIPE, stderr=subprocess.PIPE) for app in jobs]
+    keys = set()
+    runners = set()
+    for proc in processes:
+        raw, error = proc.communicate(timeout=30)
+        assert proc.returncode == 0 and not error
+        cache = json.loads(raw)["cache"]
+        keys.add(cache["key"])
+        runners.add(cache["runner"]["key"])
+    assert len(keys) == len(jobs) and len(runners) == 1
+    assert {p.name for p in (folder / "shared/oproject-v1").iterdir()} == keys | runners
+    warm = project(jobs[0], "test", *args[2:])["cache"]
+    assert warm["hit"] and warm["runner"]["hit"]
+
 
 def compiler_identity(folder):
     # A temporary seed wrapper supplies a test runner whose result we can
@@ -596,12 +786,17 @@ def compiler_identity(folder):
     wrapper.parent.mkdir()
     stream = folder / "stream"
     marker = folder / "ran"
+    trace = folder / "seed calls"
+    log = shlex.quote(str(trace))
     wrapper.write_text(f'''#!/usr/bin/env bash
 set -eu
+if [[ $1 == check ]]; then echo "$*" >> {log}; fi
 if [[ $1 == build && ${{!#}} == */tests ]]; then
+    echo "build $2" >> {log}
     cat > "${{!#}}" <<'RUNNER'
 #!/usr/bin/env bash
 : > {shlex.quote(str(marker))}
+echo run >> {log}
 cat {shlex.quote(str(stream))}
 RUNNER
     chmod +x "${{!#}}"
@@ -638,6 +833,40 @@ fi
     suite.write_text(suite.read_text().replace("fn main()->unit needs{stdout}", "fn main() -> unit needs{stdout}"))
     assert not test()["cache"]["hit"]
 
+    # Count actual seed and runner invocations independently of the JSON.
+    # Alter the runner's output without changing its key or executable.
+    check = "check --json " + " ".join(PATHS)
+    cold = [check, "build .focused.oil", "run"]
+
+    def focus(expected, status=0, stage="test"):
+        trace.write_text("")
+        data = project(folder, "test", "--cache-dir", "cache", "--only", "test_remaining",
+                       driver=tools / "oproject/oproject", status=status, stage=stage)
+        assert trace.read_text().splitlines() == expected, data
+        return data["cache"].get("runner")
+
+    stream.write_bytes(b"1")
+    first = focus(cold)
+    assert focus(["run"]) == dict(first, hit=True)
+    main = folder / PATHS[-1]
+    main.write_text(main.read_text() + "fn unrelated()->bool{true}\n")
+    (folder / "Oil.lock").write_bytes(run(folder, DRIVER, "lock"))
+    stream.write_bytes(b"0")
+    assert focus([check, "run"], status=1) == dict(first, hit=True)
+    stream.write_bytes(b"1")
+    assert focus(["run"]) == dict(first, hit=True)
+    keys = {first["key"]}
+    for path, change in [(wrapper, "# change seed\n"), (tools / "oproject/cache.sh", "# change driver\n"),
+                         (suite, None)]:
+        text = path.read_text()
+        path.write_text(text + change if change else text.replace("fn main() -> unit needs", "fn main() -> unit  needs"))
+        fresh = focus(cold)
+        assert not fresh["hit"] and fresh["key"] not in keys
+        keys.add(fresh["key"])
+    main.write_text(main.read_text().replace("unrelated()->bool{true}", "unrelated()->bool{missing()}"))
+    (folder / "Oil.lock").write_bytes(run(folder, DRIVER, "lock"))
+    assert focus([check], status=2, stage="check") is None
+
 
 assert b"Usage:" in run(TMP, DRIVER, "--help")
 app = TMP / "stock counter $(false)"
@@ -647,6 +876,9 @@ errors(shutil.copytree(EXAMPLE, TMP / "errors"))
 cases(TMP / "cases")
 selection(shutil.copytree(EXAMPLE, TMP / "selection"))
 print("Verified exact test selection, report identities and isolation from full runs")
+incremental(shutil.copytree(EXAMPLE, TMP / "incremental"))
+dependencies(TMP / "dependencies")
+print("Verified focused runner reuse, fresh checks, transitive invalidation and image integrity")
 baselines(shutil.copytree(EXAMPLE, TMP / "baselines"))
 print("Verified successful test baselines, rejection of missing tests and invalid reports")
 deadlines(TMP / "deadlines")

@@ -16,7 +16,8 @@ Use the current directory by default. Check, build and test verify Oil.lock
 and print one JSON report. Use --unlocked while editing. Build requires a
 new output path. Test runs pure test_*() -> bool functions on the host.
 Use --cache-dir with a trusted private directory to reuse successful
-checks and compiled images. Test results are never cached.
+checks and compiled images. Focused tests can reuse a runner across
+unrelated edits after checking the project. Test results are never cached.
 Use --timeout with 1 to 86400 whole seconds to limit the entire test run.
 Repeat --only NAME to run exact test_* names. Every name must exist.
 Focused runs cannot use --baseline or serve as baselines.
@@ -45,6 +46,8 @@ tmp=
 publish=
 cache_dir=
 cache_hit=
+runner_hashes=
+runner_hit=
 pending=
 timeout=
 baseline=
@@ -78,7 +81,11 @@ finish() {
     printf '{"schema":"oil.project.v1","command":"%s","locked":%s,"target":"%s","ok":%s,"stage":"%s"' \
         "$cmd" "$locked" "$target" "$ok" "$stage"
     if [[ -n $cache_hit ]]; then
-        printf ',"cache":{"key":"%s","hit":%s}' "$cache_key" "$cache_hit"
+        printf ',"cache":{"key":"%s","hit":%s' "$cache_key" "$cache_hit"
+        if [[ -n $runner_hit ]]; then
+            printf ',"runner":{"key":"%s","hit":%s}' "$runner_key" "$runner_hit"
+        fi
+        printf '}'
     fi
     if [[ $timed_out == true ]]; then
         printf ',"timedOut":true,"timeoutSeconds":%s' "$timeout"
@@ -194,7 +201,7 @@ if [[ $cache_hit != true ]]; then
     cd -- "$tmp/project"
     sources=()
     {
-        if [[ -n $cache_dir ]]; then IFS= read -r digest || finish 2 'missing manifest digest'; fi
+        if [[ -n $cache_dir ]]; then IFS= read -r manifest_digest || finish 2 'missing manifest digest'; fi
         while :; do
             IFS= read -r -d '' path || finish 2 'incomplete snapshot'
             if [[ -z $path ]]; then break; fi
@@ -212,6 +219,7 @@ if [[ $cmd == test ]]; then
     "$seed" build "$tools"/oindex/{scan,declarations,buffer}.oil \
         "$tools"/../lib/json/{strings,parse,navigation,values}.oil \
         "$tools"/oproject/{baseline,suite}.oil -o "$tmp/suite"
+    if [[ -n $cache_dir && ${#suite_args[@]} -gt 1 ]]; then suite_args[0]=focus; fi
     status=0
     "$tmp/suite" "${suite_args[@]}" "${sources[@]}" > "$tmp/entry" || status=$?
     if (( status == 1 )); then finish 1 "unknown test: $(<"$tmp/entry")"; fi
@@ -226,7 +234,7 @@ if [[ $cmd == test ]]; then
         # Different invalid signatures can generate identical '-' slots.
         # Even an explicit selection of every test is a separate request.
         printf '%s\n' "${suite_args[@]}" > "$tmp/selection"
-        cache_lookup suite entry project/.suite.oil selection
+        cache_lookup suite entry selection
     fi
     # Guard the same snapshot on hits and misses, before any runner is built
     # or started. The policy and its result never enter the compilation key.
@@ -279,20 +287,33 @@ if [[ $cmd == build ]]; then
     finish 0 '' check "$tmp/check"
 fi
 
+compile_tests() {
+    if ! "$seed" build "$@" -o "$tmp/tests"; then
+        if ! "$seed" check --json "$@" > "$tmp/check" && [[ -s $tmp/check ]]; then
+            finish 2 'compiler rejected test driver' check "$tmp/check"
+        fi
+        finish 2 'cannot compile test driver'
+    fi
+}
+
 stage=test-build
-if [[ $cache_hit == true ]]; then
+if [[ -n $runner_hashes ]]; then
+    # The whole snapshot has passed the seed check. A runner hit can
+    # only skip building this exact standalone input, never that check.
+    cache_lookup_runner
+    if [[ $runner_hit == false ]]; then
+        compile_tests .focused.oil
+        cache_publish "$runner_key" "$tmp/tests"
+    fi
+    if [[ $cache_hit == false ]]; then cache_store; fi
+elif [[ $cache_hit == true ]]; then
     cache_image "$tmp/tests"
 else
     if [[ $entry != - ]]; then
         mv -- "$entry" .original
         mv -- .suite.oil "$entry"
     fi
-    if ! "$seed" build "${sources[@]}" -o "$tmp/tests"; then
-        if ! "$seed" check --json "${sources[@]}" > "$tmp/check" && [[ -s $tmp/check ]]; then
-            finish 2 'compiler rejected test driver' check "$tmp/check"
-        fi
-        finish 2 'cannot compile test driver'
-    fi
+    compile_tests "${sources[@]}"
     if [[ $entry != - ]]; then mv -- .original "$entry"; fi
     if [[ $cache_hit == false ]]; then cache_store "$tmp/tests"; fi
 fi

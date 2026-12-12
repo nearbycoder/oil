@@ -95,10 +95,11 @@ cmp "$out/first" "$out/second"
 ```
 
 After lookup, the JSON report includes `cache.key` (SHA-256) and
-`cache.hit` (boolean). Each command gets a separate entry. A check hit
-reuses the successful compiler report. A build hit also copies the
-executable to a fresh inode before the usual exclusive publication.
-A test hit reuses the compiled runner. The driver repeats discovery and
+`cache.hit` (boolean) for the exact snapshot. Each command gets a
+separate entry. A check hit reuses the successful compiler report.
+A build hit also copies the executable to a fresh inode before the usual
+exclusive publication.
+A full test hit reuses the compiled runner. The driver repeats discovery and
 any baseline comparison on every invocation. If the guard passes, the
 tests run again even after a previous failure. The driver never caches test
 outcomes or compiler failures. The seed's own `check.reused` count stays unchanged.
@@ -126,6 +127,61 @@ Anyone who can rewrite entries and digests can supply executable code.
 Avoid shared or downloaded caches. Entries persist without eviction.
 Remove `DIR/oproject-v1` between runs to clear them.
 
+### Reuse a focused test runner after an edit
+
+Use `--only` and `--cache-dir` together. This example edits a disposable
+copy of the locked project. The changed function shares a source file with
+the selected test.
+
+```bash
+set -euo pipefail
+oil=bootstrap/tools/oproject/oproject
+out=$(mktemp -d)
+cp -R bootstrap/examples/project "$out/app"
+args=(test "$out/app" --only test_remaining --cache-dir "$out/cache")
+"$oil" "${args[@]}"
+printf '\nfn unrelated()->bool{true}\n' >> "$out/app/src/main.oil"
+"$oil" lock "$out/app" > "$out/app/Oil.lock"
+"$oil" "${args[@]}"
+"$oil" "${args[@]}"
+```
+
+| Invocation | `cache.hit` | `cache.runner.hit` | Work performed after discovery |
+| --- | --- | --- | --- |
+| First | false | false | Check the whole project, compile the focused runner and execute it |
+| After the edit and lock refresh | false | true | Check the whole project and execute the saved runner |
+| Same inputs again | true | true | Execute the saved runner |
+
+The two entries are independent. The first holds the full compiler check.
+Every changed snapshot must pass that check before the runner lookup,
+including edits to unselected functions and the application entry point.
+On an unchanged snapshot with a damaged image, `cache.hit` can be true
+while `cache.runner.hit` is false and the driver rebuilds the image. Test
+locations always come from the current snapshot.
+
+For runnable selections, the suite helper writes a standalone Oil program
+with the selected declarations, their dependencies and a generated `main`.
+Oil uses a single namespace. Starting from each selected test, the helper
+follows every identifier matching a declaration in both signatures and
+bodies, including forward calls, callback names and nominal types. Local
+names that match declarations can pull in extra code. The helper copies
+whole declarations byte for byte, grouping types before functions in
+resolved order. Comments inside retained declarations affect the key.
+
+`cache.runner.key` covers the exact standalone file passed to the seed,
+the ordered `--only` arguments, entry path, manifest digest, resolved path
+list, lock policy, host, target, driver scripts, compiler and both compiled
+helpers. A hit skips just that build. The driver checks the cached image's
+digest, runs a private copy and validates its output on every invocation.
+The compiler still checks libraries with the usual generated test entry.
+
+With a model, a declaration spanning files, an invalid selected signature
+or another mention of the application's `main` identifier, the driver
+keeps the whole-project runner and omits `cache.runner`. This preserves
+diagnostics such as an unselected caller losing access to `main` when the
+test entry requires `stdout`. Omitting either option also keeps the usual
+whole-project test build.
+
 ### Local timings
 
 These Linux x64 measurements are median milliseconds for 11 locked
@@ -141,6 +197,21 @@ The larger project declared [oil.oil](../../oil.oil) as its only source.
 | Compiler, check | 24.4 | 31.0 | 15.4 |
 | Compiler, build | 36.9 | 44.7 | 17.2 |
 
+Run `python3 bootstrap/tools/oproject/benchmark.py` for a separate
+focused-test benchmark. These Linux x64 medians in milliseconds cover
+11 rounds after one warmup. Each round changes one unrelated function
+and refreshes the lock outside the timed commands. Cold starts with an
+empty cache. Edited reuses the preceding round's runner while checking
+the changed project. Warm repeats the same snapshot. The script checks
+all four suite reports for equality and verifies both hit flags.
+
+| Synthetic application | Cache disabled | Cold | Edited | Warm |
+| --- | ---: | ---: | ---: | ---: |
+| Tiny, 1 selected helper and 1 unrelated helper | 14.7 | 28.0 | 26.6 | 25.3 |
+| Narrow, 1 selected helper and 8,191 unrelated helpers | 88.4 | 87.3 | 86.4 | 72.9 |
+| Wide, 8,191 selected helpers and 4,095 unrelated helpers | 137.7 | 149.8 | 132.2 | 105.3 |
+
+Each test calls one balanced tree of helpers. A second tree is unused.
 Hashing and copying can cost more than recompiling a small project.
 The cache and build reports use the system `sha256sum` on Linux and
 `shasum -a 256` on macOS. Times vary with machine, filesystem and tool versions.
@@ -166,7 +237,8 @@ enabled. An empty suite fails. Only `test` supports a library without
 `main`. For an application the seed checks the original program first.
 The driver then substitutes a generated `main` in the temporary copy,
 compiles the runner and restores the original for reporting. The
-application entry point never runs. Keep its declaration in one file
+application entry point never runs. Eligible [cached focused tests](#reuse-a-focused-test-runner-after-an-edit)
+build the standalone runner instead. Keep the entry declaration in one file
 and avoid calling it from other functions, since the replacement can
 change their effect requirements or introduce recursion.
 
@@ -316,7 +388,10 @@ The tests also exercise stale locks, duplicate builds, dangling symlinks,
 directory targets, unsupported cross-builds, byte locations, invalid and
 effectful tests, corrupted result streams and the discovery limit.
 Selection cases check missing names, original row positions, skipped
-execution, cache separation and rejection of partial baselines.
+execution, cache separation and rejection of partial baselines. A temporary
+seed wrapper records checks, focused builds and executions across edits.
+Other cases cover transitive and callback changes, independent repair of
+both cache entries, concurrent runner publication and fresh locations.
 Baseline cases cover lost, renamed, moved, skipped and added tests,
 invalid reports and a runner that records whether it started.
 Timeout cases exercise a looping test on cold and warm runs, interruption
