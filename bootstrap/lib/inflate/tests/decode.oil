@@ -1,0 +1,30 @@
+// Separate input, output and scratch arenas. A small-cap option forces
+// rejection before an overrun, and the destination guard is always checked.
+fn main() -> unit needs { native, stdin, stdout, args } {
+    while cell(4194303) == 0 {
+        let pos = cell(4194302);
+        match packed_read(pos, wrap_sub(8388608, pos)) {
+            ok(n) {
+                let count = put_cell(4194302, wrap_add(pos, n));
+                if n == 0 { let finished = put_cell(4194303, 1); }
+            }
+            err(code) { let ignored = fault("input", code); }
+        }
+    };
+    let n = cell(4194302);
+    let dst = 8388608;
+    let work = 26000000;
+    let cap = if equal(arg(1), "small") { 3 } else { 16777216 };
+    let guard = packed_set(wrap_add(dst, cap), 187);
+    let state = inflate_raw(0, n, dst, cap, work);
+    if packed_get(wrap_add(dst, cap)) != guard { let ignored = fault("overrun", 1); };
+    match state {
+        ok(size) {
+            match packed_write(dst, size) {
+                ok(sent) { }
+                err(code) { let ignored = fault("output", code); }
+            }
+        }
+        err(code) { let ignored = fault("inflate", code); }
+    }
+}

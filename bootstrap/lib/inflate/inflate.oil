@@ -76,3 +76,48 @@ fn inf_align(b: u64) -> unit needs { native } {
     inf_set(b, 2, 0);
     inf_set(b, 3, 0)
 }
+
+// Stored blocks begin on a byte boundary with LEN and its complement.
+fn inf_stored(b: u64) -> unit needs { native } {
+    inf_align(b);
+    let count = inf_take(b, 16);
+    let inverse = inf_take(b, 16);
+    let pos = inf_at(b, 0);
+    let out = inf_at(b, 6);
+    if (count ^ inverse) != 65535 { inf_fail(b, 4) };
+    if count > wrap_sub(inf_at(b, 1), pos) { inf_fail(b, 7) };
+    if count > wrap_sub(inf_at(b, 5), out) { inf_fail(b, 2) };
+    if inf_at(b, 7) == 0 {
+        let moved = packed_copy(wrap_add(inf_at(b, 4), out), pos, count);
+        inf_set(b, 0, wrap_add(pos, moved));
+        inf_set(b, 6, wrap_add(out, moved))
+    }
+}
+
+fn inf_blocks(b: u64) -> unit needs { native } {
+    while inf_at(b, 9) == 0 && inf_at(b, 7) == 0 {
+        let header = inf_take(b, 3);
+        let kind = header / 2;
+        inf_set(b, 9, header & 1);
+        if kind == 0 { inf_stored(b) } else { inf_fail(b, 4) }
+    };
+    inf_align(b)
+}
+
+fn inf_finish(b: u64) -> result needs { native } {
+    let error = inf_at(b, 7);
+    if error != 0 { err(error & 255) } else {
+        if inf_at(b, 0) != inf_at(b, 1) { err(8) }
+        else { ok(inf_at(b, 6) & 67108863) }
+    }
+}
+
+fn inflate_raw(src: u64, n: u64, dst: u64, cap: u64, work: u64) -> result needs { native } {
+    let status = inf_buffers(src, n, dst, cap, work);
+    if status != 0 { err(status & 7) } else {
+        let b = work / 8;
+        inf_init(b, src, n, dst, cap, 32768);
+        inf_blocks(b);
+        inf_finish(b)
+    }
+}

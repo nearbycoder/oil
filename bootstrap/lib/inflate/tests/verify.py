@@ -4,6 +4,7 @@ import platform
 import subprocess
 import tempfile
 from pathlib import Path
+import streams
 
 HERE = Path(__file__).resolve().parents[1]
 SOURCES = ["../codec/common.oil", "../codec/checksum.oil", "inflate.oil"]
@@ -38,6 +39,7 @@ def run_test(folder, name, cases):
 def main():
     with tempfile.TemporaryDirectory() as folder:
         run_test(Path(folder), "tests/bits.oil", [([], b"", b"", 0, b"")])
+        run_test(Path(folder), "tests/decode.oil", list(streams.stored_cases()))
 
 
 if __name__ == "__main__":

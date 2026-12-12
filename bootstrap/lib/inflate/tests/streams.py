@@ -1,0 +1,37 @@
+"""Valid DEFLATE inputs from zlib and independently constructed edge cases."""
+import random
+import struct
+import zlib
+
+
+def raw(data, level=6, strategy=zlib.Z_DEFAULT_STRATEGY):
+    obj = zlib.compressobj(level, zlib.DEFLATED, -15, 8, strategy)
+    return obj.compress(data) + obj.flush()
+
+
+def success(data, expected, *args):
+    return (args or ("raw",), data, expected, 0, b"")
+
+
+def error(data, code, *args):
+    return (args or ("raw",), data, b"", 2, f"inflate {code}\n".encode())
+
+
+def stored(data, final=True):
+    return struct.pack("<BHH", int(final), len(data), 65535 - len(data)) + data
+
+
+def stored_cases():
+    rng = random.Random(1951)
+    for n in (0, 1, 3, 255, 65534, 65535, 65536, 131070, 524288):
+        data = rng.randbytes(n)
+        yield success(raw(data, 0), data)
+    yield success(stored(b"a", False) + stored(b"", False) + stored(b"bc"), b"abc", "raw", "small")
+    yield success(b"\xf9" + stored(b"abc")[1:], b"abc")
+    yield error(stored(b"abcd"), 2, "raw", "small")
+    yield error(stored(b"abc", False) + stored(b"x"), 2, "raw", "small")
+    for i in range(8):
+        yield error(stored(b"abc")[:i], 7)
+    yield error(stored(b"abc") + b"\0", 8)
+    yield error(b"\x07", 4)
+    yield error(b"\x01\x01\x00\xff\xffx", 4)
