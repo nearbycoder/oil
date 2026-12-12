@@ -3055,8 +3055,10 @@ def write_bundle(folder, cases, sources, proofs, proof_errors, programs, array_e
             'if not "%errorlevel%"=="2" goto failed',
         ])
     (folder / "reports.bin").write_bytes(reports)
+    # Wine's fc.exe can ignore CRLF changes even for .bin files.
     commands.extend([
         "set test=option array JSON diagnostics",
+        fr'for %%F in (actual\reports.bin) do if not "%%~zF"=="{len(reports)}" goto failed',
         r"fc.exe reports.bin actual\reports.bin >nul",
         "if errorlevel 1 goto failed",
         r"del actual\reports.bin",
