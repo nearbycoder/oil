@@ -165,6 +165,85 @@ def constant_cases():
     assert {r["name"] for r in docs[3]["declarations"]} == {"MAX_BODY", "payload", "LIMIT", "main", "words"}
 
 
+def option_result_cases(tmp):
+    # Scalar spellings are also legal constant names. Only the value read
+    # in payload should link to a constant, even in a compact >= binding.
+    cases = [("word", "u64", "u64", "value==42"), ("flag", "bool", "bool==1", "value"),
+             ("text", "bytes", 'if bytes==2{"ok"}else{""}', "len(value)==2")]
+    files = [tmp / "values.oil"] + [tmp / (name + ".oil") for name, *_ in cases]
+    files[0].write_bytes(b"const u64:u64=42;\nconst bool:u64=1;\nconst bytes:u64=2;\n")
+    for path, (name, item, read, test) in zip(files[1:], cases):
+        ty = f"result<option<{item}>,u64>"
+        path.write_bytes((f'fn test_{name}()->bool{{\r\n'
+                          '    let label="é"; match lookup(){ok(opt){match opt{'
+                          f'some(value){{{test}}}'
+                          'none{false}}}err(code){false}}\r\n'
+                          '}\r\n'
+                          f'private fn lookup()->{ty}{{\r\n'
+                          f'    let r:{ty}=ok(some(payload()));\r\n'
+                          '    let opt=try relay(r); ok(opt)\r\n'
+                          '}\r\n'
+                          f'private fn relay(r:{ty})->{ty}{{r}}\r\n'
+                          f'private fn payload()->{item}{{{read}}}\r\n').encode())
+
+    # Identical call offsets in all three files must select different roots.
+    site = files[1].read_bytes().index(b"lookup()")
+    with live_session(files) as (_, ask, guard):
+        def query(mode, **fields):
+            return ask(dict(mode=mode, snapshot=guard, **fields))
+
+        for i, (name, item, _, _) in enumerate(cases, 1):
+            data = files[i].read_bytes()
+            lines = data.splitlines()
+
+            def at(line, marker, mode="deps"):
+                return position(i, line, lines[line - 1].index(marker) + 1, mode)
+
+            deps, relay, payload, *_ = compare(files, [
+                (at(2, b"lookup"), None), (at(6, b"relay", "impact"), None),
+                (at(5, b"payload", "impact"), None), (named("lookup"), "ambiguous_name"),
+                (at(5, item.encode() + b">,"), "no_symbol"), (at(5, b"u64>="), "no_symbol"),
+                (at(2, b"some"), "no_symbol"), (at(2, b"value"), "no_symbol"),
+                (at(2, b"none"), "no_symbol"), (at(5, b"ok("), "no_symbol"),
+            ])
+            assert query("deps", file=i, byte=site) == deps
+            caller = len(cases) + (i - 1) * 4
+            cursor = deps.pop("cursor")
+            assert cursor["kind"] == "reference" and cursor["owner"] == caller
+            assert cursor["location"]["file"] == i and cursor["location"]["byte"] == site
+            rows = deps["declarations"]
+            assert [(r["id"], r["distance"]) for r in rows] == [
+                (i - 1, 2), (caller + 1, 0), (caller + 2, 1), (caller + 3, 1)]
+            assert rows[0]["name"] == item and rows[0]["kind"] == "const"
+            root = rows[1]
+            assert root["file"] == i and root["source"].encode() == data[root["start"]:root["end"]]
+            ty = f"result<option<{item}>, u64>"
+            assert root["signature"] == f"private fn lookup() -> {ty}"
+            assert rows[2]["signature"] == f"private fn relay(r: {ty}) -> {ty}"
+            definition = query("deps", file=i, byte=data.rindex(b"lookup()"))
+            assert definition.pop("cursor")["kind"] == "definition" and definition == deps
+            assert query("deps", id=root["id"]) == deps
+            for hit, target in ((relay, caller + 2), (payload, caller + 3)):
+                assert hit["cursor"]["owner"] == root["id"] and hit["tests"] == ["test_" + name]
+                assert [(r["id"], r["distance"]) for r in hit["declarations"]] == [
+                    (caller, 2), (caller + 1, 1), (target, 0)]
+
+        # An equal-length edit drops the payload call without moving the
+        # cursor or changing IDs. Only a fresh snapshot sees the shorter walk.
+        before = query("deps", file=1, byte=site)
+        call = b"ok(some(payload()))"
+        files[1].write_bytes(files[1].read_bytes().replace(call, b"ok(none)".ljust(len(call))))
+        new = digest(files)
+        cursor = dict(mode="deps", file=1, byte=site, snapshot=new)
+        stale, after = batch(files, [dict(mode="deps", id=4, snapshot=guard), cursor])
+        assert stale["error"]["code"] == "stale_snapshot"
+        assert ask(cursor)["error"]["code"] == "stale_snapshot"
+        assert query("deps", file=1, byte=site) == before
+        assert after["cursor"] == before["cursor"]
+        assert [r["id"] for r in after["declarations"]] == [4, 5]
+        assert "ok(none)" in after["declarations"][0]["source"]
+
+
 def option_callback_cases(path):
     docs = compare(["tests/option/pass/mixed.oil"], [
         (named("report", "deps"), None), (position(0, 15, 20), "no_symbol"),
@@ -549,7 +628,10 @@ def source_cases(tmp):
     assert json.loads(run(SESSION, path, exit_code=2))["error"]["code"] == "read_source"
     for source in (b"fn bad()->unit {", b"fn f()->unit {}\0", b"fn f()->unit {} fn f()->unit {}",
                    b"fn f(x:option<>)->unit{}", b"fn f(x:fn(Missing)->u64)->unit{}",
-                   b"fn f()->result<[u64;8],u64>{}", b"fn f(r:result<[u64;2],bool>)->unit{}"):
+                   b"fn f()->result<[u64;8],u64>{}", b"fn f(r:result<[u64;2],bool>)->unit{}",
+                   b"private fn f()->result<option<u64>,bool>{}",
+                   b"private fn f(r:result<u64,option<bool>>)->unit{}",
+                   b"private fn f()->unit{let r:result<option<bytes>,u64>>=ok(none);}"):
         path.write_bytes(source)
         expected = run(CONTEXT, "--deps", "f", path, exit_code=2)
         assert run(SESSION, path, data=encode(SNAPSHOT), exit_code=2) == expected
@@ -611,6 +693,7 @@ if __name__ == "__main__":
         source_cases(Path(directory))
         private_cases(Path(directory))
         array_set_cases(Path(directory))
+        option_result_cases(Path(directory))
         option_callback_cases(Path(directory) / "callbacks.oil")
         limits(Path(directory))
-    print("osession stream, snapshot, private navigation, array_set, limits and one-shot parity tests passed")
+    print("osession stream, snapshot, private navigation, array_set, option results, limits and one-shot parity tests passed")

@@ -128,6 +128,15 @@ the caller depends on both `apply` and the function `increment`. A cursor on
 inside `apply` has no single target. Selecting the local parameter, an
 option marker (`some` or `none`) or a match binding returns `no_symbol`.
 
+A result can carry `option<u64>`, `option<bool>` or `option<bytes>` on
+success with a `u64` error. Signatures keep both layers, as in
+`private fn lookup() -> result<option<bytes>, u64>`. In a binding such as
+`let r:result<option<bytes>,u64>=ok(some(payload()));`, a cursor on
+`payload` selects the visible function. The type names give `no_symbol`
+even if the file can also read constants named `bytes` or `u64`.
+Replacing the initializer with `ok(none)` removes that call from the
+graph. Restart the session and use the new digest after the edit.
+
 Every mode accepts one optional `snapshot` field. All other keys and
 duplicate keys are rejected, including duplicates using JSON escapes.
 Every reply includes `schema` set to `oil.session.v1`, `ok` and the actual
