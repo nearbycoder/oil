@@ -26,7 +26,9 @@ pub fn describe() -> Value {
             "http_serve(port: u64[0..=65535], handler: named fn(request) -> response) -> result needs { network } plus all handler effects. The handler cannot declare network.",
             "with data = read(path, limit) { result } -> result needs { fs }",
             "while bool { unit } -> unit",
-            "at(bytes, proven_index) -> u64[0..=255]"
+            "at(bytes, proven_index) -> u64[0..=255]",
+            "enum Choice { Count(u64), Ready(bool) } declares a nominal type with one u64 or bool per variant",
+            "match Choice.Count(42) { Choice.Count(n) { n } Choice.Ready(b) { 0 } } handles every variant exactly once"
         ],
         "sources":{
             "lines()":"bytes / stdin, optional second binding for a one-based line number", "json_lines()":"json / stdin", "walk()":"entry / fs",
@@ -49,17 +51,21 @@ pub fn report(src: &str, cache: &mut check::Cache, summary: bool) -> Value {
                 return json!({"schema":"oil.check.v1","ok":true,"count":fs.len(),
                     "reused":checked.reused,"diagnostics":[]});
             }
+            let members = |items: &[(String, syntax::Type)]| {
+                items
+                    .iter()
+                    .map(|(name, t)| json!({"name":name,"type":fs.type_name(*t)}))
+                    .collect::<Vec<_>>()
+            };
             let records = fs
                 .records
                 .iter()
-                .map(|r| {
-                    let fields = r
-                        .fields
-                        .iter()
-                        .map(|(name, t)| json!({"name":name,"type":t.to_string()}))
-                        .collect::<Vec<_>>();
-                    json!({"name":r.name,"fields":fields})
-                })
+                .map(|r| json!({"name":r.name,"fields":members(&r.fields)}))
+                .collect::<Vec<_>>();
+            let enums = fs
+                .enums
+                .iter()
+                .map(|e| json!({"name":e.name,"variants":members(&e.variants)}))
                 .collect::<Vec<_>>();
             let defs = fs
                 .iter()
@@ -74,7 +80,8 @@ pub fn report(src: &str, cache: &mut check::Cache, summary: bool) -> Value {
                     "hash":checked.hashes[&f.name].to_hex().as_str()})
                 })
                 .collect::<Vec<_>>();
-            json!({"schema":"oil.check.v1","ok":true,"reused":checked.reused,"records":records,"definitions":defs,"diagnostics":[]})
+            json!({"schema":"oil.check.v1","ok":true,"reused":checked.reused,"records":records,
+                "enums":enums,"definitions":defs,"diagnostics":[]})
         }
         Err(err) => {
             json!({"schema":"oil.check.v1","ok":false,"diagnostics":[diagnostic(src,&err)]})

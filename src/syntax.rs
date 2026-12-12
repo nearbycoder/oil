@@ -13,6 +13,7 @@ pub enum Type {
     Response,
     Outcome,
     Record(usize),
+    Enum(usize),
 }
 pub const U64: Type = Type::Num(0, u64::MAX);
 impl fmt::Display for Type {
@@ -29,6 +30,7 @@ impl fmt::Display for Type {
             Type::Response => "response",
             Type::Outcome => "result",
             Type::Record(i) => return write!(f, "record#{i}"),
+            Type::Enum(i) => return write!(f, "enum#{i}"),
         })
     }
 }
@@ -60,8 +62,13 @@ pub struct Record {
     pub name: String,
     pub fields: Vec<(String, Type)>,
 }
+pub struct EnumDef {
+    pub name: String,
+    pub variants: Vec<(String, Type)>,
+}
 pub struct Module {
     pub records: Vec<Record>,
+    pub enums: Vec<EnumDef>,
     pub functions: Vec<Function>,
 }
 impl std::ops::Deref for Module {
@@ -72,10 +79,10 @@ impl std::ops::Deref for Module {
 }
 impl Module {
     pub fn type_name(&self, t: Type) -> String {
-        if let Type::Record(i) = t {
-            self.records[i].name.clone()
-        } else {
-            t.to_string()
+        match t {
+            Type::Record(i) => self.records[i].name.clone(),
+            Type::Enum(i) => self.enums[i].name.clone(),
+            _ => t.to_string(),
         }
     }
 }
@@ -95,6 +102,13 @@ pub struct Expr {
     pub at: usize,
     pub kind: Kind,
 }
+pub struct EnumArm {
+    pub at: usize,
+    pub enum_id: usize,
+    pub variant: usize,
+    pub binding: String,
+    pub body: Expr,
+}
 pub enum Kind {
     Num(u64),
     Bool(bool),
@@ -106,6 +120,9 @@ pub enum Kind {
     Bin(String, Box<Expr>, Box<Expr>),
     Not(Box<Expr>),
     Match(Box<Expr>, (String, Box<Expr>), (String, Box<Expr>)),
+    // Enum and variant indices are resolved against the module's declarations.
+    Variant(usize, usize, Box<Expr>),
+    EnumMatch(Box<Expr>, Vec<EnumArm>),
     If(Box<Expr>, Box<Expr>, Box<Expr>),
     While(Box<Expr>, Box<Expr>),
     Block(Vec<(Option<String>, Expr)>, Box<Expr>),
@@ -239,40 +256,35 @@ pub fn parse(src: &str) -> Result<Module> {
         i: 0,
         depth: 0,
         records: vec![],
+        enums: vec![],
         schema: blake3::Hasher::new(),
         calls: BTreeSet::new(),
     };
-    while p.eat("record") {
+    while matches!(p.t(), "record" | "enum") {
+        let declaration = p.t();
+        p.i += 1;
         let start = p.i;
+        let at = p.at();
         let name = p.name()?;
-        if !name.as_bytes()[0].is_ascii_uppercase() || p.records.iter().any(|r| r.name == name) {
-            return Err(p.err("expected a unique record name starting with a capital letter"));
+        if !name.as_bytes()[0].is_ascii_uppercase()
+            || p.records.iter().any(|r| r.name == name)
+            || p.enums.iter().any(|e| e.name == name)
+        {
+            return Err(Error::new(
+                at,
+                "E002",
+                format!("expected a unique {declaration} name starting with a capital letter"),
+            ));
         }
-        p.need("(")?;
-        let mut fields = vec![];
-        while !p.eat(")") {
-            let field = p.name()?;
-            p.need(":")?;
-            let ty = p.ty()?;
-            if fields.iter().any(|(n, _)| *n == field) || !matches!(ty, Type::Bool | Type::Num(..))
-            {
-                return Err(p.err("record fields need distinct names and scalar types"));
-            }
-            fields.push((field, ty));
-            if !p.eat(",") {
-                p.need(")")?;
-                break;
-            }
+        if declaration == "enum" {
+            p.enum_def(name)?;
+        } else {
+            p.record(name)?;
         }
-        if fields.is_empty() {
-            return Err(p.err("empty record"));
-        }
-        p.need(";")?;
         for t in &p.ts[start..p.i] {
             p.schema.update(t.text.as_bytes());
             p.schema.update(&[0]);
         }
-        p.records.push(Record { name, fields });
     }
     let mut functions = vec![];
     while p.t() != "" {
@@ -284,10 +296,12 @@ pub fn parse(src: &str) -> Result<Module> {
     Ok(Module {
         functions,
         records: p.records,
+        enums: p.enums,
     })
 }
 struct Parser<'a> {
     records: Vec<Record>,
+    enums: Vec<EnumDef>,
     schema: blake3::Hasher,
     ts: Vec<Token<'a>>,
     i: usize,
@@ -339,6 +353,71 @@ impl<'a> Parser<'a> {
         self.i += 1;
         Ok(n)
     }
+    fn record(&mut self, name: String) -> Result<()> {
+        self.need("(")?;
+        let mut fields = vec![];
+        while !self.eat(")") {
+            let field = self.name()?;
+            self.need(":")?;
+            let ty = self.ty()?;
+            if fields.iter().any(|(n, _)| *n == field) || !matches!(ty, Type::Bool | Type::Num(..))
+            {
+                return Err(self.err("record fields need distinct names and scalar types"));
+            }
+            fields.push((field, ty));
+            if !self.eat(",") {
+                self.need(")")?;
+                break;
+            }
+        }
+        if fields.is_empty() {
+            return Err(self.err("empty record"));
+        }
+        self.need(";")?;
+        self.records.push(Record { name, fields });
+        Ok(())
+    }
+    fn enum_def(&mut self, name: String) -> Result<()> {
+        self.need("{")?;
+        let mut variants = vec![];
+        if self.t() == "}" {
+            return Err(self.err("an enum needs at least one variant"));
+        }
+        while !self.eat("}") {
+            let at = self.at();
+            let variant = self.name()?;
+            if !variant.as_bytes()[0].is_ascii_uppercase() {
+                return Err(Error::new(
+                    at,
+                    "E002",
+                    "a variant name must start with a capital letter",
+                ));
+            }
+            if variants.iter().any(|(n, _)| *n == variant) {
+                return Err(Error::new(
+                    at,
+                    "E002",
+                    format!("duplicate variant '{name}.{variant}'"),
+                ));
+            }
+            self.need("(")?;
+            let payload = if self.eat("bool") {
+                Type::Bool
+            } else if self.eat("u64") && self.t() != "[" {
+                U64
+            } else {
+                return Err(self.err("a variant needs one u64 or bool payload"));
+            };
+            self.need(")")?;
+            variants.push((variant, payload));
+            if !self.eat(",") {
+                self.need("}")?;
+                break;
+            }
+        }
+        self.enums.push(EnumDef { name, variants });
+        Ok(())
+    }
     fn ty(&mut self) -> Result<Type> {
         if self.eat("u64") {
             if !self.eat("[") {
@@ -362,12 +441,18 @@ impl<'a> Parser<'a> {
             "request" => Type::Request,
             "response" => Type::Response,
             "result" => Type::Outcome,
-            name => Type::Record(
-                self.records
-                    .iter()
-                    .position(|r| r.name == name)
-                    .ok_or_else(|| self.err(format!("unknown type '{name}'")))?,
-            ),
+            name => self
+                .records
+                .iter()
+                .position(|r| r.name == name)
+                .map(Type::Record)
+                .or_else(|| {
+                    self.enums
+                        .iter()
+                        .position(|e| e.name == name)
+                        .map(Type::Enum)
+                })
+                .ok_or_else(|| self.err(format!("unknown type '{name}'")))?,
         };
         self.i += 1;
         Ok(t)
@@ -513,6 +598,61 @@ impl<'a> Parser<'a> {
             kind: Kind::Block(stmts, Box::new(tail)),
         })
     }
+    fn variant(&mut self) -> Result<(usize, usize)> {
+        let at = self.at();
+        let name = self.name()?;
+        self.need(".")?;
+        let enum_id = self
+            .enums
+            .iter()
+            .position(|e| e.name == name)
+            .ok_or_else(|| Error::new(at, "E002", format!("unknown enum '{name}'")))?;
+        let at = self.at();
+        let tag = self.name()?;
+        let variant = self.enums[enum_id]
+            .variants
+            .iter()
+            .position(|(n, _)| *n == tag)
+            .ok_or_else(|| {
+                Error::new(at, "E024", format!("enum '{name}' has no variant '{tag}'"))
+            })?;
+        Ok((enum_id, variant))
+    }
+    fn match_binding(&mut self) -> Result<String> {
+        self.need("(")?;
+        let binding = self.name()?;
+        self.need(")")?;
+        Ok(binding)
+    }
+    fn match_expr(&mut self) -> Result<Kind> {
+        self.need("match")?;
+        let subject = Box::new(self.expr(1)?);
+        self.need("{")?;
+        if matches!(self.t(), "ok" | "err") {
+            self.need("ok")?;
+            let ok = (self.match_binding()?, Box::new(self.block()?));
+            self.need("err")?;
+            let err = (self.match_binding()?, Box::new(self.block()?));
+            self.need("}")?;
+            return Ok(Kind::Match(subject, ok, err));
+        }
+        if self.t() == "}" {
+            return Err(self.err("expected at least one match arm"));
+        }
+        let mut arms = vec![];
+        while !self.eat("}") {
+            let at = self.at();
+            let (enum_id, variant) = self.variant()?;
+            arms.push(EnumArm {
+                at,
+                enum_id,
+                variant,
+                binding: self.match_binding()?,
+                body: self.block()?,
+            });
+        }
+        Ok(Kind::EnumMatch(subject, arms))
+    }
     fn expr(&mut self, min: u8) -> Result<Expr> {
         self.depth += 1;
         if self.depth > 96 {
@@ -552,22 +692,7 @@ impl<'a> Parser<'a> {
                     body: Box::new(self.block()?),
                 }
             }
-            "match" => {
-                self.i += 1;
-                let subject = Box::new(self.expr(1)?);
-                self.need("{")?;
-                let mut arm = |tag: &str| -> Result<_> {
-                    self.need(tag)?;
-                    self.need("(")?;
-                    let binding = self.name()?;
-                    self.need(")")?;
-                    Ok((binding, Box::new(self.block()?)))
-                };
-                let ok = arm("ok")?;
-                let err = arm("err")?;
-                self.need("}")?;
-                Kind::Match(subject, ok, err)
-            }
+            "match" => self.match_expr()?,
             "if" => {
                 self.i += 1;
                 let test = self.expr(1)?;
@@ -642,6 +767,18 @@ impl<'a> Parser<'a> {
                 Kind::Bytes(value)
             }
             s if s.starts_with(|c: char| c.is_ascii_digit()) => Kind::Num(self.num()?),
+            // A field projection has no argument list. Test for '(' so an
+            // uppercase local and an enum can still share the same spelling.
+            s if ident(s)
+                && self.ts[self.i + 1].text == "."
+                && self.ts.get(self.i + 3).is_some_and(|t| t.text == "(") =>
+            {
+                let (enum_id, variant) = self.variant()?;
+                self.need("(")?;
+                let payload = Box::new(self.expr(1)?);
+                self.need(")")?;
+                Kind::Variant(enum_id, variant, payload)
+            }
             s if ident(s) => {
                 let name = self.name()?;
                 if !self.eat("(") {

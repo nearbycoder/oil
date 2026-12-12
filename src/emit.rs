@@ -4,6 +4,7 @@ use std::{collections::BTreeMap, fmt::Write};
 fn ty(t: Type) -> String {
     match t {
         Type::Record(id) => return format!("row_{id}"),
+        Type::Enum(id) => return format!("sum_{id}"),
         Type::Num(..) => "o_num",
         Type::Bool => "o_bool",
         Type::Bytes => "o_bytes",
@@ -51,6 +52,7 @@ pub fn generate_with_host(fs: &Module, wasm: bool, host: Option<&str>) -> Result
         ));
     }
     let mut c = Emitter {
+        enums: &fs.enums,
         functions: fs
             .iter()
             .filter(|f| !f.external)
@@ -60,6 +62,13 @@ pub fn generate_with_host(fs: &Module, wasm: bool, host: Option<&str>) -> Result
         serial: 0,
     };
     let mut prototypes = String::new();
+    for id in 0..fs.enums.len() {
+        writeln!(
+            prototypes,
+            "typedef struct {{ o_num tag, value; }} sum_{id};"
+        )
+        .unwrap();
+    }
     for (id, r) in fs.records.iter().enumerate() {
         writeln!(prototypes, "typedef struct {{").unwrap();
         for (field, t) in &r.fields {
@@ -155,6 +164,7 @@ pub fn generate_with_host(fs: &Module, wasm: bool, host: Option<&str>) -> Result
 }
 
 struct Emitter<'a> {
+    enums: &'a [EnumDef],
     functions: BTreeMap<&'a str, &'a Function>,
     json: bool,
     serial: usize,
@@ -222,6 +232,33 @@ impl Emitter<'_> {
                 } else {
                     format!("({{ __auto_type lhs{id} = {l}; lhs{id} {op} {r}; }})")
                 }
+            }
+            Kind::Variant(enum_id, tag, payload) => {
+                format!("((sum_{enum_id}){{{tag}, {}}})", self.expr(payload))
+            }
+            Kind::EnumMatch(test, arms) => {
+                let mut out = format!("({{ __auto_type r{id} = {}; ", self.expr(test));
+                // The checker guarantees exhaustiveness, so the final arm is
+                // unconditional. Restore the declared scalar type for print/write.
+                for (i, arm) in arms.iter().enumerate() {
+                    if i != 0 {
+                        out.push_str(" : ");
+                    }
+                    if i + 1 < arms.len() {
+                        write!(out, "r{id}.tag == {} ? ", arm.variant).unwrap();
+                    }
+                    let payload = self.enums[arm.enum_id].variants[arm.variant].1;
+                    write!(
+                        out,
+                        "({{ {} v_{} = r{id}.value; {}; }})",
+                        ty(payload),
+                        arm.binding,
+                        self.expr(&arm.body)
+                    )
+                    .unwrap();
+                }
+                out.push_str("; })");
+                out
             }
             Kind::Match(test, (ok, yes), (err, no)) => {
                 format!(

@@ -1,0 +1,37 @@
+enum Reading {
+    Digital(bool),
+    Analog(u64),
+}
+
+// Channel zero is a switch. All other channels report a level.
+fn decode(channel: u64, raw: u64) -> Reading {
+    if channel == 0 {
+        Reading.Digital(raw != 0)
+    } else {
+        Reading.Analog(raw)
+    }
+}
+
+fn high(reading: Reading) -> bool {
+    match reading {
+        Reading.Analog(level) {
+            level >= 512
+        }
+        Reading.Digital(on) {
+            on
+        }
+    }
+}
+
+export fn channel_high(channel: u64, raw: u64) -> bool {
+    high(decode(channel, raw))
+}
+
+fn test_channels() -> bool {
+    channel_high(0, 1) && !channel_high(1, 1) && channel_high(1, 512)
+}
+
+fn main() -> unit needs { stdout } {
+    print(channel_high(0, 1));
+    print(channel_high(1, 1))
+}

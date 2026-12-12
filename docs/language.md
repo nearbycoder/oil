@@ -21,8 +21,10 @@ The host can supply any 64-bit argument. The true branch narrows `units` to the 
 ## Grammar
 
 ```ebnf
-module   = { "use", name, ";" }, { record }, function, { function } ;
+module   = { "use", name, ";" }, { record | enum }, function, { function } ;
 record   = "record", name, "(", params, ")", ";" ;
+enum     = "enum", name, "{", variant, { ",", variant }, [ "," ], "}" ;
+variant  = name, "(", ( "u64" | "bool" ), ")" ;
 function = [ "export" | "extern" ], "fn", name, "(", [ params ], ")", "->", type,
            [ "needs", "{", [ effects ], "}" ], ( block | ";" ) ;
 params   = name, ":", type, { ",", name, ":", type }, [ "," ] ;
@@ -36,13 +38,16 @@ binding  = "let", name, ( [ ":", type ], "=" | "=", "try" ) ;
 expr     = atom, [ ".", name ] | "!", expr | expr, op, expr ;
 atom     = number | string | "true" | "false" | name | "(", expr, ")"
          | name, "(", [ expr, { ",", expr }, [ "," ] ], ")"
+         | name, ".", name, "(", expr, ")"
          | "if", expr, block, [ "else", block ]
          | "match", expr, "{", "ok", "(", name, ")", block,
                             "err", "(", name, ")", block, "}"
+         | "match", expr, "{", arm, { arm }, "}"
          | "with", name, "=", "read", "(", expr, ",", expr, ")", block
          | "while", expr, block
          | "for", name, [ ",", name ], "in", source, block
          | "fold", name, [ ",", name ], "in", source, "with", name, "=", expr, block ;
+arm      = name, ".", name, "(", name, ")", block ;
 source   = ( "lines" | "json_lines" | "walk" ), "(", ")"
          | ( "range" | "bytes" ), "(", expr, ")" ;
 ```
@@ -57,11 +62,11 @@ From lowest to highest precedence, binary operators group as `||`, `&&`, `== !=`
 - `bytes` is an immutable view. A string uses JSON escapes and yields UTF-8 bytes. `len` counts bytes. `at(x, i)` requires a proven index, such as `i < len(x)`, an index from `range(len(x))`, or an in-bounds index interval on a literal. `byte_or` handles the other cases with an explicit fallback.
 - `unit` is the empty result. Nonfinal expressions must be bound or return unit. Function parameters, locals, iteration variables and state cannot shadow live bindings. An omitted `else` produces unit.
 - `while condition { body }` tests a boolean before each iteration, so the body can run zero times. The body and the loop both return `unit`. The checker applies the condition's true-branch facts inside the body and checks effects in both parts, even when the condition is `false`. Write a semicolon after the loop if another expression follows. Bindings are immutable, so a pure condition that returns `true` will stay true. The checker does not prove termination.
-- A `for` body returns unit. A `fold` body produces a new value of the accumulator type. A numerical accumulator widens to all of `u64` before the first iteration is checked, so facts about the initial value cannot leak into later iterations. Boolean and record states also work. Ranges exclude the upper limit. Byte iteration yields 0 through 255.
+- A `for` body returns unit. A `fold` body produces a new value of the accumulator type. A numerical accumulator widens to all of `u64` before the first iteration is checked, so facts about the initial value cannot leak into later iterations. Boolean, record and enum states also work. Ranges exclude the upper limit. Byte iteration yields 0 through 255.
 
 ## Records, imports and results
 
-`use math;` loads the sibling file `math.oil` in CLI file mode. Imports come first, precede records and share a single namespace. Cycles and symlink imports are rejected. Repeated imports contribute definitions once. Standard input, the playground and `serve` have no import resolver. `fmt` prints only the entry file. Use `fmt FILE --check` to verify its formatting without writing files.
+`use math;` loads the sibling file `math.oil` in CLI file mode. Put imports first, then record and enum declarations, then functions. All files share a single namespace. Cycles and symlink imports are rejected. Repeated imports contribute definitions once. Standard input, the playground and `serve` have no import resolver. `fmt` prints only the entry file. Use `fmt FILE --check` to verify its formatting without writing files.
 
 `record Point(x: u64, y: u64);` declares a nominal, immutable type. Names begin with an uppercase letter. Specify at least one field, each a number or boolean. Construct positionally with `Point(3, 4)` and access a field with `p.x`. The checker validates the field ranges at construction. An explicit `let n: u64[0..=9] = 3;` enforces a bound and keeps the more precise inferred value. Guards such as `if x >= y` can prove `x - y` safe.
 
@@ -96,6 +101,40 @@ fn test_total() -> bool {
 
 The checked arithmetic operations are `checked_add`, `checked_sub`, `checked_mul` and `checked_div`. Functions may also define their own error numbers. Use `take` and `skip` for length-clamped subviews, and `equal`, `starts_with` or `ends_with` to compare bytes.
 
+## Enums
+
+In the reference compiler, an `enum` declares a nominal type with one or more named variants. Each value carries exactly one variant and its payload. For example, a reading can come from a switch or a level sensor.
+
+```oil
+enum Reading {
+    Digital(bool),
+    Analog(u64),
+}
+
+fn high(reading: Reading) -> bool {
+    match reading {
+        Reading.Analog(level) {
+            level >= 512
+        }
+        Reading.Digital(on) {
+            on
+        }
+    }
+}
+
+fn test_readings() -> bool {
+    high(Reading.Digital(true)) && !high(Reading.Analog(511))
+}
+```
+
+Start type and variant names with an uppercase letter. Variant names must be unique within their enum. Two enums with identical variants are distinct types. Qualify constructors and patterns with the type name. The word `enum` remains available as an identifier outside declarations.
+
+Each variant declares a single `u64` or `bool` payload. A `u64` payload preserves all 64 bits. Variant declarations reject range annotations and nested types.
+
+`match` evaluates the subject once and executes only the selected arm. List every variant exactly once, in any order. The payload binding has its declared type, is local to the arm and cannot shadow a live name. The checker verifies effects in every arm and joins arm values as for `if`. The built-in `ok` and `err` patterns and `try` binding apply only to `result`.
+
+Oil functions can accept and return enums internally in both native and Wasm builds. The signatures of `main`, `extern fn` and `export fn` cannot contain enums. The [complete example](../examples/variants.oil) passes numbers across the Wasm boundary and constructs a `Reading` in Oil. Run `oil eval examples/variants.oil decode 0 1` to see `Reading.Digital(true)`. The evaluator accepts only scalar and byte arguments on the command line.
+
 ## Effects and borrowed data
 
 A function without `needs` is pure. The caller's declared set must include each callee's declared effects. Unused permissions are allowed. These declarations are checked statically and give no OS isolation.
@@ -128,9 +167,9 @@ A line, entry, parsed value or derived view lives through its loop iteration. Re
 
 `oil test FILE --json` checks the project and runs pure zero-argument `test_*` functions returning bool in the evaluator, including imported tests. The `oil.test.v1` report includes the results and any diagnostics. An empty suite, false return, invalid test, evaluation failure or check error exits 1. No main or effectful test runs.
 
-`oil check FILE --json` returns `oil.check.v1`. Success includes signatures, effects, referenced calls, zero-based UTF-8 byte offsets and definition hashes. Failure reports the first diagnostic with its code, message, optional help and one-based line and Unicode-scalar column. Failed checks exit 1. Use `-` as the source for stdin.
+`oil check FILE --json` returns `oil.check.v1`. Success includes signatures, effects, referenced calls, zero-based UTF-8 byte offsets and definition hashes. The `enums` array lists each type's `name` and its `variants`, each with a `name` and payload `type`. Failure reports the first diagnostic with its code, message, optional help and one-based line and Unicode-scalar column. Failed checks exit 1. Use `-` as the source for stdin.
 
-`oil serve` accepts one JSON object per line with `source`, an optional `id` and an optional `summary` boolean. Summary mode omits the definitions. Every request reparses its input. Each function's BLAKE3 key combines all record declarations, its token sequence and all callee keys in sorted callee-name order. Independent definitions can move. Identifier or literal spelling changes invalidate the key. The memory cache covers the last successful module only. Failed checks do not replace it.
+`oil serve` accepts one JSON object per line with `source`, an optional `id` and an optional `summary` boolean. Summary mode omits the definitions. Every request reparses its input. Each function's BLAKE3 key combines all record and enum declarations, its token sequence and all callee keys in sorted callee-name order. Independent definitions can move. Identifier or literal spelling changes invalidate the key. The memory cache covers the last successful module only. Failed checks do not replace it.
 
 ## Native extensions
 

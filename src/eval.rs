@@ -3,6 +3,13 @@
 use crate::syntax::*;
 use std::collections::BTreeMap;
 
+// Carry a variant's scalar inline, including when cloning a fold's scope.
+#[derive(Clone, Copy, PartialEq)]
+enum Payload {
+    Number(u64),
+    Bool(bool),
+}
+
 #[derive(Clone, PartialEq)]
 enum Value<'a> {
     N(u64),
@@ -11,6 +18,7 @@ enum Value<'a> {
     Request(&'a [u8], &'a [u8], &'a [u8]),
     Response(u64, &'static str, &'a [u8]),
     Tagged(bool, u64),
+    Variant(usize, usize, Payload),
     Row(Scope<'a>),
     Unit,
 }
@@ -39,9 +47,24 @@ pub fn run(module: &Module, name: &str, args: &[String]) -> Result<Vec<u8>> {
             Type::Num(lo, hi) => arg.parse().ok().filter(|n| (*lo..=*hi).contains(n)).map(N),
             Type::Bool => arg.parse().ok().map(B),
             Type::Bytes => Some(S(arg.as_bytes())),
+            Type::Enum(id) => {
+                let name = &module.enums[*id].name;
+                return Err(Error::new(
+                    f.at,
+                    "E020",
+                    format!("eval cannot accept an argument of enum type '{name}'"),
+                )
+                .hint("Pass a scalar to an Oil function that constructs the variant."));
+            }
             _ => None,
         }
-        .ok_or_else(|| Error::new(f.at, "E020", format!("expected '{key}' to be {ty}")))?;
+        .ok_or_else(|| {
+            Error::new(
+                f.at,
+                "E020",
+                format!("expected '{key}' to be {}", module.type_name(*ty)),
+            )
+        })?;
         scope.insert(key, value);
     }
     let mut vm = Machine {
@@ -63,6 +86,15 @@ pub fn run(module: &Module, name: &str, args: &[String]) -> Result<Vec<u8>> {
         }))
         .unwrap(),
         Tagged(ok, n) => format!("{}({n})", if ok { "ok" } else { "err" }).into_bytes(),
+        Variant(id, tag, payload) => {
+            let def = &module.enums[id];
+            let variant = &def.variants[tag].0;
+            let value = match payload {
+                Payload::Number(n) => n.to_string(),
+                Payload::Bool(b) => b.to_string(),
+            };
+            format!("{}.{variant}({value})", def.name).into_bytes()
+        }
         Row(fields) => serde_json::to_vec(
             &fields
                 .into_iter()
@@ -117,6 +149,30 @@ impl<'a> Machine<'a> {
                 fields.remove(key.as_str()).ok_or_else(internal)?
             }
             Kind::Not(x) => B(self.expr(x, vars, d)? == B(false)),
+            Kind::Variant(id, tag, value) => {
+                let payload = match self.expr(value, vars, d)? {
+                    N(n) => Payload::Number(n),
+                    B(b) => Payload::Bool(b),
+                    _ => return Err(internal()),
+                };
+                Variant(*id, *tag, payload)
+            }
+            Kind::EnumMatch(test, arms) => {
+                let Variant(id, tag, payload) = self.expr(test, vars, d)? else {
+                    return Err(internal());
+                };
+                let arm = arms
+                    .iter()
+                    .find(|arm| arm.enum_id == id && arm.variant == tag)
+                    .ok_or_else(internal)?;
+                let binding = match payload {
+                    Payload::Number(n) => N(n),
+                    Payload::Bool(b) => B(b),
+                };
+                let mut scope = vars.clone();
+                scope.insert(&arm.binding, binding);
+                self.expr(&arm.body, &scope, d)?
+            }
             Kind::Match(test, yes, no) => {
                 let Tagged(ok, val) = self.expr(test, vars, d)? else {
                     return Err(internal());

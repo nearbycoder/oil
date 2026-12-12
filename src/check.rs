@@ -90,6 +90,7 @@ pub fn check(fs: &Module, cache: &mut Cache) -> Result<Checked> {
     let mut defs = BTreeMap::new();
     for f in fs.iter() {
         if fs.records.iter().any(|r| r.name == f.name)
+            || fs.enums.iter().any(|e| e.name == f.name)
             || builtin(&f.name)
             || defs.insert(f.name.as_str(), f).is_some()
         {
@@ -139,7 +140,7 @@ pub fn check(fs: &Module, cache: &mut Cache) -> Result<Checked> {
     };
     let mut visiting = BTreeSet::new();
     for f in fs.iter() {
-        visit(f, &fs.records, &defs, &mut visiting, &mut checked, cache)?;
+        visit(f, fs, &defs, &mut visiting, &mut checked, cache)?;
     }
     *cache = checked.hashes.values().copied().collect();
     Ok(checked)
@@ -147,7 +148,7 @@ pub fn check(fs: &Module, cache: &mut Cache) -> Result<Checked> {
 type Defs<'a> = BTreeMap<&'a str, &'a Function>;
 fn visit<'a>(
     f: &'a Function,
-    records: &'a [crate::syntax::Record],
+    module: &'a Module,
     defs: &Defs<'a>,
     visiting: &mut BTreeSet<&'a str>,
     checked: &mut Checked,
@@ -171,7 +172,7 @@ fn visit<'a>(
     h.update(f.digest.as_bytes());
     for name in &f.calls {
         if let Some(dep) = defs.get(name.as_str()) {
-            h.update(visit(dep, records, defs, visiting, checked, cache)?.as_bytes());
+            h.update(visit(dep, module, defs, visiting, checked, cache)?.as_bytes());
         }
     }
     let key = h.finalize();
@@ -183,13 +184,13 @@ fn visit<'a>(
             env.bind(name, *ty, f.at)?
         }
         let ctx = Context {
-            records,
+            module,
             defs,
             needs: &f.needs,
         };
         if !f.external {
             let result = ctx.infer(&f.body, &env)?;
-            expect(result, f.ret, f.body.at)?;
+            ctx.expect(result, f.ret, f.body.at)?;
         }
     }
     visiting.remove(f.name.as_str());
@@ -290,36 +291,44 @@ impl Env {
         }
     }
 }
-fn join(a: Type, b: Type, at: usize) -> Result<Type> {
-    if let (Num(x, y), Num(u, v)) = (a, b) {
-        return Ok(Num(x.min(u), y.max(v)));
-    }
-    expect(b, a, at)?;
-    Ok(a)
-}
-fn expect(found: Type, want: Type, at: usize) -> Result<()> {
-    if found == want || matches!((found,want),(Num(a,b),Num(lo,hi)) if lo<=a && b<=hi) {
-        return Ok(());
-    }
-    Err(Error::new(
-        at,
-        "E020",
-        format!("expected {want}, found {found}"),
-    ))
-}
-fn numbers(ty: Type, at: usize) -> Result<(u64, u64)> {
-    if let Num(lo, hi) = ty {
-        return Ok((lo, hi));
-    }
-    Err(Error::new(at, "E020", format!("expected u64, found {ty}")))
-}
 
 struct Context<'a> {
-    records: &'a [crate::syntax::Record],
+    module: &'a Module,
     defs: &'a Defs<'a>,
     needs: &'a BTreeSet<String>,
 }
 impl Context<'_> {
+    fn join(&self, a: Type, b: Type, at: usize) -> Result<Type> {
+        if let (Num(x, y), Num(u, v)) = (a, b) {
+            return Ok(Num(x.min(u), y.max(v)));
+        }
+        self.expect(b, a, at)?;
+        Ok(a)
+    }
+    fn expect(&self, found: Type, want: Type, at: usize) -> Result<()> {
+        if found == want || matches!((found,want),(Num(a,b),Num(lo,hi)) if lo<=a && b<=hi) {
+            return Ok(());
+        }
+        Err(Error::new(
+            at,
+            "E020",
+            format!(
+                "expected {}, found {}",
+                self.module.type_name(want),
+                self.module.type_name(found)
+            ),
+        ))
+    }
+    fn numbers(&self, ty: Type, at: usize) -> Result<(u64, u64)> {
+        if let Num(lo, hi) = ty {
+            return Ok((lo, hi));
+        }
+        Err(Error::new(
+            at,
+            "E020",
+            format!("expected u64, found {}", self.module.type_name(ty)),
+        ))
+    }
     fn require(&self, name: &str, at: usize, env: &Env) -> Result<()> {
         if !self.needs.contains(name) {
             return Err(
@@ -347,7 +356,7 @@ impl Context<'_> {
                 let Record(id) = self.infer(obj, env)? else {
                     return Err(Error::new(at, "E023", "field access requires a record"));
                 };
-                self.records[id]
+                self.module.records[id]
                     .fields
                     .iter()
                     .find(|(n, _)| n == key)
@@ -357,7 +366,7 @@ impl Context<'_> {
             Kind::Unit => Ok(Unit),
             Kind::Ascribe(ty, inner) => {
                 let actual = self.infer(inner, env)?;
-                expect(actual, *ty, at)?;
+                self.expect(actual, *ty, at)?;
                 Ok(actual)
             }
             Kind::Var(n) => env
@@ -366,7 +375,7 @@ impl Context<'_> {
                 .copied()
                 .ok_or_else(|| Error::new(at, "E014", format!("unknown binding '{n}'"))),
             Kind::Not(x) => {
-                expect(self.infer(x, env)?, Bool, x.at)?;
+                self.expect(self.infer(x, env)?, Bool, x.at)?;
                 Ok(Bool)
             }
             Kind::Block(stmts, last) => {
@@ -376,53 +385,59 @@ impl Context<'_> {
                     if let Some(name) = name {
                         local.bind(name, ty, v.at)?
                     } else {
-                        expect(ty, Unit, v.at)?
+                        self.expect(ty, Unit, v.at)?
                     }
                 }
                 self.infer(last, &local)
             }
             Kind::Match(test, yes, no) => {
-                expect(self.infer(test, env)?, Outcome, test.at)?;
+                self.expect(self.infer(test, env)?, Outcome, test.at)?;
                 let branch = |(key, body): &(String, Box<Expr>)| -> Result<Type> {
                     let mut local = env.clone();
                     local.bind(key, U64, at)?;
                     self.infer(body, &local)
                 };
-                join(branch(yes)?, branch(no)?, no.1.at)
+                self.join(branch(yes)?, branch(no)?, no.1.at)
             }
+            Kind::Variant(id, tag, payload) => {
+                let want = self.module.enums[*id].variants[*tag].1;
+                self.expect(self.infer(payload, env)?, want, payload.at)?;
+                Ok(Enum(*id))
+            }
+            Kind::EnumMatch(test, arms) => self.enum_match(test, arms, at, env),
             Kind::If(cond, yes, no) => {
-                expect(self.infer(cond, env)?, Bool, cond.at)?;
+                self.expect(self.infer(cond, env)?, Bool, cond.at)?;
                 let mut left = env.clone();
                 left.assume(cond, true);
                 let mut right = env.clone();
                 right.assume(cond, false);
                 let a = self.infer(yes, &left)?;
                 let b = self.infer(no, &right)?;
-                join(a, b, no.at)
+                self.join(a, b, no.at)
             }
             Kind::While(cond, body) => {
-                expect(self.infer(cond, env)?, Bool, cond.at)?;
+                self.expect(self.infer(cond, env)?, Bool, cond.at)?;
                 let mut local = env.clone();
                 local.assume(cond, true);
-                expect(self.infer(body, &local)?, Unit, body.at)?;
+                self.expect(self.infer(body, &local)?, Unit, body.at)?;
                 Ok(Unit)
             }
             Kind::Bin(op, l, r) => {
                 let a = self.infer(l, env)?;
                 if matches!(op.as_str(), "&&" | "||") {
-                    expect(a, Bool, l.at)?;
+                    self.expect(a, Bool, l.at)?;
                     let mut right = env.clone();
                     right.assume(l, op == "&&");
-                    expect(self.infer(r, &right)?, Bool, r.at)?;
+                    self.expect(self.infer(r, &right)?, Bool, r.at)?;
                     return Ok(Bool);
                 }
                 let b = self.infer(r, env)?;
                 if matches!(op.as_str(), "==" | "!=") && a == Bool {
-                    expect(b, Bool, r.at)?;
+                    self.expect(b, Bool, r.at)?;
                     return Ok(Bool);
                 }
-                let (x, y) = numbers(a, l.at)?;
-                let (u, v) = numbers(b, r.at)?;
+                let (x, y) = self.numbers(a, l.at)?;
+                let (u, v) = self.numbers(b, r.at)?;
                 let overflow = || {
                     Error::new(at,"E040",format!("cannot prove that {a} {op} {b} fits u64"))
                     .hint("Narrow the inputs with a guard or select an explicit wrap_ or sat_ operation.")
@@ -459,12 +474,12 @@ impl Context<'_> {
                 body,
             } => {
                 self.require("fs", at, env)?;
-                expect(self.infer(path, env)?, Bytes, path.at)?;
-                numbers(self.infer(limit, env)?, limit.at)?;
+                self.expect(self.infer(path, env)?, Bytes, path.at)?;
+                self.numbers(self.infer(limit, env)?, limit.at)?;
                 let mut local = env.clone();
                 local.bind(name, Bytes, at)?;
                 // Only a numeric result may cross the lifetime boundary.
-                expect(self.infer(body, &local)?, Outcome, body.at)?;
+                self.expect(self.infer(body, &local)?, Outcome, body.at)?;
                 Ok(Outcome)
             }
             Kind::Loop {
@@ -492,11 +507,11 @@ impl Context<'_> {
                         Entry
                     }
                     Source::Bytes(expr) => {
-                        expect(self.infer(expr, env)?, Bytes, expr.at)?;
+                        self.expect(self.infer(expr, env)?, Bytes, expr.at)?;
                         Num(0, 255)
                     }
                     Source::Range(expr) => {
-                        let (_, n) = numbers(self.infer(expr, env)?, expr.at)?;
+                        let (_, n) = self.numbers(self.infer(expr, env)?, expr.at)?;
                         if let Kind::Call(fun, args) = &expr.kind
                             && fun == "len"
                             && let Kind::Var(view) = &args[0].kind
@@ -509,15 +524,15 @@ impl Context<'_> {
                 local.bind(item, elem, at)?;
                 let ty = if let Some((n, init)) = acc {
                     let ty = match self.infer(init, env)? {
-                        Bool => Bool,
-                        Record(id) => Record(id),
+                        ty @ (Bool | Record(_) | Enum(_)) => ty,
                         Num(..) => U64,
                         _ => {
                             return Err(Error::new(
                                 init.at,
                                 "E021",
-                                "fold state must be u64, bool or a record, borrowed values cannot escape",
-                            ));
+                                "fold state must be u64, bool, a record or an enum",
+                            )
+                            .hint("Borrowed values cannot escape a loop iteration."));
                         }
                     };
                     local.bind(n, ty, at)?;
@@ -525,10 +540,57 @@ impl Context<'_> {
                 } else {
                     Unit
                 };
-                expect(self.infer(body, &local)?, ty, body.at)?;
+                self.expect(self.infer(body, &local)?, ty, body.at)?;
                 Ok(ty)
             }
         }
+    }
+    fn enum_match(&self, test: &Expr, arms: &[EnumArm], at: usize, env: &Env) -> Result<Type> {
+        let subject = self.infer(test, env)?;
+        let Enum(id) = subject else {
+            return Err(Error::new(
+                test.at,
+                "E020",
+                format!("expected an enum, found {}", self.module.type_name(subject)),
+            ));
+        };
+        let def = &self.module.enums[id];
+        let mut seen = vec![false; def.variants.len()];
+        let mut result = None;
+        for arm in arms {
+            self.expect(Enum(arm.enum_id), subject, arm.at)?;
+            let (name, payload) = &def.variants[arm.variant];
+            if seen[arm.variant] {
+                return Err(Error::new(
+                    arm.at,
+                    "E024",
+                    format!("duplicate match arm for '{}.{name}'", def.name),
+                ));
+            }
+            seen[arm.variant] = true;
+            let mut local = env.clone();
+            local.bind(&arm.binding, *payload, arm.at)?;
+            let ty = self.infer(&arm.body, &local)?;
+            result = Some(match result {
+                Some(prev) => self.join(prev, ty, arm.body.at)?,
+                None => ty,
+            });
+        }
+        let missing: Vec<_> = def
+            .variants
+            .iter()
+            .zip(seen)
+            .filter(|(_, covered)| !covered)
+            .map(|((name, _), _)| format!("'{}.{name}'", def.name))
+            .collect();
+        if !missing.is_empty() {
+            return Err(Error::new(
+                at,
+                "E024",
+                format!("non-exhaustive match, missing {}", missing.join(", ")),
+            ));
+        }
+        result.ok_or_else(|| Error::new(at, "E024", "expected at least one match arm"))
     }
     fn call(&self, name: &str, args: &[Expr], at: usize, env: &Env) -> Result<Type> {
         let arity = |n: usize| {
@@ -545,7 +607,7 @@ impl Context<'_> {
         if name == "http_serve" {
             arity(2)?;
             self.require("network", at, env)?;
-            expect(self.infer(&args[0], env)?, Num(0, 65535), args[0].at)?;
+            self.expect(self.infer(&args[0], env)?, Num(0, 65535), args[0].at)?;
             let invalid = || {
                 Error::new(
                     args[1].at,
@@ -585,6 +647,7 @@ impl Context<'_> {
             return Ok(Unit);
         }
         if let Some((id, record)) = self
+            .module
             .records
             .iter()
             .enumerate()
@@ -592,14 +655,14 @@ impl Context<'_> {
         {
             arity(record.fields.len())?;
             for (arg, (_, want)) in args.iter().zip(&record.fields) {
-                expect(self.infer(arg, env)?, *want, arg.at)?
+                self.expect(self.infer(arg, env)?, *want, arg.at)?
             }
             return Ok(Record(id));
         }
         if name == "at" {
             arity(2)?;
-            expect(self.infer(&args[0], env)?, Bytes, args[0].at)?;
-            let (_, max) = numbers(self.infer(&args[1], env)?, args[1].at)?;
+            self.expect(self.infer(&args[0], env)?, Bytes, args[0].at)?;
+            let (_, max) = self.numbers(self.infer(&args[1], env)?, args[1].at)?;
             let proven = match (&args[0].kind, &args[1].kind) {
                 (Kind::Bytes(s), _) => max < s.len() as u64,
                 (Kind::Var(view), Kind::Var(i)) => env.bounds.contains(&(i.clone(), view.clone())),
@@ -617,7 +680,7 @@ impl Context<'_> {
             }
             arity(b.args.len())?;
             for (arg, want) in args.iter().zip(b.args) {
-                expect(self.infer(arg, env)?, *want, arg.at)?
+                self.expect(self.infer(arg, env)?, *want, arg.at)?
             }
             return Ok(b.result);
         }
@@ -630,7 +693,7 @@ impl Context<'_> {
             self.require(eff, at, env)?
         }
         for (arg, (_, want)) in args.iter().zip(&f.params) {
-            expect(self.infer(arg, env)?, *want, arg.at)?
+            self.expect(self.infer(arg, env)?, *want, arg.at)?
         }
         Ok(f.ret)
     }

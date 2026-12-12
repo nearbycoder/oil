@@ -6,6 +6,7 @@ pub fn module(src: &str) -> Result<String> {
     let mut out = String::new();
     let mut indent = 0;
     let mut effects = false;
+    let mut variants = false;
     let mut prev = "";
     let mut last_token = "";
     for tok in tokens {
@@ -14,6 +15,9 @@ pub fn module(src: &str) -> Result<String> {
             break;
         }
         let comment = t.starts_with("//");
+        if t == "enum" && indent == 0 && matches!(last_token, "" | ";" | "}") {
+            variants = true;
+        }
         if t == "{" && last_token == "needs" {
             effects = true
         }
@@ -24,10 +28,11 @@ pub fn module(src: &str) -> Result<String> {
         let newline = closing
             || prev.starts_with("//")
             || prev == ";"
-            || (prev == "}" && t == "err")
+            || (prev == "," && variants && !comment)
+            // A name after a block starts another arm or declaration.
+            || (prev == "}" && t != "else" && t.starts_with(|c: char| c.is_ascii_alphabetic()))
             || (prev == "{" && !effects)
-            || (prev == "}" && indent == 0 && matches!(t, "fn" | "export" | "extern"))
-            || (comment && !out.is_empty() && src[..tok.at].ends_with('\n'));
+            || (comment && src[..tok.at].trim_end_matches([' ', '\t']).ends_with('\n'));
         if newline && !out.is_empty() {
             out.push('\n');
             if indent == 0 && prev == "}" && !closing {
@@ -47,8 +52,9 @@ pub fn module(src: &str) -> Result<String> {
         if t == "{" && !effects {
             indent += 1
         }
-        if t == "}" && effects {
-            effects = false
+        if t == "}" {
+            effects = false;
+            variants = false;
         }
         if !comment {
             last_token = t;
