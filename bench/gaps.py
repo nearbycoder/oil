@@ -57,12 +57,12 @@ def check_tool(tool, runs, label):
             )
 
 
-def check_environment(study, label):
+def check_environment(study, label, *, suite="commands"):
     if not isinstance(study, dict) or not isinstance(study.get("environment"), dict):
         raise ValueError(f"{label}: missing environment")
     meta = study["environment"]
-    if meta.get("suite") != "commands":
-        raise ValueError(f"{label}: expected the commands suite")
+    if meta.get("suite") != suite:
+        raise ValueError(f"{label}: expected the {suite} suite")
     if meta.get("columns") != COLUMNS:
         raise ValueError(
             f"{label}: expected measurement columns {COLUMNS}, got {meta.get('columns')!r}"
