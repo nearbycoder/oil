@@ -1,6 +1,6 @@
 // A single selector keeps query results stable and argument errors explicit.
 fn usage() -> unit needs { native, stdout } {
-    print("{\"schema\":\"oil.index.v1\",\"ok\":false,\"error\":{\"code\":\"usage\",\"message\":\"oindex --graph [--] [FILE ...] or oindex [--calls | --external] [--name NAME | --prefix TEXT | --effect CAP | --refs NAME | --deps NAME | --impact NAME | --at BYTE] [--] [FILE ...]\"}}");
+    print("{\"schema\":\"oil.index.v1\",\"ok\":false,\"error\":{\"code\":\"usage\",\"message\":\"oindex --graph [--] [FILE ...] or oindex [--calls | --external] [--locals] [--name NAME | --prefix TEXT | --effect CAP | --refs NAME | --deps NAME | --impact NAME | --at BYTE] [--] [FILE ...]\"}}");
     process_exit(2)
 }
 fn read_offset(text: bytes) -> unit needs { native, stdout } {
@@ -17,6 +17,7 @@ fn options() -> unit needs { args, native, stdout } {
     if equal(arg(0), "--calls") { set(19, 1); inc(6) };
     if equal(arg(0), "--external") { set(19, 2); inc(6) };
     if equal(arg(0), "--graph") { set(20, 1); inc(6) };
+    if equal(arg(cell(6)), "--locals") { set(29, 1); inc(6) };
     let flag = arg(cell(6));
     if equal(flag, "--name") { set(10, 1) };
     if equal(flag, "--prefix") { set(10, 2) };

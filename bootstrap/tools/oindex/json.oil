@@ -44,6 +44,46 @@ fn calls(d: u64) -> unit needs { native, stdout } {
     };
     out("]")
 }
+// Local declaration sites only. Match arms require the preceding block
+// boundary so result constructors inside a match expression stay distinct.
+fn binding(i: u64) -> bytes needs { native } {
+    let prev = wrap_sub(i, 1);
+    let next = wrap_add(i, 1);
+    if first(next) == 61 {
+        if is_name(prev, "let") { "let" } else { if is_name(prev, "with") { "accumulator" } else { "" } }
+    } else {
+        if is_name(next, "in") {
+            if is_name(prev, "fold") { "fold" } else { if is_name(prev, "for") { "for" } else { "" } }
+        } else {
+            if first(prev) == 40 && first(next) == 41 && first(wrap_add(next, 1)) == 123 {
+                let boundary = first(wrap_sub(i, 3));
+                let keyword = wrap_sub(i, 2);
+                if (boundary == 123 || boundary == 125) && (is_name(keyword, "ok") || is_name(keyword, "err")) {
+                    if is_name(keyword, "ok") { "ok" } else { "err" }
+                } else { "" }
+            } else { "" }
+        }
+    }
+}
+fn locals(d: u64) -> unit needs { native, stdout } {
+    out(",\"locals\":[");
+    let count = fold j in range(body_length(d)) with n = 0 {
+        let i = wrap_add(body_start(d), j);
+        let kind = if alpha(first(i)) { binding(i) } else { "" };
+        if len(kind) > 0 {
+            comma(n);
+            out("{\"name\":");
+            name(i);
+            out(",\"kind\":\"");
+            out(kind);
+            out("\"");
+            location(i);
+            out("}");
+            wrap_add(n, 1)
+        } else { n }
+    };
+    out("]")
+}
 fn function_fields(d: u64) -> unit needs { native, stdout } {
     out(",\"exported\":");
     out(if get(d, 8) == 1 { "true" } else { "false" });
@@ -66,6 +106,7 @@ fn function_fields(d: u64) -> unit needs { native, stdout } {
         name(wrap_add(get(d, 6), wrap_mul(j, 2)))
     };
     out("]");
+    if cell(29) != 0 { locals(d) }
 }
 fn model_fields(d: u64) -> unit needs { native, stdout } {
     out(",\"fields\":[");

@@ -33,7 +33,7 @@ for raw, code in [
     (b'"\t"', "invalid_string_byte"), (b'"\n"', "invalid_string_byte")
 ]:
     err = query(b'fn f()->bytes{' + raw + b'}', error=code)["error"]
-    assert err["byte"] == raw.index(b'"') + (16 if raw[1] == 92 else 15)
+    assert err["byte"] == len(b"fn f()->bytes{") + (2 if raw[1] == 92 else 1)
 with tempfile.TemporaryDirectory() as tmp:
     a, b = Path(tmp) / "first", Path(tmp) / "second"
     a.write_bytes(b" " * 2097152)
@@ -253,4 +253,21 @@ for width in [65535, 65536, 65537]:
     key = "x" * width
     doc = query(f"fn {key}()->unit{{}}".encode())
     assert doc["declarations"][0]["name"] == key
+local_source = b"""fn example(x:u64)->unit needs{stdout}{
+    let total = fold i in range(4) with sum = 0 { wrap_add(sum, i) };
+    for k in range(total) { print(k) };
+    match ok(x) { ok(value) { let a = value; print(a) } err(code) { print(code) } };
+    print("let bogus = 5")
+}"""
+local_fn, = query(local_source, "--calls", "--locals")["declarations"]
+assert [(b["name"], b["kind"]) for b in local_fn["locals"]] == [
+    ("total", "let"), ("i", "fold"), ("sum", "accumulator"), ("k", "for"),
+    ("value", "ok"), ("a", "let"), ("code", "err")
+]
+for binding in local_fn["locals"]:
+    loc = binding["location"]
+    assert local_source[loc["byte"]:loc["endByte"]] == binding["name"].encode()
+assert "locals" not in query(local_source)["declarations"][0]
+main, = query(b"", "--locals", "--name", "main", "effects.oil")["declarations"]
+assert [b["kind"] for b in main["locals"]].count("ok") == 3
 print(f"Verified oindex on {command[-1]}")
