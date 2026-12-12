@@ -307,8 +307,66 @@ export function compiler(data) {
     .join("");
 }
 
-// Each segment spans a tool's share of the test set. Its bright part
-// indicates passing cases. Leave a narrow gap between adjacent arcs.
+// Each segment shows the share of paired wins in an individual run.
+export function series(report) {
+  const { batches, rounds_per_batch: rounds, comparisons } = report;
+  const tasks = new Map();
+  const total = rounds * batches;
+  if (!Number.isInteger(total) || total < 1) throw Error("Missing rounds");
+  for (const row of comparisons) {
+    const key = row.task;
+    const group = tasks.get(key) ?? {};
+    const side = row.rival.startsWith("b") ? "blood" : "native";
+    if (group[side] || program[key] !== row.oil || row.batches.length !== batches)
+      throw Error("Invalid comparison for " + key);
+    let wins = 0;
+    const bars = row.batches.map(({ paired }, i) => {
+      const n = paired.wins;
+      if (!Number.isInteger(n) || n < 0 || n + paired.ties + paired.losses !== rounds || n > rounds)
+        throw Error("Invalid paired rounds for " + key);
+      wins += n;
+      const label = `Run ${i + 1} · ${n}/${rounds}`;
+      return `<i style="--wins:${(100 * n) / rounds}%" title="${label}"><span>${label}</span></i>`;
+    });
+    const peer = row.rival === "awk" ? "gawk" : row.rival;
+    group[side] = `<div class="${side}"><span>${escape(peer)}</span><b>${wins}/${total}</b>
+      <div class="segments">${bars.join("")}</div></div>`;
+    tasks.set(key, group);
+  }
+  return Object.keys(labels)
+    .map((key) => {
+      const group = tasks.get(key);
+      if (!group?.blood || !group.native) throw Error("Missing comparison for " + key);
+      return `<li><strong><code>${program[key]}</code>${labels[key]}</strong>${group.blood}${group.native}</li>`;
+    })
+    .join("");
+}
+
+export function selfhost(study) {
+  const titles = {
+    smoke: "Small program",
+    levenshtein: "Levenshtein",
+    compiler_x64: "Oil for x64",
+    compiler_arm64: "Oil for ARM64",
+  };
+  return study.results
+    .map(({ id, before, after }) => {
+      const ratio = before.median_ms / after.median_ms;
+      if (!titles[id] || !Number.isFinite(ratio) || ratio <= 0)
+        throw new Error("Invalid compiler measurement for " + id);
+      return graph(
+        titles[id],
+        [
+          { role: "oil", name: "after", value: after.median_ms },
+          { role: "earlier", name: "before", value: before.median_ms },
+        ],
+        "ms",
+        { note: ratio.toFixed(2) + "× build speed" },
+      );
+    })
+    .join("");
+}
+
 // Both builds use the same native fixtures. Keep an incomplete run visible
 // as an error in the site build instead of counting unrun cases as matches.
 export function standaloneChecks(study, hosted) {
@@ -343,6 +401,8 @@ export function standaloneChecks(study, hosted) {
   return summary;
 }
 
+// Each segment spans a tool's share of the test set. Its bright part
+// indicates passing cases. Leave a narrow gap between adjacent arcs.
 export function compatibility(rows) {
   const counts = new Map();
   for (const [name, row] of Object.entries(rows)) {

@@ -2,20 +2,20 @@
   font-family: DM Sans;
   font-weight: 100 1000;
   font-display: optional;
-  src: url(./dm-sans.woff2?v=ad353990c5f2) format("woff2");
+  src: url(./dm-sans.woff2?v=23ca7cf19450) format("woff2");
 }
 @font-face {
   font-family: Instrument Serif;
   font-weight: 400;
   font-style: italic;
   font-display: optional;
-  src: url(./instrument-serif.woff2?v=ad353990c5f2) format("woff2");
+  src: url(./instrument-serif.woff2?v=23ca7cf19450) format("woff2");
 }
 @font-face {
   font-family: Geist Mono;
   font-weight: 100 900;
   font-display: optional;
-  src: url(./geist-mono.woff2?v=ad353990c5f2) format("woff2");
+  src: url(./geist-mono.woff2?v=23ca7cf19450) format("woff2");
 }
 :root {
   color-scheme: dark;
@@ -279,7 +279,7 @@ footer {
     linear-gradient(to top, var(--bg), transparent 15%),
     linear-gradient(90deg, #070707 1%, #07070748 41%, transparent 67%),
     linear-gradient(180deg, #07070766, transparent 20%),
-    url(./current.webp?v=ad353990c5f2) calc(50% + clamp(0px, 30vw - 370px, 135px)) center/cover
+    url(./current.webp?v=23ca7cf19450) calc(50% + clamp(0px, 30vw - 370px, 135px)) center/cover
       no-repeat;
 }
 .release,
@@ -826,6 +826,106 @@ textarea::selection {
 #benchmarks .jump {
   margin-top: 18px;
 }
+#rounds {
+  margin-top: 28px;
+  padding-inline: var(--pad);
+  background: linear-gradient(112deg, #201b15, var(--surface) 42%);
+}
+#rounds summary {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding-block: 20px;
+  cursor: pointer;
+  list-style: none;
+  font-weight: 560;
+  line-height: 1.35;
+}
+#rounds summary::-webkit-details-marker {
+  display: none;
+}
+#rounds summary:focus-visible {
+  outline: 2px solid var(--gold);
+  outline-offset: -2px;
+}
+#rounds summary svg {
+  flex: 0 0 20px;
+  width: 20px;
+  height: 20px;
+  color: var(--gold);
+}
+#rounds summary svg:last-child {
+  margin-left: auto;
+  transform: rotate(90deg);
+}
+#rounds[open] summary svg:last-child {
+  transform: rotate(-90deg);
+}
+#rounds ol {
+  list-style: none;
+  margin: 22px 0 0;
+  padding: 0;
+}
+#rounds li {
+  display: grid;
+  grid-template-columns: 1.15fr 1fr 1fr;
+  gap: 14px 5%;
+  align-items: center;
+  border-block-start: 1px solid var(--line);
+  padding: 19px 0;
+}
+#rounds strong {
+  font-size: 15px;
+  font-weight: 550;
+}
+#rounds code {
+  display: inline-block;
+  width: 7ch;
+  color: var(--gold);
+  font: 500 13px var(--mono);
+}
+#rounds li > div {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 7px 4px;
+  font: 450 13px var(--mono);
+}
+#rounds li span {
+  color: var(--ink);
+}
+#rounds .segments {
+  display: flex;
+  gap: 4px;
+  flex-basis: 100%;
+}
+#rounds i {
+  flex: 1;
+  height: 7px;
+  border-radius: 4px;
+  background: linear-gradient(to right, var(--mid), var(--bright) var(--wins), #ffffff17 var(--wins));
+}
+#rounds i span {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+#rounds .link {
+  margin: 12px 0 22px;
+}
+@media (max-width: 760px) {
+  #rounds li {
+    grid-template-columns: 1fr 1fr;
+  }
+  #rounds strong {
+    grid-column: 1 / -1;
+  }
+  #rounds li > div {
+    font-size: 12px;
+  }
+}
 
 /* The conformance ring allocates an arc per test suite. */
 #compatibility,
@@ -1081,6 +1181,40 @@ textarea::selection {
   opacity: 1;
 }
 #compiler > .link {
+  margin-top: 15px;
+}
+#selfhost {
+  margin-top: clamp(44px, 5vw, 72px);
+}
+#selfhost h3 {
+  font-size: clamp(28px, 3vw, 38px);
+  letter-spacing: -0.045em;
+  font-weight: 560;
+  margin-bottom: 12px;
+}
+#selfhost .panel {
+  margin-top: 26px;
+  background: linear-gradient(115deg, #201c16, var(--surface) 48%);
+}
+#selfhost strong {
+  padding-left: 0;
+}
+#selfhost small {
+  display: block;
+  color: var(--gold);
+  font: 450 12px/1.8 var(--mono);
+  letter-spacing: 0;
+}
+#selfhost .earlier {
+  --ink: #c8c2b9;
+  --dark: #514e48;
+  --mid: #938d84;
+  --bright: #e1ddd5;
+}
+#selfhost .bar {
+  grid-template-columns: 6ch minmax(0, 1fr) 10ch;
+}
+#selfhost .jump {
   margin-top: 15px;
 }
 
@@ -1351,7 +1485,7 @@ footer a:last-child {
     display: block;
     background:
       linear-gradient(#070707, transparent 30%, transparent 83%, var(--bg)),
-      url(./current.webp?v=ad353990c5f2) right 48%/141% auto no-repeat;
+      url(./current.webp?v=23ca7cf19450) right 48%/141% auto no-repeat;
     height: clamp(210px, 55vw, 335px);
     margin-top: 10px;
     z-index: -1;
