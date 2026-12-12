@@ -6,15 +6,33 @@ fn current_fn() -> u64 needs { native } { descriptor(cell(3)) }
 
 // The descriptor address identifies a record or enum. Offset 2 is zero
 // for records and the full tagged width for enums. Offset 3 counts members.
+// Records use offset 1 for type arity and 5 for optional parameter flags.
 // Record constructors share the name, arity, slot count, effects and
 // flattened slot types of functions. The eight member rows follow the
 // slots. Each row holds a name, field slot (variant payload type for
 // enums) and two bounds. An option occupies a tag slot and an i64 slot.
 fn nominal(i: u64) -> u64 { add(275000, mul(i, NOMINAL_SIZE)) }
+// One descriptor per declaration. The upper four bytes of an instance
+// above bit 20 hold scalar IDs in parameter order. Zero means unbound
+// during inference. All other Oil types and descriptors fit below INSTANCE.
+fn record_base(t: u64) -> u64 { t % INSTANCE }
+fn instance(d: u64, types: u64) -> u64 { add(d, mul(types, INSTANCE)) }
+fn type_parameter(t: u64) -> bool { t >= 10 && t < 14 }
+fn type_scale(v: u64) -> u64 {
+    if v == 10 { 1 } else { if v == 11 { 256 } else { if v == 12 { 65536 } else { 16777216 } } }
+}
+fn substitution(types: u64, v: u64) -> u64 {
+    let scale = type_scale(v);
+    if scale != 0 { (types / scale) & 255 } else { 0 }
+}
+
 fn is_nominal(t: u64) -> bool { t >= nominal(0) && t < nominal(256) }
 fn is_enum(t: u64) -> bool needs { native } { is_nominal(t) && get(t, 2) != 0 }
-fn is_record(t: u64) -> bool needs { native } { is_nominal(t) && get(t, 2) == 0 }
-fn member(t: u64, i: u64) -> u64 { add(t, add(16, mul(i, 4))) }
+fn is_record(t: u64) -> bool needs { native } {
+    let d = record_base(t);
+    is_nominal(d) && get(d, 2) == 0
+}
+fn member(t: u64, i: u64) -> u64 { add(record_base(t), add(16, mul(i, 4))) }
 
 // A pair packs two nine-bit IDs. IDs 256..511 identify nominal types.
 // All pairs lie below the nominal descriptors and deferred-plan addresses.
@@ -47,7 +65,8 @@ fn payload_type(t: u64, success: bool) -> u64 {
 fn is_array(t: u64) -> bool { t > ARRAY_BASE && t <= ARRAY_BASE + ARRAY_LIMIT }
 
 fn value_width(t: u64) -> u64 needs { native } {
-    if is_nominal(t) { get(t, if is_enum(t) { 2 } else { 4 }) } else {
+    let d = record_base(t);
+    if is_nominal(d) { get(d, if is_enum(d) { 2 } else { 4 }) } else {
         if is_array(t) { sub(t, ARRAY_BASE) } else { if t == 64 { 0 } else { 1 } }
     }
 }
@@ -61,7 +80,11 @@ fn width(t: u64) -> u64 needs { native } {
 }
 
 fn slot_type(d: u64, i: u64) -> u64 needs { native } {
-    get(d, add(8, i))
+    let raw = get(record_base(d), add(8, i));
+    let v = option_payload(raw);
+    if d >= INSTANCE && type_parameter(v) {
+        (raw & 128) | substitution(d / INSTANCE, v)
+    } else { raw }
 }
 
 // The first physical slot of each argument retains its Oil type.
@@ -78,7 +101,8 @@ fn wasm_type(t: u64) -> u64 needs { native } {
 
 fn parameter_slot(d: u64, i: u64) -> u64 needs { native } {
     if is_record(d) {
-        if i == get(d, 3) { get(d, 4) } else { get(member(d, i), 1) }
+        let base = record_base(d);
+        if i == get(base, 3) { get(base, 4) } else { get(member(d, i), 1) }
     } else {
         fold j in range(i) with slot = 0 {
             add(slot, width(slot_type(d, slot)))
@@ -192,8 +216,9 @@ fn intern_type(d: u64) -> u64 needs { native } {
 }
 
 // Multi-value branches use zero-parameter signatures. Intern them before
-// the function table, with at most 256 nominal shapes, seven tagged
-// widths and seven all-i64 array widths. Single words use inline types.
+// the function table. Generic substitutions can change i32/i64 layouts
+// within one declaration. Widths 2..8 admit 4 + 8 + ... + 256 = 508
+// shapes including arrays and tags. Single words use inline types.
 // Block indices are signed LEB128. Index 64 needs a second byte, even
 // though an unsigned index would still fit in one. Grow the placeholder
 // only in this case. Any enclosing, unpatched branches precede it.
@@ -201,7 +226,7 @@ fn patch_block(at: u64, t: u64) -> unit needs { native } {
     if width(t) <= 1 {
         set(at, wasm_type(t))
     } else {
-        let d = add(298000, mul(cell(32), 4));
+        let d = add(297800, mul(cell(32), 4));
         put(d, 2, t);
         let index = intern_type(d);
         if index < 64 {

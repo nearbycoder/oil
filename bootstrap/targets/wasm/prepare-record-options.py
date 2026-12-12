@@ -11,7 +11,7 @@ native = runpy.run_path(str(TESTS / "record-options/verify.py"))
 def prepare(folder, seed):
     folder.mkdir()
     good, bad = native["fixtures"](folder, True)
-    # Generic records and borrow statements are outside the Wasm grammar.
+    # Generic functions and borrow statements are outside the Wasm grammar.
     del good[TESTS / "record-options/pass/aliases.oil"]
     for name in ("record-options", "record-option-limits"):
         good[TESTS / "portable" / (name + ".oil")] = None

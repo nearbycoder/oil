@@ -3,9 +3,9 @@
 // (final count during assembly), exports, active bindings, parser depth,
 // output cursor. 8..10 expression type and bounds.
 // In --runtime mode source uses 10000..272143 plus one lookahead.
-// Nominal descriptors use 275000..287287. Wasm signatures use 290000..297031
-// (2074 functions/imports plus up to 270 block types, three cells each).
-// Block descriptors use 298000..299083, including one candidate for lookup.
+// Nominal descriptors use 275000..287287. Wasm signatures use 290000..297745
+// (2074 functions/imports plus up to 508 block types, three cells each).
+// Block descriptors use 297800..299835, including one candidate for lookup.
 // Field order or saved payload slots use 300000..304103 (eight per frame).
 // Constant lookup uses 305000..309095, name/value pairs 309096..313191
 // and the independent expression stack 313192..314727 (512 triples).
@@ -38,11 +38,13 @@
 // depth and current value. 47..48 hold a constant's declared bounds.
 // 49 tracks the latest opening bracket during lexing. 52 counts input
 // boundaries, including those around empty files. 53..77 list helper
-// keys in order of first use.
+// keys in order of first use. 78..81 hold the current record's type names.
 // 100 enables --locations, 101 identifies a path being opened. Diagnostics
 // use 102..106 for coordinates and formatting, 128..456 for the message.
 
 const NOMINAL_SIZE: u64 = 48;
+const INSTANCE: u64 = 2097152;
+const ABSENT: u64 = 128;
 const CONSTANT_LIMIT: u64 = 2048;
 const CONSTANT_MASK: u64 = 2 * CONSTANT_LIMIT - 1;
 const CONSTANT_SLOTS: u64 = 305000;
@@ -245,6 +247,18 @@ fn string_token(start: u64) -> unit needs { native } {
     register_token(start, sub(cell(2), start), 4)
 }
 
+// Split ">=" after one through four scalar arguments of a record annotation.
+// Check the let prefix to leave comparisons in labeled arguments alone.
+fn closes_record(i: u64) -> bool needs { native } {
+    let open = fold j in range(4) with end = i {
+        if end >= 6 && kind(sub(end, 1)) == 1 && is_at(sub(end, 2), ",") {
+            sub(end, 2)
+        } else { end }
+    };
+    open >= 6 && is_at(sub(open, 2), "<") && is_at(sub(open, 4), ":") &&
+        is_at(sub(open, 6), "let")
+}
+
 // Split ">=" in "let r:result<T,E>=..." and "let x:option<T>=...". The call
 // indexer needs to recognize "= try (...)" before type checking starts.
 // An array length can span many tokens, but cannot contain another '['.
@@ -254,7 +268,8 @@ fn closes_annotation(i: u64) -> bool needs { native } {
     (i >= 6 && is_at(sub(i, 6), ":") && is_at(sub(i, 5), "result") &&
         is_at(sub(i, 4), "<") && is_at(sub(i, 2), ",")) ||
     (open >= 3 && is_at(sub(open, 3), ":") && is_at(sub(open, 2), "result") &&
-        is_at(sub(open, 1), "<") && is_at(sub(i, 3), "]") && is_at(sub(i, 2), ","))
+        is_at(sub(open, 1), "<") && is_at(sub(i, 3), "]") && is_at(sub(i, 2), ",")) ||
+    closes_record(i)
 }
 
 fn lex() -> unit needs { native } {

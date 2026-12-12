@@ -10,6 +10,7 @@ with runtime checks, so the caller must handle traps.
 | Combined source bytes | 65,536 | 262,144 |
 | Source functions, including exports | 256 | 1,024 |
 | Record and enum declarations combined | 256 | 256 |
+| Type parameters per generic record | 1–4 | 1–4 |
 | Unsigned constants | 2,048 | 2,048 |
 | Pending operators and opening parentheses per constant expression | 512 | 512 |
 | Words per record | 1–8 | 1–8 |
@@ -64,9 +65,11 @@ A [record](README.md#immutable-records) uses one slot per integer or
 `bool` and two per option, including in a local or fold accumulator.
 Four options fill a record. Wasm counts each record as one of the 16
 Oil parameters and charges all its words against the 64-slot budget.
-Eight records of eight words each fill those slots. For portability to
-native Oil, keep arguments within 16 words, excluding only top-level
-result and option tags.
+Eight concrete records of eight words each fill those slots. A function
+with a [generic record](README.md#generic-records) parameter enforces the
+native 16-word limit across all arguments, excluding only top-level
+result and option tags. All substitutions of a record share one nominal
+descriptor. A plain parameter uses one slot and an optional one uses two.
 
 A [fixed array](README.md#fixed-arrays) uses one i64 slot per element
 and no record or enum descriptors. Functions with an array parameter,

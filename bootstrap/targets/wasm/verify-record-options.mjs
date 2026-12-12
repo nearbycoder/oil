@@ -9,12 +9,10 @@ function shared(compile, reject, args, tmp, corpus) {
     assert.equal(Buffer.from(actual).toString(), output, path);
   }
 
-  // Generic records and borrow parameters stop at their syntax in Wasm.
+  // Borrow parameters stop at their syntax in Wasm.
   const reasons = new Map([
     ["bare-bytes.oil", /^expected scalar field /],
-    ["field-alias.oil", /^\( /],
-    ["fields-bad-T.oil", /^\( /],
-    ["fields-bad-borrow-escape.oil", /^\( /],
+    ["fields-bad-borrow-escape.oil", /^: /],
     ["fields-bad-borrow-payload.oil", /^: /],
     ["fields-bad-duplicate.oil", /^duplicate field /],
     ["fields-bad-range.oil", /^argument outside declared range /],

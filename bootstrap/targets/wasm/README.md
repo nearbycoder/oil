@@ -358,9 +358,49 @@ each option's i32 tag immediately before its i64 payload. Multi-word
 returns and branches require Wasm multi-value support. The record itself
 needs no linear memory. A byte string still uses the usual span into
 [byte memory](#byte-strings). Exported signatures cannot contain records,
-including with `--wide-results`. Generic records, bare `bytes` fields,
+including with `--wide-results`. Bare `bytes` and `slice` fields,
 nested records, whole-record comparisons and record services for deferred
 handlers are unsupported.
+
+### Generic records
+
+Both modes accept one to four distinct uppercase type parameters. Each
+must appear in a field, either directly or as the payload of an option.
+Type arguments are concrete `u64`, `bool`, `bytes` or `slice`. A parameter
+used in any option cannot be a slice, even in a plain field. An unsigned
+parameter field has the full `u64` range. Concrete integer fields can
+still carry bounds.
+
+```oil
+record Entry<V, K>(key: K, value: option<V>);
+
+fn clear(row: Entry<bytes, u64>) -> Entry<bytes, u64> {
+    Entry(value: none, ..row)
+}
+
+fn main() -> unit needs { stdout } {
+    let old = Entry(42, some("ready"));
+    let empty: Entry<bool, u64> = Entry(value: none, key: 7);
+    print(clear(old).key);
+    match old.value { some(s) { print(s) } none { print("-") } }
+}
+```
+
+Write all arguments in annotations and omit them in constructors. Each
+constructor infers its arguments independently. A typed option, another
+field sharing the parameter, an update base or a matching annotation
+on a binding, call parameter or return can supply the type of `none`.
+Inside an option field, a typed arm of an `if` or `match` can resolve
+another arm's `none`. A fold needs its accumulator type before its body.
+An isolated `let x = Entry(42, none);` fails with
+`cannot infer option payload`.
+
+The declaration and ordered arguments determine equality. Every override
+must agree with the base, even when all fields are supplied. All instances
+share one declaration slot. Functions taking instantiated records use the
+[16-word argument limit](capacity.md). Generic functions, narrow or ranged
+type arguments, nested options, record arguments to type parameters and
+generic records in result or enum payloads are unsupported.
 
 ### Enums
 
