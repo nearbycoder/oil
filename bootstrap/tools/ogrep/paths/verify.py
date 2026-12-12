@@ -153,6 +153,9 @@ def verify(tmp):
     check("--files", "r/s", files=parent)
     check("--files", "r/s", "r/t", files=parent)
     check("--files", "--no-ignore-parent", "r/s", files=parent)
+    special = {f"r/{key}": b"X" for key in [" x", "x", "x ", "x  ", "#x", "!x", "[", "foo\t", "foo"]}
+    for text in (r"\#x", r"\!x", "x  ", " x", "x\\ ", "x\\  ", "foo\t", "[", "\ufeffx", "\ufeff#x"):
+        check("--files", "r", files={**special, "r/.ignore": (text + "\r\n").encode()})
     check("data/", files=tree)
     check("./data", files=tree)
     check(".", files=tree)

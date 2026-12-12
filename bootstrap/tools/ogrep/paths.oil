@@ -394,6 +394,19 @@ fn path_glob(pattern: bytes, insensitive: bool) -> unit needs { native } {
     if !excluded { path_set(2600011, 1) }
 }
 
+// Only unescaped ASCII spaces at the end are ignored. A tab or a
+// leading space is a real filename byte. Escapes alternate in pairs.
+fn path_trim_rule(first: u64, end: u64) -> u64 needs { native } {
+    path_set(2600026, 0);
+    fold i in range(wrap_sub(end, first)) with limit = first {
+        let pos = wrap_add(first, i);
+        let c = cell(pos);
+        let escaped = cell(2600026) == 1;
+        path_set(2600026, if c == 92 && !escaped { 1 } else { 0 });
+        if c != 32 || escaped { wrap_add(pos, 1) } else { limit }
+    }
+}
+
 // Rules point into immutable-in-scope file data, all in the same frame
 // as the directory. Prepend each rule so the nearest, latest line wins.
 // Fields are previous rule, source priority, directory prefix, pattern,
@@ -403,9 +416,11 @@ fn path_rule_line(frame: u64, line: u64, end: u64, origin: u64, priority: u64) -
         let include = cell(line) == 33;
         let first = if include { wrap_add(line, 1) } else { line };
         let last = wrap_sub(end, 1);
-        let limit = if cell(last) == 13 { last } else { end };
+        let content = if cell(last) == 13 { last } else { end };
+        let limit = path_trim_rule(first, content);
         let count = wrap_sub(limit, first);
-        if first < limit && count <= 4095 && path_valid(first, count) {
+        // Unlike CLI globs, ignore files allow a lone literal [.
+        if first < limit && count <= 4095 {
             let slot = cell(wrap_add(frame, 4));
             if slot > 3499994 { path_set(2600021, 1) } else {
                 path_set(slot, cell(wrap_add(frame, 8)));
@@ -427,9 +442,11 @@ fn path_rule_read(frame: u64, path: bytes, origin: u64, priority: u64) -> unit n
         ok(size) {
             let end = wrap_add(start, size);
             path_set(wrap_add(frame, 4), end);
-            path_set(2600022, start);
-            for i in range(size) {
-                let pos = wrap_add(start, i);
+            let bom = size >= 3 && cell(start) == 239 && cell(wrap_add(start, 1)) == 187 && cell(wrap_add(start, 2)) == 191;
+            let first = if bom { wrap_add(start, 3) } else { start };
+            path_set(2600022, first);
+            for i in range(wrap_sub(end, first)) {
+                let pos = wrap_add(first, i);
                 if cell(pos) == 10 {
                     path_rule_line(frame, cell(2600022), pos, origin, priority);
                     path_set(2600022, wrap_add(pos, 1))
