@@ -5,6 +5,7 @@ import subprocess
 import tempfile
 from pathlib import Path
 import streams
+import differential
 
 HERE = Path(__file__).resolve().parents[1]
 SOURCES = ["../codec/common.oil", "../codec/checksum.oil", "inflate.oil", "gzip.oil"]
@@ -45,6 +46,7 @@ def main():
         cases = [*streams.stored_cases(), *streams.zlib_cases(), *streams.fixed_cases(),
                  *streams.dynamic_cases(), *streams.gzip_cases(), *streams.member_cases()]
         run_test(Path(folder), "tests/decode.oil", cases)
+        run_test(Path(folder), "tests/batch.oil", list(differential.batches(differential.mutations())))
 
 
 if __name__ == "__main__":

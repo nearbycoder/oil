@@ -1,0 +1,57 @@
+// Each fixture record carries compressed length, wrapper and expected
+// output length (0xffffffff means rejection). The harness checks exact
+// output bytes against a separately generated reference stream.
+fn batch_expect(valid: bool, index: u64) -> unit needs { native } {
+    if !valid { let ignored = fault("inflate case", index); }
+}
+
+fn batch_record(i: u64, pos: u64, end: u64) -> unit needs { native } {
+    batch_expect(wrap_add(pos, 8) <= end, i);
+    let header = packed_word(pos);
+    let n = header & 16777215;
+    let mode = (header / 16777216) & 255;
+    let expected = header / 4294967296;
+    let src = wrap_add(pos, 8);
+    let dst = 8388608;
+    let cap = 262144;
+    let work = 33521664;
+    batch_expect(wrap_add(src, n) <= end, i);
+    let guard = packed_set(dst + cap, 83);
+    let result_bytes = if mode == 0 { inflate_raw(src, n, dst, cap, work) }
+        else { if mode == 1 { inflate_zlib(src, n, dst, cap, work) }
+               else { inflate_gzip(src, n, dst, cap, work) } };
+    batch_expect(packed_get(dst + cap) == guard, i);
+    match result_bytes {
+        ok(actual) {
+            let out = cell(1100002);
+            batch_expect(expected == actual && wrap_add(out, actual) <= 33521664, i);
+            let copied = packed_copy(out, dst, actual);
+            let next = put_cell(1100002, wrap_add(out, copied));
+        }
+        err(code) { batch_expect(expected == 4294967295, i) }
+    };
+    let advance = put_cell(1100003, wrap_add(src, n));
+}
+
+fn main() -> unit needs { native, stdin, stdout } {
+    while cell(1100000) == 0 {
+        let pos = cell(1100001);
+        match packed_read(pos, wrap_sub(8388608, pos)) {
+            ok(n) {
+                let count = put_cell(1100001, wrap_add(pos, n));
+                if n == 0 { let done = put_cell(1100000, 1); }
+            }
+            err(code) { let ignored = fault("read", code); }
+        }
+    };
+    let end = cell(1100001);
+    let start = put_cell(1100002, 9437184);
+    while cell(1100003) < end {
+        batch_record(cell(1100004), cell(1100003), end);
+        let next = put_cell(1100004, wrap_add(cell(1100004), 1));
+    };
+    match packed_write(start, wrap_sub(cell(1100002), start)) {
+        ok(n) { }
+        err(code) { let ignored = fault("write", code); }
+    }
+}
