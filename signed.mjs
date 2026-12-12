@@ -1,4 +1,4 @@
-import { graph } from "./charts.mjs?v=8a8e14486321";
+import { graph } from "./charts.mjs?v=f308e0c5bd88";
 
 const tools = ["oil", "ogrep", "ofd", "odu", "ojq", "oawk", "ofmt", "oindex"];
 const generated = {
