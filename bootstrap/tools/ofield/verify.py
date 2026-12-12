@@ -164,6 +164,32 @@ def unsigned_fields(src):
             run(SEED, "check", "--json", src, status=2)
 
 
+def expression_bounds(root):
+    constants, app = root / "limits.oil", root / "bounds.oil"
+    constants.write_text("const L:u64=2; const H:u64=L*2;")
+    paths = [constants, app]
+    # Each interval is actually [2, 4]. Reading H as an ASCII digit or
+    # taking just the 12 from 12-8 would incorrectly allow 8.
+    for interval in ("u8[2..=H]", "u16[L..=4]", "u32[1+1..=4]", "u64[2..=12-8]",
+                     "u8[2..=(4)]", "u16[(L|0)..=(H*2)/2]"):
+        code = (f"record Item(count:{interval},step:u8[1..=4]);"
+                "fn make()->Item{Item(count:3,step:1)}"
+                "fn revise(p:Item)->Item{Item(count:3,..p)}"
+                "fn main()->unit needs{stdout}{print(revise(make()).step)}")
+        app.write_text(code)
+        digest = snapshot(paths)
+        # A following field with literal endpoints remains editable.
+        applied(paths, "make", "step", "1", "4", code.replace("step:1", "step:4").encode(), b"4\n")
+        for owner in ("make", "revise"):
+            for new in ("2", "8"):
+                rejected("unsupported_bound", "propose", digest, owner, "Item", "count", "3", new, *paths)
+        assert fingerprint(paths) == digest
+        app.write_text(code.replace("count:3", "count:8"))
+        issue, = json.loads(run(SEED, "check", "--json", *paths, status=2))["diagnostics"]
+        assert issue["message"] == "field outside declared range", issue
+        rejected("unsupported_bound", "propose", snapshot(paths), "make", "Item", "count", "8", "3", *paths)
+
+
 def guards(src):
     def attempt(source, reason):
         src.write_bytes(source)
@@ -208,5 +234,6 @@ def guards(src):
 with tempfile.TemporaryDirectory() as folder:
     fixtures(Path(folder))
     unsigned_fields(Path(folder) / "widths.oil")
+    expression_bounds(Path(folder))
     guards(Path(folder) / "guards.oil")
     print(f"Verified field proposals, refusals and independently compiled edits with {SEED}")

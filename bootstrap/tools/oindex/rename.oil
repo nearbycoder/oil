@@ -146,6 +146,7 @@ fn select_local(d: u64) -> unit needs { native, stdout, args } {
         if under_cursor(i) && alpha(first(i)) { set(782, i) }
     };
     if cell(782) == 0 || reserved_name(cell(782)) { rename_error("rename_not_found") };
+    if constant_target(replacement()) != 0 { rename_error("rename_conflict") };
     local_links(d);
     let at = cell(782);
     let key = if scope_key(at) { at } else { cell(link(at)) };
@@ -209,9 +210,29 @@ fn check_qualifiers(d: u64) -> unit needs { native, stdout, args } {
         }
     }
 }
+// No local or type parameter can shadow a constant. In a partial bundle
+// a free read of its proposed name would also acquire a new meaning.
+// Field and variant names are separate, including labels at constructors.
+fn check_constant_name() -> unit needs { native, stdout, args } {
+    for n in range(cell(8)) {
+        let d = decl(n);
+        let parameter = type_parameter(d, replacement());
+        if parameter != 0 { syntax(parameter, "rename_conflict") };
+        if get(d, 10) == 0 || get(d, 10) == 2 || get(d, 10) == 4 {
+            for j in range(sites_length(d)) {
+                let i = wrap_add(sites_start(d), j);
+                if same_name(i, replacement()) && !projection_member(i) && label_callee(i) == 0 &&
+                    !annotation_name(i) && !(get(d, 10) == 2 && first(wrap_add(i, 1)) == 58) {
+                    syntax(i, "rename_conflict")
+                }
+            }
+        }
+    }
+}
 fn check_global(d: u64) -> unit needs { native, stdout, args } {
     let key = cell(d);
     set(28, key);
+    if get(d, 10) == 4 { check_constant_name() };
     if get(d, 10) == 2 && !record_name(replacement()) { rename_error("invalid_record_name") };
     if get(d, 10) == 3 {
         if !record_name(replacement()) { rename_error("invalid_enum_name") };
@@ -230,7 +251,7 @@ fn check_global(d: u64) -> unit needs { native, stdout, args } {
         // Any unresolved site with NEW would acquire a different target.
         for i in range(cell(1)) {
             if role(i) != 0 && target(i) == 0 && same_name(i, replacement()) { syntax(i, "rename_conflict") };
-            if get(d, 10) >= 2 && same_name(i, replacement()) && annotation_name(i) {
+            if nominal_declaration(d) && same_name(i, replacement()) && annotation_name(i) {
                 syntax(i, "rename_conflict")
             };
             if get(d, 10) == 3 && first(wrap_add(i, 1)) == 46 && same_name(i, replacement()) {
@@ -285,7 +306,7 @@ fn plan_rename() -> unit needs { native, stdout, args } {
         let site = cell(28);
         let key = if type_parameter_definition(d, site) { site } else { type_parameter_ref(site) };
         if key != 0 { check_type_parameter(d, key) } else {
-            if get(d, 10) >= 2 && site != 0 && site != cell(d) && (role(site) == 0 || role(site) == 7) {
+            if nominal_declaration(d) && site != 0 && site != cell(d) && (role(site) == 0 || role(site) == 7) {
                 check_field(d)
             } else { check_global(d) }
         }
@@ -296,7 +317,7 @@ fn plan_rename() -> unit needs { native, stdout, args } {
 }
 fn rename_kind(d: u64, key: u64) -> bytes needs { native } {
     if type_parameter_definition(d, key) { "typeParameter" } else {
-        if get(d, 10) >= 2 {
+        if nominal_declaration(d) {
             if get(d, 10) == 3 {
                 if key == cell(d) { "enum" } else { "variant" }
             } else {
@@ -304,7 +325,7 @@ fn rename_kind(d: u64, key: u64) -> bytes needs { native } {
             }
         } else {
             if key == cell(d) {
-                if get(d, 10) == 1 { "model" } else { "function" }
+                if get(d, 10) == 4 { "const" } else { if get(d, 10) == 1 { "model" } else { "function" } }
             } else {
                 if key < get(d, 2) { "parameter" } else { binding(key) }
             }
@@ -316,7 +337,7 @@ fn rename_site(i: u64) -> bool needs { native } {
     let key = cell(28);
     let global = key == cell(d);
     let generic = type_parameter_definition(d, key);
-    let field = get(d, 10) >= 2 && !global && !generic;
+    let field = nominal_declaration(d) && !global && !generic;
     let use_site = if global || field {
         target(i) == d && if field { role(i) == 7 && same_name(key, i) } else { role(i) != 7 }
     } else {
@@ -328,7 +349,7 @@ fn rename_edits() -> unit needs { native, stdout } {
     let d = cell(26);
     let key = cell(28);
     let global = key == cell(d);
-    let field = get(d, 10) >= 2 && !global;
+    let field = nominal_declaration(d) && !global;
     let generic = type_parameter_definition(d, key);
     out(",\"rename\":{\"kind\":\"");
     out(rename_kind(d, key));

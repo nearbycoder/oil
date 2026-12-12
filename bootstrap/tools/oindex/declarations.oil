@@ -1,7 +1,9 @@
 // Declarations are in source order. The 16,384 records each reserve 16
 // cells. Field 0 holds the name, 1..3 the start, opening and closing
 // braces, 4 the parameter count, 5 the result, 6..7 effects and 8 export.
-// Field 10 distinguishes functions (0), models (1), records (2) and enums (3).
+// Field 10 distinguishes functions (0), models (1), records (2), enums (3)
+// and constants (4). A constant stores '=' and ';' in fields 2 and 3,
+// and its type in field 5.
 // A record reuses the parameter layout with '(' and ';' as its bounds.
 // An enum has brace bounds and a variant count in field 4.
 fn decl(i: u64) -> u64 { wrap_add(3000000, wrap_mul(i, 16)) }
@@ -50,6 +52,13 @@ fn register(d: u64) -> unit needs { native, args, stdout } {
     let index = bucket(cell(d));
     put(d, 9, cell(index));
     set(index, d)
+}
+fn constant_target(i: u64) -> u64 needs { native } {
+    let d = resolve(i);
+    if d != 0 && get(d, 10) == 4 { d } else { 0 }
+}
+fn nominal_declaration(d: u64) -> bool needs { native } {
+    get(d, 10) == 2 || get(d, 10) == 3
 }
 // All sixteen declaration fields are in use during graph and doc queries.
 // Keep one count per declaration in 3263000..3279383, before the file table.
@@ -124,13 +133,54 @@ fn unsigned_limit_at(i: u64) -> u64 needs { native } {
     }
 }
 fn unsigned_type_at(i: u64) -> bool needs { native } { unsigned_limit_at(i) != 0 }
+fn constant_operator_char(c: u64) -> bool {
+    c == 43 || c == 45 || c == 42 || c == 47 || c == 37 || c == 38 || c == 94 || c == 124
+}
+fn constant_operator(i: u64) -> bool needs { native } {
+    size(i) == 1 && constant_operator_char(first(i))
+}
+// Parse decimal/identifier operands, binary operators and parentheses.
+// The compiler checks the values and order of declarations. This reader
+// needs the exact token span, including after doc queries reuse the links.
+// Cells 786..788 hold the cursor, depth and whether an operand is due.
+fn constant_expression_end(begin: u64) -> u64 needs { native } {
+    set(786, begin);
+    set(787, 0);
+    set(788, 1);
+    while cell(786) < cell(1) {
+        let t = cell(786);
+        let c = first(t);
+        if cell(788) != 0 {
+            if c == 40 { inc(787) } else {
+                if !alpha(c) && !digit(c) { break };
+                set(788, 0)
+            }
+        } else {
+            if c == 41 && cell(787) != 0 {
+                set(787, wrap_sub(cell(787), 1))
+            } else {
+                if !constant_operator(t) { break };
+                set(788, 1)
+            }
+        };
+        inc(786)
+    };
+    if cell(787) == 0 && cell(788) == 0 { cell(786) } else { 0 }
+}
+fn range_separator(t: u64) -> u64 needs { native } {
+    if wrap_add(t, 7) >= cell(1) || first(wrap_add(t, 1)) != 91 || !unsigned_type_at(t) { 0 } else {
+        let dots = constant_expression_end(wrap_add(t, 2));
+        if dots != 0 && wrap_add(dots, 4) < cell(1) && first(dots) == 46 &&
+            first(wrap_add(dots, 1)) == 46 && is_name(wrap_add(dots, 2), "=") { dots } else { 0 }
+    }
+}
 // Retain the base type token, skipping argument names and punctuation
 // or the entire range for an unsigned type.
 fn after_type(i: u64) -> u64 needs { native } {
-    if wrap_add(i, 7) < cell(1) && first(wrap_add(i, 1)) == 91 && unsigned_type_at(i) &&
-        digit(first(wrap_add(i, 2))) && first(wrap_add(i, 3)) == 46 && first(wrap_add(i, 4)) == 46 &&
-        is_name(wrap_add(i, 5), "=") && digit(first(wrap_add(i, 6))) && first(wrap_add(i, 7)) == 93 {
-        wrap_add(i, 8)
+    let dots = range_separator(i);
+    if dots != 0 {
+        let close = constant_expression_end(wrap_add(dots, 3));
+        if close != 0 && close < cell(1) && first(close) == 93 { wrap_add(close, 1) } else { wrap_add(i, 1) }
     } else {
         let count = annotation_arguments(i);
         if count == 0 { wrap_add(i, 1) } else { wrap_add(i, wrap_add(2, wrap_mul(count, 2))) }
@@ -195,6 +245,11 @@ fn signature_type(d: u64) -> u64 needs { native, stdout, args } {
     if record_name(t) && end != wrap_add(t, 1) && size(wrap_sub(end, 1)) != 1 {
         syntax(wrap_sub(end, 1), "expected_record_close")
     };
+    // Projection lookup may walk this field thousands of times. Remember
+    // the closing bracket on '[' while the token links are available.
+    if get(d, 10) == 2 && first(wrap_add(t, 1)) == 91 && end > wrap_add(t, 1) {
+        set(link(wrap_add(t, 1)), wrap_sub(end, 1))
+    };
     if type_parameter_count(d) != 0 { bind_type_parameter(d, t) };
     set(7, end);
     t
@@ -237,6 +292,22 @@ fn record_body(d: u64) -> unit needs { native, args, stdout } {
     put(d, 2, cell(7));
     parameters(d);
     put(d, 3, cell(7));
+    expect(";", "expected_semicolon")
+}
+fn constant_body(d: u64) -> unit needs { native, args, stdout } {
+    inc(7);
+    put(d, 10, 4);
+    set(d, ident());
+    register(d);
+    expect(":", "expected_colon");
+    if !here("u64") { syntax(cell(7), "expected_constant_type") };
+    put(d, 5, signature_type(d));
+    put(d, 2, cell(7));
+    expect("=", "expected_assignment");
+    let stop = constant_expression_end(cell(7));
+    if stop == 0 { syntax(cell(786), "expected_constant_expression") };
+    set(7, stop);
+    put(d, 3, stop);
     expect(";", "expected_semicolon")
 }
 // An enum has room for a tag and up to seven payload words. Only
@@ -367,8 +438,8 @@ fn parse() -> unit needs { native, stdout, args } {
         if cell(8) == 16384 { syntax(cell(7), "declaration_limit") };
         let d = decl(cell(8));
         put(d, 1, cell(7));
-        if here("model") {
-            model_body(d)
+        if here("model") || here("const") {
+            if here("const") { constant_body(d) } else { model_body(d) }
         } else {
             if here("record") || here("enum") {
                 if here("record") { record_body(d) } else { enum_body(d) }

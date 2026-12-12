@@ -94,14 +94,15 @@ fn decimal(text: bytes) -> u64 needs { native, stdout } {
     }
 }
 
-// after_type has verified that each endpoint is a decimal token. Check
-// every prefix against the field width before multiplying, as a malformed
-// endpoint can exceed even u64. Leading zeroes in annotations are legal.
-fn bound(t: u64, limit: u64) -> u64 needs { native, stdout } {
+// The indexer accepts constant expressions. Only a single decimal token
+// has a value we can check locally. Leading zeroes in annotations are legal.
+fn bound(t: u64, end: u64, limit: u64) -> u64 needs { native, stdout } {
+    if end != wrap_add(t, 1) || size(t) == 0 { reject("unsupported_bound") };
     let cutoff = limit / 10;
     let last = limit % 10;
     fold i in range(size(t)) with n = 0 {
         let d = wrap_sub(src(wrap_add(start(t), i)), 48);
+        if d > 9 { reject("unsupported_bound") };
         if n > cutoff || (n == cutoff && d > last) { reject("invalid_range") };
         wrap_add(wrap_mul(n, 10), d)
     }
@@ -114,12 +115,14 @@ fn check_literals(t: u64, old: bytes, new: bytes) -> unit needs { native, stdout
     } else {
         let limit = unsigned_limit_at(t);
         if limit == 0 { reject("unsupported_type") };
-        let bounded = after_type(t) != wrap_add(t, 1);
-        let low = if bounded { bound(wrap_add(t, 2), limit) } else { 0 };
-        let high = if bounded { bound(wrap_add(t, 6), limit) } else { limit };
-        if low > high || (bounded && start(wrap_add(t, 5)) != wrap_add(start(wrap_add(t, 3)), 2)) {
+        let bounded = first(wrap_add(t, 1)) == 91;
+        let dots = range_separator(t);
+        if bounded && (dots == 0 || start(wrap_add(dots, 2)) != wrap_add(start(dots), 2)) {
             reject("invalid_range")
         };
+        let low = if bounded { bound(wrap_add(t, 2), dots, limit) } else { 0 };
+        let high = if bounded { bound(wrap_add(dots, 3), wrap_sub(after_type(t), 1), limit) } else { limit };
+        if low > high { reject("invalid_range") };
         let before = decimal(old);
         let after = decimal(new);
         if before < low || before > high || after < low || after > high { reject("out_of_range") }

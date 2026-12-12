@@ -22,7 +22,7 @@ fn project_test(d: u64) -> bool needs { native } {
 // Function dependencies include nominal parameter and return annotations.
 // Keep body-only consumers (e.g. local scopes) inside the original braces.
 fn sites_start(d: u64) -> u64 needs { native } {
-    if get(d, 10) == 0 { wrap_add(cell(d), 2) } else { body_start(d) }
+    if get(d, 10) == 0 || get(d, 10) == 4 { wrap_add(cell(d), 2) } else { body_start(d) }
 }
 fn sites_length(d: u64) -> u64 needs { native } { wrap_sub(get(d, 3), sites_start(d)) }
 fn field_token(d: u64, i: u64) -> u64 needs { native } {
@@ -36,7 +36,13 @@ fn field_token(d: u64, i: u64) -> u64 needs { native } {
         let end = wrap_sub(get(d, 3), 1);
         set(794, parameters_start(d));
         while cell(794) < end && !same_name(cell(794), i) {
-            set(794, wrap_add(after_type(wrap_add(cell(794), 2)), 1))
+            let t = wrap_add(cell(794), 2);
+            let bracket = wrap_add(t, 1);
+            let close = cell(link(bracket));
+            let next = if first(bracket) == 91 && close > bracket && close < end && first(close) == 93 {
+                wrap_add(close, 1)
+            } else { after_type(t) };
+            set(794, wrap_add(next, 1))
         };
         if cell(794) < end { cell(794) } else { 0 }
     }
@@ -112,6 +118,7 @@ fn callback(i: u64) -> u64 needs { native } {
     }
 }
 // Roles 6 and 7 link types and members to their nominal declaration.
+// Role 6 also links a constant read to its declaration (kind 4).
 // Enum.Variant links both identifiers. Record constructors use role 1.
 fn add_site(i: u64, kind: u64, caller: u64, to: u64) -> unit needs { native } {
     let entry = wrap_add(wrap_mul(kind, 4194304), to);
@@ -127,7 +134,7 @@ fn add_site(i: u64, kind: u64, caller: u64, to: u64) -> unit needs { native } {
 fn nominal_type(i: u64) -> u64 needs { native } {
     if record_name(i) && type_parameter_ref(i) == 0 {
         let d = resolve(i);
-        if d != 0 && get(d, 10) >= 2 { d } else { 0 }
+        if d != 0 && nominal_declaration(d) { d } else { 0 }
     } else { 0 }
 }
 fn payload_site(i: u64, caller: u64) -> unit needs { native } {
@@ -135,7 +142,25 @@ fn payload_site(i: u64, caller: u64) -> unit needs { native } {
     if d != 0 { add_site(i, 6, caller, d) }
 }
 
+// An identifier in a constant expression always names a constant.
+// Unknown identifiers remain unlinked in an incomplete bundle.
+fn constant_sites(begin: u64, end: u64, caller: u64) -> unit needs { native } {
+    for j in range(wrap_sub(end, begin)) {
+        let t = wrap_add(begin, j);
+        if alpha(first(t)) {
+            let d = constant_target(t);
+            if d != 0 { add_site(t, 6, caller, d) }
+        }
+    }
+}
+fn bound_sites(t: u64, caller: u64) -> unit needs { native } {
+    if cell(789) != 0 && first(wrap_add(t, 1)) == 91 {
+        let end = after_type(t);
+        if end > wrap_add(t, 1) { constant_sites(wrap_add(t, 2), end, caller) }
+    }
+}
 fn type_site(i: u64, caller: u64) -> unit needs { native } {
+    bound_sites(i, caller);
     if typed_result_at(i) {
         payload_site(wrap_add(i, 2), caller);
         payload_site(wrap_add(i, 4), caller)
@@ -195,7 +220,7 @@ fn nominal_call(i: u64) -> u64 needs { native } {
     if role(callee) == 1 {
         let d = target(callee);
         if d == 0 { 0 } else {
-            if get(d, 10) >= 2 { d } else { receiver_type(get(d, 5)) }
+            if nominal_declaration(d) { d } else { receiver_type(get(d, 5)) }
         }
     } else {
         if role(callee) == 7 && get(target(callee), 10) == 3 { target(callee) } else { cell(790) }
@@ -258,6 +283,30 @@ fn arm_binding(i: u64) -> bool needs { native } {
         first(wrap_sub(i, 1)) == 40 && first(wrap_add(i, 1)) == 41 &&
         first(wrap_add(i, 2)) == 123 && (is_name(keyword, "ok") || is_name(keyword, "err")) ||
         variant_binding(i)
+}
+// Local declaration sites only. Match arms require the preceding block
+// boundary so result constructors inside a match expression stay distinct.
+fn binding(i: u64) -> bytes needs { native } {
+    let prev = wrap_sub(i, 1);
+    let next = wrap_add(i, 1);
+    if is_name(next, "=") || first(next) == 58 {
+        if borrow_statement(prev) { "borrow" } else {
+            if is_name(prev, "let") { "let" } else {
+                if is_name(prev, "with") && is_name(next, "=") { "accumulator" } else { "" }
+            }
+        }
+    } else {
+        if is_name(next, "in") || (first(next) == 44 && loop_comma(next, cell(1))) {
+            let head = if first(prev) == 44 { wrap_sub(i, 3) } else { prev };
+            if is_name(head, "fold") { "fold" } else { if is_name(head, "for") { "for" } else { "" } }
+        } else {
+            if arm_binding(i) {
+                if variant_binding(i) { "pattern" } else {
+                    if is_name(wrap_sub(i, 2), "ok") { "ok" } else { "err" }
+                }
+            } else { "" }
+        }
+    }
 }
 // Activate the payload before evaluating the guard. Stash the enclosing
 // scope and any previous branch result above the body's 19-bit closer.
@@ -340,6 +389,20 @@ fn projection_owner(name: u64) -> u64 needs { native } {
         if cell(790) >= decl(0) && get(cell(790), 10) == 2 { cell(790) } else { 0 }
     }
 }
+// Ordinary reads can use contextual spellings such as u64 or borrow.
+// Keep syntax tokens, annotation names and local definitions independent.
+fn constant_read(i: u64, caller: u64) -> unit needs { native } {
+    let d = constant_target(i);
+    let prev = wrap_sub(i, 1);
+    let next = wrap_add(i, 1);
+    if d != 0 && first(next) != 40 && !annotation_colon(prev) && !payload_annotation(i) &&
+        !borrow_statement(i) && len(binding(i)) == 0 &&
+        !(is_name(i, "in") && len(binding(prev)) != 0) &&
+        !(is_name(i, "with") && first(prev) == 41) &&
+        !(is_name(i, "else") && first(prev) == 125) {
+        add_site(i, 6, caller, d)
+    }
+}
 fn nominal_word(i: u64, caller: u64) -> unit needs { native } {
     let prev = first(wrap_sub(i, 1));
     let callee = label_callee(i);
@@ -374,7 +437,8 @@ fn nominal_word(i: u64, caller: u64) -> unit needs { native } {
             (cell(796) == 0 || variant_binding(wrap_add(i, 4))) {
             let d = nominal_type(i);
             if d != 0 && get(d, 10) == 3 { add_site(i, 6, caller, d) }
-        }
+        };
+        if cell(789) != 0 && cell(796) == 0 && cell(link(i)) == 0 { constant_read(i, caller) }
     }
 }
 fn nominal_step(i: u64, caller: u64) -> unit needs { native } {
@@ -423,8 +487,16 @@ fn nominal_sites(d: u64, caller: u64) -> unit needs { native } {
 }
 fn references() -> unit needs { native } {
     let nominals = fold n in range(cell(8)) with found = false { found || get(decl(n), 10) >= 2 };
+    set(789, if fold n in range(cell(8)) with found = false { found || get(decl(n), 10) == 4 } { 1 } else { 0 });
     for n in range(cell(8)) {
         let d = decl(n);
+        if get(d, 10) == 4 {
+            bound_sites(get(d, 5), n);
+            constant_sites(body_start(d), get(d, 3), n)
+        };
+        if cell(789) != 0 && get(d, 10) == 2 {
+            for j in range(get(d, 4)) { bound_sites(wrap_add(parameter_token(d, j), 2), n) }
+        };
         if get(d, 10) == 3 {
             for j in range(get(d, 4)) { payload_site(wrap_add(variant_token(d, j), 2), n) }
         };
@@ -443,8 +515,8 @@ fn references() -> unit needs { native } {
                     };
                     if kind > 0 {
                         let to = resolve(i);
-                        // Only a qualified variant constructs an enum.
-                        add_site(i, kind, n, if to != 0 && get(to, 10) == 3 { 0 } else { to })
+                        // Neither an enum nor a constant is callable.
+                        add_site(i, kind, n, if to != 0 && get(to, 10) >= 3 { 0 } else { to })
                     }
                 }
             };

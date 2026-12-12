@@ -330,7 +330,7 @@ fn locate() -> unit needs { native } {
                     let key = type_parameter_token(d, j);
                     if under_cursor(key) { set(28, key) }
                 };
-                if get(d, 10) >= 2 {
+                if nominal_declaration(d) {
                     for j in range(get(d, 4)) {
                         let field = parameter_token(d, j);
                         if under_cursor(field) { set(28, field) }

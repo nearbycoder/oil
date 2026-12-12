@@ -75,7 +75,7 @@ def plan(old, new, kind, roles, *marked, build="build"):
         loc = expected[-1]
         doc = query("--rename-position", loc["file"], loc["line"], loc["column"], new, "--", *paths)
         assert doc == query("--rename-at", expected[0]["combinedByte"] + len(old) - 1, new, *paths)
-        if kind in ("function", "model", "record", "enum"):
+        if kind in ("function", "model", "record", "enum", "const"):
             assert doc == query("--rename", old, new, *paths)
         assert doc["matched"] == 1
         assert doc["rename"] == dict(
@@ -121,6 +121,19 @@ plan("u16", "count", "field", ["definition", "field", "field"],
      b"fn main()->unit{let n=f(7);}")
 plan("u32", "size", "let", ["definition", "read"],
      b"fn f()->u32{let @u32:u32[1..=7]=3;let n:u32=@u32;n}fn main()->unit{let n=f();}")
+# The declaration, initializer, field/parameter/return/local bounds and
+# value reads form one rename. Same-spelled fields and variants stay put.
+plan("Count", "Limit", "const", ["definition"] + ["const"] * 8,
+     b"const @Count:u64=3;const N:u64[0..=@Count]=@Count;record R(Count:u64[0..=@Count]);enum E{Count(R)}",
+     b"fn f(x:u64[0..=@Count])->u64[0..=@Count]{let v:u64[0..=@Count]=x;v}"
+     b"fn main()->unit{match E.Count(R(Count:f(@Count))){E.Count(r) if r.Count==@Count{}E.Count(r){}}}")
+plan("Count", "Total", "field", ["definition", "field", "field"],
+     b"const Count:u64=3;record R(@Count:u64[0..=Count]);fn main()->unit{let n=R(@Count:Count).@Count;}")
+conflicts = b"const N:u64=3;record Box<T>(item:T);fn f(v:u64)->u64{let x=N;x}"
+for name in ("T", "v", "x", "Box"):
+    query("--rename", "N", name, source=conflicts, error="rename_conflict")
+query("--rename-at", conflicts.index(b"v:"), "N", source=conflicts, error="rename_conflict")
+query("--rename", "N", "Other", source=conflicts + b"const M:u64=Other;", error="rename_conflict")
 plan("k", "index", "for", ["definition", "read"],
      b"fn main()->unit needs{stdout}{for @k in range(3){print(@k)};for k in range(2){print(k)}}")
 plan("i", "j", "fold", ["definition", "read"],

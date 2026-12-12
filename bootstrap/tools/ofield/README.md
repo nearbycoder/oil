@@ -57,6 +57,10 @@ spellings. Each invocation reads each supplied path once.
   For example, `u8[2..=10]` permits 2 and 10. Either literal outside
   this interval gives `out_of_range`. A declaration such as
   `u8[2..=256]` gives `invalid_range` even when both literals fit in a byte.
+  Each endpoint must be one decimal literal. A named constant, arithmetic
+  expression or parenthesized value at either endpoint gives
+  `unsupported_bound` and no edit. The compiler evaluates these expressions.
+  Other fields with literal bounds remain eligible.
 
 ## Applying a proposal
 

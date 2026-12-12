@@ -135,6 +135,29 @@ Helpers used only by these tests are reachable. A `test_` function with
 an invalid signature gets a failed test row without a call, so the
 prefix alone does not make it an entry point.
 
+## Navigating constants
+
+The [protocol example](../../tests/const/protocol/) uses checked unsigned
+constants for frame lengths. Supply the files in dependency order.
+
+```sh
+protocol=bootstrap/tests/const/protocol
+out/oindex --refs WORD "$protocol"/{units,frame,checksum,main}.oil
+out/oindex --impact HEADER "$protocol"/{units,frame,checksum,main}.oil
+out/oindex --rename CAPACITY FRAME_SIZE "$protocol"/{units,frame,checksum,main}.oil
+```
+
+A `const` declaration includes `type` and `value` strings. For example,
+`const HEADER: u64 = 2 * WORD;` has value `"2*WORD"`. The index preserves
+the expression, dropping comments and spaces. Its `bodyStart` points to
+`=` and `end` follows the semicolon.
+
+Reads in initializers, range bounds and function bodies have kind `const`
+and contribute dependency edges. A rename leaves same-named field labels,
+projections and enum variants alone. For partial bundles the indexer links
+known names in either declaration order. Use `oil check` to enforce
+declaration order, evaluate expressions and check arithmetic and bounds.
+
 ## Navigating records
 
 Given the following contents of `point.oil`, `out/oindex --refs Point point.oil`
@@ -309,7 +332,7 @@ the operands or pipe a single source file into stdin.
 
 | Selector | Target |
 | --- | --- |
-| `--rename OLD NEW` | Unique function, record, enum or model named OLD |
+| `--rename OLD NEW` | Unique function, constant, record, enum or model named OLD |
 | `--rename-at BYTE NEW` | Identifier containing the combined byte offset |
 | `--rename-position FILE_INDEX LINE COLUMN NEW` | Identifier at a file-local position, using the same coordinates as `--position` |
 
@@ -390,7 +413,7 @@ assigned in source order before filtering, and meaningful within this bundle.
   points to `(` and `end` follows `;`. A model lists its `fields`, preserving
   decimal values as strings.
 * A call has a `name`, `location`, `target` ID and `kind` of `call`,
-  `defer`, `and_then`, `recover`, `model`, `type`, `typeParameter`, `field`, `variant` or `pattern`. Dependency edges
+  `defer`, `and_then`, `recover`, `model`, `const`, `type`, `typeParameter`, `field`, `variant` or `pattern`. Dependency edges
   include callback references. They describe potential dependencies, including
   deferred work, without predicting whether a call executes.
 * Each graph edge contains `from` and `to` IDs, `sites` and `firstByte`

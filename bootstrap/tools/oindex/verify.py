@@ -272,6 +272,51 @@ assert query(b"fn f()->u8[0..=256]{}")["declarations"][0]["returns"] == "u8[0..=
 for width in (b"u8", b"u16", b"u32"):
     query(b"enum E{A(" + width + b")}", error="expected_variant_type")
 
+# Constants link from earlier expressions, all type positions and normal
+# code. Preserve the source spelling rather than evaluating expressions.
+constants = b"""const WORD:u64=04;
+const SIZE:u64[WORD..=64]=(WORD + // padding
+ 1)*2;
+record Packet(n:u8[WORD..=SIZE]);
+fn payload(n:u8[WORD..=SIZE])->u64[0..=SIZE-WORD]{
+    let x:u16[0..=SIZE-WORD]=n-WORD; x
+}
+fn main()->unit{let result=payload(Packet(SIZE).n);}"""
+doc = query(constants, "--external", "--unresolved", "--arguments")
+word, size, packet, payload, main = doc["declarations"]
+assert not doc["unresolved"]
+assert [(d["kind"], d["type"], d["value"]) for d in [word, size]] == [
+    ("const", "u64", "04"), ("const", "u64[WORD..=64]", "(WORD+1)*2")]
+assert constants[size["bodyStart"]:size["end"]].startswith(b"=(WORD")
+assert packet["fields"][0]["type"] == payload["parameters"][0]["type"] == "u8[WORD..=SIZE]"
+assert payload["returns"] == "u64[0..=SIZE-WORD]"
+for row, targets in [(size, [0, 0]), (packet, [0, 1]), (payload, [0, 1, 1, 0, 1, 0, 0]), (main, [1])]:
+    reads = [s for s in row["calls"] if s["kind"] == "const"]
+    assert [s["target"] for s in reads] == targets
+    assert all("arguments" not in s for s in reads)
+    for s in reads:
+        hit = query(constants, "--at", str(s["location"]["byte"]))
+        assert hit["cursor"]["kind"] == "reference" and hit["declarations"][0]["id"] == s["target"]
+assert query(constants, "--path", "main", "WORD")["path"] == [4, 3, 0]
+assert [d["distance"] for d in query(constants, "--impact", "WORD")["declarations"]] == [0, 1, 1, 1, 2]
+assert [(e["from"], e["to"], e["sites"]) for e in query(constants, "--graph")["edges"]][:5] == [
+    (1, 0, 2), (2, 0, 1), (2, 1, 1), (3, 0, 4), (3, 1, 3)]
+assert len(query(constants, "--refs", "SIZE")["declarations"]) == 3
+assert query(b"const X:u64=2*(3+4)/5%7&9^0|8;", "--name", "X")["matched"] == 1
+shadow = b"const N:u64=1;fn f(N:u64)->u64[N..=N]{N}fn g()->u64{let N=N;N}"
+assert [len(d["calls"]) for d in query(shadow, "--calls")["declarations"]] == [0, 2, 1]
+for bad, code in [
+    (b"const A:u64=1;fn A()->unit{}", "duplicate_declaration"),
+    (b"const A:bool=true;", "expected_constant_type"),
+    (b"const A:u64 1;", "expected_assignment"),
+    (b"const A:u64=1+;", "expected_constant_expression"),
+    (b"const A:u64=(1;", "expected_constant_expression"),
+    (b'const A:u64="bad";', "expected_constant_expression"),
+    (b"const A:u64=1", "expected_semicolon"),
+    (b"fn f(n:u64[(1..=2])->unit{}", "expected_comma"),
+]:
+    query(bad, error=code)
+
 # Type annotations and constructors spell the record name. A projection
 # spells the field name, but points to the record that owns that field.
 records = b"""use geometry;
