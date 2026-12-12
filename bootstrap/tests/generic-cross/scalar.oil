@@ -1,0 +1,16 @@
+record Pair<T>(first: T, last: T);
+record Twin<T>(first: T, last: T);
+
+fn swap(p: Pair<u64>) -> Pair<u64> {
+    Pair(last: p.first, first: p.last, ..p)
+}
+
+fn main() -> unit needs { stdout } {
+    let original = Pair(0, 18446744073709551615);
+    let twin = Twin(first: 1, last: 2);
+    let moved = swap(original);
+    print(moved.first);
+    print(moved.last);
+    print(original.last);
+    print(twin.first)
+}

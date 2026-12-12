@@ -1,0 +1,27 @@
+record Box<T>(item: option<T>);
+
+fn empty() -> Box<bytes> { Box(none) }
+
+fn show(row: Box<bytes>) -> unit needs { stdout } {
+    match row.item {
+        some(text) { write("["); write(text); print("]") }
+        none { print("-") }
+    }
+}
+
+fn main() -> unit needs { stdout } {
+    let original = Box(some(""));
+    let cleared = Box(item: none, ..original);
+    let restored = Box(item: some("ready"), ..cleared);
+    let copy = Box(restored.item);
+    let absent: Box<bytes> = Box(none);
+    let branch = Box(if false { none } else { some("branch") });
+    let selected = Box(match original.item { some(text) { branch.item } none { none } });
+    show(empty());
+    show(Box(none));
+    show(absent);
+    show(cleared);
+    show(original);
+    show(copy);
+    show(selected)
+}

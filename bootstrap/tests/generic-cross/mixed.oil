@@ -1,0 +1,29 @@
+record Cell<T>(value: option<T>, key: T);
+
+fn mark(value: bool) -> bool needs { stdout } {
+    write(if value { "T" } else { "F" });
+    value
+}
+
+fn base(row: Cell<bool>) -> Cell<bool> needs { stdout } {
+    write("B ");
+    row
+}
+
+fn show(row: Cell<bool>) -> unit needs { stdout } {
+    write(if row.key { "T" } else { "F" });
+    match row.value {
+        some(b) { print(if b { "T" } else { "F" }) }
+        none { print("-") }
+    }
+}
+
+fn main() -> unit needs { stdout } {
+    let original = Cell(none, false);
+    let other = Cell(key: true, value: none);
+    let changed = Cell(key: mark(true), value: some(mark(false)), ..base(original));
+    show(changed);
+    show(Cell(value: changed.value, ..original));
+    show(other);
+    show(original)
+}
