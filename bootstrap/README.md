@@ -323,6 +323,18 @@ path directly from packed bytes and writes the same 16 cells as `file_info`.
 It returns `err(36)` when the first 4096 bytes have no NUL and `err(22)`
 if the workspace ends sooner. The path may overlap the output cells.
 
+To query many children, call `packed_dir_select(path_byte)` with a
+NUL-terminated packed path. It opens one directory for metadata queries,
+returning `ok(0)` or a Linux error. A second selection returns `err(16)`.
+`packed_file_info_in(name_byte, output_cell, follow)` returns the same
+16 fields relative to the pinned directory. It takes one NUL-terminated
+name and rejects empty names, slashes, `.` and `..` with `err(22)`.
+Following a symbolic link can still reach outside that directory.
+Neither call changes the working directory. Always finish a successful
+selection with `dir_release() -> result needs { fs }`. A lookup or
+release with no active directory returns `err(9)`. Release invalidates
+the selection, even on close failure. No raw descriptor is exposed.
+
 `cwd(start, capacity)` and `read_link(path, start, capacity)` return a
 `result` and require `needs { native, fs }`. They copy the working directory
 or the literal target of a symbolic link to one byte per cell. The

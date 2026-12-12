@@ -44,12 +44,13 @@ fn builtin(i: u64) -> u64 needs { native } {
     if is_name(i, "bytes_to_cells") || is_name(i, "slice_get") || is_name(i, "slice_put") { set(65, result_flag() | 1) };
     if is_name(i, "packed_read") || is_name(i, "read_cells") { set(65, result_flag() | 3) };
     if is_name(i, "capture_begin") || is_name(i, "capture_end") || is_name(i, "packed_write") { set(65, result_flag() | 5) };
+    if is_name(i, "dir_release") { set(65, result_flag() | 16) };
     if is_name(i, "cwd") || is_name(i, "dir_read") || is_name(i, "dir_read_at") ||
         is_name(i, "file_info") || is_name(i, "file_info_at") || is_name(i, "file_read") ||
         is_name(i, "file_read_at") || is_name(i, "file_remove_at") || is_name(i, "file_replace_at") ||
         is_name(i, "file_write_new") || is_name(i, "file_write_new_at") || is_name(i, "packed_dir_read") ||
-        is_name(i, "packed_dir_read_at") || is_name(i, "packed_file_info_at") || is_name(i, "read_link") ||
-        is_name(i, "redirect_input") { set(65, result_flag() | 17) };
+        is_name(i, "packed_dir_read_at") || is_name(i, "packed_dir_select") || is_name(i, "packed_file_info_at") ||
+        is_name(i, "packed_file_info_in") || is_name(i, "read_link") || is_name(i, "redirect_input") { set(65, result_flag() | 17) };
     if is_name(i, "stdin_restore") || is_name(i, "stdin_save") { set(65, result_flag() | 19) };
     if is_name(i, "local_accept") || is_name(i, "local_close") || is_name(i, "local_connect") ||
         is_name(i, "local_listen") || is_name(i, "local_try_accept") || is_name(i, "local_wait") { set(65, result_flag() | 32) };

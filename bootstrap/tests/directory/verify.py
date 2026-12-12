@@ -25,6 +25,11 @@ def probe(runner, folder):
         return r.stdout
 
     data, empty, small = (folder / name for name in ("data", "empty", "small"))
+    assert invoke("pin", data, small / "a", folder / "listener",
+                  "", ".", "..", "/tmp", "../item", "nested/path") == b""
+    for name in ("link", "hard", "..test", "...", "λ", "x"*255, "\udcff"):
+        for flag in ("follow", "self"):
+            assert invoke("child", data, name, flag, data / name) == b""
     assert invoke("bounds", small, empty, folder / "missing", small / "a",
                   data=b"B", stderr="test λ\n".encode()) == b"ok\n"
     for name in ("link", "missing-link"):
@@ -103,6 +108,11 @@ def main():
                 ("native", "packed_dir_read_at(0,0,16)"),
                 ("fs", "packed_file_info_at(0,0,false)"),
                 ("native", "packed_file_info_at(0,0,true)"),
+                ("fs", "packed_file_info_in(0,0,false)"),
+                ("native", "packed_file_info_in(0,0,true)"),
+                ("fs", "packed_dir_select(0)"),
+                ("native", "packed_dir_select(0)"),
+                ("native", "dir_release()"),
                 ("native", 'unix_ms()'),
                 ("native", 'file_info(".",0,true)'),
                 ("fs", 'file_info(".",0,true)'),

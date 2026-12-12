@@ -13,8 +13,67 @@ fn failure(r: result, expected: u64) -> unit needs { native } {
         err(e) { expect(e, expected) }
     }
 }
+fn path_bytes(text: bytes, start: u64) -> unit needs { native } {
+    for i in range(len(text)) {
+        let put = packed_set(wrap_add(start, i), byte_or(text, i, 0));
+    };
+    let end = packed_set(wrap_add(start, len(text)), 0);
+}
+
+fn pin_test(dir: bytes) -> unit needs { native, fs, local, args } {
+    failure(dir_release(), 9);
+    failure(packed_file_info_in(0, 0, false), 9);
+    failure(packed_dir_select(33554432), 22);
+    path_bytes(arg(2), 0);
+    failure(packed_dir_select(0), 20);
+    path_bytes(dir, 0);
+    for trial in range(64) {
+        expect(success(packed_dir_select(0)), 0);
+        failure(packed_dir_select(0), 16);
+        expect(success(dir_release()), 0)
+    };
+    expect(success(packed_dir_select(0)), 0);
+    let listener = success(local_listen(arg(3)));
+    for i in range(6) {
+        path_bytes(arg(4 + i), 0);
+        failure(packed_file_info_in(0, 12, false), 22)
+    };
+    let marker = put_cell(12, 123);
+    path_bytes("missing", 0);
+    failure(packed_file_info_in(0, 12, false), 2);
+    expect(cell(12), 123);
+    for j in range(4096) { let saved = packed_set(j, 120); };
+    failure(packed_file_info_in(0, 12, false), 36);
+    failure(packed_file_info_in(18446744073709551615, 12, false), 22);
+    let last = packed_set(33554431, 97);
+    failure(packed_file_info_in(33554431, 12, true), 22);
+    path_bytes("hard", 33554427);
+    expect(success(packed_file_info_in(33554427, 12, false)), 0);
+    expect(cell(13), 8589934639);
+    failure(packed_file_info_in(33554427, 4194289, true), 22);
+    expect(success(local_close(listener)), 0);
+    expect(success(dir_release()), 0);
+    failure(packed_file_info_in(0, 0, true), 9);
+    failure(dir_release(), 9)
+}
+
 fn main() -> unit needs { args, fs, native, stdin, stdout, stderr, local, clock, env } {
     let path = arg(1);
+    if equal(arg(0), "pin") { pin_test(path); process_exit(0) };
+    if equal(arg(0), "child") {
+        path_bytes(path, 0);
+        expect(success(packed_dir_select(0)), 0);
+        let follow = equal(arg(3), "follow");
+        expect(success(file_info(arg(4), 4096, follow)), 0);
+        for i in range(16) {
+            path_bytes(arg(2), i);
+            let after = packed_set(wrap_add(wrap_add(i, len(arg(2))), 1), 47);
+            expect(success(packed_file_info_in(i, 0, follow)), 0);
+            for j in range(16) { expect(cell(j), cell(4096 + j)) }
+        };
+        expect(success(dir_release()), 0);
+        process_exit(0)
+    };
     if equal(arg(0), "time") { print(success(unix_ms())); process_exit(0) };
     if equal(arg(0), "bulk") {
         let left = bytes_remaining();
