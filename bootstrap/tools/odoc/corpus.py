@@ -140,8 +140,30 @@ report = json.loads(output(*args, status=1))
 change, = report["changes"]
 assert change["reasons"] == ["constant_value"] and change["before"]["name"] == "HEADER"
 assert {"Frame", "MAX_BODY", "payload", "checksum"} <= {r["name"] for r in report["impact"]["callers"]}
+
+# Use the same selectors on both CPUs, including a callback next to a
+# typed result and two arrows separated only by a scalar return type.
+options = Path("tests/option/pass/find.oil")
+callbacks = Path("tests/callbacks/mixed.oil")
+row, = json.loads(output("--all", "--signature", "option<bool>->option<bytes>", options))["functions"]
+assert row["name"] == "describe"
+query = "T,fn(u64)->bytes,result<Pair,bytes>,fn(u64,u64)->u64,u8,fn()->unit->T"
+row, = json.loads(output("--all", "--contract", "--signature", query, callbacks))["functions"]
+assert row["name"] == "dispatch" and row["typeParameters"] == ["T"] and row["effects"] == ["stdout"]
+assert b"combine: fn(u64,u64)->u64" in output("--markdown", "--all", "--signature", query, callbacks)
+apply = Path("tests/callbacks/apply.oil")
+changed = Path(temp) / "callback-return.oil"
+changed.write_text(apply.read_text().replace("increment(x: u64) -> u64 { wrap_add(x, 1) }",
+                                            "increment(x: u64) -> u8 { wrap_add(x, 1) & 255 }"))
+subprocess.run([compiler, "check", changed], check=True, capture_output=True, timeout=15)
+report = json.loads(output("--all", "--diff", "--impact", apply, changed, status=1))
+assert report["changes"][0]["reasons"] == ["return_type"]
+caller, = report["impact"]["callers"]
+assert caller["name"] == "main" and caller["site"]["name"] == "increment"
+assert caller["distance"] == 1 and caller["site"]["location"]["byte"] == apply.read_bytes().index(b"increment")
 total = 0
-bundles = [["oil.oil"], project, [widths], [entries], protocol, ["lib/ascii.oil", "lib/parse.oil", "lib/hex.oil", "smoke.oil"],
+bundles = [["oil.oil"], project, [widths], [entries], protocol, [options], [callbacks],
+           ["lib/ascii.oil", "lib/parse.oil", "lib/hex.oil", "smoke.oil"],
            ["tests/typed/pass/borrow.oil"], ["tests/typed/pass/decoder.oil"]]
 for bundle in bundles:
     api = json.loads(output("--all", *bundle))
@@ -173,4 +195,5 @@ for bundle in bundles:
     md = output("--all", "--markdown", *bundle)
     assert md.count(b"\n```oil\n") == api["matched"]
     total += api["matched"]
-print(f"Checked {total} declarations across {len(bundles)} programs, API releases, constants, records, enums and typed results")
+print(f"Checked {total} declarations across {len(bundles)} programs, API releases, constants, records, enums, "
+      "typed results, options and callbacks")

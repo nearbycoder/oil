@@ -66,12 +66,14 @@ fn same_unsigned_range(x: u64, y: u64) -> result<bool, u64> needs { native } {
     let other_high = try doc_bound(y, true);
     ok(low <= high && low == other_low && high == other_high)
 }
-// Compare each result payload or record argument by its position. Only
-// standalone unsigned annotations admit equivalent range spellings.
+// Compare payloads, record arguments and callback types by position.
+// Only standalone unsigned annotations admit equivalent range spellings.
 fn same_annotation(a: u64, x: u64, b: u64, y: u64) -> bool needs { native } {
-    let count = wrap_sub(after_type(x), x);
-    let exact = count == wrap_sub(after_type(y), y) && fold i in range(count) with same = true {
-        same && same_type_name(a, wrap_add(x, i), b, wrap_add(y, i))
+    let left = callback_trailing_comma(x);
+    let right = callback_trailing_comma(y);
+    let count = signature_length(x, left);
+    let exact = count == signature_length(y, right) && fold i in range(count) with same = true {
+        same && same_type_name(a, signature_token(x, i, left), b, signature_token(y, i, right))
     };
     if exact || !unsigned_type_at(x) || !unsigned_type_at(y) { exact } else {
         match same_unsigned_range(x, y) {

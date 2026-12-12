@@ -28,6 +28,8 @@ out/odoc --all --contract --name Pulse bootstrap/tools/odoc/examples/enums.oil
 out/odoc --all --signature 'result<Header,bytes>,borrow slice,...->*' bootstrap/tests/typed/pass/borrow.oil
 out/odoc --all --signature 'u32,u8[1..=255]->u32' bootstrap/tests/narrow/widths.oil
 out/odoc --all --signature 'Entry<B,A>,B->Entry<B,A>' bootstrap/tests/generic-records/pass/updates.oil
+out/odoc --all --signature 'option<bool> -> option<bytes>' bootstrap/tests/option/pass/find.oil
+out/odoc --all --contract --signature 'fn(u64)->u64, u64 -> u64' bootstrap/tests/callbacks/apply.oil
 out/odoc --all --markdown --name MAX_BODY bootstrap/tests/const/protocol/{units,frame}.oil
 out/odoc --all --effect fs bootstrap/oil.oil
 out/odoc --missing --by-file bootstrap/lib/{ascii,parse}.oil
@@ -124,8 +126,9 @@ functions, records, enums and constants.
   `parameterTypes`, `returns` and `effects`. The export span is null on
   an internal function. Type and effect spans follow signature order.
   A range span includes the original source from the unsigned type through `]`.
-  Typed results and record instances span the type name through `>`,
-  including comments. A borrowed
+  Options, typed results and record instances span the type name through `>`.
+  Callback spans run from `fn` through the callback return type.
+  Spans include intervening comments. A borrowed
   parameter has `"borrowed":true` and keeps its base type `slice`.
   Functions with any borrowed parameters include `spans.borrows`, an
   array of keyword spans with null for each ordinary parameter.
@@ -133,6 +136,26 @@ functions, records, enums and constants.
   and `spans.fieldTypes` holds a pair of offsets per field.
   For an enum, `bodyStart` points at `{`, `end` follows `}` and
   `spans.variantTypes` holds a pair of offsets per payload type.
+
+### Options and pure callbacks
+
+Use `--all` for the [option](../../tests/option/) and
+[callback](../../tests/callbacks/) examples. The compiler limits these types
+to internal interfaces. In the [search example](../../tests/option/pass/find.oil),
+`--signature 'option<bool> -> option<bytes>'` selects `describe`.
+An option has one payload. The native compiler supports `u64`, `bool` and
+`bytes`. The structural reader also accepts a single identifier in a draft.
+An option payload does not make a record or enum public.
+
+A callback counts as one parameter of its receiver. In the
+[composition example](../../tests/callbacks/apply.oil),
+`--signature 'fn(u64)->u64, u64 -> u64'` finds `apply`.
+The first arrow gives the callback result. The last gives the receiver
+result. Write the complete callback type or use `*` for the entire parameter.
+Callback signatures accept zero to sixteen inputs of type `u64`, `bool`,
+`bytes` or `slice`. Their return type may also be `unit`.
+An optional trailing comma in the callback input list is ignored for
+signature matching, contracts and compatibility.
 
 ### Constants and named bounds
 
@@ -302,6 +325,11 @@ diff. Adding `borrow` lets a
 function accept both ordinary and read-only views (`borrow_added`).
 Removing it invalidates calls using a borrowed view (`borrow_removed`).
 
+Changing an option payload is breaking. A different callback arity,
+argument type, argument order or return type changes the enclosing
+parameter type (`parameter_type`). Renaming the callback parameter alone
+is advisory (`parameter_name`).
+
 For unsigned types with literal bounds, `--diff` compares the effective
 lower and upper bounds. The [narrow types](../../tests/narrow/)
 `u8`, `u16` and `u32` have lower bound zero and upper bounds 255, 65535
@@ -332,8 +360,9 @@ out/odoc --all --diff --impact --markdown old.oil new.oil
 
 `--impact` finds other declarations in the old release that could reach a
 breaking declaration. Each caller appears once in old source order.
-Traversal follows resolved calls, `defer`, `and_then` and `recover`
-callbacks, constant reads in expressions and bounds, record references,
+Traversal follows resolved calls, named functions supplied as callback
+arguments, `defer`, `and_then` and `recover` callbacks,
+constant reads in expressions and bounds, record references,
 enum annotations, constructors and match
 patterns. It can follow paths through private
 helpers. Only callers within the selected scope are listed. A function

@@ -59,7 +59,7 @@ fn json_comment(d: u64) -> unit needs { native, stdout } {
 }
 // Compact half-open combined-byte spans let a tool highlight the changed
 // type or effect itself, even on a signature spread over multiple files.
-// Include intervening trivia in ranged and typed result annotations.
+// Include intervening trivia, including inside callbacks and options.
 fn token_span(t: u64, end: u64) -> unit needs { native, stdout } {
     let last = wrap_sub(end, 1);
     out("[");
@@ -272,11 +272,12 @@ fn contract_function(d: u64) -> unit needs { native, stdout } {
     for j in range(get(d, 4)) {
         comma(j);
         let t = parameter_token(d, j);
-        if borrowed_parameter(t) {
-            out("\"borrow ");
-            raw_type(wrap_add(t, 2));
-            out_byte(34)
-        } else { type_name(wrap_add(t, 2)) }
+        let ty = wrap_add(t, 2);
+        let omit = callback_trailing_comma(ty);
+        out_byte(34);
+        if borrowed_parameter(t) { out("borrow ") };
+        for i in range(signature_length(ty, omit)) { raw_token(signature_token(ty, i, omit)) };
+        out_byte(34)
     };
     out("],\"returns\":");
     type_name(get(d, 5));

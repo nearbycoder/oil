@@ -146,8 +146,11 @@ fn expose_type(t: u64) -> unit needs { native } {
     if unsigned_type_at(t) {
         expose_constants(wrap_add(t, 1), end)
     } else {
-        // Both result payloads can name public types.
-        for i in range(wrap_sub(end, t)) { expose_declaration(nominal_type(wrap_add(t, i))) }
+        // Both result payloads can name public types. An option payload
+        // has no nominal type link, even when reading a partial draft.
+        if !typed_option_at(t) {
+            for i in range(wrap_sub(end, t)) { expose_declaration(nominal_type(wrap_add(t, i))) }
+        }
     }
 }
 fn parse_surface() -> unit needs { native, stdout, args } {

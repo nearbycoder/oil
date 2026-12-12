@@ -673,6 +673,72 @@ def check_spans(data, fn):
 
 for fn in docs(source, "--all")["functions"]:
     check_spans(source, fn)
+
+# Commas and arrows inside a callback must not split the receiver's
+# signature. Keep original spans for the payload and the entire callback.
+receiver = (b"fn select(flag:option<bool>,cb:fn(bytes,u64,slice,bool)->bytes,"
+            b"n:option<u64>,done:fn()->unit)->option<bytes>{done();none}")
+spaced = receiver.replace(b"option<bool>", b"option < // flag type\n bool >").replace(
+    b"fn(bytes,u64,slice,bool)->bytes", b"fn ( bytes, // hidden\n u64, slice, bool ) -> bytes")
+pattern = "option <bool>, fn (bytes, u64, slice, bool) -> bytes, option<u64>, fn() -> unit -> option<bytes>"
+assert docs(spaced)["matched"] == 0
+row, = docs(spaced, "--all", "--signature", pattern)["functions"]
+assert [p["type"] for p in row["parameters"]] == [
+    "option<bool>", "fn(bytes,u64,slice,bool)->bytes", "option<u64>", "fn()->unit"]
+assert row["returns"] == "option<bytes>"
+assert spaced[slice(*row["spans"]["parameterTypes"][0])] == b"option < // flag type\n bool >"
+assert spaced[slice(*row["spans"]["parameterTypes"][1])] == b"fn ( bytes, // hidden\n u64, slice, bool ) -> bytes"
+check_spans(receiver, docs(receiver, "--all")["functions"][0])
+for search in ("OPTION<BYTES>", "fn(bytes,u64,slice,bool)->bytes", "FN()->UNIT"):
+    assert docs(spaced, "--all", "--search", search)["matched"] == 1
+assert docs(spaced, "--all", "--search", "hidden")["matched"] == 0
+assert b"cb: fn(bytes,u64,slice,bool)->bytes, n: option<u64>, done: fn()->unit) -> option<bytes>" in run(
+    spaced, "--all", "--markdown")
+assert docs(spaced, "--all", "--signature", "*,fn(bytes,u64,slice,bool,)->bytes,...->*")["matched"] == 1
+for mismatch in ("option<bytes>,...->*", "*,fn()->bytes,...->*", "...->result<bytes,u64>"):
+    assert docs(spaced, "--all", "--signature", mismatch)["matched"] == 0
+for invalid in ("option<>->*", "->option<bool,u64>", "->option<option<bool>>", "option<*>->*",
+                "fn(,)->u64->*", "fn(unit)->unit->*", "fn(fn()->unit)->bool->*", "->fn()->u64",
+                "fn(u8)->bool->*", "fn()->option<u64>->*", "fn()->unit needs{stdout}->*",
+                "fn(borrow slice)->u64->*", "fn(...) -> unit -> *", "fn(bool) - >bool->*"):
+    assert docs(receiver, "--all", "--signature", invalid, status=2)["error"]["code"] == "invalid_signature"
+contract = run(receiver, "--all", "--contract")
+assert json.loads(contract)["functions"][0]["parameterTypes"] == [p["type"] for p in row["parameters"]]
+trailing = receiver.replace(b"bool)->bytes", b"bool,)->bytes")
+check_spans(trailing, docs(trailing, "--all")["functions"][0])
+for equivalent in (spaced, trailing):
+    assert run(equivalent, "--all", "--contract", "--signature", pattern) == contract
+    assert not diff(receiver, equivalent, "--all")["changes"]
+renamed = receiver.replace(b"cb:", b"format:")
+assert run(renamed, "--all", "--contract") == contract
+change, = diff(receiver, renamed, "--all")["changes"]
+assert change["reasons"] == ["parameter_name"] and not change["breaking"]
+for old, new, reason in [
+    (b"option<bool>", b"option<u64>", "parameter_type"),
+    (b"option<bytes>", b"option<bool>", "return_type"),
+    (b"bytes,u64", b"u64,bytes", "parameter_type"),
+    (b"fn()->unit", b"fn(u64)->unit", "parameter_type"),
+    (b"fn()->unit", b"fn()->bool", "parameter_type"),
+]:
+    edited = receiver.replace(old, new)
+    change, = diff(receiver, edited, "--all", status=1)["changes"]
+    assert change["reasons"] == [reason] and change["breaking"]
+    assert run(edited, "--all", "--contract") != contract
+    check_spans(receiver + b"\n" + edited, change["after"])
+args16 = ",".join(["u64"] * 16)
+wide_cb = f"fn use_it(f:fn({args16})->slice)->unit{{}}".encode()
+assert docs(wide_cb, "--all", "--signature", f"fn({args16})->slice->unit")["matched"] == 1
+assert docs(wide_cb, "--all", "--signature", f"fn({args16},bool)->slice->*", status=2)["error"]["code"] == "invalid_signature"
+draft = b"record Entry(v:u64); export fn proposed()->option<Entry>{none}"
+assert docs(draft, "--signature", "->option<Entry>")["matched"] == 1
+assert "records" not in docs(draft, "--contract")
+for invalid, error in [(b"option<bool,bytes>", "expected_option_type"),
+                       (b"fn()->unit needs{stdout}", "expected_callback_type"),
+                       (b"fn(borrow slice)->bool", "expected_callback_type")]:
+    broken = b"fn use_it(f:" + invalid + b")->unit{}"
+    assert docs(broken, "--contract", status=2)["error"]["code"] == error
+    assert diff(receiver, broken, "--all", status=2)["error"]["code"] == error
+
 # Type arguments and borrow markers are part of a signature, even with
 # intervening comments. Plain "borrow" is still a legal parameter name.
 packet = (b"fn decode(borrow data:slice,n:result<Header,bytes>,borrow:u64,borrow rest:slice)"

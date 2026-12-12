@@ -106,13 +106,14 @@ fn sig_ident(text: bytes) -> unit needs { native, stdout } {
     while alpha(sig_char(text)) || digit(sig_char(text)) { sig_take(text) };
     sig_space(text)
 }
-// A result has two payloads. A record annotation has one to four
+// An option has one payload and a result has two. A record has one to four
 // positional arguments. The inner commas belong to this single type.
 fn sig_arguments(text: bytes, word: bytes) -> unit needs { native, stdout } {
     let initial = byte_or(word, 0, 0);
     let pair = equal(word, "result");
-    if !pair && (initial < 65 || initial > 90) { doc_error("invalid_signature") };
-    sig_take(text);
+    let optional = equal(word, "option");
+    if !pair && !optional && (initial < 65 || initial > 90) { doc_error("invalid_signature") };
+    sig_consume(text, 60);
     sig_space(text);
     sig_ident(text);
     let count = fold i in range(3) with n = 1 {
@@ -123,8 +124,36 @@ fn sig_arguments(text: bytes, word: bytes) -> unit needs { native, stdout } {
             wrap_add(n, 1)
         } else { n }
     };
-    if pair && count != 2 { doc_error("invalid_signature") };
+    if (pair && count != 2) || (optional && count != 1) { doc_error("invalid_signature") };
     sig_consume(text, 62)
+}
+fn sig_callback_scalar(text: bytes, output: bool) -> unit needs { native, stdout } {
+    let begin = cell(89);
+    sig_ident(text);
+    let word = bytes_from_cells(wrap_add(2942000, begin), wrap_sub(cell(89), begin));
+    if !(equal(word, "u64") || equal(word, "bool") || equal(word, "bytes") ||
+        equal(word, "slice") || (output && equal(word, "unit"))) { doc_error("invalid_signature") }
+}
+// The inner arrow belongs to the callback. Only its enclosing function
+// can take a wildcard, ellipsis or borrow marker in a signature query.
+fn sig_callback(text: bytes) -> unit needs { native, stdout } {
+    sig_consume(text, 40);
+    sig_space(text);
+    for i in range(16) {
+        if sig_char(text) == 41 { break };
+        sig_callback_scalar(text, false);
+        if sig_char(text) != 41 {
+            sig_consume(text, 44);
+            sig_space(text);
+            if sig_char(text) == 41 { set(89, wrap_sub(cell(89), 1)) }
+        }
+    };
+    sig_consume(text, 41);
+    sig_space(text);
+    sig_consume(text, 45);
+    sig_consume(text, 62);
+    sig_space(text);
+    sig_callback_scalar(text, true)
 }
 fn sig_type(text: bytes, parameter: bool) -> unit needs { native, stdout } {
     if sig_char(text) == 42 {
@@ -141,7 +170,12 @@ fn sig_type(text: bytes, parameter: bool) -> unit needs { native, stdout } {
             if !equal(bytes_from_cells(base, wrap_sub(cell(89), start_at)), "slice") { doc_error("invalid_signature") };
             put(2942500, cell(70), 1)
         };
-        if sig_char(text) == 60 { sig_arguments(text, word) };
+        if equal(word, "fn") {
+            if !parameter { doc_error("invalid_signature") };
+            sig_callback(text)
+        } else {
+            if sig_char(text) == 60 || equal(word, "option") { sig_arguments(text, word) }
+        };
         if sig_char(text) == 91 {
             if !(equal(word, "u8") || equal(word, "u16") || equal(word, "u32") || equal(word, "u64")) {
                 doc_error("invalid_signature")
@@ -183,12 +217,22 @@ fn signature_query(text: bytes) -> unit needs { native, stdout } {
     if cell(72) != len(text) { doc_error("invalid_signature") };
     inc(6)
 }
+// A callback may have a trailing comma before ')'. Keep the original
+// span for navigation but omit this separator in selectors and contracts.
+fn signature_length(t: u64, omit: u64) -> u64 needs { native } {
+    wrap_sub(wrap_sub(after_type(t), t), if omit == 0 { 0 } else { 1 })
+}
+fn signature_token(t: u64, i: u64, omit: u64) -> u64 {
+    let part = wrap_add(t, i);
+    if omit != 0 && part >= omit { wrap_add(part, 1) } else { part }
+}
 fn sig_matches(t: u64, i: u64) -> bool needs { native } {
     let n = get(2942400, i);
     let base = get(2942300, i);
+    let omit = callback_trailing_comma(t);
     // A mismatch advances past the pattern so no later token can match.
-    n == 0 || (fold j in range(wrap_sub(after_type(t), t)) with pos = 0 {
-        let part = wrap_add(t, j);
+    n == 0 || (fold j in range(signature_length(t, omit)) with pos = 0 {
+        let part = signature_token(t, j, omit);
         let end = wrap_add(pos, size(part));
         if end <= n && index_match(part, wrap_add(base, pos), size(part), false) { end } else { wrap_add(n, 1) }
     }) == n
