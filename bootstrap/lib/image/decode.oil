@@ -1,0 +1,95 @@
+// PNG color samples are straight alpha. Round 16-bit channels to the
+// nearest 8-bit value. The key comparison uses full samples first.
+fn png_argb(a: u64, r: u64, g: u64, b: u64) -> u64 {
+    wrap_mul(a, 16777216) | wrap_mul(r, 65536) | wrap_mul(g, 256) | b
+}
+
+fn png_byte(n: u64, depth: u64) -> u64 {
+    if depth == 16 { wrap_add(n, 128) / 257 } else { n }
+}
+
+fn png_channel(p: u64, depth: u64) -> u64 needs { native } {
+    if depth == 16 { png_be16(p) } else { packed_get(p) }
+}
+
+fn png_truecolor(p: u64, mode: u64, depth: u64) -> u64 needs { native } {
+    let step = depth / 8;
+    let r = png_channel(p, depth);
+    let g = png_channel(wrap_add(p, step), depth);
+    let b = png_channel(wrap_add(p, wrap_mul(step, 2)), depth);
+    let a = if mode == 6 {
+        png_byte(png_channel(wrap_add(p, wrap_mul(step, 3)), depth), depth)
+    } else { 255 };
+    png_argb(a, png_byte(r, depth), png_byte(g, depth), png_byte(b, depth))
+}
+
+fn png_draw_pass(frame: u64, raw: u64, dst: u64, pass: u64) -> unit needs { native } {
+    let mode = png_meta(frame, 9);
+    let depth = png_meta(frame, 8);
+    let bits = png_bits(frame);
+    let cols = png_pass_width(dst, pass);
+    let rows = png_pass_height(dst, pass);
+    let stride = png_stride(cols, bits);
+    let dx = png_step_x(pass);
+    let dy = png_step_y(pass);
+    let x = png_first_x(pass);
+    let y = png_first_y(pass);
+    if cols > 0 {
+        for j in range(rows) {
+            let row = wrap_add(wrap_add(raw, 1), wrap_mul(stride, j));
+            let start = raster_at(dst, x, wrap_add(y, wrap_mul(j, dy)));
+            for i in range(cols) {
+                let p = wrap_add(row, wrap_mul(i, bits) / 8);
+                let color = png_truecolor(p, mode, depth);
+                let saved = pixel_store(wrap_add(start, wrap_mul(i, dx)), color);
+            }
+        }
+    }
+}
+
+fn png_draw(frame: u64, raw: u64, dst: u64) -> result needs { native } {
+    let mode = png_meta(frame, 9);
+    if (mode != 2 && mode != 6) || png_meta(frame, 6) != 0 {
+        err(9)
+    } else {
+        let bits = png_bits(frame);
+        let start = png_meta(frame, 10);
+        let end = fold i in range(png_pass_count(frame)) with pos = raw {
+            let pass = wrap_add(start, i);
+            png_draw_pass(frame, pos, dst, pass);
+            wrap_add(pos, png_pass_size(dst, pass, bits))
+        };
+        ok(wrap_mul(raster_width(dst), raster_height(dst)) & 33554431)
+    }
+}
+
+fn png_pixels(src: u64, n: u64, dst: u64, work: u64, cap: u64) -> result needs { native } {
+    match png_inflate(src, n, work, cap) {
+        ok(size) {
+            let frame = work / 8;
+            let raw = wrap_add(work, png_raw_offset(frame));
+            match png_unfilter(frame, raw) {
+                ok(end) {
+                    if end != wrap_add(raw, size) { err(12) } else { png_draw(frame, raw, dst) }
+                }
+                err(code) { err(code) }
+            }
+        }
+        err(code) { err(code) }
+    }
+}
+
+// The source is immutable. The destination may be a pitched subview,
+// and is written only after the complete image passes validation.
+fn png_decode(src: u64, n: u64, dst: u64, work: u64, cap: u64) -> result needs { native } {
+    if !raster_valid(dst) { err(4) } else {
+        match png_probe(src, n) {
+            ok(shape) {
+                if raster_width(dst) != raster_width(shape) || raster_height(dst) != raster_height(shape) {
+                    err(4)
+                } else { png_pixels(src, n, dst, work, cap) }
+            }
+            err(code) { err(code) }
+        }
+    }
+}

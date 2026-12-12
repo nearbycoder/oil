@@ -207,6 +207,59 @@ def filters():
         run(["raw", "unfilter"], header() + chunk(b"IDAT", zlib.compress(invalid, 0)) + END, 13)
 
 
+def sample_rows(w, h, depth, mode, interlace, samples):
+    filtered = bytearray()
+    for xs, ys in passes(w, h, interlace):
+        previous = b""
+        for j, y in enumerate(ys):
+            row = bytearray()
+            for x in xs:
+                for channel in samples[y * w + x]:
+                    row.extend(channel.to_bytes(depth // 8, "big"))
+            step = CHANNELS[mode] * depth // 8
+            filtered.extend(filter_row(row, previous, step, (j + 4) % 5))
+            previous = row
+    return filtered
+
+
+def asset(w, h, depth, mode, interlace, samples, extra=b"", strategy=zlib.Z_DEFAULT_STRATEGY):
+    raw = sample_rows(w, h, depth, mode, interlace, samples)
+    compressor = zlib.compressobj(6, zlib.DEFLATED, 15, 8, strategy)
+    stream = compressor.compress(raw) + compressor.flush()
+    return (header(w, h, depth, mode, interlace=interlace) + extra
+            + chunk(b"IDAT", stream[:1]) + chunk(b"IDAT", stream[1:]) + END)
+
+
+def scaled(n, depth):
+    maximum = (1 << depth) - 1
+    return (n * 255 + maximum // 2) // maximum
+
+
+def truecolor():
+    for mode in (2, 6):
+        for depth in (8, 16):
+            for interlace in (0, 1):
+                for w, h in [(1, 1), (1, 7), (5, 1), (9, 11), (127, 64)]:
+                    samples = [tuple((i * 523 + k * 275 + (i % 37) * 53) % (1 << depth)
+                                     for k in range(CHANNELS[mode])) for i in range(w * h)]
+                    expected = bytearray()
+                    for px in samples:
+                        expected.extend(scaled(n, depth) for n in px)
+                        if mode == 2:
+                            expected.append(255)
+                    data = asset(w, h, depth, mode, interlace, samples)
+                    run(["decode"], data, expected=expected)
+                    if w == 9:
+                        fixed = asset(w, h, depth, mode, interlace, samples, strategy=zlib.Z_FIXED)
+                        run(["decode"], fixed, expected=expected)
+    data = asset(3, 2, 8, 6, 0, [(1, 2, 3, 4)] * 6)
+    for option, code in [("small", 2), ("overlap", 3), ("wrong", 4)]:
+        run(["decode", option], data, code)
+    invalid = bytearray(26)
+    invalid[13] = 5
+    run(["decode"], header() + chunk(b"IDAT", zlib.compress(invalid)) + END, 13)
+
+
 def main():
     headers()
     chunks()
@@ -214,6 +267,7 @@ def main():
     estimates()
     compressed()
     filters()
+    truecolor()
     print(f"{Path(sys.argv[-1]).name} passed {COUNT} PNG comparisons")
 
 

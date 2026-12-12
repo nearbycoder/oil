@@ -30,8 +30,50 @@ fn value(r: result) -> u64 needs { native } {
     }
 }
 
+fn decode(n: u64) -> unit needs { native, args, stdout } {
+    let shape = value(png_probe(13, n));
+    let w = raster_width(shape);
+    let h = raster_height(shape);
+    let pitch = wrap_add(w, 3);
+    let dst = value(raster_surface(17, w, h, pitch));
+    let limit = wrap_add(17, wrap_mul(pitch, h));
+    let guard = 305419896;
+    for i in range(limit) { let wrote = pixel_store(i, guard); };
+    let before = value(codec_crc32(13, n, 0));
+    let target = if equal(arg(1), "wrong") { 0 } else { dst };
+    let work = if equal(arg(1), "overlap") { 16 } else { 5000000 };
+    let cap = if equal(arg(1), "small") { 500 } else { 28000000 };
+    let result_code = match png_decode(13, n, target, work, cap) {
+        ok(total) { if total != wrap_mul(w, h) { process_exit(90) }; 0 }
+        err(code) { code }
+    };
+    if before != value(codec_crc32(13, n, 0)) { process_exit(91) };
+    for i in range(limit) {
+        let outside = if pitch > 0 { i < 17 || wrap_sub(i, 17) % pitch >= w } else { true };
+        if result_code != 0 || outside {
+            if pixel_load(i) != guard { process_exit(92) }
+        }
+    };
+    if result_code != 0 { process_exit(result_code) };
+    for y in range(h) {
+        for x in range(w) {
+            let color = pixel_load(raster_at(dst, x, y));
+            let off = wrap_mul(4, wrap_add(wrap_mul(y, w), x));
+            let r = packed_set(off, (color / 65536) & 255);
+            let g = packed_set(wrap_add(off, 1), (color / 256) & 255);
+            let b = packed_set(wrap_add(off, 2), color & 255);
+            let a = packed_set(wrap_add(off, 3), color / 16777216);
+        }
+    };
+    let sent = value(packed_write(0, wrap_mul(4, wrap_mul(w, h))));
+}
+
 fn main() -> unit needs { native, args, stdin, stdout } {
     let n = input();
+    if equal(arg(0), "decode") {
+        decode(n);
+        process_exit(0)
+    };
     if equal(arg(0), "raw") {
         let before = value(codec_crc32(13, n, 0));
         let required = value(png_decode_size(13, n, 5000000));
