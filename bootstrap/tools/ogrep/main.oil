@@ -302,6 +302,23 @@ fn skip_rows(base: u64, end: u64, sep: u64) -> unit needs { native } {
     }
 }
 
+// A frequent first pair can conceal a rare suffix. Skip candidate
+// starts up to the first occurrence of the final pair. Callers have
+// at least 256 starts and lengths 1..32. A separator can shorten the
+// deferred suffix, so the second byte of a pair must stay below end.
+fn candidate_start(base: u64, bound: u64, end: u64, length: u64) -> u64 needs { native } {
+    if length == 1 { packed_find(base, wrap_sub(bound, base), cell(256)) } else {
+        let offset = wrap_sub(length, 2);
+        let start = wrap_add(base, offset);
+        let last = wrap_sub(end, 1);
+        let finish = wrap_add(bound, offset);
+        let limit = if finish < last { finish } else { last };
+        let needle = if length == 2 { cell(256) | wrap_mul(cell(257), 256) } else { cell(wrap_add(128, offset)) };
+        let pair = packed_find_pair(start, wrap_sub(limit, start), needle);
+        if pair == limit { bound } else { wrap_sub(pair, offset) }
+    }
+}
+
 // Skip whole spans with no candidate, and the remainder of a line after
 // its first hit. If candidates are frequent, switch the unconsumed suffix
 // to the mask scanner instead of repeatedly restarting short searches.
@@ -442,7 +459,7 @@ fn select_masks(path: bytes, base: u64, size: u64, length: u64, sep: u64, nul: u
     set(64, if !all && cell(60) == 0 && cell(11) == 0 && cell(23) == 0 &&
         cell(191) == 0 && cell(200) == 0 { 1 } else { 0 });
     set(65, 10485760);
-    let from = if cell(64) == 1 && !invert {
+    let prefix = if cell(64) == 1 && !invert {
         let cursor = if candidates >= 128 && length >= 2 && length <= 8 &&
                         cell(61) == 0 && cell(8) == 18446744073709551615 {
             emit_short_rows(first, candidates, length, sep)
@@ -452,9 +469,23 @@ fn select_masks(path: bytes, base: u64, size: u64, length: u64, sep: u64, nul: u
     } else {
         first
     };
-    let lines = cell(32);
-    let valid = wrap_sub(wrap_add(first, candidates), from);
     let needle = cell(256) | wrap_mul(cell(257), 256);
+    let stop = wrap_add(first, candidates);
+    let unseen = wrap_sub(stop, prefix);
+    let from = if unseen >= 256 && !all && !invert && cell(61) == 0 {
+        let suffix = candidate_start(prefix, stop, end, length);
+        // Span output and occurrence counts bypass sparse_prefix, so
+        // they can still rule out a common suffix with the first pair.
+        let first_start = if length > 2 && cell(64) == 0 && wrap_sub(stop, suffix) >= 256 {
+            let limit = if stop == end { wrap_sub(end, 1) } else { stop };
+            let pair = packed_find_pair(suffix, wrap_sub(limit, suffix), needle);
+            if pair == limit { stop } else { pair }
+        } else { suffix };
+        if first_start > prefix { skip_rows(prefix, first_start, sep) };
+        first_start
+    } else { prefix };
+    let lines = cell(32);
+    let valid = wrap_sub(stop, from);
     let direct = cell(60) == 2;
     let state = fold i in range(wrap_add(valid, 63) / 64) with total = cell(61) {
         let pos = wrap_mul(i, 64);
@@ -591,13 +622,18 @@ fn read_block(path: bytes, n: u64, length: u64) -> unit needs { native, stdout }
 }
 
 fn segment_count(base: u64, bound: u64, length: u64, sep: u64, binary: bool, invert: bool) -> unit needs { native } {
-    let cursor = if invert { base } else {
-        sparse_prefix(base, wrap_sub(bound, base), length, sep, false, binary)
+    let from = if invert { base } else {
+        let cursor = sparse_prefix(base, wrap_sub(bound, base), length, sep, false, binary);
+        // Slot 48 includes the unfinished suffix of this read, even when
+        // bound is the end of one segment of a split count.
+        if wrap_sub(bound, cursor) >= 256 && length > 2 && cell(61) == 0 {
+            candidate_start(cursor, bound, wrap_add(5242880, cell(48)), length)
+        } else { cursor }
     };
-    if cursor < bound {
-        let rest = wrap_sub(bound, cursor);
-        let nul = binary && packed_find(cursor, rest, 0) < bound;
-        count_masks(cursor, rest, length, sep, nul, invert)
+    if from < bound {
+        let rest = wrap_sub(bound, from);
+        let nul = binary && packed_find(from, rest, 0) < bound;
+        count_masks(from, rest, length, sep, nul, invert)
     }
 }
 
@@ -738,7 +774,7 @@ fn scan(path: bytes) -> unit needs { native, stdin, stdout } {
     } else {
         // A matching row may still need spans for counts, columns or
         // rendering. Use the masks to discard misses, then let record
-        // inspect the hits. Keep the general reader's block boundaries.
+        // inspect the hits.
         let plain = cell(0) == 0 && cell(5) == 0 && cell(6) == 0 &&
             cell(199) == 0 && cell(184) == 0 && cell(127) == 0;
         let length = if simple && (plain || cell(16) <= 32) { cell(16) } else { 0 };
@@ -753,7 +789,11 @@ fn scan(path: bytes) -> unit needs { native, stdin, stdout } {
         };
         let block = if plain && length > 0 && length <= 32 && cell(31) == 0 && cell(26) == 0 {
             if cell(97) == 0 && cell(2) == 0 && cell(8) == 18446744073709551615 { 262144 } else { 65536 }
-        } else { 4096 };
+        } else {
+            // Direct counts consume the complete input without printing
+            // rows. Keep directory binary detection at 4096 bytes.
+            if cell(60) == 2 && cell(97) == 0 { 65536 } else { 4096 }
+        };
         set(42, 5242880);
         set(43, 5242880);
         set(48, decoded_start());

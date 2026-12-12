@@ -157,7 +157,11 @@ style with `no` to switch it off. Color settings alone do not enable ANSI.
 The packed scanner checks case-sensitive, unanchored literals of 1–32
 bytes. It locates candidate bytes or adjacent pairs and compares up to
 four masked words. When candidates are frequent it switches to checking
-64 starting positions at once. Subtracting the hit mask from the
+64 starting positions at once. Before checking a large span it can
+skip to the first possible match by searching for the literal's last
+pair of bytes. This helps when many words share a common prefix. For
+spans and occurrence counts it also checks the literal's first pair
+in case the suffix is common. Subtracting the hit mask from the
 delimiter mask marks each matching record once, including records with
 multiple hits. A pending match and up to 31 bytes of unfinished input
 carry across reads. The general matcher uses a Knuth–Morris–Pratt
@@ -200,8 +204,9 @@ test cases.
 Plain line counting, quiet mode and listing support unbounded record lengths
 when the literal is nonempty, case-sensitive and unanchored. For example,
 `-Fc needle` and `-Fvc needle` never need to save a full record.
-`-oc` and `--count-matches` retain the general reader's 4 KiB reads and
-4,000,000-byte record limit, even when counting directly from masks.
+`-oc` and `--count-matches` retain the 4,000,000-byte record limit.
+Direct counts from masks read up to 64 KiB for explicit files and stdin.
+Directory walks and other occurrence counts use the general 4 KiB reads.
 A finite match limit combined with after-context also uses this reader.
 
 An explicit `-A` or `-B` overrides `-C` for that direction, regardless of

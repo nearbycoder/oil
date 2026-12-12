@@ -144,6 +144,26 @@ def cases(modern):
             yield [flags, pattern, "boundary.txt"], b""
         yield ["-nbo", "--column", pattern, "boundary.txt"], b""
 
+    # Common leading pairs force a fallback to masks. Check skipping to
+    # a rare final pair, including a false suffix, a hit split across
+    # reads, and a matching row that continues through a read of misses.
+    for pattern in ("Z", "_Z", "Xet", "offset_Z", "offset_" + "y" * 24 + "Z"):
+        hit = pattern.encode()
+        for sep, flags in ((b"\n", []), (b"\0", ["--null-data"])):
+            data = b"abc"
+            for size in (4096, 65536, 131072, 262144):
+                room = size + 3 - len(data) - len(hit) + 1
+                data += (b"offset_X" + sep) * (room // 9) + sep * (room % 9)
+                data += hit * 2 + sep + b"wrong" + hit[-2:] + sep
+            data += hit + b"." * 65536 + sep + hit
+            Path("suffix.txt").write_bytes(data)
+            for mode in ("--count-matches", "-oc", "-c", "-q", "-nb", "-nbo --column"):
+                yield [*flags, *mode.split(), pattern, "suffix.txt"], b""
+    for size in (255, 256, 257, 65536):
+        Path("suffix.txt").write_bytes(b"ab\n" + (b"of" * size)[:size - 1] + b"\n")
+        for mode in ("--count-matches", "-n", "-c"):
+            yield [mode, "offset_Z", "suffix.txt"], b""
+
     # Hit masks include overlapping starts. Count all bits only for
     # literals that cannot overlap. Check a split candidate, adjacent
     # matches, a false prefix and a final hit without a separator.
