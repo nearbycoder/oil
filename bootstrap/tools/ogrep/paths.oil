@@ -79,7 +79,10 @@ fn path_named(name: u64, text: bytes) -> bool needs { native } {
 fn path_note(name: u64) -> unit needs { native } {
     if cell(123) == 0 && cell(name) == 46 {
         if path_named(name, ".ignore") { path_set(2600020, cell(2600020) | 1) };
-        if path_named(name, ".rgignore") { path_set(2600020, cell(2600020) | 2) }
+        if path_named(name, ".rgignore") { path_set(2600020, cell(2600020) | 2) };
+        if path_named(name, ".gitignore") { path_set(2600020, cell(2600020) | 4) };
+        if path_named(name, ".git") { path_set(2600020, cell(2600020) | 8) };
+        if path_named(name, ".jj") { path_set(2600020, cell(2600020) | 16) }
     }
 }
 
@@ -382,7 +385,15 @@ fn path_ignore_rules(frame: u64) -> unit needs { native, fs } {
     let parent = cell(frame);
     let rules = if parent == 0 { 0 } else { cell(wrap_add(parent, 8)) };
     path_set(wrap_add(frame, 8), rules);
+    // Frames increase monotonically along the active ancestry. Keep the
+    // newest repository frame as the lower bound for inherited VCS rules.
+    let marker = (cell(2600020) & 24) != 0;
+    let repository = if marker { frame } else {
+        if parent == 0 { 0 } else { cell(wrap_add(parent, 9)) }
+    };
+    path_set(wrap_add(frame, 9), repository);
     path_set(2600021, 0);
+    if repository != 0 && (cell(2600020) & 4) != 0 { path_rule_file(frame, ".gitignore", 2) };
     if (cell(2600020) & 1) != 0 { path_rule_file(frame, ".ignore", 3) };
     if (cell(2600020) & 2) != 0 { path_rule_file(frame, ".rgignore", 4) };
     if cell(2600021) != 0 {
@@ -392,13 +403,14 @@ fn path_ignore_rules(frame: u64) -> unit needs { native, fs } {
 }
 
 fn path_ignore_decision(name: u64, n: u64, directory: bool) -> u64 needs { native } {
+    let repository = cell(wrap_add(cell(2600000), 9));
     path_set(2600023, cell(wrap_add(cell(2600000), 8)));
     path_set(2600024, 0);
     path_set(2600025, 0);
     while cell(2600023) != 0 {
         let rule = cell(2600023);
         let priority = cell(wrap_add(rule, 1));
-        if priority > cell(2600024) {
+        if priority > cell(2600024) && (priority > 2 || rule >= repository) {
             let origin = cell(wrap_add(rule, 2));
             let first = cell(wrap_add(rule, 3));
             let size = cell(wrap_add(rule, 4));

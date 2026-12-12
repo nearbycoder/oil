@@ -115,6 +115,14 @@ def verify(tmp):
     for opts in [(), ("--no-ignore",), ("-g", "*.rs")]:
         check("--files", *opts, "r", files=local)
     check("r", files={**local, "r/sub/.rgignore": b"!sub.rs\n"})
+    vcs = {"r/.gitignore": b"*.tmp\n*.log\n", "r/src/.gitignore": b"!a.tmp\n",
+           "r/src/a.tmp": b"X", "r/src/b.log": b"X", "r/src/nest/c.tmp": b"X",
+           "r/src/nest/.gitignore": b"*.md\n", "r/src/nest/readme.md": b"X"}
+    check("--files", "r", files=vcs)
+    for marker in (".git", ".jj"):
+        check("--files", "r", files=vcs, dirs=[f"r/{marker}", f"r/src/nest/{marker}"])
+    check("--files", "r", files={**vcs, "r/.ignore": b"!*.log\n"}, dirs=["r/.git"])
+    check("--files", "--no-ignore", "r", files=vcs, dirs=["r/.git"])
     check("data/", files=tree)
     check("./data", files=tree)
     check(".", files=tree)
