@@ -106,7 +106,7 @@ areas and adapter storage. The portable cases include signed division
 and remainder, sign guards on record fields and final wildcards.
 
 The [project suite](../bootstrap/targets/macos/tests/projects/) ran five
-locked applications on Apple silicon at `6c118c2a`. These include the new
+locked applications on Apple silicon at `f62e9904`. These include the
 [tiles example](../bootstrap/examples/tiles/) with two private functions
 named `edge`. The suite compared twelve signed binaries
 with Linux cross-builds and verified a stale snapshot, focused cache

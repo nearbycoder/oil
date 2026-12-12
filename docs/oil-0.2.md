@@ -122,6 +122,11 @@ This compares test identities and cannot detect a weakened assertion.
   by paired median but still cost 4.17–4.81 ms more than clean builds.
   Warm hits beat clean builds on Protocol and lost on Diamond. All
   empty-cache intervals included zero. Neither study timed ARM64.
+  At `5282f1ba`, comparing a baseline reuses the freshly parsed test
+  declarations. The counter project now makes two suite calls instead
+  of three on a guarded success. A missing test stops the run before
+  execution. The [Apple silicon project suite](../bootstrap/targets/macos/tests/projects/)
+  repeated the baseline and cache recovery checks on hardware.
 * The [cache recovery tests](../bootstrap/tests/project-cache-replay/)
   on Linux x64 and emulated ARM64 compared fresh builds with retries
   after interrupted helper, runner and image publication. A moved test
