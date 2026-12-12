@@ -44,6 +44,22 @@ static int test_lstat(const char *path, struct stat *st) {
 static o_bytes view(const char *s) { return (o_bytes){(const unsigned char *)s, strlen(s)}; }
 
 static void test_abi(void) {
+    // Template arguments are byte strings. A brace in the selected name
+    // cannot trigger a second substitution, even when adjacent to a quote.
+    const char expected[] = "{}|./sub/{} '\xff.rs|{} '\xff.rs|./sub|sub/{} '\xff|{} '\xff";
+    const char *format = "{{}}|{}|{/}|{//}|{.}|{/.}";
+    const char *path = "./sub/{} '\xff.rs";
+    char *arg = ofd_expand_arg(format, path, sizeof expected);
+    assert(arg && !memcmp(arg, expected, sizeof expected));
+    free(arg);
+    arg = ofd_expand_arg("", path, 1);
+    assert(arg && !*arg);
+    free(arg);
+    assert(!ofd_expand_arg(format, path, sizeof expected - 1));
+    assert(o_fd_finish() == 1);
+    assert(!ofd_expand_arg("", path, 0));
+    assert(o_fd_finish() == 1);
+
     // Borrow non-NUL-terminated spans and invalidate them before finish.
     unsigned char pattern[] = "foox", root[] = "libx", ext[] = "rsx";
     assert(!o_fd_pattern((o_bytes){pattern, 3}));

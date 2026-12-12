@@ -9,7 +9,7 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
-OIL = ROOT / "target/release/oil"
+OIL = Path(os.environ.get("CARGO_TARGET_DIR", ROOT / "target")) / "release/oil"
 HOST = Path(os.environ.get("OFD_TEST_HOST", HERE / "discovery.h"))
 
 

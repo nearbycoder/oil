@@ -793,13 +793,36 @@ static o_bool ofd_multibyte(unsigned char c, const char *s, size_t n, size_t *i)
     return !extra;
 }
 
-static void ofd_write_path(const char *s, size_t n) {
-    if (!ofd.format && !ofd.separator && !ofd.palette) {
+// A template renders either to stdout or into a single bounded argv
+// element. No expansion is ever reparsed as template syntax or options.
+typedef struct {
+    ofd_buffer bytes;
+    size_t length, limit;
+} ofd_argument;
+
+static void ofd_write(ofd_argument *arg, const char *s, size_t n) {
+    if (!arg) {
         fwrite(s, 1, n, stdout);
         return;
     }
+    if (ofd.status)
+        return;
+    if (n > arg->limit - arg->length) {
+        ofd_error(1, "expanded argument exceeds the command size limit");
+        return;
+    }
+    ofd_reserve(&arg->bytes, arg->length, n + 1);
+    memcpy(arg->bytes.data + arg->length, s, n);
+    arg->length += n;
+}
+
+static void ofd_substitute(ofd_argument *arg, const char *s, size_t n) {
+    if (!ofd.separator && (arg || (!ofd.format && !ofd.palette))) {
+        ofd_write(arg, s, n);
+        return;
+    }
     // fd renders formatted paths as text, replacing each ill-formed UTF-8
-    // sequence once. Keep the original bytes for plain output and URLs.
+    // sequence once. Preserve original bytes in command arguments and URLs.
     size_t start = 0;
     for (size_t i = 0; i < n;) {
         size_t at = i;
@@ -809,7 +832,7 @@ static void ofd_write_path(const char *s, size_t n) {
                 continue;
             // Formatted substitutions with a custom separator iterate
             // path components. Plain output replaces each literal slash.
-            if (ofd.format) {
+            if (arg || ofd.format) {
                 while (i < n) {
                     if (s[i] == '/')
                         ++i;
@@ -819,13 +842,20 @@ static void ofd_write_path(const char *s, size_t n) {
                         break;
                 }
             }
-        } else if (ofd_multibyte(c, s, n, &i))
+        } else if (arg || ofd_multibyte(c, s, n, &i))
             continue;
-        fwrite(s + start, 1, at - start, stdout);
-        fputs(c == '/' ? ofd.separator : "\xef\xbf\xbd", stdout);
+        ofd_write(arg, s + start, at - start);
+        if (c == '/')
+            ofd_write(arg, ofd.separator, strlen(ofd.separator));
+        else
+            ofd_write(arg, "\xef\xbf\xbd", 3);
         start = i;
     }
-    fwrite(s + start, 1, n - start, stdout);
+    ofd_write(arg, s + start, n - start);
+}
+
+static void ofd_write_path(const char *s, size_t n) {
+    ofd_substitute(NULL, s, n);
 }
 
 // Paths supplied by the caller keep their spelling in {}. The parent and
@@ -855,7 +885,32 @@ static const char *ofd_skip_dots(const char *path) {
     return path;
 }
 
-static void ofd_format(const char *path) {
+// Return one literal byte or one placeholder, consuming doubled braces
+// before considering substitutions. This also identifies dynamic argv slots.
+enum { OFD_PATH = 256, OFD_NAME, OFD_PARENT, OFD_STEM, OFD_NAME_STEM };
+
+static unsigned ofd_token(const char **position) {
+    const char *p = *position;
+    unsigned char c = *p;
+    if ((c == '{' || c == '}') && p[1] == c) {
+        *position = p + 2;
+        return c;
+    }
+    if (c == '{') {
+        static const char *const tokens[] = {"{}", "{/}", "{//}", "{.}", "{/.}"};
+        for (size_t i = 0; i < sizeof tokens / sizeof *tokens; i++) {
+            size_t n = strlen(tokens[i]);
+            if (!strncmp(p, tokens[i], n) && p[n] != '}') {
+                *position = p + n;
+                return OFD_PATH + i;
+            }
+        }
+    }
+    *position = p + 1;
+    return c;
+}
+
+static void ofd_expand(const char *format, const char *path, ofd_argument *arg) {
     const char *slash = strrchr(path, '/');
     const char *name = slash ? slash + 1 : path;
     const char *dot = strrchr(name, '.');
@@ -865,38 +920,60 @@ static void ofd_format(const char *path) {
     const char *parent = ofd_parent_end(path, slash);
     const char *stem = ofd_skip_dots(path);
     o_bool omit_dot = dot_stem && (ofd.separator || path != stem || parent <= stem);
-    for (const char *p = ofd.format; *p;) {
-        if ((*p == '{' || *p == '}') && p[1] == *p) {
-            putchar(*p);
-            p += 2;
-        } else if (!strncmp(p, "{}", 2) && p[2] != '}') {
-            ofd_write_path(path, end - path);
-            p += 2;
-        } else if (!strncmp(p, "{/}", 3) && p[3] != '}') {
-            ofd_write_path(name, end - name);
-            p += 3;
-        } else if (!strncmp(p, "{//}", 4) && p[4] != '}') {
+    for (const char *p = format; *p && !ofd.status;) {
+        unsigned token = ofd_token(&p);
+        switch (token) {
+        case OFD_PATH:
+            ofd_substitute(arg, path, end - path);
+            break;
+        case OFD_NAME:
+            ofd_substitute(arg, name, end - name);
+            break;
+        case OFD_PARENT:
             if (!slash)
-                putchar('.');
+                ofd_write(arg, ".", 1);
             else
-                ofd_write_path(path, parent - path);
-            p += 4;
-        } else if (!strncmp(p, "{.}", 3) && p[3] != '}') {
+                ofd_substitute(arg, path, parent - path);
+            break;
+        case OFD_STEM:
             if (parent > stem) {
-                ofd_write_path(stem, parent - stem);
+                ofd_substitute(arg, stem, parent - stem);
                 if (parent[-1] != '/' && !omit_dot)
-                    ofd_write_path("/", 1);
+                    ofd_substitute(arg, "/", 1);
             }
             if (!omit_dot)
-                ofd_write_path(name, stem_end - name);
-            p += 3;
-        } else if (!strncmp(p, "{/.}", 4) && p[4] != '}') {
+                ofd_substitute(arg, name, stem_end - name);
+            break;
+        case OFD_NAME_STEM:
             if (!dot_stem)
-                ofd_write_path(name, stem_end - name);
-            p += 4;
-        } else
-            putchar(*p++);
+                ofd_substitute(arg, name, stem_end - name);
+            break;
+        default: {
+            char c = token;
+            if (arg)
+                ofd_write(arg, &c, 1);
+            else
+                putchar(token);
+        }
+        }
     }
+}
+
+// The limit includes the trailing NUL, even for an empty argument.
+static char *ofd_expand_arg(const char *format, const char *path, size_t limit) {
+    if (!limit) {
+        ofd_error(1, "no room for command argument");
+        return NULL;
+    }
+    ofd_argument arg = {.limit = limit - 1};
+    ofd_expand(format, path, &arg);
+    if (ofd.status) {
+        free(arg.bytes.data);
+        return NULL;
+    }
+    ofd_reserve(&arg.bytes, arg.length, 1);
+    arg.bytes.data[arg.length] = 0;
+    return arg.bytes.data;
 }
 
 static void ofd_link(const char *path) {
@@ -924,7 +1001,7 @@ static void ofd_print(const char *path, const char *physical, o_bool directory) 
     if (ofd.hyperlink == OFD_ALWAYS)
         ofd_link(physical);
     if (ofd.format)
-        ofd_format(display);
+        ofd_expand(ofd.format, display, NULL);
     else if (ofd.palette)
         ofd_color_path(display, physical, directory);
     else {
