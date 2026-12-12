@@ -25,7 +25,7 @@ freestanding Oil executables.
 
 Linux x64 and ARM64 support all seven commands. Apple silicon supports
 the first six. The existing `opack`, `oaddr` and `olsp` build scripts use
-system Bash and file utilities. The `olsp` script also uses awk. Oilbox
+system Bash and file utilities. Oilbox
 installs host programs only.
 
 ## Select and discover
@@ -93,7 +93,7 @@ before use. Each build gets only the seed and declared input bytes that
 were hashed. Compiler and emulator overrides from the caller are ignored.
 A change to a shared module invalidates every recipe that uses it. Even
 a comment edit changes a version. A timestamp change alone does nothing.
-System Bash and awk versions are outside the version key.
+The Bash version is outside the version key.
 
 Each version has its own directory. A hit requires an executable regular
 file and a matching SHA-256 receipt bound to the version and tool name.

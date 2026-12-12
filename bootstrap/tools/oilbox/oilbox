@@ -64,7 +64,7 @@ RECIPES = {
         "tsv", "--image --load-address --functions --lines", "args fs native stderr stdin stdout",
         "tools/oaddr/build.sh"),
     "olsp": Recipe(
-        ["tools/olsp/index.awk", "lib/ascii.oil", "lib/utf8/codec.oil"]
+        ["tools/olsp/prepare.oil", "lib/ascii.oil", "lib/utf8/codec.oil"]
         + modules("lib/streams", "page input records")
         + modules("lib/json", "strings parse navigation quote")
         + modules("tools/oindex", "scan declarations query buffer links")

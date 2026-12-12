@@ -172,7 +172,7 @@ def verify_changes(first, prefix, tmp):
         ("tools/oaddr/build.sh", {"oaddr"}),
     ]
     if "olsp" in tools:
-        changes.append(("tools/olsp/index.awk", {"olsp"}))
+        changes.append(("tools/olsp/prepare.oil", {"olsp"}))
     for path, affected in changes:
         source = root / path
         original = source.read_bytes()
