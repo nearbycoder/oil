@@ -238,23 +238,28 @@ function benchmarks() {
       metric() === 3
         ? "Executable sizes exclude shared libraries. Repeated tasks can use the same binary."
         : measurement(environment, spread);
-    if (redraw)
+    if (redraw) {
+      const peer = losses === "native" ? "native tools" : "Blood";
       $("chart").innerHTML =
         rows ||
-        '<p class="empty-chart">Oil has no higher values than Blood in this selection. Turn off “Behind Blood” to see all results.</p>';
+        `<p class="empty-chart">Oil has no higher values than ${peer} in this selection. Clear the filter to see all results.</p>`;
+    }
     $("csv").disabled = !rows;
     $("spread").hidden = metric() === 3;
     $("measure").textContent = caption;
   }
   const metric = picker($("metric"), metrics, () => chart());
   const controls = document.querySelectorAll(
-    "#metric button, [data-tool], #spread, #losses, #arguments",
+    "#metric button, [data-tool], #spread, [data-behind], #arguments",
   );
-  $("losses").onclick = () => {
-    losses = !losses;
-    $("losses").setAttribute("aria-pressed", losses);
-    chart();
-  };
+  const comparisons = document.querySelectorAll("[data-behind]");
+  for (const button of comparisons)
+    button.onclick = () => {
+      losses = losses === button.dataset.behind ? false : button.dataset.behind;
+      for (const option of comparisons)
+        option.setAttribute("aria-pressed", losses === option.dataset.behind);
+      chart();
+    };
   $("csv").onclick = () => {
     const csv = chartCsv(study.results, metric(), filter, losses, spread);
     const download = document.createElement("a");
@@ -294,17 +299,17 @@ function switchRun(ids, select) {
     };
   });
 }
-const hostedMarkup = $("checks").innerHTML;
-const hostedScope = $("check-scope").textContent;
-switchRun(["hosted-checks", "pure-checks"], (pure) => {
-  $("checks").innerHTML = pure ? $("pure-results").innerHTML : hostedMarkup;
-  $("check-scope").textContent = pure
-    ? "Self-hosted Oil, using Linux system calls. Native x64 and emulated ARM64 matched the same number of cases. Includes expected errors."
-    : hostedScope;
-  $("case-results").href = pure
-    ? "./standalone-x64.json"
-    : "./conformance.json";
-  $("arm-results").hidden = !pure;
+const pureMarkup = $("checks").innerHTML;
+const pureScope = $("check-scope").textContent;
+switchRun(["pure-checks", "hosted-checks"], (hosted) => {
+  $("checks").innerHTML = hosted ? $("hosted-results").innerHTML : pureMarkup;
+  $("check-scope").textContent = hosted
+    ? "Oil frontends with C engines. Each case compares stdout and exit status against a native command. Coverage is selective."
+    : pureScope;
+  $("case-results").href = hosted
+    ? "./conformance.json"
+    : "./standalone-x64.json";
+  $("arm-results").hidden = !!hosted;
 });
 const sources = [
   "./compiler.json",

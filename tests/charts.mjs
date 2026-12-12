@@ -119,16 +119,16 @@ for (const row of Object.values(controlled)) {
 }
 controlled.names.tools.oil.median[0] *= 3;
 controlled.paths.tools.oil.median[0] /= 2;
-const loss = laboratory(controlled, 0, false, true, "all", true);
+const loss = laboratory(controlled, 0, false, true, "all", "blood");
 assert.match(loss, /3× Blood/);
 assert.match(loss, /JSON names/);
 assert.doesNotMatch(loss, /JSON paths/);
 assert.match(laboratory(controlled, 0, false, false, "ojq"), /50% below Blood/);
-assert.equal(laboratory(controlled, 0, true, false, "ogrep", true), "");
+assert.equal(laboratory(controlled, 0, true, false, "ogrep", "blood"), "");
 for (const role of ["oil", "blood", "native"]) {
   assert.equal(loss.split('class="bar ' + role + '"').length - 1, 1);
 }
-const csv = chartCsv(controlled, 0, "all", true, false).trim().split("\r\n");
+const csv = chartCsv(controlled, 0, "all", "blood", false).trim().split("\r\n");
 assert.equal(csv.length, 4);
 assert.match(
   csv[1],
@@ -136,6 +136,16 @@ assert.match(
 );
 assert.match(csv[2], /"bjq","blood"/);
 assert.match(csv[3], /"jq","native"/);
+const close = structuredClone(controlled.apparent);
+close.tools.oil.median[0] = 10;
+close.tools.bdu.median[0] = 11;
+close.tools.du.median[0] = 9;
+const disk = { apparent: close };
+assert.equal(laboratory(disk, 0, false, false, "odu", "blood"), "");
+assert.match(laboratory(disk, 0, false, false, "odu", "native"), /Apparent bytes/);
+assert.equal(chartCsv(disk, 0, "odu", "native", false).trim().split("\r\n").length, 4);
+close.tools.du.median[0] = 10;
+assert.equal(laboratory(disk, 0, false, false, "odu", "native"), "");
 for (const m of metrics.keys()) {
   const runs = chartCsv(cli.results, m, "oawk", false, true)
     .trim()
@@ -146,10 +156,11 @@ for (const m of metrics.keys()) {
 }
 
 import { suites } from "../site/studies.mjs";
-assert.equal(suites.length, 21);
+assert.equal(suites.length, 24);
+assert.equal(suites[0].id, "pure");
 for (const key of ["label", "id", "file"])
   assert.equal(new Set(suites.map((s) => s[key])).size, suites.length);
-assert.equal(suites.filter(({ id }) => id.startsWith("pure")).length, 7);
+assert.equal(suites.filter(({ id }) => id.startsWith("pure")).length, 10);
 const latestPure = read("bench/results/freestanding.json");
 for (const suite of suites) {
   const data = read(

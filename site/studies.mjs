@@ -2,6 +2,22 @@
 // the current tree has moved on, including the freestanding compiler.
 export const suites = [
   {
+    id: "pure",
+    label: "Pure Oil · 3",
+    file: "./freestanding.json",
+    source: "3f00865c66978f7cb2999bf232327e1351ba1a71/bootstrap/tools",
+    scope:
+      "Self-hosted Oil, Blood and native tools on the same inputs. Oil matched 735 cases on x64 and emulated ARM64. Run 3 of 3.",
+  },
+  ...["./freestanding-series2.json", "./freestanding-series1.json"].map((file, i) => ({
+    id: "pure-run-" + (2 - i),
+    label: "Pure Oil · " + (2 - i),
+    file,
+    source: "3f00865c66978f7cb2999bf232327e1351ba1a71/bootstrap/tools",
+    scope:
+      "Same self-hosted binaries, inputs and reference tools. Outputs checked before timing. Run " + (2 - i) + " of 3.",
+  })),
+  {
     id: "general",
     label: "Hosted · 3",
     file: "./commands.json",
@@ -9,22 +25,15 @@ export const suites = [
     scope:
       "Oil frontends with C engines, Blood and native commands. All outputs checked before timing. Run 3 of 3.",
   },
-  {
-    id: "pure",
-    label: "Pure Oil · 3",
-    file: "./freestanding.json",
-    source: "41df4156468023c581f8259612546b48bfacd3b8/bootstrap/tools",
-    scope:
-      "Self-hosted Oil, Blood and native tools on the same inputs. Oil matched 735 cases on x64 and emulated ARM64. Run 3 of 3.",
-  },
-  ...["./freestanding-tuned2.json", "./freestanding-tuned1.json"].map((file, i) => ({
-    id: "pure-run-" + (2 - i),
-    label: "Pure Oil · " + (2 - i),
-    file,
-    source: "41df4156468023c581f8259612546b48bfacd3b8/bootstrap/tools",
-    scope:
-      "Same self-hosted binaries, inputs and reference tools. Numbered search trails Blood in all three runs. Run " + (2 - i) + " of 3.",
-  })),
+  ...["./freestanding-tuned3.json", "./freestanding-tuned2.json", "./freestanding-tuned1.json"]
+    .map((file, i) => ({
+      id: "pure-before-vector-" + (3 - i),
+      label: "Before AVX2 · " + (3 - i),
+      file,
+      source: "41df4156468023c581f8259612546b48bfacd3b8/bootstrap/tools",
+      scope:
+        "Before wider byte searches, sparse memory allocation and directory-relative lookups. Run " + (3 - i) + " of 3.",
+    })),
   {
     id: "pure-parity",
     label: "Pure Oil · 735",

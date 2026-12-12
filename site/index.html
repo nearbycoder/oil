@@ -215,10 +215,7 @@
             <div class="picker" id="metric" data-label="Metric"></div>
           </div>
         </div>
-        <p id="scope" role="status">
-          Oil frontends with C engines, Blood and native commands. All outputs
-          checked before timing. Run 3 of 3.
-        </p>
+        <p id="scope" role="status"></p>
         <button class="link" id="retry-study" hidden>Retry loading this run</button>
         <div class="lab panel">
           <div class="lab-tools">
@@ -251,8 +248,11 @@
               >
             </div>
             <div class="views">
-              <button id="losses" aria-pressed="false">
+              <button id="losses" data-behind="blood" aria-pressed="false">
                 <svg><use href="#slower" /></svg>Behind Blood
+              </button>
+              <button data-behind="native" aria-pressed="false">
+                <svg><use href="#slower" /></svg>Behind native
               </button>
               <button id="arguments" aria-pressed="false">
                 <svg><use href="#terminal" /></svg>Commands
@@ -286,10 +286,10 @@
           <a
             class="link"
             id="tool-source"
-            href="https://github.com/nearbycoder/oil/tree/41df4156468023c581f8259612546b48bfacd3b8/tools"
+            href="__TOOL_SOURCE__"
             >Tool source <svg><use href="#out" /></svg
           ></a>
-          <a class="link" href="./commands.json" id="raw" download
+          <a class="link" href="__TOOL_DATA__" id="raw" download
             >Raw samples <svg><use href="#download" /></svg
           ></a>
           <a class="link" href="#levenshtein"
@@ -307,12 +307,12 @@
         <div class="intro">
           <h2>Command compatibility</h2>
           <div class="runs" role="group" aria-label="Oil command implementation">
-            <button id="hosted-checks" aria-pressed="true">Hosted</button>
-            <button id="pure-checks" aria-pressed="false">Pure Oil</button>
+            <button id="pure-checks" aria-pressed="true">Pure Oil</button>
+            <button id="hosted-checks" aria-pressed="false">Hosted</button>
           </div>
           <p id="check-scope">
-            Oil frontends with C engines. Each case compares stdout and exit
-            status against a native command. Coverage is selective.
+            Pure Oil matched the same cases on native x64 and emulated ARM64.
+            Each case checks stdout and exit status, including expected errors.
           </p>
           <div class="jump">
             <a
@@ -323,13 +323,13 @@
             <a class="link" id="case-results" href="./conformance.json" download
               >x64 results <svg><use href="#download" /></svg
             ></a>
-            <a class="link" id="arm-results" href="./standalone-arm64.json" download hidden
+            <a class="link" id="arm-results" href="./standalone-arm64.json" download
               >ARM64 results <svg><use href="#download" /></svg
             ></a>
           </div>
         </div>
         <div id="checks" aria-live="polite"></div>
-        <template id="pure-results"></template>
+        <template id="hosted-results"></template>
       </section>
       <section class="wrap block" id="compiler">
         <div class="heading">

@@ -1196,6 +1196,14 @@ footer a:last-child {
     margin-top: 38px;
   }
 }
+@media (max-width: 990px) {
+  .legend {
+    flex-wrap: wrap;
+  }
+  .views {
+    flex-wrap: wrap;
+  }
+}
 @media (max-width: 910px) {
   :root {
     --section: 62px;
@@ -1651,7 +1659,7 @@ footer a:last-child {
   .views {
     width: 100%;
     display: grid;
-    grid-template-columns: auto auto auto;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 6px;
   }
   .views button {

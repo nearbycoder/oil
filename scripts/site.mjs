@@ -28,7 +28,9 @@ const dir = resolve(process.argv[2]);
 const read = (name) => readFileSync(resolve(dir, name), "utf8");
 const version = read("version.txt").trim().slice(0, 12);
 const files = readdirSync(dir);
-const study = JSON.parse(read("commands.json"));
+const primary = suites[0];
+assert.equal(primary.id, "pure");
+const study = JSON.parse(read(primary.file));
 const first = laboratory(study.results, 0, false);
 const [sample, hint, source] = samples[0];
 const invoke = await createEngine(readFileSync(resolve(dir, "oil.wasm")));
@@ -47,9 +49,10 @@ const race = raceHTML(
 const slots = [
   ["<!-- Levenshtein race -->", race],
   ["<!-- graph art -->", read("stream.svg")],
-  ["<!-- measurements -->", highlights(study.results, summary, timings)],
-  ['id="checks" aria-live="polite">', summary.html],
-  ['id="pure-results">', standalone.html],
+  ["<!-- measurements -->", highlights(study.results, standalone, timings)],
+  ['id="checks" aria-live="polite">', standalone.html],
+  ['id="hosted-results">', summary.html],
+  ['id="scope" role="status">', escapeHTML(primary.scope)],
   ['id="suite" data-label="Benchmark suite">', pickerTrigger(suites[0].label)],
   ['id="example" data-label="Example">', pickerTrigger(sample)],
   ['id="metric" data-label="Metric">', pickerTrigger(metrics[0])],
@@ -73,6 +76,8 @@ for (const name of files.filter((f) => /\.(html|mjs|css)$/.test(f))) {
       text = text.replace(anchor, () => anchor + content);
     }
     text = text
+      .replace("__TOOL_SOURCE__", "https://github.com/nearbycoder/oil/tree/" + primary.source)
+      .replace("__TOOL_DATA__", primary.file)
       .replace(/id="source"\s*>/, () => 'id="source">' + escapeHTML(source))
       .replace(
         'id="value" aria-live="polite">Loading Oil…',
