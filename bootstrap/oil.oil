@@ -1494,39 +1494,115 @@ fn bit_index(value: u64) -> u64 {
     b0 | b1 | b2 | b3 | b4 | b5
 }
 
+// Set every bit up to and including the highest set bit.
+fn bit_ceiling_mask(n: u64) -> u64 {
+    let a = n | (n / 2);
+    let b = a | (a / 4);
+    let c = b | (b / 16);
+    let d = c | (c / 256);
+    let e = d | (d / 65536);
+    e | (e / 4294967296)
+}
+
+// d is a literal strictly between two consecutive powers of two. Divide
+// 2^(64+s) by d in 64 steps, starting with remainder 2^s. The comparison
+// r >= d-r avoids doubling a remainder that may already have its top bit set.
+fn reciprocal(d: u64, quotient: bool) -> unit needs { native, args, stdout } {
+    let mask = bit_ceiling_mask(d);
+    let power = sub(mask, mask / 2);
+    let shift = bit_index(power);
+    set(47, power);
+    let floor = fold i in range(64) with q = 0 {
+        let r = cell(47);
+        let gap = sub(d, r);
+        if r >= gap {
+            set(47, sub(r, gap));
+            add(mul(q, 2), 1)
+        } else {
+            set(47, add(r, r));
+            mul(q, 2)
+        }
+    };
+    // Rounding the multiplier up gives exact quotients when the excess
+    // is <= 2^s. Otherwise use one more bit and average the high product
+    // with the numerator to recover the implicit 65th multiplier bit.
+    let gap = sub(d, cell(47));
+    let wide = gap > power;
+    let multiplier = if wide {
+        add(mul(floor, 2), if cell(47) >= gap { 2 } else { 1 })
+    } else {
+        add(floor, 1)
+    };
+    if arm() {
+        code("e20300aa");
+        immediate(multiplier);
+        code("007cc29b");
+        if wide { code("410000cb0004418b") };
+        word(3544251392 | mul(shift, 65536));
+        if !quotient {
+            code("e30300aa");
+            immediate(d);
+            code("0088039b")
+        }
+    } else {
+        if wide || !quotient { code("4989c0") };
+        code("48b9");
+        quad(multiplier);
+        code("48f7e1");
+        if wide { code("4c89c04829d048d1e84801d0") } else { code("4889d0") };
+        code("48c1e8");
+        emit(shift);
+        if !quotient {
+            if d < 2147483648 {
+                code("4869c0");
+                word(d)
+            } else {
+                code("48b9");
+                quad(d);
+                code("480fafc1")
+            };
+            code("4929c04c89c0")
+        }
+    }
+}
+
 // Rewind only the push and single unsigned literal. The left side was
 // already evaluated once and is still in the result register.
-fn power_operator(op: u64, value: u64) -> bool needs { native, args, stdout } {
+fn literal_division(op: u64, value: u64) -> bool needs { native, args, stdout } {
     let quotient = is_at(op, "/");
-    if (!quotient && !is_at(op, "%")) || value == 0 || (value & sub(value, 1)) != 0 {
+    if (!quotient && !is_at(op, "%")) || value == 0 {
         false
     } else {
         set(1, f(7));
-        let shift = bit_index(value);
-        if quotient {
-            if shift != 0 {
-                if arm() {
-                    word(3544251392 | mul(shift, 65536))
-                } else {
-                    code("48c1e8");
-                    emit(shift)
-                }
-            }
+        if (value & sub(value, 1)) != 0 {
+            reciprocal(value, quotient)
         } else {
-            if shift == 0 {
-                immediate(0)
-            } else {
-                if arm() {
-                    word(3544186880 | mul(sub(shift, 1), 1024))
-                } else {
-                    if shift <= 32 {
-                        emit(37);
-                        word(sub(value, 1))
+            let shift = bit_index(value);
+            if quotient {
+                if shift != 0 {
+                    if arm() {
+                        word(3544251392 | mul(shift, 65536))
                     } else {
-                        code("48c1e0");
-                        emit(sub(64, shift));
                         code("48c1e8");
-                        emit(sub(64, shift))
+                        emit(shift)
+                    }
+                }
+            } else {
+                if shift == 0 {
+                    immediate(0)
+                } else {
+                    if arm() {
+                        word(3544186880 | mul(sub(shift, 1), 1024))
+                    } else {
+                        if shift <= 32 {
+                            emit(37);
+                            word(sub(value, 1))
+                        } else {
+                            code("48c1e0");
+                            emit(sub(64, shift));
+                            code("48c1e8");
+                            emit(sub(64, shift))
+                        }
                     }
                 }
             }
@@ -1579,7 +1655,7 @@ fn apply_operator() -> unit needs { native, args, stdout } {
                 hi
             })
         };
-        if !(priority == 9 && cursor() == add(op, 2) && kind(add(op, 1)) == 2 && power_operator(op, lo)) {
+        if !(priority == 9 && cursor() == add(op, 2) && kind(add(op, 1)) == 2 && literal_division(op, lo)) {
             binary(op)
         }
     };

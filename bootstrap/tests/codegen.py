@@ -63,6 +63,21 @@ def program():
             check(f"r{shift}({n})", n % divisor)
         check(f"{MASK}/{divisor+1}", MASK // (divisor+1))
         check(f"{MASK}%{divisor+1}", MASK % (divisor+1))
+    # Both reciprocal encodings, powers of ten, each power-of-two boundary,
+    # the largest representable multiple of d, and arbitrary high numerators.
+    divisors = {2**k + delta for k in range(1, 64) for delta in (-1, 1)}
+    divisors.update(10**k for k in range(1, 20))
+    divisors.update(rng.randrange(1, MASK + 1) for _ in range(96))
+    divisors.update((3, 7, 14, 21, 63, 101, MASK, MASK - 1))
+    for i, d in enumerate(sorted(divisors)):
+        functions.append(f"fn divide{i}(n:u64)->unit needs{{stdout}}{{print(n/{d});print(n%{d})}}")
+        top = MASK - (MASK % d)
+        for n in (0, d-1, d, (d+1)&MASK, top-1, top, min(top+1, MASK), MASK,
+                  rng.getrandbits(64), rng.getrandbits(64)):
+            actions.append(f"divide{i}({n});")
+            expected.extend((f"{n // d}\n", f"{n % d}\n"))
+    check("put_cell(13,999999999999)/100%7", 999999999999 // 100 % 7)
+    check("cell(13)", 999999999999)
     # Constant-valued blocks can still have effects. Preserve both operands.
     check("put_cell(3,1024)/(if true {let side=put_cell(3,5); 8} else {8})", 128)
     check("cell(3)", 5)
