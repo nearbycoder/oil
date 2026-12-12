@@ -48,7 +48,11 @@ SOURCES = {
         "tools/ojq/contracts.oil",
         "tools/ojq/main.oil",
     ],
-    "oawk": ["tools/oawk/records.oil", "tools/oawk/main.oil"],
+    "oawk": [
+        "tools/oawk/regex.oil",
+        "tools/oawk/records.oil",
+        "tools/oawk/main.oil",
+    ],
 }
 
 
