@@ -401,7 +401,14 @@ def relative_paths(root):
         child = folder / "next"
         child.mkdir()
         folder = child
-    for flags in (("-sbl",), ("-skl",), ("-a0b",), ("-a0Lcl",),
+    # Interleave batched file totals with hard-link deduplication, special
+    # files and directory descent. A sparse leaf separates bytes from blocks.
+    with (base / "next" / "sparse").open("wb") as output:
+        output.truncate(2**34 + 17)
+    os.mkfifo(base / "pipe")
+    for flags in (("-sbl",), ("-skl",), ("-sb",), ("-sk",),
+                  ("-bS",), ("-kS",), ("-a0b",), ("-a0Lcl",),
+                  ("--inodes", "-s"), ("--inodes", "-sl"),
                   ("--inodes", "-ac"), ("-x", "-bS"), ("-shc",),
                   ("-akt-2K",), ("-abc", "--exclude=next/file-10"),
                   ("-bac", "--time=mtime", "--time-style=+%s.%N")):
