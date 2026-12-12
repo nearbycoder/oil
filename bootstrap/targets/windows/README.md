@@ -1,7 +1,7 @@
 # Windows x64 console target
 
-This standalone experiment builds a Windows PE32+ console program from a
-small Oil source file. The generator itself runs on Linux x64 or ARM64.
+This standalone experiment builds a Windows x64 PE32+ console program from
+one or more Oil source files. The generator itself runs on Linux x64 or ARM64.
 The normal bootstrap compiler still accepts Linux targets only.
 
 From the Oil repository root, use a fresh directory for the output.
@@ -13,6 +13,10 @@ bootstrap/seeds/oil-linux-x64 build "$p/source.oil" "$p/expressions.oil" "$p/sta
 "$d/oil-pe" check "$p/hello.oil"
 "$d/oil-pe" build "$p/hello.oil" -o "$d/hello.exe"
 "$d/oil-pe" build "$p/args.oil" -o "$d/args.exe"
+"$d/oil-pe" check "$p/word-count.oil" "$p/words.oil"
+"$d/oil-pe" build "$p/word-count.oil" "$p/words.oil" -o "$d/count.exe"
+"$d/oil-pe" build "$p/ranges.oil" -o "$d/ranges.exe"
+"$d/oil-pe" build "$p/try.oil" -o "$d/pairs.exe"
 ```
 
 On an ARM64 Linux host use `oil-linux-arm64` to build the same generator.
@@ -21,6 +25,12 @@ is `Oil on Windows 42` followed by LF, with exit status 7.
 For the [argument example](args.oil), run `args.exe "two words" café`.
 It prints `count=2`, `first=two words` and `second=café`, each on a
 separate line, then returns status 2.
+
+The [word counter](word-count.oil) calls a [later helper](words.oil).
+Running `count.exe "two words" "" café` prints 2, 0 and 1 on separate
+lines. Both `check` and `build` accept either file order. The compiler
+inserts one LF between files, so a trailing line comment ends before the
+next file. All declarations share one namespace.
 
 ## Supported input
 
@@ -33,9 +43,11 @@ is excluded. Missing arguments yield an empty string. Use `len(s)`,
 `equal(a,b)` and `byte_or(s,index,fallback)` on strings. All lengths
 and indices count UTF-8 bytes.
 
-Up to 256 [helper functions](functions.oil) may precede main. Each
-accepts zero to three typed parameters, optional local declarations and
-a final expression. A call can only refer to a completed declaration.
+Declare exactly one entry point, `main`, anywhere among up to 256
+[helper functions](functions.oil). Helpers accept zero to three typed
+parameters and may call one another in any declaration order. The checker
+rejects duplicate names and direct or indirect recursion, including in
+unused helpers. Only helpers are callable.
 Parameters use Win64 registers and each call gets its own stack frame.
 A helper may declare effects. The caller must declare all of them as well.
 A helper returning `unit` accepts statements and is called as a statement.
@@ -54,6 +66,16 @@ a variable divisor safe, e.g. `if step > 0 { n / step } else { 0 }`.
 The proof applies only to the relevant arm. Compound conditions do not
 establish a proof. Expressions use at most 64 parser frames.
 
+An inclusive range such as `u64[1..=255]` restricts a parameter, a
+helper's return value or a local binding. Both endpoints must be unsigned
+decimal literals. The checker proves the range at each call, return and
+initializer. A local retains a tighter inferred bound when available.
+Callers see the declared return range. A direct comparison between a
+local and a literal, in either order, can narrow both `if` arms or the
+body of a `while`. The previous bounds apply again after the block.
+The [percentage example](ranges.oil) uses these rules to prove that
+the divisor is positive and the output lies between 0 and 100.
+
 Bounds include full-width products that fit in u64, quotients, remainders
 and the highest possible bit of OR and XOR. The pure `count_ones`,
 `leading_zeros` and `trailing_zeros` functions use baseline x64 instructions.
@@ -67,9 +89,12 @@ can nest, and a `process_exit` can terminate a branch. A value-producing
 `if` requires a final expression of the same type on both paths. The
 checker combines their numeric bounds.
 
-Each arm of a value-producing `if` or `match` and the body of a `fold`
-may start with `let` declarations. A binding is visible after its initializer
-and expires at the end of that block. Sibling arms can reuse names and
+Helpers that return a value, each arm of a value-producing `if` or
+`match`, and the body of a `fold` end in an expression. Before it, use
+`let` declarations, `print`, `write`, calls to unit helpers, or unit-valued
+`if`, `match` and `while` statements. Separate them with semicolons.
+A binding is visible after its initializer and expires at the end of
+that block. Sibling arms can reuse names and
 local slots. As in the [guarded division example](../../divisors.oil),
 copying a positive divisor preserves the proof within the arm.
 
@@ -89,6 +114,19 @@ proven to fit 63 bits. A `match` evaluates its input once and requires
 both arms, success first. The bound payload is local to its arm. Use
 statement blocks or value blocks with matching result types.
 The [result fold](../../result-fold.oil) preserves the first error.
+
+`let n = try operation();` evaluates a `result` once. Success binds its
+payload as a `u64` without a type annotation. Failure skips the remainder
+of the innermost block and returns the original tagged error. That block
+must produce a `result`. In a fold, a failed iteration passes the error
+to the next iteration as its accumulator. Skipped statements still need
+their effects and must type-check.
+
+The [pair reader](try.oil) combines two input bytes into a big-endian
+number. A byte of 255 marks an error and ends the current pair immediately.
+For example, `printf '\000\052\377\001\002' | wine "$d/pairs.exe"`
+prints `42`, `marker` and `258` on separate lines. EOF ends the program
+with status 0, including in the middle of a pair.
 
 The `read_byte()` expression requires `native` and `stdin`. It returns
 one byte or 256 on EOF or closed input pipe. All functions share a
@@ -153,29 +191,44 @@ a separate output page. It returns 0 or exits with status 2 on any error.
 Both require `native` and the corresponding stream effect.
 
 A final `process_exit` accepts a u64 expression and requires
-`native`. It uses the low eight bits. Ordinary return exits with zero.
-The generator accepts line comments. It rejects other
-syntax and missing effects before creating the executable. Both source
+`native`. It terminates the process even from a nested helper and uses
+the low eight bits. Returning normally from `main` exits with zero.
+The generator accepts line comments. It rejects unsupported syntax
+and missing effects before creating the executable. Both source
 and destination paths are Linux paths at build time. Existing output
 paths are refused.
 
 The `check` command also checks the complete generated layout and writes no
 executable. Source errors identify the filename, one-based line and byte
-column, and zero-based byte offset.
+column, and zero-based byte offset within that file.
 
-Source size is bounded to 262,144 bytes. The emitter allows 32,768
-intermediate operations, a 300,000-byte literal pool and a 3,394,304-byte
+## Limits
+
+Pass source files explicitly. This target lacks `use` imports, `export`,
+deferred services (`defer`, `run`, `and_then` and `recover`), models and
+the Linux filesystem and network APIs. The only effects are `args`,
+`stdin`, `stdout` and `native`. Use `for` statements and `process_exit` in
+`main` or unit helpers. These two statements are unavailable in value blocks.
+
+Up to 2,048 files may contribute 262,144 source bytes in total, including
+the LF separators. Input paths may use 131,072 bytes in total.
+The emitter allows 32,768 intermediate operations, a 300,000-byte
+literal pool and a 3,394,304-byte
 staged image. It writes in 4 KiB pages after checking the program. A
 write failure may leave a partial file.
 
 ## Implementation and verification
 
-[The parser](source.oil) builds an ordered list of statements. The
-[instruction emitter](x64.oil) measures code, then resolves addresses
+[The parser](statements.oil) collects signatures before checking bodies
+and recording typed operations. It walks helper calls to reject cycles.
+The [instruction emitter](x64.oil) measures code, then resolves addresses
 after [PE layout](pe.oil). Oil writes all headers, sections, imports and
 unwind records directly. Generated code uses the
 [Win64 calling convention](https://learn.microsoft.com/en-us/cpp/build/x64-calling-convention?view=msvc-170)
-and Windows system APIs. The generator requires no linker or Windows SDK.
+and Windows system APIs. Main, each helper and the output routine have
+separate `RUNTIME_FUNCTION` entries in `.pdata`. These point to aligned
+unwind records after the literals in `.rdata`. The generator requires
+no linker or Windows SDK.
 The executable requires no C runtime. Output uses WriteFile on the standard
 output handle, retrying partial writes. Only `packed_write` reports a
 recoverable write error. Other output errors exit with status 2. Output is
@@ -200,12 +253,17 @@ invalid images fail inspection without execution.
 It also runs each valid source with the normal Linux bootstrap toolchain
 to check the expected output and exit status independently, including
 the [while loop stress test](../../while.oil). It compares both checkers
-on direct divisor guards and local copies in both branches. Python
-models bit counts, overlapping copies, scan results and slice mutations.
+on direct divisor guards, range errors and calls across files. The
+[range oracle](../../tests/ranges/verify.py) covers 768 outcomes near
+zero, an interior interval and the maximum u64. Tests also exercise
+256 nested helper calls, error propagation through nested value blocks
+and diagnostic positions in later files. Python models bit counts,
+overlapping copies, scan results and slice mutations.
 When `/dev/full` is available, the suite forces output failures and
 checks the platform-specific error codes as well.
-When available, llvm-readobj also parses each image. Set `QEMU_AARCH64`
-to a user-mode emulator on x64 for byte identity across both Linux seeds.
+When available, `llvm-readobj` also checks the number of runtime functions
+in each image. Set `QEMU_AARCH64` to a user-mode emulator on x64 to rebuild
+both generators with both Linux seeds and compare the resulting PE bytes.
 With `wine` on PATH or `WINE` set to the executable, the verifier runs
 the images in a temporary prefix and checks output and status. Native
 Windows execution and a compiler hosted on Windows remain unverified.

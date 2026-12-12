@@ -1,0 +1,26 @@
+// Read big-endian pairs. A 255 marker aborts the current pair, and a
+// missing byte reports EOF. After a marker the next byte starts a new pair.
+fn next_byte() -> result needs { native, stdin } {
+    let b = read_byte();
+    if b == 256 { err(0) } else {
+        if b == 255 { err(255) } else { ok(b & 255) }
+    }
+}
+
+fn read_pair() -> result needs { native, stdin } {
+    let high = try next_byte();
+    let low = try next_byte();
+    ok((high & 255) * 256 + (low & 255))
+}
+
+fn main() -> unit needs { native, stdin, stdout } {
+    while true {
+        match read_pair() {
+            ok(value) { print(value) }
+            err(code) {
+                if code == 0 { process_exit(0) };
+                print("marker")
+            }
+        }
+    }
+}

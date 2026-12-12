@@ -167,9 +167,14 @@ fn unwind(frame: u64) -> unit needs { native } {
     emit(4); emit(add(2, mul(sub(frame / 8, 1), 16))); half(0)
 }
 
+// Keep .pdata a table of RUNTIME_FUNCTION entries even for tools that
+// read the whole section. The two DWORD-aligned UNWIND_INFO records
+// follow the literals in .rdata.
+fn unwind_offset() -> u64 needs { native } { mul(add(cell(4), 3) / 4, 4) }
+
 fn metadata() -> unit needs { native } {
     seek(raw(3));
-    let info = add(rva(3), runtime_bytes());
+    let info = add(rva(1), unwind_offset());
     // Main and each helper share an unwind recipe, with disjoint code spans.
     for i in range(add(cell(27), 1)) {
         word(if i == 0 { rva(0) } else { address(helper(sub(i, 1))) });
@@ -177,6 +182,7 @@ fn metadata() -> unit needs { native } {
         word(info)
     };
     word(cell(13)); word(add(rva(0), vsize(0))); word(add(info, 8));
+    seek(add(raw(1), unwind_offset()));
     // A 7-byte prologue and UWOP_ALLOC_LARGE for 1656 stack bytes.
     code("010702000701"); half(207);
     unwind(72);

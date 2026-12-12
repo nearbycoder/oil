@@ -11,6 +11,10 @@ fn set(i: u64, x: u64) -> unit needs { native } {
 }
 fn inc(i: u64) -> unit needs { native } { set(i, add(cell(i), 1)) }
 
+// File records hold combined source start, packed path offset and path length.
+// Cells 63 and 64 count input files and path bytes respectively.
+fn source_file(i: u64) -> u64 { add(283000, mul(i, 3)) }
+
 // Cell 60 advances through a scratch diagnostic at 264000..268999.
 fn append_char(c: u64) -> unit needs { native } {
     if cell(60) < 5000 {
@@ -19,11 +23,14 @@ fn append_char(c: u64) -> unit needs { native } {
     }
 }
 
+fn append_printable(c: u64) -> unit needs { native } {
+    append_char(if c >= 32 && c != 127 { c } else { 63 })
+}
+
 fn append_message(s: bytes) -> unit needs { native } {
     let length = len(s);
     for i in range(if length > 4096 { 4096 } else { length }) {
-        let c = byte_or(s, i, 0);
-        append_char(if c >= 32 && c != 127 { c } else { 63 })
+        append_printable(byte_or(s, i, 0))
     }
 }
 
@@ -39,16 +46,24 @@ fn append_position(n: u64) -> unit needs { native } {
 
 fn require(okay: bool, message: bytes) -> unit needs { native } {
     if !okay {
-        let line = fold i in range(cell(0)) with n = 1 {
-            if cell(add(1024, i)) == 10 { add(n, 1) } else { n }
+        // Parsing may revisit files out of order after collecting declarations.
+        let file = fold i in range(cell(63)) with found = source_file(0) {
+            if cell(source_file(i)) <= cell(0) { source_file(i) } else { found }
         };
-        let col = fold i in range(cell(0)) with n = 1 {
-            if cell(add(1024, i)) == 10 { 1 } else { add(n, 1) }
+        let path = cell(add(file, 1));
+        for i in range(cell(add(file, 2))) { append_printable(packed_get(add(path, i))) };
+        let start = add(1024, cell(file));
+        let offset = sub(cell(0), cell(file));
+        let line = fold i in range(offset) with n = 1 {
+            if cell(add(start, i)) == 10 { add(n, 1) } else { n }
+        };
+        let col = fold i in range(offset) with n = 1 {
+            if cell(add(start, i)) == 10 { 1 } else { add(n, 1) }
         };
         append_char(58); append_position(line);
         append_char(58); append_position(col);
         append_message(": "); append_message(message); append_message(" at byte");
-        let ignored = fault(bytes_from_cells(264000, cell(60)), cell(0));
+        let ignored = fault(bytes_from_cells(264000, cell(60)), offset);
     }
 }
 
@@ -174,8 +189,26 @@ fn scalar_type() -> u64 needs { native } {
     }
 }
 
+fn integer_bound() -> u64 needs { native } {
+    skip();
+    require(decimal(peek(0)), "expected integer bound");
+    number()
+}
+
+// A type annotation uses the same interval as an expression. Save it
+// before checking an initializer, which can have annotations of its own.
 fn typename() -> u64 needs { native } {
-    if eat("slice") { 6 } else { scalar_type() }
+    let ty = if eat("slice") { 6 } else { scalar_type() };
+    unknown();
+    if ty == 1 && eat("[") {
+        let lo = integer_bound();
+        require(eat("..="), "expected ..=");
+        let hi = integer_bound();
+        require(lo <= hi, "empty integer range");
+        need("]");
+        bounds(lo, hi)
+    };
+    ty
 }
 
 fn identifier() -> u64 needs { native } {
@@ -224,6 +257,33 @@ fn bounds(lo: u64, hi: u64) -> unit needs { native } {
 }
 
 fn unknown() -> unit needs { native } { bounds(0, 18446744073709551615) }
+
+fn fits_bounds(lo: u64, hi: u64) -> bool needs { native } {
+    lo <= cell(23) && cell(24) <= hi
+}
+
+// Cells 280000..282047 store four pairs for each 16-cell helper
+// descriptor. Pairs 0..2 describe the parameters, 3 the return value.
+fn signature_range(d: u64, i: u64) -> u64 {
+    add(add(280000, sub(d, helper(0)) / 2), mul(i, 2))
+}
+
+fn save_signature_range(d: u64, i: u64) -> unit needs { native } {
+    let pair = signature_range(d, i);
+    set(pair, cell(23));
+    set(add(pair, 1), cell(24))
+}
+
+fn load_signature_range(d: u64, i: u64) -> unit needs { native } {
+    let pair = signature_range(d, i);
+    bounds(cell(pair), cell(add(pair, 1)))
+}
+
+fn check_signature_range(d: u64, i: u64) -> unit needs { native } {
+    let pair = signature_range(d, i);
+    require(fits_bounds(cell(pair), cell(add(pair, 1))),
+        if i == 3 { "return outside declared range" } else { "argument outside declared range" })
+}
 
 fn leaf() -> u64 needs { native } {
     unknown();
@@ -277,10 +337,11 @@ fn finish_jump(site: u64) -> unit needs { native } {
     set(add(descriptor(site), 1), cell(3))
 }
 
-// User functions are published only after their bodies have checked.
-// Name, arity, reserved, return type, effects, start/end operation indices,
-// emitted RVA, and up to three parameter types.
-fn helper(i: u64) -> u64 { add(274000, mul(i, 12)) }
+// The signature pass records each name, arity, body position, return type,
+// effects, three parameter types and three parameter names. Slots 5..7
+// hold the operation span and emitted RVA. Slots 14..15 track the DFS.
+// Descriptor 256 holds main outside the callable helper table.
+fn helper(i: u64) -> u64 { add(274000, mul(i, 16)) }
 fn arity(d: u64) -> u64 needs { native } { cell(add(d, 1)) }
 fn return_type(d: u64) -> u64 needs { native } { cell(add(d, 3)) }
 fn address(d: u64) -> u64 needs { native } { cell(add(d, 7)) }

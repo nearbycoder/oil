@@ -1,20 +1,51 @@
+fn input_error(path: bytes, code: u64) -> unit needs { native } {
+    append_message(path);
+    append_message(": source read errno");
+    let ignored = fault(bytes_from_cells(264000, cell(60)), code);
+}
+
+fn load_source(path: bytes) -> unit needs { native, fs } {
+    // One LF between files ends a trailing line comment and separates tokens.
+    if cell(63) != 0 {
+        if cell(1) == 262144 { input_error(path, 27) };
+        set(add(1024, cell(1)), 10);
+        inc(1)
+    };
+    let start = cell(1);
+    match file_read(path, add(1024, start), sub(262144, start)) {
+        ok(size) { set(1, add(start, size)) }
+        err(code) { input_error(path, code) }
+    };
+    // Preserve names for diagnostics without giving the parser the args effect.
+    // Packed path bytes occupy cells 433000..449383.
+    let length = len(path);
+    if length > sub(131072, cell(64)) {
+        let ignored = fault("too many source path bytes, limit", 131072);
+    };
+    let base = add(mul(433000, 8), cell(64));
+    let file = source_file(cell(63));
+    set(file, start);
+    set(add(file, 1), base);
+    set(add(file, 2), length);
+    for i in range(length) {
+        let stored = packed_set(add(base, i), byte_or(path, i, 0));
+    };
+    set(64, add(cell(64), length));
+    inc(63)
+}
+
 fn main() -> unit needs { args, fs, native, stdout } {
-    let checking = argc() == 2 && equal(arg(0), "check");
-    if !checking && !(argc() == 4 && equal(arg(0), "build") && equal(arg(2), "-o")) {
-        let ignored = fault("usage: oil-pe check file | oil-pe build file -o image.exe, argument count", argc());
+    let checking = argc() >= 2 && equal(arg(0), "check");
+    if !checking && !(argc() >= 4 && equal(arg(0), "build") && equal(arg(sub(argc(), 2)), "-o")) {
+        let ignored = fault("usage: oil-pe check files... | oil-pe build files... -o image.exe, argument count", argc());
     };
-    append_message(arg(1));
-    match file_read(arg(1), 1024, 262144) {
-        ok(size) { set(1, size) }
-        err(code) {
-            append_message(": source read errno");
-            let ignored = fault(bytes_from_cells(264000, cell(60)), code);
-        }
-    };
+    let count = sub(argc(), if checking { 1 } else { 3 });
+    if count > 2048 { let ignored = fault("too many source files", count); };
+    for i in range(count) { load_source(arg(add(i, 1))) };
     parse();
     compile();
     if checking { process_exit(0) };
-    let created = redirect(arg(3), 1);
+    let created = redirect(arg(sub(argc(), 1)), 1);
     for page in range(add(cell(12), 4095) / 4096) {
         let offset = mul(page, 4096);
         let left = sub(cell(12), offset);

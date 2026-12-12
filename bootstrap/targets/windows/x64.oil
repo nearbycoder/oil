@@ -38,9 +38,12 @@ fn writer() -> unit needs { native } {
     code("4883ec48");
     // Retain the original count at +64 for packed_write's tagged result.
     code("48894c2428488954243044894424384489442440");
-    code("48c7442420000000004585c0");
+    code("4585c0");
     let empty = branch("0f84");
     let loop = pc();
+    // WriteFile can reuse its stack parameters. Pass a fresh NULL
+    // OVERLAPPED pointer at +32 on every retry after a partial write.
+    code("48c744242000000000");
     code("488b4c2428488b542430448b4424384c8d4c243c");
     win_call(1);
     code("85c0");
@@ -600,6 +603,13 @@ fn lower(i: u64) -> unit needs { native } {
         };
         relative(cell(add(400000, value)))
     };
+    if op == 15 {
+        // try preserves a tagged error in RAX on the way out of this
+        // block. Only success falls through to unpack the u64 payload.
+        require(value <= cell(3), "unknown branch destination");
+        code("a8010f85"); relative(cell(add(400000, value)));
+        code("48d1e8")
+    };
     if op >= 20 && op <= 29 { arithmetic(op, value) };
     if op >= 30 && op <= 35 { comparison(op, value) };
     if op == 36 { code("4883f001") };
@@ -652,8 +662,10 @@ fn emit_helper(d: u64) -> unit needs { native } {
     if arity(d) >= 3 { code("4c89842488000000") };
     let caps = cell(add(d, 4));
     if (caps & 1) != 0 { copy_service(64) };
-    if (caps & 4) != 0 { copy_service(72); copy_service(80) };
-    if (caps & 8) != 0 { copy_service(112) };
+    // An effect may be declared without using it. In that case startup
+    // leaves the corresponding service slots uninitialized.
+    if uses_args() && (caps & 4) != 0 { copy_service(72); copy_service(80) };
+    if uses_stdin() && (caps & 8) != 0 { copy_service(112) };
     lower_range(cell(add(d, 5)), cell(add(d, 6)))
 }
 
@@ -690,14 +702,15 @@ fn compile() -> unit needs { native } {
     program();
     let size = sub(pos(), raw(0));
     layout(0, size, size);
-    layout(1, cell(4), cell(4));
+    let readonly = add(unwind_offset(), 16);
+    layout(1, readonly, readonly);
     if zero_filled() != 0 {
         // Arguments, cells, input and output pages have disjoint ranges.
         layout(2, add(1024, zero_filled()), 1024)
     } else {
         layout(2, 512, 512)
     };
-    let pdata = add(runtime_bytes(), 16);
+    let pdata = runtime_bytes();
     layout(3, pdata, pdata);
     layout(4, 12, 12);
     set(12, add(raw(4), span(4)));

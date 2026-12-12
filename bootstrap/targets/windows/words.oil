@@ -1,0 +1,17 @@
+// Count word starts. Outside the string, byte_or supplies a space,
+// including at the wrapped index immediately before the first byte.
+fn word_count(text: bytes) -> u64 {
+    fold i in range(len(text)) with count = 0 {
+        let previous = byte_or(text, wrap_sub(i, 1), 32);
+        let current = byte_or(text, i, 32);
+        if whitespace(previous) && !whitespace(current) {
+            wrap_add(count, 1)
+        } else {
+            count
+        }
+    }
+}
+
+fn whitespace(c: u64) -> bool {
+    c == 32 || (c >= 9 && c <= 13)
+}

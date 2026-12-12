@@ -1,17 +1,9 @@
-fn output(newline: bool) -> unit needs { native } {
-    require((cell(2) & 1) != 0, "missing stdout effect");
-    need("(");
-    let ty = expression();
-    require(ty == 1 || ty == 3, "output requires u64 or bytes");
-    enqueue(if ty == 1 { 2 } else { 3 }, 0, 0);
-    if newline { enqueue(1, 0, 1) };
-    need(")")
-}
-
 fn binding() -> unit needs { native } {
     let name = binding_name();
     let declared = binding_type();
-    finish_binding(name, declared, expression())
+    let lo = cell(23);
+    let hi = cell(24);
+    finish_binding(name, declared, expression(), lo, hi)
 }
 
 fn statement() -> unit needs { native } {
@@ -23,18 +15,13 @@ fn statement() -> unit needs { native } {
         enqueue(10, 0, 0);
         set(6, 1)
     } else {
-        let newline = eat("print");
-        if newline || eat("write") {
-            output(newline)
-        } else {
-            require(expression() == 4, "unused value")
-        }
+        require(expression() == 4, "unused value")
     };
     if !eat(";") { require(peek(0) == 125, "expected semicolon") }
 }
 
-// Block frames hold the kind, saved local count and pending branch.
-fn scope() -> u64 needs { native } { add(273000, mul(cell(22), 8)) }
+// Block frames hold the kind, saved local count, branches and a guard.
+fn scope() -> u64 needs { native } { add(273000, mul(cell(22), 10)) }
 
 fn enter(kind: u64) -> unit needs { native } {
     require(cell(22) < 64, "block nesting limit");
@@ -49,8 +36,7 @@ fn conditional(repeat: bool) -> unit needs { native } {
     need("{");
     enter(if repeat { 4 } else { 1 });
     let proof = add(scope(), 4);
-    divisor_guard(start, proof);
-    guarded_bound(proof, 1, 1);
+    comparison_guard(start, proof);
     set(add(scope(), 3), start);
     set(add(scope(), 2), forward_jump(12))
 }
@@ -94,9 +80,6 @@ fn close_scope() -> unit needs { native } {
     set(16, cell(add(base, 1)));
     let proof = add(base, 4);
     let kind = cell(base);
-    if kind == 1 || kind == 2 || kind == 4 {
-        guarded_bound(proof, if kind == 2 { 2 } else { 1 }, 0)
-    };
     if kind == 5 || (kind == 1 && eat("else")) {
         set(add(base, 2), forward_jump(11));
         finish_jump(jump);
@@ -105,10 +88,11 @@ fn close_scope() -> unit needs { native } {
             match_arm(false)
         } else {
             need("{");
-            guarded_bound(proof, 2, 1);
+            restore_guard(proof, true);
             set(base, 2)
         }
     } else {
+        if kind == 1 || kind == 2 || kind == 4 { restore_guard(proof, false) };
         if kind == 6 { need("}") };
         if kind == 3 { range_advance(add(cell(16), 1)) };
         if kind == 3 || kind == 4 { enqueue(11, cell(add(base, 3)), 0) };
@@ -146,6 +130,27 @@ fn reserved_name() -> bool needs { native } {
     named_operation() != 0
 }
 
+// Index every signature before checking any call. Use the ordinary comment
+// and string scanners so braces inside them cannot end a declaration.
+fn index_body(d: u64) -> unit needs { native } {
+    effects();
+    set(add(d, 4), cell(2));
+    set(2, 0);
+    skip();
+    set(add(d, 2), cell(0));
+    need("{");
+    set(62, 1);
+    while cell(62) != 0 {
+        skip();
+        let c = peek(0);
+        require(c != 256, "unterminated function body");
+        advance(1);
+        if c == 34 { string_body() };
+        if c == 123 { inc(62) };
+        if c == 125 { set(62, sub(cell(62), 1)) }
+    }
+}
+
 fn helper_declaration() -> unit needs { native } {
     require(cell(27) < 256, "helper limit");
     require(!reserved_name(), "reserved function name");
@@ -153,40 +158,88 @@ fn helper_declaration() -> unit needs { native } {
     let name = identifier();
     require(find_helper(name) == 0, "duplicate function");
     set(d, name);
-    set(16, 0);
     need("(");
     while !eat(")") {
-        let i = cell(16);
+        let i = arity(d);
         require(i < 3, "helper parameter limit");
         if i != 0 { need(",") };
         require(!reserved_name(), "reserved parameter name");
-        let param = identifier();
+        set(add(add(d, 11), i), identifier());
         need(":");
         let ty = typename();
+        save_signature_range(d, i);
         set(add(add(d, 8), i), ty);
-        unknown();
-        declare(param, ty)
+        inc(add(d, 1))
     };
-    set(add(d, 1), cell(16));
     need("->");
     set(add(d, 3), if eat("unit") { 4 } else { typename() });
-    effects();
-    set(add(d, 4), cell(2));
+    save_signature_range(d, 3);
+    index_body(d);
+    inc(27)
+}
+
+fn helper_body(d: u64) -> unit needs { native } {
+    for i in range(arity(d)) {
+        let name = cell(add(add(d, 11), i));
+        set(0, name);
+        load_signature_range(d, i);
+        declare(name, cell(add(add(d, 8), i)))
+    };
+    set(0, cell(add(d, 2)));
+    set(2, cell(add(d, 4)));
     set(add(d, 5), cell(3));
     if return_type(d) == 4 {
         body()
     } else {
         need("{");
-        while eat("let") { binding() };
-        require(expression() == return_type(d), "function return type mismatch");
+        require(parse_expression(true) == return_type(d), "function return type mismatch");
+        check_signature_range(d, 3);
+        end_try_block(return_type(d));
         need("}")
     };
     set(2, 0);
     set(6, 0);
     enqueue(51, 0, 0);
     set(add(d, 6), cell(3));
-    inc(27);
     set(16, 0)
+}
+
+// Walk the typed call operations once, including those in dead branches
+// and unused helpers. A mark of 0 means unseen, 1 means finished. Active
+// frames store their parent descriptor (2 for a root) and resume cursor.
+fn visit_helper(d: u64, parent: u64) -> unit needs { native } {
+    set(add(d, 14), parent);
+    set(add(d, 15), cell(add(d, 5)));
+    set(62, d)
+}
+
+fn check_cycles() -> unit needs { native } {
+    for i in range(cell(27)) {
+        let root = helper(i);
+        if cell(add(root, 14)) == 0 {
+            visit_helper(root, 2);
+            while cell(62) != 2 {
+                let d = cell(62);
+                let n = cell(add(d, 15));
+                if n == cell(add(d, 6)) {
+                    set(62, cell(add(d, 14)));
+                    set(add(d, 14), 1)
+                } else {
+                    inc(add(d, 15));
+                    let op = descriptor(n);
+                    if cell(op) == 50 {
+                        let callee = cell(add(op, 2));
+                        let mark = cell(add(callee, 14));
+                        if mark > 1 {
+                            set(0, cell(add(450000, n)));
+                            require(false, "recursive call cycle")
+                        };
+                        if mark == 0 { visit_helper(callee, d) }
+                    }
+                }
+            }
+        }
+    }
 }
 
 fn parse() -> unit needs { native } {
@@ -197,20 +250,29 @@ fn parse() -> unit needs { native } {
             require(false, "NUL in source")
         }
     };
+    let entry = helper(256);
+    skip();
+    while cell(0) < cell(1) {
+        need("fn");
+        if eat("main") {
+            require(cell(add(entry, 2)) == 0, "duplicate main");
+            need("("); need(")"); need("->"); need("unit");
+            index_body(entry)
+        } else {
+            helper_declaration()
+        };
+        skip()
+    };
+    require(cell(add(entry, 2)) != 0, "missing main");
+    // Discard the index pass's string bytes. Keep the existing operation
+    // layout of all helpers followed by main, regardless of source order.
+    set(4, 0);
     literal(10);
     literal(0);
-    need("fn");
-    while !eat("main") {
-        helper_declaration();
-        need("fn")
-    };
+    for i in range(cell(27)) { helper_body(helper(i)) };
+    check_cycles();
     set(28, cell(3));
-    need("(");
-    need(")");
-    need("->");
-    need("unit");
-    effects();
-    body();
-    skip();
-    require(cell(0) == cell(1), "unexpected source after main")
+    set(0, cell(add(entry, 2)));
+    set(2, cell(add(entry, 4)));
+    body()
 }

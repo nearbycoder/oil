@@ -1,0 +1,14 @@
+// The parameter bounds prove that the product fits and the divisor is positive.
+fn percent(done: u64[0..=255], total: u64[1..=255]) -> u64[0..=100] {
+    let raw = done * 100 / total;
+    if 100 < raw { 100 } else { raw }
+}
+
+fn main() -> unit needs { stdout } {
+    // The initializer proves a stronger lower bound than the annotation.
+    let total: u64[0..=255] = 4;
+    for done in range(6) {
+        let progress: u64[0..=100] = percent(done, total);
+        print(progress)
+    }
+}

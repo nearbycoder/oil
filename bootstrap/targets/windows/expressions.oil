@@ -2,7 +2,7 @@
 // current type (0 requests another operand), 23 and 24 hold u64 bounds.
 // A nonzero binding power marks an infix operator. Zero denotes a call
 // or a parenthesized subexpression. Each frame gets one temporary slot.
-fn frame() -> u64 needs { native } { add(271000, mul(cell(19), 12)) }
+fn frame() -> u64 needs { native } { add(271000, mul(cell(19), 16)) }
 fn field(i: u64) -> u64 needs { native } { cell(add(frame(), i)) }
 fn save(i: u64, x: u64) -> unit needs { native } { set(add(frame(), i), x) }
 fn temporary() -> u64 needs { native } { add(63, cell(19)) }
@@ -11,7 +11,7 @@ fn push(op: u64, priority: u64) -> unit needs { native } {
     require(cell(19) < 64, "expression nesting limit");
     inc(19);
     save(0, op); save(1, priority);
-    save(2, 0); save(6, 0)
+    save(2, 0); save(6, 0); save(15, 0)
 }
 
 fn pop() -> unit needs { native } { set(19, sub(cell(19), 1)) }
@@ -237,17 +237,19 @@ fn named_operation() -> u64 needs { native } {
     }
 }
 
-fn helper_call(d: u64, slot: u64) -> unit needs { native } {
+fn helper_call(d: u64, slot: u64, name: u64) -> unit needs { native } {
+    // Preserve the closing call's source location for cycle diagnostics.
+    set(add(450000, cell(3)), name);
     enqueue(50, slot, d);
     set(20, return_type(d));
-    unknown()
+    load_signature_range(d, 3)
 }
 
 // Look ahead without consuming a local that happens to share a helper
 // name. A zero-argument call has no argument expression frame.
 fn user_operand() -> bool needs { native } {
     skip();
-    if cell(27) == 0 || !name_char(peek(0)) || decimal(peek(0)) {
+    if !name_char(peek(0)) || decimal(peek(0)) {
         false
     } else {
         let name = identifier();
@@ -257,13 +259,18 @@ fn user_operand() -> bool needs { native } {
             require((cell(2) & required) == required, "missing effect for helper call");
             if arity(d) == 0 {
                 need(")");
-                helper_call(d, 0)
+                helper_call(d, 0, name)
             } else {
                 push(50, 0);
-                save(7, d); save(8, 0)
+                save(7, d); save(8, 0); save(9, name)
             };
             true
         } else {
+            if d == 0 && eat("(") {
+                set(0, name);
+                // argc() is handled by leaf() alongside local loads.
+                require(eat("argc"), "unknown function")
+            };
             set(0, name);
             false
         }
@@ -285,12 +292,19 @@ fn primary() -> unit needs { native } {
 }
 
 fn output_or_primary() -> unit needs { native } {
-    if eat("emit_byte") {
-        require((cell(2) & 3) == 3, "emit_byte requires native and stdout");
+    let newline = eat("print");
+    if newline || eat("write") {
+        require((cell(2) & 1) != 0, "missing stdout effect");
         need("(");
-        push(39, 0)
+        push(if newline { 67 } else { 66 }, 0)
     } else {
-        if eat("!") { push(36, 10) } else { primary() }
+        if eat("emit_byte") {
+            require((cell(2) & 3) == 3, "emit_byte requires native and stdout");
+            need("(");
+            push(39, 0)
+        } else {
+            if eat("!") { push(36, 10) } else { primary() }
+        }
     }
 }
 
@@ -308,9 +322,11 @@ fn input_or_primary() -> unit needs { native } {
 }
 
 fn operand() -> unit needs { native } {
-    if eat("if") {
-        push(60, 0);
-        save(11, cell(3))
+    let repeat = eat("while");
+    if repeat || eat("if") {
+        push(if repeat { 68 } else { 60 }, 0);
+        // Preserve the loop head outside the guard proof (fields 9..13).
+        save(14, cell(3))
     } else {
         if eat("fold") {
             push(61, 0);
@@ -371,6 +387,7 @@ fn more_arguments(op: u64) -> bool needs { native } {
         let d = field(7);
         let i = field(8);
         require(cell(20) == cell(add(add(d, 8), i)), "function argument type mismatch");
+        check_signature_range(d, i);
         if add(i, 1) < arity(d) {
             need(",");
             enqueue(9, add(temporary(), mul(i, 64)), 0);
@@ -424,7 +441,7 @@ fn finish_regular() -> unit needs { native } {
     if !more_arguments(op) {
         if op >= 41 && op <= 43 { string_operation(op) };
         if field(1) == 0 { need(")") };
-        if op == 50 { helper_call(field(7), temporary()) };
+        if op == 50 { helper_call(field(7), temporary(), field(9)) };
         if op == 44 || op == 45 {
             require((cell(2) & 2) != 0, "workspace requires native");
             require(cell(20) == 1 && (op == 44 || field(2) == 1), "workspace requires u64");
@@ -442,6 +459,12 @@ fn finish_regular() -> unit needs { native } {
             enqueue(op, 0, 0);
             set(20, 5);
             unknown()
+        };
+        if op == 66 || op == 67 {
+            require(cell(20) == 1 || cell(20) == 3, "output requires u64 or bytes");
+            enqueue(if cell(20) == 1 { 2 } else { 3 }, 0, 0);
+            if op == 67 { enqueue(1, 0, 1) };
+            set(20, 4)
         };
         if op >= 70 { finish_packed(op) };
         if op == 39 {
@@ -469,13 +492,44 @@ fn finish_regular() -> unit needs { native } {
     }
 }
 
-// Match the entire condition in the intermediate representation. Only
-// a local load, temporary store, zero literal (or its reverse) and a
-// comparison qualify. A helper result or compound test cannot qualify.
-// Store the local lower bound address and which arm proves it positive.
-fn divisor_guard(start: u64, proof: u64) -> unit needs { native } {
-    let arm = add(proof, 1);
-    set(arm, 0);
+// A proof holds the local's lower-bound address, its incoming interval
+// and the else interval. Install the true interval immediately. If one
+// arm is impossible, check that arm with the incoming bounds.
+fn guard_interval(proof: u64, first: bool, lo: u64, hi: u64) -> unit needs { native } {
+    let dest = if first { cell(proof) } else { add(proof, 3) };
+    set(dest, lo); set(add(dest, 1), hi)
+}
+
+fn split_guard(proof: u64, v: u64, op: u64, n: u64, reversed: bool) -> unit needs { native } {
+    let lo = cell(add(v, 2));
+    let hi = cell(add(v, 3));
+    set(proof, add(v, 2));
+    set(add(proof, 1), lo); set(add(proof, 2), hi);
+    guard_interval(proof, false, lo, hi);
+    if op == 30 || op == 31 {
+        if lo <= n && n <= hi {
+            guard_interval(proof, op == 30, n, n);
+            // Excluding an interior value cannot shrink the interval.
+            if n == lo && lo < hi { guard_interval(proof, op == 31, add(lo, 1), hi) };
+            if n == hi && lo < hi { guard_interval(proof, op == 31, lo, sub(hi, 1)) }
+        }
+    } else {
+        // For x < n and x >= n the upper partition begins at n.
+        // A cut after u64::MAX wraps to zero and cannot split the range.
+        let below = if reversed { op >= 34 } else { op <= 33 };
+        let strict = op == 32 || op == 34;
+        let cut = if below == strict { n } else { add(n, 1) };
+        if lo < cut && cut <= hi {
+            guard_interval(proof, below, lo, sub(cut, 1));
+            guard_interval(proof, !below, cut, hi)
+        }
+    }
+}
+
+// Require the whole condition to be a comparison of a local and an
+// integer literal, in either order. A compound test cannot qualify.
+fn comparison_guard(start: u64, proof: u64) -> unit needs { native } {
+    set(proof, 0);
     if cell(3) == add(start, 4) && cell(descriptor(add(start, 1))) == 9 {
         let lhs = descriptor(start);
         let rhs = descriptor(add(start, 2));
@@ -483,22 +537,20 @@ fn divisor_guard(start: u64, proof: u64) -> unit needs { native } {
         let reversed = cell(lhs) == 4;
         let local = if reversed { rhs } else { lhs };
         let literal_op = if reversed { lhs } else { rhs };
-        if cell(local) == 8 && cell(literal_op) == 4 && cell(add(literal_op, 1)) == 0 {
+        if cell(local) == 8 && cell(literal_op) == 4 && op >= 30 && op <= 35 {
             let v = variable(cell(add(local, 1)));
-            let lo = add(v, 2);
-            if cell(add(v, 1)) == 1 && cell(lo) == 0 && cell(add(v, 3)) > 0 {
-                set(proof, lo);
-                if op == 31 || op == (if reversed { 32 } else { 34 }) { set(arm, 1) };
-                if op == 30 || op == (if reversed { 35 } else { 33 }) { set(arm, 2) }
+            if cell(add(v, 1)) == 1 {
+                split_guard(proof, v, op, cell(add(literal_op, 1)), reversed)
             }
         }
     }
 }
 
-// Only lower bounds of zero qualify. Restoring zero on arm exit keeps
-// inner guards from widening bounds already proved by an outer branch.
-fn guarded_bound(proof: u64, arm: u64, low: u64) -> unit needs { native } {
-    if cell(add(proof, 1)) == arm { set(cell(proof), low) }
+fn restore_guard(proof: u64, alternative: bool) -> unit needs { native } {
+    if cell(proof) != 0 {
+        let src = add(proof, if alternative { 3 } else { 1 });
+        guard_interval(proof, true, cell(src), cell(add(src, 1)))
+    }
 }
 
 fn binding_name() -> u64 needs { native } {
@@ -506,28 +558,64 @@ fn binding_name() -> u64 needs { native } {
     identifier()
 }
 
+// Field 15 belongs to the innermost value block, including frame zero
+// for a helper body. Zero means no block, one means no pending errors.
+// Each try links its branch to the previous site until the block closes.
+fn start_try_block() -> unit needs { native } { save(15, 1) }
+
+fn try_binding(actual: u64) -> unit needs { native } {
+    require(actual == 5, "try expects result");
+    require(field(15) != 0, "block containing try must return result");
+    let site = cell(3);
+    enqueue(15, field(15), 0);
+    save(15, add(site, 2));
+    bounds(0, 9223372036854775807)
+}
+
+fn end_try_block(ty: u64) -> unit needs { native } {
+    require(field(15) == 1 || ty == 5, "block containing try must return result");
+    while field(15) > 1 {
+        let site = sub(field(15), 2);
+        save(15, cell(add(descriptor(site), 1)));
+        finish_jump(site)
+    };
+    save(15, 0)
+}
+
 fn binding_type() -> u64 needs { native } {
     let declared = if eat(":") { typename() } else { 0 };
     need("=");
-    declared
+    if eat("try") {
+        require(declared == 0, "try binding cannot have a type annotation");
+        7
+    } else { declared }
 }
 
-fn finish_binding(name: u64, declared: u64, actual: u64) -> unit needs { native } {
-    require(actual != 4, "expected a value");
-    require(declared == 0 || declared == actual, "binding type mismatch");
-    bind(name, actual);
+fn finish_binding(name: u64, declared: u64, actual: u64, lo: u64, hi: u64) -> unit needs { native } {
+    if declared == 7 {
+        try_binding(actual);
+        bind(name, 1)
+    } else {
+        require(actual != 4, "expected a value");
+        require(declared == 0 || declared == actual, "binding type mismatch");
+        require(declared != 1 || fits_bounds(lo, hi), "binding outside declared range");
+        bind(name, actual)
+    };
     need(";")
 }
 
-// A value block starts with zero or more bindings. A frame of kind 65
-// suspends the enclosing if, match or fold while checking one initializer.
-// The new name becomes visible only after its initializer has checked.
+// Continue a value block after a binding or a unit call. Frame 65
+// suspends the enclosing block while checking one initializer. The
+// new name becomes visible only after its initializer has checked.
 fn value_body() -> unit needs { native } {
     set(20, 0);
     if eat("let") {
         push(65, 0);
         save(7, binding_name());
-        save(8, binding_type())
+        save(8, binding_type());
+        save(3, cell(23)); save(4, cell(24))
+    } else {
+        if peek(0) == 125 { set(20, 4) }
     }
 }
 
@@ -548,6 +636,7 @@ fn conditional_value() -> unit needs { native } {
     let phase = field(6);
     let proof = add(frame(), 9);
     let matching = field(0) == 62;
+    let repeat = field(0) == 68;
     if phase == 0 {
         save(8, cell(16));
         if matching {
@@ -556,36 +645,39 @@ fn conditional_value() -> unit needs { native } {
             save(5, forward_jump(14));
             match_arm(true)
         } else {
-            require(cell(20) == 2, "if requires bool");
-            divisor_guard(field(11), proof);
-            guarded_bound(proof, 1, 1);
+            require(cell(20) == 2, if repeat { "while requires bool" } else { "if requires bool" });
+            comparison_guard(field(14), proof);
             need("{");
             save(5, forward_jump(12))
         };
         save(6, 1);
+        start_try_block();
         value_body()
     } else {
+        end_try_block(cell(20));
         need("}");
         set(16, field(8));
-        if !matching { guarded_bound(proof, phase, 0) };
-        if phase == 1 {
+        let alternative = phase == 1 && (matching || (!repeat && eat("else")));
+        if !matching { restore_guard(proof, alternative) };
+        if alternative {
             save(2, cell(20)); save(3, cell(23)); save(4, cell(24));
             let skip_else = forward_jump(11);
             finish_jump(field(5));
             save(5, skip_else);
-            if matching {
-                match_arm(false)
-            } else {
-                guarded_bound(proof, 2, 1);
-                need("else"); need("{")
-            };
+            if matching { match_arm(false) } else { need("{") };
             save(6, 2);
+            start_try_block();
             value_body()
         } else {
-            if matching { need("}") };
-            require(field(2) == cell(20) && cell(20) != 4, "incompatible branch values");
-            if field(3) < cell(23) { set(23, field(3)) };
-            if field(4) > cell(24) { set(24, field(4)) };
+            if phase == 1 {
+                require(cell(20) == 4, if repeat { "while requires unit" } else { "missing else" });
+                if repeat { enqueue(11, field(14), 0) }
+            } else {
+                if matching { need("}") };
+                require(field(2) == cell(20), "incompatible branch values");
+                if field(3) < cell(23) { set(23, field(3)) };
+                if field(4) > cell(24) { set(24, field(4)) }
+            };
             finish_jump(field(5));
             pop()
         }
@@ -632,8 +724,10 @@ fn fold_value() -> unit needs { native } {
             enqueue(32, add(base, 2), 0);
             save(5, forward_jump(12));
             save(6, 2);
+            start_try_block();
             value_body()
         } else {
+            end_try_block(cell(20));
             need("}");
             require(field(2) == cell(20), "fold result type mismatch");
             enqueue(9, add(base, 1), 0);
@@ -651,20 +745,25 @@ fn fold_value() -> unit needs { native } {
 fn finish_operand() -> unit needs { native } {
     let op = field(0);
     if op == 65 {
-        finish_binding(field(7), field(8), cell(20));
+        let name = field(7);
+        let declared = field(8);
+        let lo = field(3);
+        let hi = field(4);
         pop();
+        finish_binding(name, declared, cell(20), lo, hi);
         value_body()
     } else {
-        if op == 60 || op == 62 { conditional_value() } else {
+        if op == 60 || op == 62 || op == 68 { conditional_value() } else {
             if op == 61 { fold_value() } else { finish_regular() }
         }
     }
 }
 
-fn expression() -> u64 needs { native } {
+fn parse_expression(block: bool) -> u64 needs { native } {
     set(19, 0);
     set(20, 0);
     set(21, 1);
+    if block { start_try_block(); value_body() };
     while cell(21) == 1 {
         if cell(20) == 0 {
             operand()
@@ -684,9 +783,17 @@ fn expression() -> u64 needs { native } {
                     left_operand()
                 }
             } else {
-                if cell(19) == 0 { set(21, 0) } else { finish_operand() }
+                // Only a complete unit expression at block level can precede
+                // another statement. Keep the same pending try branches.
+                if field(15) != 0 && cell(20) == 4 && eat(";") {
+                    value_body()
+                } else {
+                    if cell(19) == 0 { set(21, 0) } else { finish_operand() }
+                }
             }
         }
     };
     cell(20)
 }
+
+fn expression() -> u64 needs { native } { parse_expression(false) }
