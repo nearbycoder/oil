@@ -1,11 +1,14 @@
 """Generate boundary programs from the language profile and run its argument arrays."""
 
-from itertools import chain
+from itertools import chain, product
 import json
 import os
 from pathlib import Path
 import platform
+import re
+import runpy
 import shutil
+from string import ascii_uppercase
 import subprocess
 
 
@@ -14,11 +17,130 @@ MAIN = "fn main()->unit{}"
 MAX = 2**64 - 1
 
 
-def run(command, cwd, status=0, *, data=b"", error=False, env=None):
+def run(command, cwd, status=0, *, data=b"", error=False, env=None, wasm_message=None):
     result = subprocess.run(command, cwd=cwd, capture_output=True, input=data, timeout=30, env=env)
     if result.returncode != status or bool(result.stderr) != error:
         raise AssertionError((command, status, result.returncode, result.stdout[:500], result.stderr[:500]))
+    if wasm_message is not None:  # Wasm --locations, one input file
+        pattern = rb"input 1:\d+:\d+: " + re.escape(wasm_message.encode()) + rb" \d+\n"
+        if not re.fullmatch(pattern, result.stderr):
+            raise AssertionError((command, wasm_message, result.stderr))
     return result.stdout
+
+
+def substitutions(records, optional):
+    """Infer in field order, annotate in reverse order and read back every field."""
+    # Value, expression for print, expected line.
+    samples = {
+        "u64": ("42", "{}", "42"),
+        "bool": ("false", "if {}{{1}}else{{0}}", "0"),
+        "bytes": ('"text"', "{}", "text"),
+        "slice": ("packed_slice(0,3)", "slice_len({})", "3"),
+    }
+    types = records["optionFields"]["payloadTypes"] if optional else records["plainFields"]["concreteTypes"]
+    params = ascii_uppercase[:records["maxTypeParameters"]]
+    fields = ",".join(f"{p.lower()}:option<{p}>" if optional else f"{p.lower()}:{p}" for p in params)
+    lines = [f"record Row<{','.join(reversed(params))}>({fields});", "fn main()->unit needs{stdout}{"]
+    output = []
+    for kinds in product(types, repeat=len(params)):
+        values = ",".join(f"some({samples[t][0]})" if optional else samples[t][0] for t in kinds)
+        annotation = ",".join(reversed(kinds))
+        lines.append(f"if true{{let r=Row({values});let c:Row<{annotation}>=r;")
+        for field, kind in zip(params.lower(), kinds):
+            _, render, expected = samples[kind]
+            if optional:
+                lines.append(f'match c.{field}{{some(x){{print({render.format("x")})}}none{{print("-")}}}};')
+            else:
+                lines.append(f'print({render.format("c." + field)});')
+            output.append(expected)
+        lines.append("};")
+    return "\n".join(lines + ["}"]), ("\n".join(output) + "\n").encode()
+
+
+def record_limits(records):
+    options = records["optionFields"]
+    count = records["maxRecordWords"] // options["words"]
+    fields = ",".join(f"x{i}:{options['syntax']}" for i in range(count))
+    wide = f"record Wide<T>({fields});"
+    arguments = records["maxArgumentWords"] // records["maxRecordWords"]
+    params = ",".join(f"a{i}:Wide<bool>" for i in range(arguments))
+    copies = records["maxLocalSlots"] // records["maxRecordWords"] - arguments
+    body = "".join(f"let b{i}=a0;" for i in range(copies))
+    full = wide + f"fn take({params})->unit{{{body}}}" + MAIN
+    yield "generic-full", full, b""
+    yield "generic-word", f"record Wide<T>({fields},extra:T);" + MAIN, "too many record words"
+    yield "generic-argument", full.replace(")->unit", ",extra:u64)->unit", 1), "too many argument slots"
+    yield "generic-local", full.replace(body, body + "let extra=1;"), "too many local slots (limit 64)"
+    names = ascii_uppercase[:records["maxTypeParameters"] + 1]
+    fields = ",".join(f"{p.lower()}:{p}" for p in names)
+    yield "generic-fifth", f"record R<{','.join(names)}>({fields});" + MAIN, "too many type parameters"
+
+
+def generics(profile, dialect, driver):
+    # Concrete option fields also work in the reference compiler. Test function
+    # syntax independently so a record parse error cannot mask the distinction.
+    for kind in profile["concreteRecordOptionPayloads"]:
+        yield "concrete-" + kind, f"""
+            record Box(item:option<{kind}>);
+            fn main()->unit needs{{stdout}}{{
+                match Box(none).item{{some(x){{print(0)}}none{{print(42)}}}}
+            }}
+        """, b"42\n"
+    records = dialect["genericRecords"]
+    identity = "fn id<T>(x:T)->T{x}fn main()->unit needs{stdout}{print(id(42))}"
+    parse_error = "expected '(', found '<'"
+    unsupported = "generic functions are unsupported" if records else parse_error
+    yield "generic-function", identity, b"42\n" if driver["genericFunctions"] else unsupported
+    box = "record Box<T>(item:option<T>);"
+    if records is None:
+        yield "generic-record", "record Pair<T>(a:T,b:T);" + MAIN, parse_error
+        yield "generic-option", box + MAIN, parse_error
+        return
+
+    for label, example in records["optionFields"]["examples"].items():
+        expected = example["stdout"].encode() if "stdout" in example else example["diagnostic"]
+        yield "example-" + label, example["source"], expected
+    yield "plain-substitutions", *substitutions(records, False)
+    yield "option-substitutions", *substitutions(records, True)
+    yield from record_limits(records)
+
+    # Share the successful programs and their single-edit failures with the
+    # cross-target suite. A rejection must give the intended diagnostic.
+    cases = runpy.run_path(str(BOOT / "tests/generic-cross/cases.py"))
+    for label, source, _, expected in cases["programs"]():
+        yield "generic-" + label, source, expected
+        for name, bad, (_, _, message) in cases["rejections"](label, source):
+            yield "bad-" + name, bad, message
+
+    yield "independent-slice", """
+        record Entry<K,V>(key:K,item:option<V>);
+        fn main()->unit needs{stdout}{
+            let a:Entry<slice,bool>=Entry(packed_slice(0,42),none);
+            let b=Entry(item:some(false),..a);
+            print(slice_len(b.key))
+        }
+    """, b"42\n"
+    for label, source, message in [
+        ("shared-slice", "record Pair<T>(x:T,y:option<T>);fn f(s:slice)->unit{let p=Pair(s,none);}",
+         "invalid option payload type"),
+        ("nested", "record Bad<T>(x:option<option<T>>);", "invalid option payload type"),
+        ("result", "fn f(x:result<Box<u64>,u64>)->unit{}", "invalid result payload type"),
+        ("enum", "enum Event{Item(Box<bool>)}", "invalid variant payload type"),
+        ("empty", "record R<>(x:u64);", "invalid type parameter"),
+        ("lowercase", "record R<t>(x:t);", "invalid type parameter"),
+        ("unused", "record R<T,U>(x:option<T>);", "unused type parameter"),
+        ("duplicate", "record R<T,T>(x:option<T>);", "duplicate type parameter"),
+        ("missing", "fn f(x:Box)->unit{}", "expected record type arguments"),
+        ("arity", "record R<T,U>(x:option<T>,y:U);fn f(x:R<u64>)->unit{}", "wrong record type argument count"),
+    ]:
+        yield "generic-" + label, box + source + MAIN, message
+    for label, kind in [("signed", "i64"), ("narrow", "u8"), ("range", "u64[0..=1]")]:
+        yield "generic-" + label, box + f"fn f(x:Box<{kind}>)->unit{{}}" + MAIN, "invalid type argument"
+    if driver["genericFunctions"]:
+        path = BOOT / "tests/generic-options/pass/updates.oil"
+        yield "generic-helper", path.read_text(), path.with_suffix(".out").read_bytes()
+        for label, signature in [("abstract", "Box<T>"), ("standalone", "option<T>")]:
+            yield label, box + f"fn f<T>(x:{signature})->unit{{}}" + MAIN, "invalid option payload type"
 
 
 def arrays(spec):
@@ -162,12 +284,13 @@ def lowering_programs(driver, work, runner, target):
         yield "lowered-" + label, lowered.decode(), expected
 
 
-def check(command, work, status):
+def check(command, work, status, diagnostic=None):
     report = json.loads(run(command, work, status))
     if (report["schema"] != "oil.check.v1" or report["ok"] is not (status == 0)
             or len(report["diagnostics"]) != int(status != 0)
-            or (status and report["diagnostics"][0]["code"] == "io")):
-        raise AssertionError((command, report))
+            or (status and report["diagnostics"][0]["code"] == "io")
+            or (diagnostic and report["diagnostics"][0]["message"] != diagnostic)):
+        raise AssertionError((command, diagnostic, report))
 
 
 def flags(command, work, name, driver):
@@ -205,20 +328,23 @@ def exercise(profile, tmp, name, command, runner, target=None):
     strict = name in ("linux", "macos-arm64")
     magic = {"windows-x64": b"MZ", "macos-arm64": b"\xcf\xfa\xed\xfe"}
     accepted = rejected = 0
-    cases = programs(profile["constants"], dialect, strict)
+    cases = chain(programs(profile["constants"], dialect, strict), generics(profile, dialect, driver))
     if name == "linux":
         cases = chain(cases, lowering_programs(driver, work, runner, target))
     for label, text, expected in cases:
+        # Bytes are exact stdout. A string requests a specific rejection, None any rejection.
+        rejected_case = not isinstance(expected, bytes)
         source, output = work / f"{label}.oil", work / label
         source.write_text(text)
         paths = dict(source=source.name, output=output.name, target=target)
         if driver["checkArgs"]:
             args = [arg.format(**paths) for arg in driver["checkArgs"]]
-            check([*command, *args], work, driver["checkErrorExit"] if expected is None else 0)
+            check([*command, *args], work, driver["checkErrorExit"] if rejected_case else 0,
+                  expected if rejected_case else None)
         build = [*command, *(arg.format(**paths) for arg in driver["buildArgs"])]
-        if expected is None:
+        if rejected_case:
             if not driver["checkArgs"]:
-                if run(build, work, 2, error=True) or output.exists():
+                if run(build, work, 2, error=True, wasm_message=expected) or output.exists():
                     raise AssertionError(build)
             rejected += 1
             continue

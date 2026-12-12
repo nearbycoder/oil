@@ -12,8 +12,54 @@
     "maxDeclarations": 2048,
     "maxDepth": 512
   },
+  "concreteRecordOptionPayloads": ["u64", "bool", "bytes"],
   "dialects": {
     "bootstrap": {
+      "genericRecords": {
+        "minTypeParameters": 1,
+        "maxTypeParameters": 4,
+        "parameterInitial": "A-Z",
+        "distinctParameters": true,
+        "eachParameterUsedInField": true,
+        "maxRecordWords": 8,
+        "maxArgumentWords": 16,
+        "maxLocalSlots": 64,
+        "identity": ["declaration", "orderedTypeArguments"],
+        "annotationsRequireAllArguments": true,
+        "constructorTypeArguments": "inferred",
+        "repeatedParametersMustAgree": true,
+        "updatesPreserveTypeArguments": true,
+        "plainFields": {
+          "words": 1,
+          "concreteTypes": ["u64", "bool", "bytes", "slice"]
+        },
+        "optionFields": {
+          "syntax": "option<T>",
+          "words": 2,
+          "payloadTypes": ["u64", "bool", "bytes"],
+          "restrictsAllUsesOfParameter": true,
+          "functionTypeParameter": false,
+          "nestedOptions": false,
+          "bindings": ["some", "typedOption", "typedBranch", "sharedField", "updateBase", "localAnnotation", "callParameter", "returnType"],
+          "unboundNone": "compileError",
+          "examples": {
+            "binding": {
+              "source": "record Box<T>(item: option<T>);\nfn main() -> unit needs { stdout } {\n    let empty: Box<u64> = Box(none);\n    let full = Box(item: some(42), ..empty);\n    match full.item { some(n) { print(n) } none { print(0) } }\n}",
+              "stdout": "42\n"
+            },
+            "unbound": {
+              "source": "record Box<T>(item: option<T>);\nfn main() -> unit { let x = Box(none); }",
+              "diagnostic": "cannot infer option payload"
+            },
+            "slice": {
+              "source": "record Box<T>(item: option<T>);\nfn main() -> unit { let x: Box<slice> = Box(none); }",
+              "diagnostic": "invalid option payload type"
+            }
+          }
+        },
+        "resultPayload": false,
+        "enumPayload": false
+      },
       "result": {
         "bare": ["u64", "u64"],
         "typed": true,
@@ -46,6 +92,7 @@
       }
     },
     "reference": {
+      "genericRecords": null,
       "result": {"bare": ["u64", "u64"], "typed": false, "maxPayloadWords": 1},
       "fixedArrays": null
     }
@@ -53,6 +100,7 @@
   "drivers": {
     "linux": {
       "dialect": "bootstrap",
+      "genericFunctions": true,
       "targets": ["linux-x64", "linux-arm64"],
       "checkArgs": ["check", "--json", "--must-use", "--strict-borrows", "{source}"],
       "checkModes": ["--all", "--detail"],
@@ -70,6 +118,7 @@
     },
     "macos-arm64": {
       "dialect": "bootstrap",
+      "genericFunctions": true,
       "checkArgs": ["check", "--json", "--must-use", "--strict-borrows", "{source}"],
       "checkModes": ["--all", "--detail"],
       "checkErrorExit": 2,
@@ -77,6 +126,7 @@
     },
     "windows-x64": {
       "dialect": "bootstrap",
+      "genericFunctions": true,
       "checkArgs": ["check", "--json", "{source}"],
       "checkModes": [],
       "checkErrorExit": 2,
@@ -84,16 +134,19 @@
     },
     "wasm": {
       "dialect": "bootstrap",
+      "genericFunctions": false,
       "checkArgs": null,
       "buildArgs": ["--locations", "{source}", "-o", "{output}"]
     },
     "wasm-runtime": {
       "dialect": "bootstrap",
+      "genericFunctions": false,
       "checkArgs": null,
       "buildArgs": ["--runtime", "--locations", "{source}", "-o", "{output}"]
     },
     "rust": {
       "dialect": "reference",
+      "genericFunctions": false,
       "checkArgs": ["check", "{source}", "--json"],
       "checkModes": [],
       "checkErrorExit": 1,

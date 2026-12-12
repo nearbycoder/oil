@@ -69,6 +69,52 @@ For Linux and Apple silicon, the argument arrays enable `--must-use` and
   types within its word limits. [oprotocol](../../tools/oprotocol/) specializes
   static protocols. Pass the transformed source to the Linux compiler.
 
+## Generic records and option fields
+
+Read `genericRecords` from the dialect and `genericFunctions` from the
+driver. All drivers accept the three `concreteRecordOptionPayloads` in
+fields such as `item: option<bool>`.
+
+| Driver | `record Box<T>(item: option<T>);` | `fn id<T>(x: T) -> T { x }` |
+| --- | --- | --- |
+| `linux` (both CPUs), `macos-arm64`, `windows-x64` | Yes | Yes |
+| `wasm`, `wasm-runtime` | Yes | No |
+| `rust` | No (`genericRecords` is null) | No |
+
+For example, to get the checked programs for standalone Wasm, run
+
+```sh
+"$profile" language | jq '.dialects[.drivers.wasm.dialect].genericRecords.optionFields.examples'
+```
+
+Each example contains a complete `source` and either exact `stdout` or the
+expected diagnostic message. In `binding`, the annotation in
+`let empty: Box<u64> = Box(none);` supplies the missing type. Without
+context, `let empty = Box(none);` fails with `cannot infer option payload`.
+
+* A [generic record](../../tests/generic-records/) declares one to four
+  distinct parameters, each used in a field. Names begin with an uppercase
+  ASCII letter. Annotations give every argument in declaration order.
+  Positional and labeled constructors infer them afresh. Repeated uses
+  must agree. An update keeps the base declaration
+  and all its arguments even when every field is replaced.
+* An [option field](../../tests/generic-options/) can be the only use of
+  `T`. A present value, typed option (including a projection), typed `if`
+  or `match` arm, another field sharing `T`, or the update base can bind it.
+  A matching local, call parameter or return annotation also supplies
+  context. A fold needs its accumulator type before checking the body.
+* If any field uses `option<T>`, every use of that parameter must resolve
+  to `u64`, `bool` or `bytes`. An independent plain parameter can also
+  carry an ordinary `slice` or, where `genericFunctions` is true, a
+  [helper's type parameter](../../tests/generics/). An unconstrained helper
+  parameter cannot supply an option payload, including in a standalone
+  `option<T>` signature. Signed, narrow and ranged types cannot be type
+  arguments. Nested options and generic records as result or enum payloads
+  are unsupported.
+* A plain parameter field uses one word. An option uses two even when
+  absent. Four options fill the eight-word record limit. Two such records
+  fill the 16 argument words and six more copies fill all 64 local slots.
+
 ## Linux builtin queries
 
 For example, the lookup above returns
@@ -128,6 +174,12 @@ It tests constant and result limits, every array width, misses at the
 maximum `u64`, rejected inputs, flag handling and Linux lowering. Set
 `QEMU_AARCH64` on x64 or `QEMU_X86_64` on ARM64 to an absolute emulator
 path to run the other Linux profile, seed, lowerers and programs too.
+
+The verifier checks the embedded examples and the [shared generic
+programs](../../tests/generic-cross/) with their rejection messages.
+It reads back every field for all 256 plain and 81 optional four-parameter
+substitutions and checks one word beyond each layout limit. Separate
+probes exercise concrete options and generic function syntax on each driver.
 
 Cross-compilers check sources and build PE and Mach-O images on Linux.
 The verifier does not execute those images. Node, when available, runs
