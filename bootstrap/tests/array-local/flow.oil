@@ -1,0 +1,57 @@
+const MAX: u64 = 18446744073709551615;
+
+fn show(first: u64, value: result) -> unit needs { stdout } {
+    print(first);
+    match value {
+        ok(x) { write("ok "); print(x) }
+        err(i) { write("err "); print(i) }
+    }
+}
+
+fn trace(i: u64) -> u64 needs { stdout } {
+    write("index ");
+    print(i);
+    i
+}
+
+fn next(i: u64) -> u64 { wrap_add(i, 1) }
+
+fn indirect(a: [u64; 3], index: fn(u64) -> u64, i: u64) -> result needs { stdout } {
+    let x = try array_get(a, index(trace(i)));
+    ok(wrap_add(x, 1))
+}
+
+fn main() -> unit needs { stdout } {
+    let a = [10, 20, 30];
+    let alias = a;
+    show(a[2], indirect(a, next, 0));
+    show(a[0], indirect(a, next, MAX - 1));
+
+    // Keep an earlier argument live across both an inner read and a call.
+    let positions = [2, 0, MAX];
+    for i in range(3) {
+        show(i, array_get(alias, match array_get(positions, trace(i)) {
+            ok(j) { j }
+            err(e) { e }
+        }))
+    };
+    // The receiver can transfer control before saving any words.
+    for i in range(3) {
+        let hit = array_get(if i == 0 { continue; a } else {
+            print(99);
+            array_with(a, 1, 42)
+        }, trace(i));
+        show(i, hit)
+    };
+
+    // The accumulator changes only on the back edge. Exercise both the
+    // hit and miss paths often enough to expose a leaked stack word.
+    let row = fold i in range(1200000) with current = a {
+        let total = match array_get(current, i % 4) {
+            ok(x) { if i % 4 == 0 { wrap_add(x, 1) } else { wrap_add(current[0], x) } }
+            err(e) { wrap_add(current[0], e) }
+        };
+        array_with(current, 0, total)
+    };
+    show(alias[0], array_get(row, 0))
+}
