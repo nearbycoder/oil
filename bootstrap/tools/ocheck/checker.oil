@@ -72,6 +72,7 @@ fn clear_request() -> unit needs { native } {
     clear_slots(1718790, 3);
     clear_slots(1718800, 596);
     clear_slots(1719528, 64);
+    clear_slots(1719616, 128);
     clear_slots(1720000, 10000);
     clear_slots(1730000, wrap_mul(cell(22), 68));
     clear_slots(1927200, 2048);
@@ -80,7 +81,11 @@ fn clear_request() -> unit needs { native } {
     if cell(126) != 0 {
         clear_slots(1951000, cell(6));
         clear_slots(1970000, wrap_add(cell(4), 63) / 64);
-        clear_slots(1990000, 513)
+        clear_slots(1990000, 513);
+        clear_slots(1991000, 513);
+        clear_slots(1992000, 513);
+        clear_slots(1993000, 513);
+        clear_slots(1994000, 513)
     };
     clear_slots(4097152, wrap_add(cell(6), 1));
     clear_slots(4113536, wrap_mul(cell(72), 2));

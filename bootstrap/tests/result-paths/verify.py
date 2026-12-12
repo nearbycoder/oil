@@ -12,7 +12,7 @@ HERE = Path(__file__).resolve().parent
 BOOT = HERE.parents[1]
 sys.path[:0] = [str(HERE), str(HERE.parent)]
 from generics.verify import build, hosts
-from programs import FAMILIES, HELPERS, limits
+from programs import FAMILIES, HELPERS
 
 STRICT = ("--strict-borrows",)
 MUST = ("--must-use",)
@@ -168,7 +168,7 @@ def minimize(compiler, host, path, case, traces, kind, flags=(), strip=False):
             return (untraced(marked) if strip else marked).replace("@", "")
 
 
-def compare(compiler, host, path, cases, allowed=None):
+def compare(compiler, host, path, cases):
     marked = program(cases)
     repro = path.with_name("repro.oil")
     results = []
@@ -200,7 +200,7 @@ def compare(compiler, host, path, cases, allowed=None):
             for c, place, lines, drop in zip(cases, places, traces, drops):
                 row = by_line.pop(place["line"], None)
                 kind = mismatch(row, place, drop)
-                if kind and kind != allowed:
+                if kind:
                     small = minimize(compiler, host, repro, c, lines, kind, flags, strip)
                     raise AssertionError(f"{host} {kind} {flags}\n{c.source}\n"
                                          f"Unread witness {drop}\nBinding {place}\nReceived {row}\n"
@@ -210,20 +210,6 @@ def compare(compiler, host, path, cases, allowed=None):
             results.append(outcomes)
     assert all(result == results[0] for result in results), results
     return results[0]
-
-
-def probes(compiler, host, path, exact):
-    gaps = 0
-    for name, allowed, c in limits():
-        (drop, kind), = compare(compiler, host, path, [c], allowed)
-        if kind:
-            gaps += 1
-            small = minimize(compiler, host, path, c, [trace for _, trace in c.samples], kind)
-            assert small, name
-            print(f"{host} {name}  {kind}  {drop or 'all executions read ticket'}")
-            if exact:
-                print(small)
-    return gaps
 
 
 def invalid(compiler, host, path):
@@ -289,13 +275,12 @@ def matrix(compiler, host, path):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("compilers", nargs="?", type=Path, help="directory of staged Linux compilers")
-    parser.add_argument("--exact", action="store_true", help="print reproducers and fail on known gaps too")
+    parser.add_argument("--exact", action="store_true", help="require exact agreement (now the default)")
     args = parser.parse_args()
     if not sys.platform.startswith("linux"):
         parser.error("requires Linux x64 or ARM64")
     runners, _ = hosts()
     native = next(host for host, runner in runners.items() if not runner)
-    gaps = 0
     with tempfile.TemporaryDirectory() as folder:
         for host, runner in runners.items():
             tmp = Path(folder) / host
@@ -307,9 +292,6 @@ def main():
             path = tmp / "paths.oil"
             matrix(compiler, host, path)
             invalid(compiler, host, path)
-            gaps += probes(compiler, host, path, args.exact)
-    if gaps and args.exact:
-        raise SystemExit(f"{gaps} remaining result path disagreements across compiler hosts")
 
 
 if __name__ == "__main__":

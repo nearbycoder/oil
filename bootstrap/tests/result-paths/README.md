@@ -11,9 +11,8 @@ The default run builds a temporary compiler from [oil.oil](../../oil.oil)
 using the host seed. An optional directory argument selects existing stages
 named `oil-linux-x64` and `oil-linux-arm64`. Set `QEMU_AARCH64` on x64 or
 `QEMU_X86_64` on ARM64 to a user-mode emulator to run both compilers and
-their respective programs. The default run reports two isolated probes
-separately. **`--exact` exits 1 on the current compiler** and prints reduced
-Oil programs for the outstanding discrepancies.
+their respective programs. All probes now require agreement in both modes.
+The runner still accepts `--exact` for compatibility.
 
 ## What decides whether a read was missed
 
@@ -51,8 +50,8 @@ loops or recovery policies are inferred.
 ## Required agreement
 
 The following counts matched on Linux x64 and QEMU ARM64.
-Each row counts distinct function bodies. The 8,257 invocations per host
-exclude the separate limitation probes and reduction attempts.
+Each row counts distinct function bodies. The 8,269 invocations per host
+exclude the six invalid controls and reduction attempts.
 
 | Family | Accepted | Dropped | What varies |
 | --- | ---: | ---: | --- |
@@ -65,8 +64,8 @@ exclude the separate limitation probes and reduction attempts.
 | Reachability | 16 | 16 | Dead read versus dead declaration, each paired with a reachable action |
 | Exits | 12 | 4 | Argument order around direct and wrapped `process_exit` and `fault_status`, including an abandoned initializer |
 | Callees | 11 | 9 | Generic result forwarding, exits during callback argument evaluation, fresh bindings, dead calls and deferred handlers |
-| Controls | 7 | 6 | The `Route.Sale(true)` guard and passing and failing cases for the original five probes |
-| **Total** | **198** | **252** | **450 functions** |
+| Controls | 11 | 8 | The `Route.Sale(true)` guard and passing and failing cases for the original five probes |
+| **Total** | **202** | **254** | **456 functions** |
 
 The runner checks each batch with and without the trace writes. Ordinary
 checking and `--strict-borrows` must pass. Adding `--must-use` to either
@@ -103,18 +102,13 @@ fn submit(ticket:result)->unit needs{native}{
 fn main()->unit needs{native}{submit(err(7))}
 ```
 
-## Isolated limitations and reduction
+## Loop proofs and reduction
 
-Only these two probes may disagree in the default run. An exact match
-also passes, so improvements can remove individual discrepancies. A
-different error, location or direction, a change between modes, or any
-unexpected execution fails the run. The controls in the table must agree
-even when the corresponding probe still differs.
-
-| Probe | Observed | Runtime evidence |
-| --- | --- | --- |
-| Fold outcome | Extra rejection | A nonempty fold preserves its initial true value on every visit. |
-| Loop index | Extra rejection | `range(2)` visits index 1, where the only read occurs. |
+The required controls include a [fold](../fold-truth/) that preserves
+its initial boolean and a [loop](../index-reads/) whose only read occurs
+at index 1 of `range(2)`. Combined cases check that each proof is scoped
+to its own loop. These examples cover direct comparisons and invariant
+values. They do not establish general loop invariants.
 
 On a path disagreement the runner isolates the function, removes unused
 helpers and tries to keep a single failing input for a missed drop or

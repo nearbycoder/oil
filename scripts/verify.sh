@@ -48,8 +48,11 @@ python3 -IB bootstrap/tests/signed-native/verify.py
 bootstrap/tests/signed-narrow/verify.sh bootstrap/seeds
 bootstrap/tests/private-functions/verify.sh
 bootstrap/tests/private-graph/verify.sh
+bootstrap/tests/tile-project/verify.sh
 bootstrap/tests/loan-views/verify.sh
-bootstrap/tests/result-paths/verify.sh
+bootstrap/tests/fold-truth/verify.sh
+bootstrap/tests/index-reads/verify.sh
+bootstrap/tests/result-paths/verify.sh --exact
 bootstrap/tests/constant-folding/verify.sh
 python3 -IB bootstrap/tests/multi/verify.py
 python3 -IB bootstrap/tests/compact/verify.py
@@ -109,6 +112,7 @@ bootstrap/examples/workers/verify.sh
 bootstrap/examples/cancel-group/verify.sh
 bootstrap/examples/compact-issue/verify.sh
 bootstrap/examples/pcm/verify.sh
+bootstrap/examples/loadout/verify.sh
 bootstrap/examples/kv/verify.sh
 python3 -IB bootstrap/examples/dispatch/verify.py
 python3 -IB bootstrap/tools/oilbox/verify.py

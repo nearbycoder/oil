@@ -312,8 +312,7 @@ def callees():
 
 
 def controls():
-    # Neighbors of each probe below. In particular, an actual propagated
-    # error and a direct exit must still expose the skipped read.
+    # Keep the original five discrepancies alongside their negative controls.
     param = "@ticket:result<bytes,bool>"
     for body, trace in [
         ("let known:result<bool,u64>=ok(true);let x=try known;touch(ticket);", "BR=1"),
@@ -325,6 +324,18 @@ def controls():
         ("let paid=fold i in range(2) with b=false{b};if paid{touch(ticket)};", "B=1"),
         ("for i in range(2){if i==1{touch(ticket)}else{touch(ticket)}};", "BRR=1"),
         ("for i in range(1){if i==1{touch(ticket)}};", "B=1"),
+        ("let paid=fold i in range(2) with b=true{b};if paid{touch(ticket)};", "BR=1"),
+        ("for i in range(2){if i==1{touch(ticket)}};", "BR=1"),
+        # Check the two proofs on the same path. A changing accumulator or
+        # an early break can still remove the only read.
+        ("for i in range(2){if i==1{let paid=fold j in range(2) with b=true{b};"
+         "if paid{touch(ticket)}}};", "BR=1"),
+        ("for i in range(2){if i==1{let paid=fold j in range(1) with b=true{!b};"
+         "if paid{touch(ticket)}}};", "B=1"),
+        ("let paid=fold i in range(2) with b=true{b};"
+         "if paid{for j in range(2){if j==1{touch(ticket)}}};", "BR=1"),
+        ("let paid=fold i in range(2) with b=false{b};"
+         "for j in range(2){if !paid{break};if j==1{touch(ticket)}};", "B=1"),
     ]:
         yield case(param, BIND + body + "ok(1)", [(f"issue({boolean(b)})", trace) for b in BITS])
     for read in BITS:
@@ -338,15 +349,3 @@ def controls():
 
 
 FAMILIES = (chains, handoffs, guards, payloads, folds, loops, reachability, exits, callees, controls)
-
-
-def limits():
-    # Only these named functions may disagree, and only in the specified
-    # direction. A future improvement can make any probe exact.
-    samples = [(f"issue({boolean(live)})", "BR=1") for live in BITS]
-    param = "@ticket:result<bytes,bool>"
-    for name, body in [
-        ("fold outcome", "let paid=fold i in range(2) with b=true{b};if paid{touch(ticket)};"),
-        ("loop index", "for i in range(2){if i==1{touch(ticket)}};"),
-    ]:
-        yield name, "extra rejection", case(param, BIND + body + "ok(1)", samples)

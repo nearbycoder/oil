@@ -190,12 +190,14 @@ def check_reset(c, m, s):
         f"wrap_add({c.token_base + 1}, builtins), wrap_sub(cell(4), builtins)",
         "fnbase(builtins), wrap_mul(wrap_sub(cell(6), builtins), 7)",
         "1718784, 4", "1718790, 3", "1718800, 596", f"1719528, {size('local outcomes')}",
+        f"{base('true exclusions')}, {size('true exclusions') + size('false exclusions')}",
         "1720000, 10000", "1730000, wrap_mul(cell(22), 68)",
         f"{base('call loans')}, {size('call loans') + size('arm paths')}",
         # code() overwrites its input, even for templates longer than 1024.
         f"{c.scratch}, 1024", f"{base('pending name initials')}, 256",
         f"{base('callback masks')}, cell(6)", f"{base('callback bits')}, wrap_add(cell(4), 63) / 64",
-        f"{base('callback delimiter stack')}, {size('callback delimiter stack')}",
+        *(f"{base(name)}, {size(name)}" for name in m.regions
+          if name.startswith("callback ") and name.endswith(" stack")),
         "4097152, wrap_add(cell(6), 1)",
         "4113536, wrap_mul(cell(72), 2)", "4160000, cell(94)", "1719400, 128",
         "4188192, wrap_add(1024, wrap_mul(cell(119), 2))",

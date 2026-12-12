@@ -204,6 +204,8 @@ class Compiler:
         s.expect("result_type", "set(1718807, 0)")
         s.expect("remember_outcome", "put(1719528, slot, cell(1718807))")
         m.cells("known enum tag", 1718807)
+        s.expect("header", "set(1718811, 0)")
+        m.cells("result summary and active folds", 1718808, 4)
         s.expect("guard_paths", "add(1718820, sub(entry, 1720448))")
         m.cells("guard paths", 1718820, slots * fields)
         s.expect("result_bit", "getn(1719332, slot)")
@@ -214,6 +216,10 @@ class Compiler:
         m.cells("local outcomes", 1719528, slots)
         s.expect("order_functions", "cell(1719601)", "cell(1719603)", "set(1719602, cell(94))")
         m.cells("reachability", 1719601, 3)
+        for name, address in (("true exclusions", 1719616), ("false exclusions", 1719680)):
+            s.expect("conditional_bool", f"put({address}, slot,")
+            s.expect("read_outcome", f"getn({address}, slot)")
+            m.cells(name, address, slots)
         s.expect("variable", "wrap_add(1720000, wrap_mul(i, 7))")
         m.cells("locals", 1720000, slots * 7)
         s.expect("variant_branches", f"add(1720448, mul(slot, {fields}))")
@@ -274,12 +280,24 @@ class Compiler:
         s.expect("index_callbacks", f"range(add(cell(4), 63) / 64) {{ put({bits}, i, 0)")
         s.expect("call_dependency", f"getn({bits}, t / 64)")
         m.cells("callback bits", bits, words, "order")
-        depth = s.number("mark_callback_edges", "require(cell(127) < #,")
-        stack = s.number("mark_callback_edges", "put(#, cell(127),")
-        s.expect("mark_callback_edges", f"set({stack}, 0)", "inc(127)", f"add({stack}, cell(127))")
-        m.cells("callback delimiter stack", stack, depth + 1, "order")
-        scratch = ["chain bits", "pending name initials", "callback masks", "callback bits",
-                   "callback delimiter stack"]
+        depth = s.number("graph_scope", "require(cell(127) < #,")
+        s.expect("graph_scope", "inc(127)")
+        scratch = ["chain bits", "pending name initials", "callback masks", "callback bits"]
+        for name, writer, value, reader, expression in [
+            ("delimiter", "graph_scope", "mask", "mark_callback_edges", "add({}, cell(127))"),
+            ("statement", "graph_scope", "first", "graph_close", "getn({}, cell(127))"),
+            ("local count", "graph_scope", "cell(7)", "graph_close", "getn({}, cell(127))"),
+            ("index", "graph_pending", "index", "mark_callback_edges", "getn({}, cell(127))"),
+            ("accumulator", "graph_pending", "accum", "mark_callback_edges", "getn({}, cell(127))"),
+        ]:
+            stack = s.number(writer, f"put(#, cell(127), {value})")
+            s.expect(reader, expression.format(stack))
+            if name == "delimiter":
+                s.expect("mark_callback_edges", f"set({stack}, 0)")
+            if name == "statement":
+                s.expect("mark_callback_edges", f"set({stack}, start)", f"getn({stack}, cell(127))")
+            scratch.append(f"callback {name} stack")
+            m.cells(scratch[-1], stack, depth + 1, "order")
         if not single:
             scratch.append("module delimiters")
         for name in scratch:

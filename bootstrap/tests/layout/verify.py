@@ -84,6 +84,8 @@ class LayoutTests(unittest.TestCase):
             mutate(oil, "depth < 70000", "depth < 70001", "module delimiters.*outside scratch")
             mutate(oil, "1951000", "1950255", "callback masks.*overlaps pending name")
             mutate(oil, "1990000", "1999488", "callback delimiter stack.*outside scratch")
+            mutate(oil, "1994000", "1993512", "callback accumulator stack.*overlaps callback index")
+            mutate(oil, "getn(1719680, slot)", "getn(1719681, slot)", "read_outcome")
             mutate(oil, "1970000", "1967383", "callback bits.*overlaps callback masks")
             mutate(oil, "getn(1970000, t / 64)", "getn(1970001, t / 64)", "call_dependency")
             mutate(oil, "parent >= 1729192", "parent >= 1729208", "arm paths.*overlaps call loans")
@@ -101,6 +103,8 @@ class LayoutTests(unittest.TestCase):
             stream = "tools/ocheck/checker.oil"
             reuse = "tools/ocheck/reuse.oil"
             mutate(stream, "clear_slots(1990000, 513)", "clear_slots(1990000, 512)", "clear_request")
+            mutate(stream, "clear_slots(1994000, 513)", "clear_slots(1994000, 512)", "clear_request")
+            mutate(stream, "clear_slots(1719616, 128)", "clear_slots(1719616, 127)", "clear_request")
             mutate(stream, "clear_slots(1718790, 3)", "clear_slots(1718790, 2)", "clear_request")
             mutate(reuse, "REPORT: u64 = 4130400", "REPORT: u64 = 4130327", "response.*overlaps")
             mutate(stream, "wrap_mul(4145000, 8)", "wrap_mul(4130600, 8)", "zero source.*overlaps response")
