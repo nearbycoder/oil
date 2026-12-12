@@ -155,22 +155,18 @@ fn field_index(word: bytes, start: u64, end: u64) -> u64 needs { native } {
     }
 }
 
+fn named_key(word: bytes) -> u64 {
+    let record = if equal(word, "NR") { 2000001 } else { if equal(word, "FNR") { 2000004 } else { 0 } };
+    let field = if equal(word, "NF") { 2000002 } else { if equal(word, "$NF") { 2000003 } else { 0 } };
+    let source = if equal(word, "ARGIND") { 2000005 } else { if equal(word, "FILENAME") { 2000006 } else { 0 } };
+    if equal(word, "RT") { 2000007 } else { record | field | source }
+}
+
 fn selector(word: bytes) -> u64 needs { native } {
-    if equal(word, "ARGIND") { 2000005 } else {
-        if equal(word, "FILENAME") { 2000006 } else {
-            if equal(word, "RT") { 2000007 } else {
-                if equal(word, "FNR") { 2000004 } else {
-                    if equal(word, "NR") { 2000001 } else {
-                        if equal(word, "NF") { 2000002 } else {
-                            if equal(word, "$NF") { 2000003 } else {
-                                let start = if byte_or(word, 0, 0) == 36 { 1 } else { 0 };
-                                field_index(word, start, len(word))
-                            }
-                        }
-                    }
-                }
-            }
-        }
+    let key = named_key(word);
+    if key != 0 { key } else {
+        let start = if byte_or(word, 0, 0) == 36 { 1 } else { 0 };
+        field_index(word, start, len(word))
     }
 }
 
@@ -185,8 +181,10 @@ fn space(c: u64) -> bool {
 // Recognize two small AWK program forms once, before consuming any input.
 // Slot 20 is a byte offset into the program. Skip no bytes after a closing
 // brace except whitespace and an optional terminating semicolon.
-fn syntax_error() -> unit needs { native } {
-    fail("oawk unsupported program at byte", wrap_add(cell(20), 1))
+// A nonzero flag means this program needs the general interpreter.
+// Only the interpreter reports grammar errors.
+fn generic_program() -> unit needs { native } {
+    store(350, 1)
 }
 
 fn look(program: bytes) -> u64 needs { native } {
@@ -206,7 +204,7 @@ fn take(program: bytes, code: u64) -> bool needs { native } {
 }
 
 fn expect(program: bytes, code: u64) -> unit needs { native } {
-    if !take(program, code) { syntax_error() }
+    if !take(program, code) { generic_program() }
 }
 
 fn letter(c: u64) -> bool {
@@ -215,7 +213,7 @@ fn letter(c: u64) -> bool {
 
 fn identifier(program: bytes) -> bytes needs { native } {
     skip_space(program);
-    if !letter(look(program)) { syntax_error() };
+    if !letter(look(program)) { generic_program() };
     let start = cell(20);
     while letter(look(program)) || digit(look(program)) {
         store(wrap_add(8192, wrap_sub(cell(20), start)), look(program));
@@ -230,16 +228,25 @@ fn expression(program: bytes) -> u64 needs { native } {
     if dollar && digit(look(program)) {
         let start = cell(20);
         while digit(look(program)) { advance(20) };
-        field_index(program, start, cell(20))
+        if wrap_sub(cell(20), start) > 7 {
+            generic_program();
+            0
+        } else {
+            let n = fold i in range(wrap_sub(cell(20), start)) with value = 0 {
+                wrap_add(wrap_mul(value, 10), wrap_sub(byte_or(program, wrap_add(start, i), 0), 48))
+            };
+            if n > 1048577 { generic_program() };
+            n
+        }
     } else {
         let name = identifier(program);
         if dollar {
-            if !equal(name, "NF") { syntax_error() };
+            if !equal(name, "NF") { generic_program() };
             2000003
         } else {
-            let counter = equal(name, "NR") || equal(name, "FNR") || equal(name, "NF") || equal(name, "ARGIND");
-            if !counter && !equal(name, "FILENAME") && !equal(name, "RT") { syntax_error() };
-            selector(name)
+            let key = named_key(name);
+            if key == 0 { generic_program() };
+            key
         }
     }
 }
@@ -250,8 +257,7 @@ fn close_block(program: bytes) -> unit needs { native } {
     let separator = take(program, 59);
 }
 
-fn script(program: bytes) -> unit needs { native } {
-    if len(program) > 4096 { invalid("oawk program exceeds 4096 bytes at argument") };
+fn try_simple_program(program: bytes) -> unit needs { native } {
     expect(program, 123);
     let name = identifier(program);
     if equal(name, "print") {
@@ -261,7 +267,7 @@ fn script(program: bytes) -> unit needs { native } {
         } else {
             let group = take(program, 40);
             add_selector(expression(program));
-            while take(program, 44) { add_selector(expression(program)) };
+            while cell(5) < 64 && take(program, 44) { add_selector(expression(program)) };
             if group { expect(program, 41) }
         };
         close_block(program)
@@ -269,18 +275,17 @@ fn script(program: bytes) -> unit needs { native } {
         // Lowercase initial letters exclude special variables such as NR.
         let first = byte_or(name, 0, 0);
         if first < 97 || first > 122 || equal(name, "next") || equal(name, "exit") || equal(name, "if") || equal(name, "for") || equal(name, "while") {
-            syntax_error()
+            generic_program()
         };
         expect(program, 43);
-        if look(program) != 61 { syntax_error() };
-        advance(20);
+        if look(program) != 61 { generic_program() } else { advance(20) };
         add_selector(expression(program));
         close_block(program);
-        if !equal(identifier(program), "END") { syntax_error() };
+        if !equal(identifier(program), "END") { generic_program() };
         expect(program, 123);
-        if !equal(identifier(program), "print") { syntax_error() };
+        if !equal(identifier(program), "print") { generic_program() };
         let group = take(program, 40);
-        if !equal(identifier(program), name) { syntax_error() };
+        if !equal(identifier(program), name) { generic_program() };
         if take(program, 43) {
             expect(program, 48);
             store(4, 1)
@@ -291,10 +296,22 @@ fn script(program: bytes) -> unit needs { native } {
         if group { expect(program, 41) };
         close_block(program)
     };
-    if look(program) != 0 { syntax_error() }
+    if look(program) != 0 { generic_program() }
 }
 
-fn configure() -> unit needs { args, native, fs, stdin } {
+fn script(program: bytes) -> unit needs { native, stderr } {
+    if len(program) > 4096 { invalid("oawk program exceeds 4096 bytes at argument") };
+    if cell(350) == 0 { try_simple_program(program) };
+    if cell(350) != 0 {
+        store(4, 3);
+        store(5, 0);
+        store(14, 1);
+        let status = awk_compile(program);
+        if status != 0 { process_exit(status) }
+    }
+}
+
+fn configure() -> unit needs { args, native, fs, stdin, stderr } {
     separator(0, " ", 0, 1);
     separator(1, "\n", 0, 1);
     separator(2, " ", 0, 1);
@@ -533,9 +550,7 @@ fn counter(key: u64) -> u64 needs { native } {
     }
 }
 
-fn process(first: u64, end: u64) -> unit needs { native, stdout } {
-    advance(6);
-    split_record(first, end);
+fn simple_record() -> unit needs { native, stdout } {
     let summing = cell(4) != 0;
     for i in range(cell(5)) {
         let key = cell(wrap_add(64, i));
@@ -555,6 +570,19 @@ fn process(first: u64, end: u64) -> unit needs { native, stdout } {
         }
     };
     if !summing { append_separator(3) }
+}
+
+// 351 holds 0 for normal processing, 256 for nextfile or 512+status
+// for exit. An explicit exit from END can override an earlier status.
+fn run_phase(phase: u64) -> unit needs { native, stdout } {
+    let status = awk_run(phase);
+    if status != 0 { store(351, status) }
+}
+
+fn process(first: u64, end: u64) -> unit needs { native, stdout } {
+    advance(6);
+    split_record(first, end);
+    if cell(4) == 3 { run_phase(1) } else { simple_record() }
 }
 
 // Store only content in the record buffer. A pending line feed belongs
@@ -595,23 +623,34 @@ fn csv_byte(c: u64) -> unit needs { native, stdout } {
     }
 }
 
+fn buffered_byte(c: u64) -> unit needs { native, stdout } {
+    if cell(330) != 0 {
+        csv_byte(c)
+    } else {
+        if cell(1) == 256 {
+            paragraph_byte(c)
+        } else {
+            if cell(1) == 257 { fail("oawk changing to regex RS at record", cell(6)) };
+            if c == cell(1) { emit_record(c, 1) } else { record_byte(c) }
+        }
+    }
+}
+
 fn scan_buffered() -> unit needs { native, stdin, stdout } {
     store(8, 0);
     store(9, 0);
     store(336, 0);
     store(340, 0);
     store(341, 0);
-    while cell(9) == 0 {
+    while cell(9) == 0 && cell(351) == 0 {
         match read_cells(4096, 4096) {
             ok(count) {
                 if count == 0 {
                     if cell(8) != 0 { emit_record(10, cell(336)) };
                     store(9, 1)
                 } else {
-                    if cell(330) != 0 {
-                        for i in range(count & 8191) { csv_byte(cell(4096 + i)) }
-                    } else {
-                        for i in range(count & 8191) { paragraph_byte(cell(4096 + i)) }
+                    for i in range(count & 8191) {
+                        if cell(351) == 0 { buffered_byte(cell(4096 + i)) }
                     }
                 };
                 drain()
@@ -660,7 +699,7 @@ fn regex_record(stop: u64, next: u64) -> unit needs { native, stdout } {
 fn scan_regex() -> unit needs { native, stdin, stdout } {
     for i in range(4) { store(360 + i, 0) };
     store(9, 0);
-    while cell(9) == 0 {
+    while cell(9) == 0 && cell(351) == 0 {
         let length = cell(361);
         let matched = next_separator(65536, length, 1, cell(362));
         if matched && (!ar_pending() || cell(363) != 0) {
@@ -944,15 +983,13 @@ fn scan_sum(fs: u64, rs: u64, target: u64) -> unit needs { native, stdin } {
 }
 
 fn scan() -> unit needs { stdin, native, stdout } {
-    // Remember the previous NR so FNR restarts at each input boundary.
-    store(22, cell(6));
     let fs = cell(0);
     let rs = cell(1);
     let column = cell(64);
     if cell(330) == 0 && rs == 257 {
         scan_regex()
     } else {
-        if cell(330) != 0 || rs == 256 {
+        if cell(4) == 3 || cell(330) != 0 || rs == 256 {
             scan_buffered()
         } else {
             if cell(4) != 0 && cell(5) == 1 && column > 0 && column <= 1048577 && fs != 32 && fs < 256 && fs != rs {
@@ -986,41 +1023,88 @@ fn assignment_operand(word: bytes) -> bool needs { native } {
     cell(348) != 0 && byte_or(word, cell(348), 0) == 61
 }
 
-fn inputs() -> unit needs { args, native, fs, stdin, stdout } {
-    let first = cell(10);
-    for i in range(wrap_sub(argc(), first)) {
-        store(10, wrap_add(first, i));
-        let path = arg(cell(10));
-        if assignment_operand(path) {
-            assignment(path, 0)
-        } else {
-            store(349, 1);
-            source_path(path, wrap_add(i, 1));
-            if equal(path, "-") {
-                scan()
-            } else {
-                match stdin_save() {
-                    ok(saved) {}
-                    err(code) { fail("oawk cannot preserve stdin, errno", code) }
-                };
-                match redirect_input(path) {
-                    ok(opened) { scan() }
-                    err(code) { fail("oawk cannot open input, errno", code) }
-                };
-                match stdin_restore() {
-                    ok(restored) {}
-                    err(code) { fail("oawk cannot restore stdin, errno", code) }
-                }
-            }
+fn scan_opened(error: u64) -> unit needs { native, stdin, stdout } {
+    let interpreting = cell(4) == 3;
+    if interpreting {
+        let message = if error == 0 { "" } else {
+            if error == 2 { "No such file or directory" } else { "Cannot open file" }
+        };
+        awk_assign("ERRNO", message);
+        run_phase(3)
+    };
+    if cell(351) == 0 {
+        if error != 0 {
+            drain();
+            fail("oawk cannot open input, errno", error)
+        };
+        scan();
+        if interpreting && cell(351) < 512 {
+            store(351, 0);
+            run_phase(4)
         }
     };
-    if cell(349) == 0 {
-        source_path("-", wrap_sub(argc(), first));
-        scan()
+    if cell(351) == 256 { store(351, 0) };
+    drain()
+}
+
+fn read_path(path: bytes, index: u64) -> unit needs { native, fs, stdin, stdout } {
+    source_path(path, index);
+    store(22, cell(6));
+    if equal(path, "-") {
+        scan_opened(0)
+    } else {
+        match stdin_save() {
+            ok(saved) {}
+            err(code) { fail("oawk cannot preserve stdin, errno", code) }
+        };
+        match redirect_input(path) {
+            ok(opened) { scan_opened(0) }
+            err(code) { scan_opened(code) }
+        };
+        match stdin_restore() {
+            ok(restored) {}
+            err(code) { fail("oawk cannot restore stdin, errno", code) }
+        }
     }
 }
 
-fn main() -> unit needs { args, native, fs, stdin, stdout } {
+fn inputs() -> unit needs { args, native, fs, stdin, stdout } {
+    let first = cell(10);
+    let interpreting = cell(4) == 3;
+    let count = wrap_sub(argc(), first);
+    if interpreting {
+        awk_argv(0, "oawk");
+        for i in range(count) { awk_argv(wrap_add(i, 1), arg(wrap_add(first, i))) };
+        run_phase(0);
+        drain()
+    };
+    if !interpreting || awk_reads() {
+        store(353, 1);
+        while cell(351) == 0 && (if interpreting { cell(353) < awk_argc() } else { cell(353) <= count }) {
+            let i = cell(353);
+            if i > 65536 { fail("oawk too many input arguments", i) };
+            store(10, wrap_add(first, wrap_sub(i, 1)));
+            let path = if interpreting { awk_arg(i) } else { arg(cell(10)) };
+            if !equal(path, "") {
+                if assignment_operand(path) {
+                    assignment(path, 0)
+                } else {
+                    store(349, 1);
+                    read_path(path, i)
+                }
+            };
+            advance(353)
+        };
+        if cell(349) == 0 && cell(351) == 0 { read_path("-", wrap_sub(cell(353), 1)) }
+    };
+    if interpreting {
+        run_phase(2);
+        drain();
+        if cell(351) >= 512 { process_exit(cell(351) & 255) }
+    }
+}
+
+fn main() -> unit needs { args, native, fs, stdin, stdout, stderr } {
     if argc() == 1 && (equal(arg(0), "-V") || equal(arg(0), "--version")) {
         print("oawk (freestanding Oil) 0.1");
         process_exit(0)
@@ -1038,7 +1122,7 @@ fn main() -> unit needs { args, native, fs, stdin, stdout } {
     } else {
         configure();
         inputs();
-        if cell(4) != 0 {
+        if cell(4) == 1 || cell(4) == 2 {
             if cell(4) == 2 && cell(6) == 0 { write_separator(3) } else { total() }
         }
     }

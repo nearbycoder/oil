@@ -234,6 +234,44 @@ def regex_record_cases():
     assert (nullable.returncode, nullable.stdout) == (0, b"bc\nd\n")
 
 
+def interpreter_cases():
+    for script in [
+        'BEGIN { print 2^3^2, (2^3)^2, -3^2, (-3)^2, 2^-3 }',
+        '{print $1+2}', '{print $1,$1 $2, "[" $3 "]"}',
+        'NR > 1 { s += $1 } END { print s+0, NR }',
+        'BEGIN { OFS=":" } { total[$2] += $1 } END { print total["a"], total["b"] }',
+        'BEGIN {print "begin"} {print NR, $0} END { print "end", NR, $1 }',
+        'NR == 2 { next } $1 > 2 { print NR, $0 }',
+        '{ $2 = $1+1; print NF, $0, $2 }',
+        '{ for(i=1; i<=NF; i++) print NR,i,$i }',
+        'BEGIN { OFS="::" } { $(NF+1)=NR; print $0 }',
+        'BEGIN {RS=""; FS=":"} { print NR,NF,$1,$2,RT }',
+    ]:
+        yield [script], b"1 a\n2 b\n\n3 a\n4 a", [script]
+    with tempfile.TemporaryDirectory() as folder:
+        files = []
+        for i, data in enumerate([b"x\ny\n", b"", b"abc\nxyz\n"]):
+            path = Path(folder) / str(i)
+            path.write_bytes(data)
+            files.append(str(path))
+        for script in [
+            'BEGINFILE { print "start", ARGIND, FNR } { print FNR,$0 } ENDFILE { print "end", FNR }',
+            'FNR==2 {nextfile} {print FILENAME,$0} ENDFILE { print FNR,NR } END{print NR}',
+            'BEGIN { print ARGC,ARGV[1],ARGV[2] } { print ARGIND,FILENAME,$1 }',
+        ]:
+            args = [script, *files]
+            yield args, b"", args
+        args = ['BEGINFILE {if (ERRNO) {print "skip", FILENAME; nextfile}} {print $1}', str(path)+"missing", *files]
+        yield args, b"", args
+    for script, code in [
+        ('BEGIN {print "start"; exit 3} {print "row"} END{print "end";exit 9}', 9),
+        ('NR == 2 {exit 7} END {print NR, $0}', 7),
+    ]:
+        actual = run([*sys.argv[1:], script], b"one\ntwo\nthree\n")
+        expected = run(["gawk", script], b"one\ntwo\nthree\n")
+        assert actual.returncode == expected.returncode == code and actual.stdout == expected.stdout
+
+
 def projection_cases():
     samples = [
         ([], b""),
@@ -499,7 +537,7 @@ def streaming():
 def main():
     streaming()
     count = 0
-    for cases in [regex_record_cases, assignment_cases, regex_field_cases, metadata_cases, csv_cases, paragraph_cases, separator_cases, source_cases, option_cases, projection_cases, sum_cases, script_cases, paged_sums, packed_sums, digit_lanes, file_cases]:
+    for cases in [interpreter_cases, regex_record_cases, assignment_cases, regex_field_cases, metadata_cases, csv_cases, paragraph_cases, separator_cases, source_cases, option_cases, projection_cases, sum_cases, script_cases, paged_sums, packed_sums, digit_lanes, file_cases]:
         for args, data, expression in cases():
             reference(args, data, expression)
             count += 1
@@ -519,11 +557,9 @@ def main():
     reject(["sum", "1"], b"decimal scale exceeds 18", b"0.0000000000000000001")
     reject(["sum", "1"], b"exponent exceeds 18", b"1e19")
     reject(["sum", "1"], b"numeric overflow at record 2", b"9e18\n0.5")
-    for invalid in ["{print $1+2}", "{print $x}", "{print $-1}", "{print NFaa}",
-                    "{s += $1}END{print t}", "{s += $1}", "{s + = $1}END{print s}",
-                    "{print $1,}", "{print $1} garbage", "{print $1 $2}", "{print",
-                    "{print $1; print $2}", "{NR += $2}END{print NR}"]:
-        reject([invalid], b"unsupported program")
+    for invalid in ["{print $1,}", "{print", "BEGIN {continue}", "BEGIN { x = }"]:
+        result = run([*sys.argv[1:], invalid], b"")
+        assert result.returncode != 0 and result.stderr, (invalid, result)
     reject(["{print $1}" + " " * 4096], b"program exceeds 4096")
     reject(["-F,", "sum", "1"], b"sum overflow at record 2", b"9223372036854775807\n1")
     reject(["-F,", "sum", "2"], b"numeric overflow at record 2", b"\n," + b" " * 4090 + b"9223372036854775808")

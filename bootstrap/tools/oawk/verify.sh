@@ -9,7 +9,7 @@ esac
 d=$(mktemp -d)
 trap 'rm -rf "$d"' EXIT
 seed="./seeds/oil-linux-$host"
-src=(tools/oawk/regex.oil tools/oawk/records.oil tools/oawk/main.oil)
+src=(tools/oawk/{number,regex,records,engine,main}.oil)
 "$seed" check "${src[@]}"
 cat > "$d/record.expected" <<'EOF'
 3|a:bc:def|a|bc|def

@@ -4,10 +4,10 @@ This field reader builds directly with a [Linux Oil seed](../../README.md).
 The executable needs only the kernel. It covers a subset of the
 [general oawk CLI](../../../tools/oawk/main.oil) in pure Oil.
 
-From the repository root on Linux x64, choose a new output filename.
+From the repository root with Bash on Linux x64, choose a new output filename.
 
 ```sh
-./bootstrap/seeds/oil-linux-x64 build bootstrap/tools/oawk/regex.oil bootstrap/tools/oawk/records.oil bootstrap/tools/oawk/main.oil -o ./oawk
+./bootstrap/seeds/oil-linux-x64 build bootstrap/tools/oawk/{number,regex,records,engine,main}.oil -o ./oawk
 printf 'art,blue,2\nink,green,3' | ./oawk -F, -v OFS=: print NR 2 1
 printf 'a\t3\taction\nb\t7\n' | ./oawk -F '\t' print 1 2
 ```
@@ -77,7 +77,7 @@ are written in batches directly from the page. The limit is 1,048,576
 bytes per record excluding the separator. A selector can address at most
 1,048,577 fields. Larger records or invalid arguments stop with
 status 2 and a one-based diagnostic on stderr. Earlier records may
-already have been printed. A general AWK interpreter is outside this subset.
+already have been printed. The script parser reports syntax errors with status 1.
 
 ## Column totals
 
@@ -128,12 +128,23 @@ printf 'a,b,c\n' | ./oawk -F, '{print NR, $3, $1, NF}'
 printf 'a,b,12\nx,y,30' | ./oawk -F, '{ s += $3 } END { print s }'
 ```
 
-Use a `print` block with comma-separated selectors or a single addition
-assignment followed by an `END` block printing the same variable. Choose
-an ordinary variable name beginning with a lowercase ASCII letter.
-For an empty input, `print s` prints an empty line. Use `print s+0` for
-numeric zero. A script is limited to 4,096 bytes. The two sum programs
-in the [benchmark harness](../../../bench/run.py) fit this subset.
+The general interpreter evaluates rules, conditions, loops, associative
+arrays, field edits, arithmetic and string concatenation. It runs `BEGIN`,
+`BEGINFILE`, per-record actions, `ENDFILE` and `END` in order. Use `next`,
+`nextfile` or `exit` to end processing a record, a file or the input stream.
+The input list uses `ARGC` and `ARGV`, including updates made in `BEGIN`.
+
+A script is limited to 4,096 bytes. Programs consisting of a selector
+projection or a single lowercase variable sum followed by `END { print s }`
+or `END { print s+0 }` use the optimized paths described above. A bare
+uninitialized total prints empty on empty input. The general interpreter
+uses software binary64 arithmetic, so rounding can differ between paths.
+For example, group a column total by another field with an associative array.
+
+```sh
+printf 'east,7\\nwest,3\\neast,2\\n' | ./oawk -F, '{s[$1]+=$2} END {print s["east"],s["west"]}'
+```
+
 The published general-tool timings refer to the separate host-backed
 implementation.
 
