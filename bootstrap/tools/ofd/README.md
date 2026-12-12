@@ -57,6 +57,8 @@ has a broader set of options. Timings for that command do not apply here.
   control descent.
 - Rules in `.fdignore`, `.ignore`, `.gitignore` and `.git/info/exclude` support
   nesting, negation, anchors, directory suffixes, character ranges and `**/`.
+  Ignore files and `-E` accept nested brace choices such as
+  `{src,test}/**/*.{o,tmp}`. Escape literal braces and commas with a backslash.
   Supply more rules with `--ignore-file`, exclude globs with `-E`, or skip
   marked subtrees with `--ignore-contain`. `-I` disables automatic ignore
   files. `--no-ignore-vcs`, `--no-require-git` and `--no-ignore-parent` adjust
@@ -105,7 +107,9 @@ Up to 128 search patterns share 4,096 bytes including one byte of bookkeeping
 per extra pattern. The compiler accepts up to 256 nested groups including
 the outer expression, 8,192 instructions and repeat counts through 4,096.
 Automatic and explicit ignore files may each contain 65,536 bytes.
-Active rules share 250,000 cells, including five cells per rule for metadata.
+Active rules and pending brace expansions share 250,000 cells, including five
+cells per completed alternative for metadata. Large products of alternatives
+can exhaust this space and exit 2.
 Directory snapshots use the bootstrap runtime's 8 MiB arena. Metadata
 filters use `file_info_at` directly on the reusable path. Each child
 directory releases its listing storage on return. Up to 1,000 results are

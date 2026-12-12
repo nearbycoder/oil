@@ -732,7 +732,8 @@ fn rule_class(at: u64, end: u64, byte: u64) -> u64 needs { native } {
     let invert = first < end && (cell(first) == 33 || cell(first) == 94);
     set(77, if invert { wrap_add(first, 1) } else { first });
     set(78, 0);
-    while cell(77) < end && cell(cell(77)) != 93 {
+    let begin = cell(77);
+    while cell(77) < end && (cell(77) == begin || cell(cell(77)) != 93) {
         let p = cell(77);
         let c = cell(p);
         if wrap_add(p, 2) < end && cell(wrap_add(p, 1)) == 45 && cell(wrap_add(p, 2)) != 93 {
@@ -828,6 +829,69 @@ fn rule_root() -> u64 needs { native } {
     if cell(197) == 1 { 1486100 } else { 30000 }
 }
 
+// Completed rules grow upward. Pending alternatives grow downward in the
+// same bounded arena. Expansion preserves the original rank and scope.
+fn queue_rule(start: u64, end: u64, first: u64, last: u64) -> unit needs { native } {
+    let head = wrap_sub(cell(200), start);
+    let size = wrap_sub(last, first);
+    let suffix_at = wrap_add(cell(201), 1);
+    let tail = wrap_sub(end, suffix_at);
+    let n = wrap_add(wrap_add(head, size), tail);
+    let dest = wrap_sub(cell(199), n);
+    require(dest > end, "ofd: ignore expansion limit", n);
+    copy(dest, start, head);
+    let middle = wrap_add(dest, head);
+    copy(middle, first, size);
+    copy(wrap_add(middle, size), suffix_at, tail);
+    set(199, wrap_sub(dest, 1));
+    set(cell(199), n)
+}
+
+fn split_rule(start: u64, end: u64) -> unit needs { native } {
+    let stop = cell(201);
+    let previous = cell(199);
+    set(205, wrap_add(cell(200), 1));
+    set(206, cell(205));
+    while cell(205) <= stop {
+        let pos = cell(205);
+        if pos == stop || cell(pos) == 44 {
+            if pos > cell(206) { queue_rule(start, end, cell(206), pos) };
+            set(206, wrap_add(pos, 1))
+        };
+        set(205, rule_atom(pos, end, false))
+    };
+    if cell(199) == previous { queue_rule(start, end, stop, stop) }
+}
+
+fn expand_rule(lo: u64, n: u64, rank: u64, scope: u64, dir: bool, negate: bool) -> unit needs { native } {
+    let initial = wrap_sub(1349999, n);
+    require(initial >= cell(80), "ofd: too many active ignore rules", n);
+    set(199, initial);
+    set(initial, n);
+    copy(wrap_add(initial, 1), lo, n);
+    while cell(199) < 1350000 {
+        let record = cell(80);
+        let dest = wrap_add(record, 5);
+        let count = cell(cell(199));
+        let limit = wrap_add(dest, count);
+        let source = wrap_add(cell(199), 1);
+        set(199, wrap_add(source, count));
+        require(limit <= cell(199), "ofd: too many active ignore rules", limit);
+        copy(dest, source, count);
+        if rule_group(dest, limit, rank == 7) {
+            if cell(200) != 0 { split_rule(dest, limit) };
+            if cell(200) == 0 && (count != 0 || (n == 0 && scope == 0)) {
+                set(record, limit);
+                set(wrap_add(record, 1), rank);
+                set(wrap_add(record, 2), scope);
+                set(wrap_add(record, 3), if dir { 1 } else { 0 });
+                set(wrap_add(record, 4), if negate { 1 } else { 0 });
+                set(80, limit)
+            }
+        } else { syntax(rank != 7) }
+    }
+}
+
 // Increasing priority: global fd, explicit ignore file, global Git,
 // repository exclude, .gitignore, .ignore, .fdignore and -E.
 // A rule record stores its end, rank, scope (0 means basename),
@@ -839,7 +903,7 @@ fn add_rule(start: u64, end: u64, rank: u64, base: u64) -> unit needs { native }
         set(79, wrap_sub(cell(79), 1))
     };
     let hi = cell(79);
-    if hi > start && (rank == 7 || cell(start) != 35) {
+    if rank == 7 || (hi > start && cell(start) != 35) {
         let negate = rank != 7 && cell(start) == 33;
         let raw = if negate { wrap_add(start, 1) } else { start };
         let anchored = raw < hi && cell(raw) == 47;
@@ -850,17 +914,7 @@ fn add_rule(start: u64, end: u64, rank: u64, base: u64) -> unit needs { native }
         let path = fold i in range(n) with slash = anchored {
             slash || cell(wrap_add(lo, i)) == 47
         };
-        let record = cell(80);
-        let dest = wrap_add(record, 5);
-        let limit = wrap_add(dest, n);
-        require(limit <= 1350000, "ofd: too many active ignore rules", limit);
-        set(record, limit);
-        set(wrap_add(record, 1), rank);
-        set(wrap_add(record, 2), if path { wrap_add(rule_root(), base) } else { 0 });
-        set(wrap_add(record, 3), if dir { 1 } else { 0 });
-        set(wrap_add(record, 4), if negate { 1 } else { 0 });
-        copy(dest, lo, n);
-        set(80, limit)
+        expand_rule(lo, n, rank, if path { wrap_add(rule_root(), base) } else { 0 }, dir, negate)
     }
 }
 

@@ -469,6 +469,53 @@ fn parameter(c: u64, key: bytes) -> u64 {
     }
 }
 
+// Skip a complete class or escaped byte when looking for brace syntax.
+// fd treats an unclosed '[' literally in ignore files, but rejects it in -E.
+fn rule_atom(p: u64, end: u64, strict: bool) -> u64 needs { native } {
+    let next = wrap_add(p, 1);
+    if cell(p) == 92 {
+        if next < end { wrap_add(next, 1) } else { 0 }
+    } else {
+        if cell(p) != 91 { next } else {
+            let invert = next < end && (cell(next) == 33 || cell(next) == 94);
+            let first = if invert { wrap_add(next, 1) } else { next };
+            set(202, first);
+            while cell(202) < end && (cell(202) == first || cell(cell(202)) != 93) {
+                let at = cell(202);
+                let hi = wrap_add(at, 2);
+                if hi < end && cell(wrap_add(at, 1)) == 45 && cell(hi) != 93 {
+                    if cell(at) > cell(hi) { set(202, end) } else { set(202, hi) }
+                };
+                inc(202)
+            };
+            if cell(202) < end { wrap_add(cell(202), 1) } else {
+                if strict || cell(202) > end { 0 } else { next }
+            }
+        }
+    }
+}
+
+// Validate nesting and remember the first innermost group, if any.
+fn rule_group(start: u64, end: u64, strict: bool) -> bool needs { native } {
+    set(200, 0);
+    set(201, 0);
+    set(203, start);
+    set(204, 0);
+    while cell(203) != 0 && cell(203) < end {
+        let at = cell(203);
+        if cell(at) == 123 {
+            if cell(201) == 0 { set(200, at) };
+            inc(204)
+        };
+        if cell(at) == 125 {
+            if cell(201) == 0 { set(201, at) };
+            if cell(204) == 0 { set(203, 0) } else { set(204, wrap_sub(cell(204), 1)) }
+        };
+        if cell(203) != 0 { set(203, rule_atom(at, end, strict)) }
+    };
+    cell(203) != 0 && cell(204) == 0
+}
+
 fn apply(op: u64, value: bytes) -> unit needs { native, clock, fs } {
     if op == 1 { select_type(value) };
     if op == 2 { extension(value) };
@@ -524,6 +571,7 @@ fn apply(op: u64, value: bytes) -> unit needs { native, clock, fs } {
         set(at, op);
         set(wrap_add(at, 1), n);
         load(wrap_add(at, 2), value, 0, n);
+        if op == 10 && !rule_group(wrap_add(at, 2), end, true) { process_exit(1) };
         set(65, wrap_sub(end, 35000));
         if op == 12 { set(66, 1) }
     }

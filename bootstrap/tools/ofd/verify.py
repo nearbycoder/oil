@@ -50,6 +50,9 @@ def interface():
         loop = subprocess.run([*runner, "-IL", "--show-errors"], check=True,
                               capture_output=True, timeout=15)
         assert b"cycle" in loop.stderr and b"src/back" in loop.stderr
+        expanded = subprocess.run([*runner, "-I", "-E", "{a,b}" * 20],
+                                  capture_output=True, timeout=15)
+        assert expanded.returncode == 2 and b"ignore" in expanded.stderr
     compare([["--show-errors"], ["-IL", "--show-errors"], ["-L", "--show-errors", "-tf"]])
 
 
@@ -351,6 +354,23 @@ def ignores():
     ])
 
 
+def ignore_alternatives():
+    for name in ["src/main.rs", "src/main.o", "src/deep/pkg.tmp", "test/test.o",
+                 "test/test.rs", "test/b.log", "lib/main.o", "lib/a.log", "a,b",
+                 "foo", "foo.rs", "foo.tmp", "foo.{rs,tmp}", "}", "{", "]q", "[q"]:
+        write(name)
+    compare([["-tf", "-E", glob] for glob in [
+        "*.{o,tmp}", "{src,test}", "{src,test}/**/*.{o,tmp}",
+        "*.{rs,{tmp,o}}", "{src,{test,lib}}/*.{rs,o}", "foo{,.rs}",
+        r"foo.\{rs,tmp\}", r"{a\,b,foo}", "[{]", "[]]q", "[[]q",
+        "{foo", "foo}", "[z-a]", "[", "foo\\", "{}", "/", "",
+    ]])
+    write(".ignore", b"*.{tmp,{log,o}}\n!{test,lib}/*.o\n")
+    write("rules", b"{src,lib}/**/*.{rs,tmp}\n")
+    write("test/.fdignore", b"!*.{log,rs}\n")
+    compare([[], ["-E", "{test,lib}/"], ["--ignore-file=rules"], ["-I", "--ignore-file=rules"]])
+
+
 def ancestor_ignores():
     write("repo/.git/info/exclude", b"secret\n")
     write("repo/.gitignore", b"*.o\n")
@@ -470,7 +490,8 @@ def benchmark():
 if __name__ == "__main__":
     for check in [
         interface, regular, matching, unicode_names, classes, formatting, path_modes,
-        roots, dates, durations, owners, sizes, ignores, ancestor_ignores, global_ignores, worktrees,
+        roots, dates, durations, owners, sizes, ignores, ignore_alternatives,
+        ancestor_ignores, global_ignores, worktrees,
         ordering, batches, many_stats, benchmark,
     ]:
         with TemporaryDirectory() as temp:
