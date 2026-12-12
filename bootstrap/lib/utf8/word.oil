@@ -1,0 +1,69 @@
+// Regex word edges use transitions in the Unicode word predicate.
+// Validate the whole span once before repeated calls. This checks only
+// the neighboring scalars and treats both outside positions as non-word.
+fn utf8_word_side(base: u64, size: u64, offset: u64) -> result needs { native } {
+    if offset == size { ok(0) } else {
+        match utf8_decode(base, size, offset) {
+            ok(c) { if utf8_is_word(c) { ok(1) } else { ok(0) } }
+            err(code) { err(code) }
+        }
+    }
+}
+
+fn utf8_regex_boundary(base: u64, size: u64, offset: u64) -> result needs { native } {
+    match utf8_previous(base, size, offset) {
+        ok(previous) {
+            let left = if offset == 0 { ok(0) } else {
+                // Restrict the previous scalar to the prefix ending here.
+                let width = utf8_lead_width(cell(wrap_add(base, previous)));
+                if wrap_add(previous, width) != offset { err(2) }
+                else { utf8_word_side(base, offset, previous) }
+            };
+            match left {
+                ok(before) {
+                    match utf8_word_side(base, size, offset) {
+                        ok(after) { if before != after { ok(1) } else { ok(0) } }
+                        err(code) { err(code) }
+                    }
+                }
+                err(code) { err(code) }
+            }
+        }
+        err(code) { err(code) }
+    }
+}
+
+// Select the maximal regex word containing the scalar at offset. For
+// a non-word scalar or the end position, return [offset,offset).
+fn utf8_word_at(base: u64, size: u64, offset: u64) -> result needs { native } {
+    if !utf8_span(base, size) || offset > size { err(1) } else {
+        match utf8_validate(base, size) {
+            ok(count) {
+                match utf8_word_side(base, size, offset) {
+                    ok(selected) {
+                        if selected == 0 { ok(utf8_range(offset, offset) & 70368744177663) } else {
+                            let output = fold i in range(size) with span = utf8_range(0, size) {
+                                if utf8_range_end(span) != size || utf8_continuation(cell(wrap_add(base, i))) {
+                                    span
+                                } else {
+                                    match utf8_decode(base, size, i) {
+                                        ok(c) {
+                                            if utf8_is_word(c) { span } else {
+                                                if i < offset { utf8_range(wrap_add(i, utf8_width(c)), size) }
+                                                else { utf8_range(utf8_range_start(span), i) }
+                                            }
+                                        }
+                                        err(code) { span }
+                                    }
+                                }
+                            };
+                            ok(output & 70368744177663)
+                        }
+                    }
+                    err(code) { err(code) }
+                }
+            }
+            err(at) { err(2) }
+        }
+    }
+}

@@ -1,0 +1,46 @@
+fn get(r: result) -> u64 needs { native } {
+    match r {
+        ok(n) { n }
+        err(code) { fault("unexpected word error", code) }
+    }
+}
+
+fn reject(r: result, expected: u64) -> unit needs { native } {
+    match r {
+        ok(n) { let ignored = fault("unexpected word success", n); }
+        err(code) { if code != expected { let ignored = fault("wrong error", code); } }
+    }
+}
+
+fn main() -> unit needs { native, fs, args } {
+    let a = put_cell(2, 65);
+    let b = put_cell(3, 128);
+    reject(utf8_word_at(2, 2, 0), 2);
+    reject(utf8_word_at(2, 1, 2), 1);
+    reject(utf8_regex_boundary(2, 2, 2), 2);
+    reject(utf8_regex_boundary(4194304, 1, 0), 1);
+    reject(utf8_regex_boundary(0, 1, 18446744073709551615), 1);
+    let end = wrap_add(32, get(file_read(arg(0), 32, 4194272)));
+    let start = put_cell(0, 32);
+    while cell(0) < end {
+        let n = cell(cell(0));
+        let base = wrap_add(cell(0), 1);
+        let table = wrap_add(base, n);
+        for i in range(wrap_add(n, 1)) {
+            let p = wrap_add(table, wrap_mul(i, 3));
+            let edge = utf8_regex_boundary(base, n, i);
+            let word = utf8_word_at(base, n, i);
+            if cell(p) == 255 {
+                reject(edge, 2);
+                reject(word, 2);
+            } else {
+                let span = get(word);
+                if get(edge) != cell(p) || utf8_range_start(span) != cell(wrap_add(p, 1))
+                    || utf8_range_end(span) != cell(wrap_add(p, 2)) {
+                    let ignored = fault("wrong word at byte", p);
+                }
+            }
+        };
+        let next = put_cell(0, wrap_add(table, wrap_mul(wrap_add(n, 1), 3)));
+    }
+}

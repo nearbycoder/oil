@@ -199,6 +199,37 @@ def range_cases(folder):
     return [([path], b"", b"", 0, b"")]
 
 
+def word_cases(folder):
+    rng = random.Random(2402)
+    data = bytearray()
+    # Hand-labeled representatives include marks, connector punctuation,
+    # join controls, supplementary letters, numbers and pictographs.
+    word = "abcentΣ雪𐐨۹8_\u203f\u0301\u20dd\u200c\u200d"
+    other = "!?\r\n \0😀🍎'²"
+    texts = ["", word, other, "can't", "e\u0301", "👩\u200d💻", "a" * 255, " " * 255]
+    for _ in range(250):
+        texts.append("".join(rng.choices(word + other, k=rng.randrange(24))))
+    for text in texts:
+        raw = text.encode()
+        table = bytearray([255]) * ((len(raw) + 1) * 3)
+        for i in range(len(text) + 1):
+            pos = len(text[:i].encode())
+            first = last = i
+            left = i > 0 and text[i - 1] in word
+            right = i < len(text) and text[i] in word
+            if right:
+                while first and text[first - 1] in word:
+                    first -= 1
+                while last < len(text) and text[last] in word:
+                    last += 1
+            table[pos*3:pos*3+3] = bytes((left != right, len(text[:first].encode()), len(text[:last].encode())))
+        data.append(len(raw))
+        data.extend(raw + table)
+    path = folder / "words.bin"
+    path.write_bytes(data)
+    return [([path], b"", b"", 0, b"")]
+
+
 def utf16_cases(folder):
     data = bytearray()
     rng = random.Random(888)
@@ -279,6 +310,8 @@ def main():
         check_program(folder, "compare", folding + ["validate", "compare"], compare_cases(folder))
         check_program(folder, "ranges", ["codec", "validate", "unicode/classify", "ranges"],
                       range_cases(folder))
+        check_program(folder, "word", ["codec", "validate", "index", "unicode/classify", "ranges", "word"],
+                      word_cases(folder))
         check_program(folder, "utf16", ["codec", "validate", "utf16"], utf16_cases(folder))
         check_program(folder, "packed", packed, [([], b"", b"", 0, b"")])
         check_program(folder, "positions", ["codec", "validate", "utf16", "positions"], position_cases(folder))
