@@ -33,6 +33,9 @@ length. Errors unrelated to input position have offset zero.
 | 11 | Token limit reached |
 | 12 | Depth limit reached |
 | 13 | Invalid token ID |
+| 14 | Wrong JSON kind for this operation |
+| 15 | Missing name or out-of-range child index |
+| 16 | Ambiguous name |
 
 ## Decode strings
 
@@ -80,6 +83,49 @@ Spans cover complete values, including string quotes and container
 delimiters. The input limit is imposed by free workspace. Parsing is
 linear in input size, with constant call depth.
 
+## Navigate values
+
+Add [navigation.oil](navigation.oil) after the parser. The calls below
+return `result`. Iterators visit values in source order, skipping nested
+subtrees in constant time. They return `ok(0)` at the end.
+
+| Call | Successful payload |
+| --- | --- |
+| `json_parent(doc, id)` | Enclosing container ID, or 0 for the root |
+| `json_children(doc, id)` | Array length or object member count |
+| `json_first(doc, id)` | First value ID, or 0 for an empty container |
+| `json_next(doc, id)` | Next sibling value ID, or 0 |
+| `json_key(doc, id)` | Key ID belonging to an object member value |
+| `json_child(doc, id, index)` | Value ID at a zero-based index, linear in that index |
+| `json_member(doc, id, name)` | Unique member value ID by Oil `bytes` name |
+| `json_member_packed(doc, id, start, size)` | Same for a packed name, including NUL |
+| `json_decode(doc, id, dest, capacity)` | UTF-8 byte count written for a string or key |
+
+Name lookup scans all immediate keys and compares decoded UTF-8 bytes
+exactly, without allocating a decoded copy. It rejects multiple matching
+keys, even if escape spelling differs. Oil names are limited to 4096 bytes
+because indexed `byte_or` can make comparison quadratic. Use packed names
+for linear comparison or longer strings. Invalid UTF-8 cannot match a key.
+
+### Select object fields from stdin
+
+Run [the example](examples/select.oil) from this directory on Linux.
+
+```sh
+case "$(uname -m)" in
+    x86_64) oil=../../seeds/oil-linux-x64 ;;
+    aarch64) oil=../../seeds/oil-linux-arm64 ;;
+esac
+d=$(mktemp -d)
+"$oil" build strings.oil parse.oil navigation.oil examples/select.oil -o "$d/select"
+printf '%s' '{"user":{"roles":["reader","author"]}}' | "$d/select" user roles
+```
+
+The example prints `["reader","author"]` followed by a newline. Each argument
+names one object member. With no arguments it prints the complete root value.
+It accepts up to 1 MiB, 65,536 tokens and 256 nested containers. Invalid
+input, failed selection or I/O errors produce a diagnostic and exit 2.
+
 ## Verification
 
 Run `bootstrap/lib/json/verify.sh` from the repository root with Python 3
@@ -90,3 +136,5 @@ bytes with Python's JSON library and exercise strict Unicode rejection,
 offsets, bounds and capacity failures.
 Parser tests cover the exact token and depth budgets, grammar errors,
 reusing a document, workspace edges and input larger than a read page.
+Navigation checks include nested iteration, escaped and ambiguous names,
+NUL keys, selection diagnostics and a full 1 MiB document.

@@ -1,0 +1,39 @@
+// Select a path of object names from one JSON document on stdin.
+// Cells 0 and 1 store the read position and EOF. Reserve packed bytes
+// 16..1048592 inclusive for the input and one overflow detection byte.
+fn select_value(value: result) -> u64 needs { native } {
+    match value {
+        ok(n) { n }
+        err(code) { fault_status("JSON selection or I/O error", code, 2) }
+    }
+}
+
+fn main() -> unit needs { native, args, stdin, stdout } {
+    while cell(1) == 0 {
+        let used = cell(0);
+        let n = select_value(packed_read(wrap_add(16, used), wrap_sub(1048577, used)));
+        if n == 0 {
+            let done = put_cell(1, 1);
+        } else {
+            let size = put_cell(0, wrap_add(used, n));
+            if size > 1048576 {
+                let stopped = fault_status("JSON input exceeds bytes", 1048576, 2);
+            }
+        }
+    };
+    let doc = 131075;
+    match json_parse(doc, 65536, 256, 16, cell(0)) {
+        ok(count) {
+            let id = fold i in range(argc()) with current = 1 {
+                select_value(json_member(doc, current, arg(i)))
+            };
+            let p = select_value(json_start(doc, id));
+            let n = select_value(json_length(doc, id));
+            let written = select_value(packed_write(p, n));
+            print("")
+        }
+        err(error) {
+            let stopped = fault_status("JSON parse failed at byte", json_error_offset(error), 2);
+        }
+    }
+}

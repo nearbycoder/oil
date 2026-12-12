@@ -95,6 +95,26 @@ def parser():
             run(cmd, data, f"{code}\n{offset}\n".encode())
 
 
+TREE = ("strings", "parse", "navigation")
+
+
+def navigation():
+    data = (br'{"\u0069tems":[{},{"name":"\u00e9\n\ud83d\ude42\u0000"},[[],1],true],'
+            br'"":null,"dup":1,"d\u0075p":{},"\u0000":2,"\ud83d\ude42":0,"end":false}')
+    for cmd in builds("tests/navigation", *TREE, "tests/io"):
+        run(cmd, data, "é\n🙂\0".encode())
+    for cmd in builds("examples/select", *TREE):
+        run(cmd + ["a", "b"], b'{"a":{"b": [ 1.2e+2, true ] }}', b"[ 1.2e+2, true ]\n")
+        run(cmd + ["a", "b"], b'{"a":{"b": null }}', b"null\n")
+        run(cmd + ["a"], b'{"a":1,"a":2}', b"", 2, b"JSON selection or I/O error 16\n")
+        run(cmd + ["x"], b"{}", b"", 2, b"JSON selection or I/O error 15\n")
+        run(cmd, b"[0,]", b"", 2, b"JSON parse failed at byte 3\n")
+        run(cmd, b"0" + b" " * 1048575, b"0\n")
+        run(cmd, b"0" + b" " * 1048576, b"", 2, b"JSON input exceeds bytes 1048576\n")
+        run(cmd + ["x" * 4097], b"{}", b"", 2, b"JSON selection or I/O error 1\n")
+
+
 strings()
 parser()
+navigation()
 print("JSON checks passed")

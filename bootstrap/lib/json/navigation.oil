@@ -1,0 +1,161 @@
+// Iterate values in source order. Keys are reachable from their values
+// but never appear as separate siblings in the value iterator.
+fn json_container(kind: u64) -> bool { kind == 6 || kind == 7 }
+
+fn json_parent(doc: u64, id: u64) -> result needs { native } {
+    if json_kind(doc, id) == 0 { err(13) } else {
+        ok(json_get(json_token(doc, id), 3) & 1048575)
+    }
+}
+
+fn json_children(doc: u64, id: u64) -> result needs { native } {
+    let kind = json_kind(doc, id);
+    if kind == 0 { err(13) } else {
+        if !json_container(kind) { err(14) } else {
+            ok(json_get(json_token(doc, id), 5) & 1048575)
+        }
+    }
+}
+
+fn json_first(doc: u64, id: u64) -> result needs { native } {
+    match json_children(doc, id) {
+        ok(n) {
+            if n == 0 { ok(0) } else {
+                let step = if json_kind(doc, id) == 7 { 2 } else { 1 };
+                ok(wrap_add(id, step) & 1048575)
+            }
+        }
+        err(code) { err(code) }
+    }
+}
+
+fn json_after(doc: u64, id: u64) -> u64 needs { native } {
+    json_get(json_token(doc, id), 4)
+}
+
+fn json_next(doc: u64, id: u64) -> result needs { native } {
+    let kind = json_kind(doc, id);
+    if kind == 0 { err(13) } else {
+        if kind == 8 { err(14) } else {
+            let next = json_after(doc, id);
+            let parent = json_get(json_token(doc, id), 3);
+            if parent == 0 || next == json_after(doc, parent) { ok(0) } else {
+                let step = if json_kind(doc, parent) == 7 { 1 } else { 0 };
+                ok(wrap_add(next, step) & 1048575)
+            }
+        }
+    }
+}
+
+fn json_key(doc: u64, id: u64) -> result needs { native } {
+    match json_parent(doc, id) {
+        ok(parent) {
+            if json_kind(doc, parent) != 7 || json_kind(doc, id) == 8 { err(14) } else {
+                ok(wrap_sub(id, 1) & 1048575)
+            }
+        }
+        err(code) { err(code) }
+    }
+}
+
+fn json_child(doc: u64, id: u64, index: u64) -> result needs { native } {
+    match json_children(doc, id) {
+        ok(n) {
+            if index >= n { err(15) } else {
+                let step = if json_kind(doc, id) == 7 { 1 } else { 0 };
+                let found = fold i in range(index) with at = wrap_add(wrap_add(id, 1), step) {
+                    wrap_add(json_after(doc, at), step)
+                };
+                ok(found & 1048575)
+            }
+        }
+        err(code) { err(code) }
+    }
+}
+
+fn json_decode(doc: u64, id: u64, dest: u64, capacity: u64) -> result needs { native } {
+    let kind = json_kind(doc, id);
+    if kind == 0 { err(13) } else {
+        if kind != 5 && kind != 8 { err(14) } else {
+            if !json_free(doc, dest, capacity) { err(1) } else {
+                let token = json_token(doc, id);
+                let start = json_get(token, 1);
+                json_unquote(start, wrap_sub(json_get(token, 2), start), dest, capacity)
+            }
+        }
+    }
+}
+
+// Compare without allocating a temporary decoded key, including when a
+// surrogate pair and a raw UTF-8 sequence represent the same character.
+fn json_matches(token: u64, name: bytes, packed: bool, start: u64, size: u64) -> bool needs { native } {
+    let p = wrap_add(json_get(token, 1), 1);
+    let end = wrap_sub(json_get(token, 2), 1);
+    let n = wrap_sub(end, p);
+    if size > n || n > wrap_mul(size, 6) { false } else {
+        let state = fold i in range(n) with cursor = 0 {
+            if cursor / 67108864 != i { cursor } else {
+                match json_unit(wrap_add(p, i), end) {
+                    ok(v) {
+                        let used = cursor % 67108864;
+                        let c = v % 2097152;
+                        let width = json_width(c);
+                        let equal = fold j in range(width) with same = true {
+                            let index = wrap_add(used, j);
+                            if !same || index >= size { false } else {
+                                let b = if packed { packed_get(wrap_add(start, index)) } else {
+                                    byte_or(name, index, 256)
+                                };
+                                b == json_utf8_byte(c, width, j)
+                            }
+                        };
+                        if !equal { 18446744073709551615 } else {
+                            let next = wrap_add(i, v / 2097152);
+                            wrap_add(wrap_mul(next, 67108864), wrap_add(used, width))
+                        }
+                    }
+                    err(at) { 18446744073709551615 }
+                }
+            }
+        };
+        state % 67108864 == size
+    }
+}
+
+// Each iteration steps over one member's entire subtree. Keep looking
+// after the first hit to distinguish missing, unique and ambiguous keys.
+fn json_find(doc: u64, id: u64, name: bytes, packed: bool, start: u64, size: u64) -> result needs { native } {
+    let kind = json_kind(doc, id);
+    if kind == 0 { err(13) } else {
+        if kind != 7 { err(14) } else {
+            let n = json_get(json_token(doc, id), 5);
+            let state = fold i in range(n) with cursor = ok((id & 1048575) * 1048576 + 1048576) {
+                match cursor {
+                    ok(v) {
+                        let key = v / 1048576;
+                        let found = v % 1048576;
+                        let hit = json_matches(json_token(doc, key), name, packed, start, size);
+                        let child = wrap_add(key, 1);
+                        if hit && found != 0 { err(16) } else {
+                            let chosen = if hit { child } else { found };
+                            ok((json_after(doc, child) & 1048575) * 1048576 + (chosen & 1048575))
+                        }
+                    }
+                    err(code) { err(code) }
+                }
+            };
+            match state {
+                ok(v) { if v % 1048576 == 0 { err(15) } else { ok(v % 1048576) } }
+                err(code) { err(code) }
+            }
+        }
+    }
+}
+
+fn json_member(doc: u64, id: u64, name: bytes) -> result needs { native } {
+    if len(name) > 4096 { err(1) } else { json_find(doc, id, name, false, 0, len(name)) }
+}
+
+fn json_member_packed(doc: u64, id: u64, start: u64, size: u64) -> result needs { native } {
+    if !json_span(start, size) { err(1) } else { json_find(doc, id, "", true, start, size) }
+}
