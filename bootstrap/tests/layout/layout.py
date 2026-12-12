@@ -125,7 +125,7 @@ class Compiler:
         self.tokens = s.number("tok", "if next > # {")
         self.token_base = s.number("token", "wrap_add(#, i)")
         for fn, index in [("tok", "next"), ("pos", "i"), ("kind", "i"), ("size", "i"),
-                          ("number", "t"), ("typename", "t"), ("prefix", "t")]:
+                          ("number", "t"), ("typename", "t"), ("prefix", "t"), ("call_dependency", "t")]:
             s.expect(fn, f"wrap_add({self.token_base}, {index})")
         s.expect("statements", "token(add(cell(4), cell(123)))",
                  f"last < token({self.tokens})", "inc(123)", "set(token(add(cell(4), cell(123)))")

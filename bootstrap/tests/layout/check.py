@@ -37,6 +37,7 @@ def native(c, target):
     m.cells("import path", 4155000, path, FRONTEND)
     s.expect("check_module_file", "file_info(path, 4159100, false)", "cell(4159100)")
     m.cells("file metadata", 4159100, 16, "load")
+    s.expect("copy_module_arg", f"bytes_to_cells(path, 4155000, {path})")
     s.expect("mark_prefix", "put(4176384, cell(100),")
     m.cells("module prefixes", 4176384, modules, "load")
     if target != "macos-x64":

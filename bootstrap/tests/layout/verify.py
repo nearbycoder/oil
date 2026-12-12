@@ -93,6 +93,8 @@ class LayoutTests(unittest.TestCase):
             mutate(oil, "cell(72) < 8192", "cell(72) < 8233", "module descriptors.*overlaps range pairs")
             mutate(oil, "module_length(child) <= 4095", "module_length(child) <= 4101",
                    "file metadata.*overlaps import path")
+            mutate(oil, "bytes_to_cells(path, 4155000, 4095)", "bytes_to_cells(path, 4155000, 4096)",
+                   "copy_module_arg")
             mutate(oil, "4210000", "4204304", "model driver.*overlaps")
             mutate(oil, 'code("31c0")', 'code("' + "aa" * 35001 + '")', "largest hex template")
             mutate(oil, "fn add(", "//" + "x" * 1048576 + "\nfn add(", "compiler source too large")

@@ -23,17 +23,17 @@ fn visit_functions(prefix: u64, n: u64, roots_only: bool) -> unit needs { native
 // The parent chain ends at the repeated ancestor. Let the compiler emit
 // the complete trace when it fits. A longer ring still gets its closing
 // span and an explicit omission marker without overflowing the capture.
-fn cycle_detail(first: u64) -> unit needs { native, args, stdout } {
+fn cycle_detail(first: u64, closing: u64) -> unit needs { native, args, stdout } {
     let last = cell(90);
     let ancestor = fold i in range(CYCLE_LIMIT - 1) with d = last {
         if d == first { d } else { getn(d, 4) }
     };
     if ancestor == first {
-        oil_cycle_detail(first)
+        oil_cycle_detail(first, closing)
     } else {
         index_locations();
         diagnostic_header("call.cycle", "recursive call cycle");
-        cycle_span(sub(getn(last, 3), 1));
+        cycle_span(closing);
         write(",\"cycleOmitted\":true");
         diagnostic_end()
     }
