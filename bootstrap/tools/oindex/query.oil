@@ -1,6 +1,6 @@
 // A single selector keeps query results stable and argument errors explicit.
 fn synopsis() -> bytes {
-    "oindex --graph [--locals] [--] [FILE ...] or oindex [--calls | --external] [--locals] [--name NAME | --prefix TEXT | --effect CAP | --refs NAME | --deps NAME | --impact NAME | --at BYTE] [--] [FILE ...]"
+    "oindex --graph [--locals] [--] [FILE ...] or oindex [--calls | --external] [--locals] [--name NAME | --prefix TEXT | --effect CAP | --refs NAME | --deps NAME | --impact NAME | --at BYTE | --position FILE_INDEX LINE COLUMN] [--] [FILE ...]"
 }
 fn usage() -> unit needs { native, stdout } {
     write("{\"schema\":\"oil.index.v1\",\"ok\":false,\"error\":{\"code\":\"usage\",\"message\":\"");
@@ -12,20 +12,42 @@ fn help() -> unit needs { native, stdout } {
     write("{\"schema\":\"oil.index.v1\",\"ok\":true,\"usage\":\"");
     write(synopsis());
     write("\",\"input\":\"paths in order, or stdin when omitted\"");
-    write(",\"coordinates\":{\"byteBase\":0,\"lineBase\":1,\"columnBase\":1,\"columnUnit\":\"byte\",\"endExclusive\":true}");
+    write(",\"coordinates\":{\"fileBase\":0,\"byteBase\":0,\"lineBase\":1,\"columnBase\":1,\"columnUnit\":\"byte\",\"endExclusive\":true}");
     write(",\"limits\":{\"bytes\":2097152,\"tokens\":524288,\"files\":16384,\"declarations\":16384,\"nesting\":8192");
     print(",\"parameters\":16,\"effects\":256,\"queryBytes\":256}}");
     process_exit(0)
 }
-fn read_offset(text: bytes) -> unit needs { native, stdout } {
+fn index_number(text: bytes, limit: u64) -> u64 needs { native, stdout } {
     if len(text) == 0 || len(text) > 7 { usage() };
     let offset = fold i in range(len(text)) with total = 0 {
         let c = byte_or(text, i, 0);
         if !digit(c) { usage() };
         wrap_add(wrap_mul(total, 10), wrap_sub(c, 48))
     };
-    if offset > 2097152 { usage() };
-    set(25, offset)
+    if offset > limit { usage() };
+    offset
+}
+fn invalid_position() -> unit needs { native, stdout } {
+    print("{\"schema\":\"oil.index.v1\",\"ok\":false,\"error\":{\"code\":\"invalid_position\"}}");
+    process_exit(2)
+}
+// Translate within one file, before locate(). LF and EOF each allow a
+// cursor after the final content byte. Never wrap a column into another line.
+fn position_offset() -> unit needs { native, stdout } {
+    if cell(35) >= cell(15) { invalid_position() };
+    let f = file(cell(35));
+    let stop = wrap_add(cell(f), get(f, 1));
+    set(25, cell(f));
+    while cell(36) > 1 {
+        if cell(25) == stop { invalid_position() };
+        if src(cell(25)) == 10 { set(36, wrap_sub(cell(36), 1)) };
+        inc(25)
+    };
+    let n = wrap_sub(cell(37), 1);
+    if n > wrap_sub(stop, cell(25)) || packed_count(wrap_add(8192, cell(25)), n, 10) != 0 {
+        invalid_position()
+    };
+    set(25, wrap_add(cell(25), n))
 }
 fn options() -> unit needs { args, native, stdout } {
     if equal(arg(0), "--help") {
@@ -44,11 +66,20 @@ fn options() -> unit needs { args, native, stdout } {
     if equal(flag, "--deps") { set(10, 5) };
     if equal(flag, "--impact") { set(10, 6) };
     if equal(flag, "--at") { set(10, 7) };
+    if equal(flag, "--position") { set(10, 7); set(34, 1) };
     if cell(10) != 0 {
         if cell(20) != 0 { usage() };
         let text = arg(wrap_add(cell(6), 1));
         if cell(10) == 7 {
-            read_offset(text)
+            if cell(34) == 0 {
+                set(25, index_number(text, 2097152))
+            } else {
+                set(35, index_number(text, 16383));
+                set(36, index_number(arg(wrap_add(cell(6), 2)), 2097153));
+                set(37, index_number(arg(wrap_add(cell(6), 3)), 2097153));
+                if cell(36) == 0 || cell(37) == 0 { usage() };
+                set(6, wrap_add(cell(6), 2))
+            }
         } else {
             let n = len(text);
             if n == 0 || n > 256 || !alpha(byte_or(text, 0, 0)) { usage() };

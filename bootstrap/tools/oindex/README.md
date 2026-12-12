@@ -18,6 +18,7 @@ out/oindex --calls --locals --name main bootstrap/effects.oil
 out/oindex --refs update bootstrap/models/fixed.oil bootstrap/models/counter.oil
 out/oindex --graph bootstrap/smoke.oil
 out/oindex --impact cost < bootstrap/smoke.oil
+out/oindex --position 0 1 4 bootstrap/smoke.oil
 printf 'fn cost(x:u64)->u64{x}\nfn total()->u64{cost(3)}' | out/oindex --at 39
 ```
 
@@ -51,6 +52,7 @@ are always included. References to local variables are outside this index.
 | `--deps NAME` | Named roots and every transitively referenced declaration |
 | `--impact NAME` | Named roots and every transitive caller |
 | `--at BYTE` | Definition referenced under a zero-based combined byte offset, or its enclosing declaration |
+| `--position FILE_INDEX LINE COLUMN` | Same cursor query using file-local coordinates from a location or compiler diagnostic |
 
 All identifier selectors are case-sensitive. Both transitive selectors
 include `distance`, the minimum number of edges from a root. They retain
@@ -59,6 +61,14 @@ For `--at` the `cursor.kind` is `definition`, `reference`, `external`,
 `enclosing` or `outside`. An unresolved call or a position outside all
 declarations selects no definition. Comments and literals inside a function
 select their enclosing function.
+
+For `--position`, files start at 0 (stdin is 0). Lines and byte columns
+start at 1. LF starts the next line, while CR, tabs and each byte of a UTF-8
+character each count as one column. The position immediately after the
+line's contents addresses its LF or EOF. An absent file or a position past
+these boundaries gives `invalid_position` on exit 2. Coordinates are decimal
+with at most seven digits, a file index up to 16,383 and line and column
+up to 2,097,153.
 
 ## Reading the response
 

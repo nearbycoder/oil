@@ -3,6 +3,7 @@ fn main() -> unit needs { native, fs, args, stdin, stdout } {
     set(3, 1);
     options();
     inputs();
+    if cell(34) != 0 { position_offset() };
     parse();
     if cell(19) != 0 || cell(20) != 0 || cell(10) >= 5 { references() };
     if cell(10) == 5 || cell(10) == 6 { closure() };

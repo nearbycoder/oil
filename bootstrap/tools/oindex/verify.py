@@ -248,6 +248,25 @@ for bad in ["", "-1", "1foo", "2097153"]:
 offset = Path("models/fixed.oil").stat().st_size + 1 + Path("models/counter.oil").read_bytes().index(b"step update") + 5
 doc = query(b"", "--at", str(offset), "models/fixed.oil", "models/counter.oil")
 assert doc["cursor"]["location"]["file"] == 1 and doc["declarations"][0]["location"]["file"] == 0
+# File-local navigation should exactly reproduce combined --at output.
+with tempfile.TemporaryDirectory() as folder:
+    files = [Path(folder) / f"{i}.oil" for i in range(3)]
+    parts = [b"fn warn()->unit{}", 'fn main()->unit{\r\n  print("é"); warn()\n}\n'.encode(), b""]
+    for file, part in zip(files, parts):
+        file.write_bytes(part)
+    for file, offsets in [(0, [3, len(parts[0])]), (1, [0, 17, parts[1].index(b"warn") + 1, len(parts[1])]), (2, [0])]:
+        for pos in offsets:
+            part = parts[file]
+            line, column = part.count(b"\n", 0, pos) + 1, pos - part.rfind(b"\n", 0, pos)
+            combined = sum(len(p) + 1 for p in parts[:file]) + pos
+            assert query(b"", "--position", str(file), str(line), str(column), *files) == query(
+                b"", "--at", str(combined), *files)
+    for where in [(3, 1, 1), (1, 1, 19), (1, 5, 1), (2, 1, 2)]:
+        query(b"", "--position", *map(str, where), *files, error="invalid_position")
+assert query(calls, "--position", "0", "2", "24")["cursor"]["kind"] == "reference"
+for where in [("0",), ("0", "0", "1"), ("0", "1", "0"), ("-1", "1", "1"), ("16384", "1", "1")]:
+    query(calls, "--position", *where, error="usage")
+assert query(b"\n" * 2097152, "--position", "0", "2097153", "1")["cursor"]["combinedByte"] == 2097152
 # Names and output values crossing the buffered writer's capacity.
 for width in [65535, 65536, 65537]:
     key = "x" * width
