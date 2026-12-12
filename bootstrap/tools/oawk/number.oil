@@ -484,8 +484,8 @@ fn an_emit(c: u64) -> unit needs { native } {
 fn an_emit_digit(i: u64) -> unit needs { native } {
     an_emit(wrap_add(48, an_dec_digit(i)))
 }
-fn an_fraction(point: u64, places: u64) -> unit needs { native } {
-    if places > 0 {
+fn an_fraction(point: u64, places: u64, alt: bool) -> unit needs { native } {
+    if places > 0 || alt {
         an_emit(46);
         for i in range(places) {
             if point > i { an_emit_digit(wrap_sub(point, wrap_add(i, 1))) } else { an_emit(48) }
@@ -499,11 +499,11 @@ fn an_integer_digits(precision: u64) -> unit needs { native } {
     for i in range(sat_sub(precision, whole)) { an_emit(48) };
     for i in range(whole) { an_emit_digit(wrap_sub(n, wrap_add(i, 1))) }
 }
-fn an_exponential(places: u64, upper: bool) -> unit needs { native } {
+fn an_exponential(places: u64, upper: bool, alt: bool) -> unit needs { native } {
     let top = wrap_sub(cell(3400010), 1);
     let scale = cell(3400011);
     an_emit_digit(top);
-    an_fraction(top, places);
+    an_fraction(top, places, alt);
     an_emit(if upper { 69 } else { 101 });
     an_emit(if top < scale { 45 } else { 43 });
     let power = if top < scale { wrap_sub(scale, top) } else { wrap_sub(top, scale) };
@@ -511,8 +511,9 @@ fn an_exponential(places: u64, upper: bool) -> unit needs { native } {
     an_emit(wrap_add(48, (power / 10) % 10));
     an_emit(wrap_add(48, power % 10))
 }
-fn an_general(precision: u64, upper: bool) -> unit needs { native } {
+fn an_general(precision: u64, upper: bool, alt: bool) -> unit needs { native } {
     let sig = if precision == 0 { 1 } else { precision };
+    let started_fixed = cell(3400010) <= wrap_add(cell(3400011), sig);
     an_round(sat_sub(cell(3400010), sig));
     let top = wrap_sub(cell(3400010), 1);
     let scale = cell(3400011);
@@ -522,16 +523,22 @@ fn an_general(precision: u64, upper: bool) -> unit needs { native } {
     };
     let first = cell(3400012);
     if wrap_add(top, 4) < scale || top >= wrap_add(scale, sig) {
-        an_exponential(wrap_sub(top, first), upper)
+        // GNU awk on Linux keeps the point alone if rounding a
+        // fixed integer across the upper scientific threshold.
+        let carried = started_fixed && top >= wrap_add(scale, sig);
+        let digits = if alt && !carried { wrap_sub(sig, 1) } else { wrap_sub(top, first) };
+        an_exponential(digits, upper, alt)
     } else {
         an_integer_digits(1);
-        an_fraction(scale, sat_sub(scale, first))
+        let digits = if alt { wrap_sub(wrap_add(scale, sig), wrap_add(top, 1)) }
+                     else { sat_sub(scale, first) };
+        an_fraction(scale, digits, alt)
     }
 }
 
 // No padding except precision. The caller provides 384 writable cells,
 // sufficient for the sign, 309 whole digits, point and 18 decimal places.
-fn an_render(v: u64, first: u64, kind: u64, precision: u64) -> u64 needs { native } {
+fn an_decimal_render(v: u64, first: u64, kind: u64, precision: u64, alt: bool) -> u64 needs { native } {
     an_set(3400000, 0);
     let integer = kind == 100 || kind == 105;
     let fixed = kind == 102 || kind == 70;
@@ -552,18 +559,25 @@ fn an_render(v: u64, first: u64, kind: u64, precision: u64) -> u64 needs { nativ
                     if fixed {
                         an_round(sat_sub(cell(3400011), precision));
                         an_integer_digits(1);
-                        an_fraction(cell(3400011), precision)
+                        an_fraction(cell(3400011), precision, alt)
                     } else {
                         if scientific {
                             an_round(sat_sub(cell(3400010), wrap_add(precision, 1)));
-                            an_exponential(precision, kind == 69)
-                        } else { an_general(precision, kind == 71) }
+                            an_exponential(precision, kind == 69, alt)
+                        } else { an_general(precision, kind == 71, alt) }
                     }
                 };
                 wrap_sub(cell(3400013), first)
             }
         }
     }
+}
+
+fn an_render(v: u64, first: u64, kind: u64, precision: u64) -> u64 needs { native } {
+    an_decimal_render(v, first, kind, precision, false)
+}
+fn an_render_alt(v: u64, first: u64, kind: u64, precision: u64) -> u64 needs { native } {
+    an_decimal_render(v, first, kind, precision, true)
 }
 
 fn an_format(v: u64, first: u64) -> u64 needs { native } {

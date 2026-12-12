@@ -133,14 +133,18 @@ def formatting():
     calls, lines = [], []
     directives = [("d", 1), ("d", 0), ("d", 5), ("f", 0), ("f", 2), ("f", 18),
                   ("E", 6), ("e", 0), ("e", 17), ("G", 4), ("g", 0), ("g", 6), ("g", 17)]
-    for kind, precision in directives + [("", 0)]:
-        fmt = '%.{}{}'.format(precision, kind)
+    directives += [("#f", 0), ("#F", 2), ("#e", 0), ("#E", 4), ("#g", 0), ("#g", 3), ("#G", 6)]
+    for specifier, precision in directives + [("", 0)]:
+        kind = specifier.lstrip("#")
+        alt = kind != specifier
+        fmt = ('%#.' if alt else '%.') + str(precision) + kind
         default = not kind
         native = '{print $1+0}' if default else '{printf "' + fmt + '\\n", $1}'
         expected = gawk(native, corpus)
         for s, line in zip(corpus, expected, strict=True):
             x = bits(float(s))
-            api = f"an_format({x},0)" if default else f"an_render({x},0,{ord(kind)},{precision})"
+            func = "an_render_alt" if alt else "an_render"
+            api = f"an_format({x},0)" if default else f"{func}({x},0,{ord(kind)},{precision})"
             calls.append(f"show({api});")
             lines.append(line)
     header = """
