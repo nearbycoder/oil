@@ -11,11 +11,13 @@ From the repository root, use a current Linux x64 seed, or replace
 `oil-linux-x64` with `oil-linux-arm64` on ARM64.
 
 ```sh
-bootstrap/seeds/oil-linux-x64 build bootstrap/tools/odu/inodes.oil \
+bootstrap/seeds/oil-linux-x64 build bootstrap/lib/time/calendar.oil \
+    bootstrap/tools/odu/inodes.oil \
     bootstrap/tools/odu/walk.oil -o ./odu
 ./odu -skl .
 ./odu -sbl .
 ./odu -a0b -- data
+./odu --time=access --time-style=full-iso -bc .
 ./odu --help
 ```
 
@@ -32,10 +34,10 @@ and reports an output error with status 1.
 This is a bounded subset of the [host-backed command](../../../tools/odu).
 The path limit is 4,095 bytes. Every child pathname uses its length plus
 one byte of the process's 8 MiB immutable string arena. At most 65,536
-command-line operands and one million remembered inode pairs fit. The listing buffers
-for all active directories and seven-cell stack frames share 1,120,200
-cells, or 4,120,208 with `-l`. No directory descriptors stay open
-between calls.
+command-line operands and one million remembered inode pairs fit. The
+listing buffers for all active directories and seven-cell stack frames
+share 1,120,200 cells, or 4,120,208 with `-l`. Timestamp tracking adds
+two cells per frame. No directory descriptors stay open between calls.
 Use stable trees because names can change between metadata reads and
 opening a directory. The command reports exhaustion, without spilling to
 disk. Display units default to 1,024 bytes. The first of `DU_BLOCK_SIZE`,
@@ -57,9 +59,21 @@ Pass `-` for stdin. Operand lists stream through a 128 KiB buffer. Each
 listed path uses one immutable snapshot, subject to the arena bound above.
 Oversized names produce a diagnostic and the walk continues with the next
 name. Exclusions share the listing workspace. Patterns support literal
-bytes, `*`, `?`, backslash
-escaping, bracket sets, ranges and POSIX classes in the C locale. Other
-locales and timestamps remain outside the supported subset.
+bytes, `*`, `?`, backslash escaping, bracket sets, ranges and POSIX classes
+in the C locale.
+
+`--time` prints each modification timestamp and tracks the latest value
+in directory subtotals and the overall total. `--time=access` selects
+access time and `--time=status` selects inode change time. The
+[Oil calendar](../../lib/time/calendar.oil) handles leap days, ISO week
+years and dates before 1970. The initial directory and total timestamps
+are the Unix epoch, following GNU du. Use `--time-style=iso`, `long-iso`,
+`full-iso` or a custom format such as `--time-style=+%F=%T.%3N`.
+`TIME_STYLE` supplies a default when no explicit style is selected.
+The current formatter uses UTC and accepts up to 4,095 format bytes.
+Numeric date and time fields, Unix seconds and fractional seconds are
+supported. Other locales and arbitrary GNU date extensions remain outside
+this subset.
 
 ## Streaming metadata
 
@@ -131,7 +145,8 @@ links, a symlink and a sparse file larger than 5 GiB.
 The [walker tests](check_walk.py) also compare output bytes and exit status
 on real directories with nested symlink cycles, FIFOs, non-UTF-8 names,
 hard links, failure paths and 128 levels of nesting. They include all
-[30 general disk usage cases](../../../tests/cases/odu-sizes.json).
+[30 general disk usage cases](../../../tests/cases/odu-sizes.json)
+and [80 edge cases](../../../tests/cases/odu-edge.json).
 Diagnostic wording differs from GNU du.
 On x64, set
 `QEMU_AARCH64` to an absolute path to run ARM64 and check both compilers'

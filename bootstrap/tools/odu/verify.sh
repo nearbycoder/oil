@@ -13,10 +13,14 @@ trap 'rm -rf "$d"' EXIT
 compiler="../../seeds/oil-$host"
 build() {
     local name=$1
+    local -a sources=(inodes.oil "$name.oil")
+    if [[ $name == walk ]]; then
+        sources=(../../lib/time/calendar.oil "${sources[@]}")
+    fi
     for target in "$host" "$guest"; do
-        "$compiler" build inodes.oil "$name.oil" -o "$d/$name-$target" --target "$target"
+        "$compiler" build "${sources[@]}" -o "$d/$name-$target" --target "$target"
         if [[ -n $emulator ]]; then
-            "$emulator" "../../seeds/oil-$guest" build inodes.oil "$name.oil" \
+            "$emulator" "../../seeds/oil-$guest" build "${sources[@]}" \
                 -o "$d/$name-$target-cross" --target "$target"
             cmp "$d/$name-$target" "$d/$name-$target-cross"
         fi

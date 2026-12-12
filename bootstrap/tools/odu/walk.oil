@@ -5,7 +5,9 @@
 //   17..31   argument state, status, grand total and traversal cursors
 //   32..47   file_info result
 //   48..63   option parser scratch
-//   64..8191 options and spare cells
+//   64..69 time source, grand timestamp, style and option state
+//   70..91 numeric scratch, 92..127 format cursor and zone
+//   128..4223 time format, 4224..8191 spare cells
 //   8192..16383 output buffer, 16384..32767 packed list input
 //   32768..65535 paired operand indexes, 65536..69999 current path
 //   70000..74095 --files0-from path, 74096..1194295 length-prefixed
@@ -52,6 +54,8 @@ fn du_help() -> unit needs { native, stdout } {
     print("      --exclude=PATTERN    skip matching files and prune directories");
     print("  -X, --exclude-from=FILE  read exclusion patterns, one per line");
     print("      --inodes             count inodes instead of bytes");
+    print("      --time[=WORD]        latest modification, access or status change");
+    print("      --time-style=STYLE   full-iso, long-iso, iso or +FORMAT");
     process_exit(0)
 }
 
@@ -348,10 +352,60 @@ fn du_list_path(text: bytes) -> unit needs { native, stderr } {
     }
 }
 
+// Modification time is the default only when --time has no '='.
+// GNU accepts any nonempty unambiguous prefix of its time source names.
+fn du_time_argument(text: bytes) -> unit needs { native, stderr } {
+    let n = len(text);
+    if du_prefix(text, 0, n, "atime") || du_prefix(text, 0, n, "access") || du_prefix(text, 0, n, "use") {
+        odu_store(64, 42)
+    } else {
+        if du_prefix(text, 0, n, "ctime") || du_prefix(text, 0, n, "status") {
+            odu_store(64, 44)
+        } else {
+            du_problem("invalid time argument ", text)
+        }
+    }
+}
+
+fn du_format(text: bytes, first: u64, n: u64) -> unit needs { native } {
+    for i in range(n) {
+        odu_store(wrap_add(128, i), byte_or(text, wrap_add(first, i), 0))
+    };
+    odu_store(67, wrap_add(128, n))
+}
+
+// Delay style errors until all switches are parsed. du ignores the
+// style altogether without --time and the last style takes precedence.
+fn du_style(text: bytes, from_env: bool) -> unit needs { native } {
+    let n = len(text);
+    odu_store(67, 1);
+    if n <= 4095 {
+        odu_store(68, 0);
+        while from_env && wrap_add(cell(68), 6) < n && du_prefix(text, cell(68), wrap_add(cell(68), 6), "posix-") {
+            odu_store(68, wrap_add(cell(68), 6))
+        };
+        let i = cell(68);
+        if byte_or(text, i, 0) == 43 {
+            let first = wrap_add(i, 1);
+            let end = fold j in range(n) with last = n {
+                if from_env && i == 0 && j < last && byte_or(text, j, 0) == 10 { j } else { last }
+            };
+            du_format(text, first, wrap_sub(end, first))
+        };
+        if du_prefix(text, i, n, "iso") { du_format("%F", 0, 2) };
+        if du_prefix(text, i, n, "long-iso") || (from_env && equal(text, "locale")) {
+            du_format("%F %R", 0, 5)
+        };
+        if du_prefix(text, i, n, "full-iso") { du_format("%F %T.%N %z", 0, 11) }
+    }
+}
+
 fn du_value(key: u64, text: bytes) -> unit needs { native, fs, stdin, stderr } {
     if key == 258 { du_exclusion(text) };
     if key == 88 { du_exclusions(text) };
     if key == 259 { du_list_path(text) };
+    if key == 260 { du_time_argument(text) };
+    if key == 261 { du_style(text, false) };
     if key == 66 || key == 100 || key == 116 {
         let first = if byte_or(text, 0, 0) == 39 { 1 } else { 0 };
         let n = len(text);
@@ -366,7 +420,7 @@ fn du_value(key: u64, text: bytes) -> unit needs { native, fs, stdin, stderr } {
 
 fn du_attached(key: u64, text: bytes, first: u64) -> unit needs { native, fs, stdin, stderr } {
     let size = wrap_sub(len(text), first);
-    if (size == 0 && key != 258) || size > 4095 || size >= bytes_remaining() {
+    if (size == 0 && key != 258 && key != 261) || size > 4095 || size >= bytes_remaining() {
         du_warn("invalid option argument")
     } else {
         for i in range(size) {
@@ -405,10 +459,12 @@ fn du_long(text: bytes) -> unit needs { native, fs, stdin, stdout, stderr } {
     du_alias(text, "--inodes", 256);
     du_alias(text, "--human-readable", 104);
     du_alias(text, "--si", 257);
+    du_alias(text, "--time", 260);
+    du_alias(text, "--time-style", 261);
     du_alias(text, "--help", 262);
     du_alias(text, "--version", 263);
     let key = cell(49);
-    let takes_value = key == 66 || key == 100 || key == 116 || key == 258 || key == 88 || key == 259;
+    let takes_value = key == 66 || key == 100 || key == 116 || key == 258 || key == 88 || key == 259 || key == 260 || key == 261;
     if cell(50) == 0 || cell(50) == 2 || (end < n && !takes_value) {
         du_problem(if cell(50) == 2 { "ambiguous option " } else { "invalid option " }, text)
     } else {
@@ -416,7 +472,7 @@ fn du_long(text: bytes) -> unit needs { native, fs, stdin, stdout, stderr } {
             if end < n {
                 du_attached(key, text, wrap_add(end, 1))
             } else {
-                odu_store(18, key)
+                if key == 260 { odu_store(64, 40) } else { odu_store(18, key) }
             }
         } else {
             if key == 262 { du_help() };
@@ -501,6 +557,12 @@ fn du_options() -> unit needs { native, fs, stdin, stdout, stderr, args, env } {
         if cell(20) == 0 { du_argument(arg(i), i) }
     };
     if cell(18) != 0 { du_warn("missing option argument") };
+    if cell(64) != 0 {
+        if cell(67) == 0 {
+            if has_env("TIME_STYLE") { du_style(env("TIME_STYLE"), true) } else { du_style("long-iso", false) }
+        };
+        if cell(67) == 1 { du_warn("invalid time style") }
+    };
     if cell(27) != 0 && cell(19) != 0 { du_warn("file operands conflict with --files0-from") };
     odu_store(28, cell(26));
     if cell(3) != 0 {
@@ -624,13 +686,146 @@ fn du_scaled(amount: u64) -> unit needs { native, stdout, stderr } {
     }
 }
 
-fn du_print(amount: u64, path_len: u64) -> unit needs { native, stdout, stderr } {
+fn du_date(fields: u64) -> unit needs { native, stdout, stderr } {
+    du_digits(fields / 10000, 4, 48);
+    du_byte(45);
+    du_digits(fields / 100 % 100, 2, 48);
+    du_byte(45);
+    du_digits(fields % 100, 2, 48)
+}
+
+fn du_clock(seconds: u64, full: bool) -> unit needs { native, stdout, stderr } {
+    du_digits(seconds / 3600, 2, 48);
+    du_byte(58);
+    du_digits(seconds / 60 % 60, 2, 48);
+    if full {
+        du_byte(58);
+        du_digits(seconds % 60, 2, 48)
+    }
+}
+
+fn du_fraction(nanos: u64, width: u64) -> unit needs { native, stdout, stderr } {
+    let digits = if width == 0 { 9 } else { width };
+    if digits < 9 {
+        let value = fold i in range(wrap_sub(9, digits)) with n = nanos { n / 10 };
+        du_digits(value, digits, 48)
+    } else {
+        du_digits(nanos, 9, 48);
+        for i in range(wrap_sub(digits, 9)) { du_byte(48) }
+    }
+}
+
+fn du_zone(colons: u64) -> unit needs { native, stdout, stderr } {
+    du_text("+00");
+    if colons != 3 {
+        if colons != 0 { du_byte(58) };
+        du_text("00");
+        if colons == 2 { du_text(":00") }
+    }
+}
+
+fn du_calendar(value: result) -> u64 needs { native, stderr } {
+    match value {
+        ok(n) { n }
+        err(code) {
+            du_warn("timestamp outside calendar range");
+            0
+        }
+    }
+}
+
+fn du_field(k: u64, width: u64, colons: u64, source: u64, stamp: u64, fields: u64) -> unit needs { native, stdout, stderr } {
+    let seconds = stamp % 86400;
+    let day = stamp / 86400;
+    let year = fields / 10000;
+    let month = fields / 100 % 100;
+    let date = fields % 100;
+    if k == 37 { du_byte(37) };
+    if k == 110 { du_byte(10) };
+    if k == 116 { du_byte(9) };
+    if k == 70 { du_date(fields) };
+    if k == 82 { du_clock(seconds, false) };
+    if k == 84 || k == 88 { du_clock(seconds, true) };
+    if k == 78 { du_fraction(cell(wrap_add(source, 1)), width) };
+    if k == 122 { du_zone(colons) };
+    if k == 90 { du_text("UTC") };
+    if k == 115 {
+        let raw = cell(source);
+        if raw >= 9223372036854775808 { du_byte(45); du_number(wrap_sub(0, raw)) } else { du_number(raw) }
+    };
+    if k == 89 { du_digits(year, 4, 48) };
+    if k == 121 { du_digits(year % 100, 2, 48) };
+    if k == 67 { du_digits(year / 100, 2, 48) };
+    if k == 109 { du_digits(month, 2, 48) };
+    if k == 113 { du_number(wrap_add(month, 2) / 3) };
+    if k == 100 || k == 101 { du_digits(date, 2, if k == 101 { 32 } else { 48 }) };
+    if k == 72 || k == 107 { du_digits(seconds / 3600, 2, if k == 107 { 32 } else { 48 }) };
+    if k == 77 { du_digits(seconds / 60 % 60, 2, 48) };
+    if k == 83 { du_digits(seconds % 60, 2, 48) };
+    if k == 106 { du_digits(du_calendar(time_ordinal(day)), 3, 48) };
+    if k == 117 { du_number(du_calendar(time_weekday(day))) };
+    if k == 119 { du_number(du_calendar(time_weekday(day)) % 7) };
+    if k == 86 || k == 71 || k == 103 {
+        let iso = du_calendar(time_iso_week(day));
+        if k == 86 { du_digits(iso / 10 % 100, 2, 48) };
+        if k == 71 { du_digits(iso / 1000, 4, 48) };
+        if k == 103 { du_digits(iso / 1000 % 100, 2, 48) }
+    }
+}
+
+fn du_timestamp(source: u64) -> unit needs { native, stdout, stderr } {
+    let stamp = du_calendar(time_from_unix(cell(source)));
+    let fields = du_calendar(time_fields(stamp / 86400));
+    let end = cell(67);
+    let supported = "%ntFRTXNzZsYyCmqdeHkMSjuwVGg";
+    odu_store(92, 128);
+    while cell(92) < end {
+        let first = cell(92);
+        let code = cell(first);
+        odu_store(92, wrap_add(first, 1));
+        if code != 37 {
+            du_byte(code)
+        } else {
+            odu_store(93, 0);
+            while cell(92) < end && du_digit(cell(cell(92))) < 10 {
+                let next = wrap_add(wrap_mul(cell(93), 10), du_digit(cell(cell(92))));
+                if next > 4096 {
+                    du_flush();
+                    du_warn("timestamp field width exceeds 4096");
+                    process_exit(1)
+                };
+                odu_store(93, next);
+                odu_store(92, wrap_add(cell(92), 1))
+            };
+            let from = cell(92);
+            while cell(92) < end && cell(cell(92)) == 58 { odu_store(92, wrap_add(cell(92), 1)) };
+            let index = cell(92);
+            let colons = wrap_sub(index, from);
+            let k = if index < end { cell(index) } else { 0 };
+            let valid = fold i in range(len(supported)) with yes = false {
+                yes || k == byte_or(supported, i, 0)
+            };
+            if index < end { odu_store(92, wrap_add(index, 1)) };
+            if valid && (colons == 0 || (colons <= 3 && k == 122)) {
+                du_field(k, cell(93), colons, source, stamp, fields)
+            } else {
+                for i in range(wrap_sub(cell(92), first)) { du_byte(cell(wrap_add(first, i))) }
+            }
+        }
+    }
+}
+
+fn du_print(amount: u64, path_len: u64, source: u64) -> unit needs { native, stdout, stderr } {
     if amount == 18446744073709551615 {
         du_text("Infinity")
     } else {
         du_scaled(amount)
     };
-    du_text("\t");
+    du_byte(9);
+    if cell(64) != 0 {
+        du_timestamp(source);
+        du_byte(9)
+    };
     if path_len == 0 {
         du_text("total")
     } else {
@@ -660,7 +855,7 @@ fn du_size(kind: u64) -> u64 needs { native } {
 }
 
 // Each active directory keeps parent, unread entry, buffer end, path
-// length, subtotal, device and inode. No descriptors or return addresses
+// length, subtotal, device, inode and optional timestamp. No descriptors
 // are retained while descending into a child.
 fn du_get(frame: u64, field: u64) -> u64 needs { native } {
     cell(wrap_add(frame, field))
@@ -697,25 +892,37 @@ fn du_accept(directory: bool, amount: u64) -> bool needs { native, stderr, stdou
     }
 }
 
-fn du_finish(amount: u64, path_len: u64, directory: bool) -> unit needs { native, stdout, stderr } {
+// GNU initializes directory and grand-total timestamps at the Unix
+// epoch. Pre-epoch leaf timestamps still print as signed seconds.
+fn du_latest(target: u64, source: u64) -> unit needs { native } {
+    let seconds = cell(source);
+    let nanos = cell(wrap_add(source, 1));
+    if seconds < 9223372036854775808 && (seconds > cell(target) || (seconds == cell(target) && nanos > cell(wrap_add(target, 1)))) {
+        odu_store(target, seconds);
+        odu_store(wrap_add(target, 1), nanos)
+    }
+}
+
+fn du_finish(amount: u64, path_len: u64, directory: bool, source: u64) -> unit needs { native, stdout, stderr } {
     let parent = cell(22);
     let show = if cell(14) == 0 { amount >= cell(13) } else { amount <= cell(13) };
     if show && (parent == 0 || directory || cell(2) != 0) && cell(23) <= cell(11) {
-        du_print(amount, path_len)
+        du_print(amount, path_len, source)
     };
     if parent != 0 && (!directory || cell(6) == 0) {
-        odu_store(wrap_add(parent, 4), sat_add(du_get(parent, 4), amount))
+        odu_store(wrap_add(parent, 4), sat_add(du_get(parent, 4), amount));
+        if cell(64) != 0 { du_latest(wrap_add(parent, 7), source) }
     }
 }
 
 fn du_push(path: bytes, path_len: u64, amount: u64) -> unit needs { native, fs, stdout, stderr } {
     let parent = cell(22);
     let frame = if parent == 0 { cell(28) } else { du_get(parent, 2) };
-    let start = wrap_add(frame, 7);
+    let start = wrap_add(frame, if cell(64) == 0 { 7 } else { 9 });
     let limit = if cell(4) == 0 { 1194296 } else { 4194304 };
     if start > limit {
         du_problem("directory workspace exhausted at ", path);
-        du_finish(amount, path_len, true)
+        du_finish(amount, path_len, true, cell(64))
     } else {
         match dir_read(path, start, wrap_sub(limit, start)) {
             ok(n) {
@@ -726,12 +933,17 @@ fn du_push(path: bytes, path_len: u64, amount: u64) -> unit needs { native, fs, 
                 odu_store(wrap_add(frame, 4), amount);
                 odu_store(wrap_add(frame, 5), cell(35));
                 odu_store(wrap_add(frame, 6), cell(36));
+                if cell(64) != 0 {
+                    odu_store(wrap_add(frame, 7), 0);
+                    odu_store(wrap_add(frame, 8), 0);
+                    du_latest(wrap_add(frame, 7), cell(64))
+                };
                 odu_store(22, frame);
                 odu_store(23, wrap_add(cell(23), 1))
             }
             err(code) {
                 du_problem(if code == 27 { "directory workspace exhausted at " } else { "cannot read directory " }, path);
-                du_finish(amount, path_len, true)
+                du_finish(amount, path_len, true, cell(64))
             }
         }
     }
@@ -908,12 +1120,13 @@ fn du_visit(path: bytes, path_len: u64) -> unit needs { native, fs, stdout, stde
             } else {
                 if du_accept(directory, amount) {
                     if cell(7) != 0 {
-                        odu_store(21, sat_add(cell(21), amount))
+                        odu_store(21, sat_add(cell(21), amount));
+                        if cell(64) != 0 { du_latest(65, cell(64)) }
                     };
                     if directory {
                         du_push(path, path_len, amount)
                     } else {
-                        du_finish(amount, path_len, false)
+                        du_finish(amount, path_len, false, cell(64))
                     }
                 }
             }
@@ -987,7 +1200,7 @@ fn du_walk(root: bytes, n: u64, buffered: bool) -> unit needs { native, fs, stdo
             if next == cell(wrap_add(frame, 2)) {
                 odu_store(22, cell(frame));
                 odu_store(23, wrap_sub(cell(23), 1));
-                du_finish(du_get(frame, 4), path_len, true)
+                du_finish(du_get(frame, 4), path_len, true, wrap_add(frame, 7))
             } else {
                 du_child(frame, next, path_len)
             }
@@ -1077,7 +1290,7 @@ fn main() -> unit needs { native, fs, args, stdout, stderr, stdin, env } {
     // revisit singly linked leaves and neither cross-device filtering
     // nor a grand total is required. Still check multiply linked leaves.
     let single = cell(19) <= 1 && cell(27) == 0 && cell(5) != 2;
-    if cell(10) == 0 && cell(2) == 0 && cell(7) == 0 && (cell(4) != 0 || single) {
+    if cell(64) == 0 && cell(10) == 0 && cell(2) == 0 && cell(7) == 0 && (cell(4) != 0 || single) {
         odu_store(59, 1)
     };
     // A new process has a zeroed workspace. Claim its untouched tail
@@ -1096,7 +1309,7 @@ fn main() -> unit needs { native, fs, args, stdout, stderr, stdin, env } {
             }
         }
     };
-    if cell(7) != 0 { du_print(cell(21), 0) };
+    if cell(7) != 0 { du_print(cell(21), 0, 65) };
     du_flush();
     if cell(20) != 0 { process_exit(1) }
 }

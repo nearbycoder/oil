@@ -176,13 +176,51 @@ def lab_cases():
     sys.path.insert(0, str(REPO / "bench"))
     from fixtures import prepare
 
-    cases = json.loads((REPO / "tests/cases/odu-sizes.json").read_text())
+    cases = [case for path in sorted((REPO / "tests/cases").glob("odu-*.json"))
+             for case in json.loads(path.read_text())]
+    assert cases, "no shared odu contracts"
     for spec in cases:
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             prepare(root, spec)
             compare(root, *spec["args"], stdin=spec.get("stdin", "").encode())
-    print(f"Verified all {len(cases)} odu-sizes scenarios")
+    print(f"Verified all {len(cases)} shared odu scenarios")
+
+
+def timestamps(root):
+    path = root / "stamps"
+    sub = path / "sub"
+    sub.mkdir(parents=True)
+    files = [path / "first", path / "second", sub / "later", path / "negative"]
+    for i, name in enumerate(files):
+        name.write_bytes(b"x" * (i + 1))
+    timestamps = [1709251199123456780, 1709251199123456781, 1709251199123456782,
+                  -1234567891000000000, 1700000001111111111, 1700000001222222222]
+
+    def reset():
+        for name, ns in zip([*files, sub, path], timestamps):
+            os.utime(name, ns=(ns + 321987654, ns))
+
+    reset()
+    for style in ["iso", "i", "l", "long-iso", "f", "full-iso", "+", "+%s.%N", "+%Y-%m-%d %H:%M:%S",
+                  "+%F %R %T %X %e %k %C %y %j %q", "+%G-W%V-%u %g %w %z %Z %:z %::z %:::z",
+                  "+%s%t%3N%n%6N %12N %% %? %", "bad", "locale", "", "posix-iso"]:
+        compare(root, "-abc", "--time", "--time-style=" + style, "stamps")
+    for source in ["a", "atime", "ac", "access", "use", "c", "ctime", "st", "status", "u",
+                   "s", "modification", "mtime", "change", "birth", ""]:
+        compare(root, "-b0ac", "--time=" + source, "--time-style=+%s.%N", "stamps/first")
+    for args in [("-abc",), ("-aSbc",), ("-sbc",), ("-abc", "-d1"), ("-abc", "--exclude=later"),
+                 ("-abct1K",), ("-bc", "--time-style=bad", "--time-style=iso")]:
+        compare(root, "--time", "--time-style=+%s.%N", *args, "stamps")
+    for env in ["iso", "full-iso", "+%F %T", "locale", "+%Y\n%j", "posix-posix-long-iso",
+                "posix-locale", "bad", ""]:
+        compare(root, "-bc", "--time", "stamps/first", env={"TIME_STYLE": env})
+        compare(root, "-bc", "--time", "--time-style=+%s", "stamps/first", env={"TIME_STYLE": env})
+    compare(root, "-bc", "--time-style=", "stamps")
+    compare(root, "-abc", "--time=atime", "--time-style=+%s.%N", "stamps", reset=reset)
+    compare(root, "-ab", "--time-style", "+%s.%N", "--time", "stamps", "--time=access", reset=reset)
+    compare(root, "-b", "--time", "--time-style=+%F", "stamps/negative")
+    compare(root, "-bc", "--time", "--time-style=+%s.%N", "--files0-from=-", stdin=b"")
 
 
 def output(root):
@@ -254,5 +292,6 @@ if __name__ == "__main__":
         scales(Path(tmp))
         limits(Path(tmp))
         output(Path(tmp))
+        timestamps(Path(tmp))
     lab_cases()
     print(f"Verified {CHECKS} comparisons with GNU du")
