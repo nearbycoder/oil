@@ -122,7 +122,7 @@ def program(source, conflicts, unknowns, loans):
     return report(conflicts, unknowns, loans, source=source)
 
 
-def strict_case(source, conflicts, unknowns, loans, message=None):
+def strict_case(source, conflicts, unknowns, loans, message=None, *, strict_byte=None):
     findings = program(source, conflicts, unknowns, loans)
     for code, doc in compiler_checks("--strict-borrows", "input.oil", cwd=tmp):
         if message is None:
@@ -131,7 +131,8 @@ def strict_case(source, conflicts, unknowns, loans, message=None):
             assert code == 2 and not doc["ok"], (source, doc)
             error, = doc["diagnostics"]
             assert error["message"] == message, (source, doc)
-            assert error["byte"] == findings[0]["byte"], (source, doc, findings)
+            expected = findings[0]["byte"] if strict_byte is None else strict_byte
+            assert error["byte"] == expected, (source, doc, findings)
     return findings
 
 
@@ -712,12 +713,18 @@ def captures():
                 let b=capture_end();
             }}""")
     src = "\n".join([*functions, "fn main()->unit{}"])
-    issues = strict_case(src, len(outputs), 0, len(functions))
+    issues = program(src, len(outputs), 0, len(functions))
     assert [spelling(d["owner"], [src.encode()]) for d in issues] == [
         f"output_{i * 2}".encode() for i in range(len(outputs))]
     for d in issues:
+        assert spelling(d, [src.encode()]) == b"capture_end"
         assert d["evidence"] == "packed-overlap" and src.encode()[slice(*d["destinationSpan"])] == b"(2)"
         assert d["accessRoot"]["byte"] < d["borrow"]["byte"]
+    # Check all ten commits and the intervening adjacent controls.
+    expected = [(fields.spans.OVERLAP, d["byte"]) for d in issues]
+    for target, runner in runners:
+        fields.spans.check([*runner, tmp / f"oil-{target}"], tmp / "input.oil",
+                           "--strict-borrows", "--all", expected=expected)
 
     strict_case("""fn main()->unit needs{native,stdout,stderr}{
         if true {
@@ -778,11 +785,13 @@ def captures():
         let count=value(capture_end());
         print(before); print(value(slice_get(last,0))); print(value(slice_get(spare,0))); print(count)
     }"""
-    issue, = strict_case(src, 1, 0, 2)
+    issue, = strict_case(src, 1, 0, 2, fields.spans.OVERLAP)
+    assert spelling(issue, [src.encode()]) == b"capture_end"
     assert spelling(issue["borrow"], [src.encode()]) == b"last"
+    # Run the ordinary image to observe the write rejected in strict mode.
     for target, runner in runners:
         image = tmp / f"capture-{target}"
-        assert invoke([*runner, tmp / f"oil-{target}"], "build", "--must-use", "--strict-borrows",
+        assert invoke([*runner, tmp / f"oil-{target}"], "build", "--must-use",
                       "input.oil", "-o", image, "--target", target, cwd=tmp) == (0, b"")
         assert invoke([*runner, image]) == (0, b"0\n65\n0\n8\n")
 
@@ -943,10 +952,14 @@ def caller_inputs():
         let r:result<u64,slice>=err(data);
         edit(buf,(r))
     }"""
-    d, = strict_case(src, 1, 0, 1)
-    assert d["binding"]["byte"] == src.index("out)") and d["accessRoot"]["byte"] == src.index("data=")
+    # Strict checking diagnoses the parameter pair at the call. The
+    # single-caller analysis points to the write in the selected arm.
+    for expr in ("err(data)", "if true {err(data)} else {ok(0)}"):
+        changed = src.replace("err(data)", expr)
+        d, = strict_case(changed, 1, 0, 1, fields.spans.OVERLAP, strict_byte=changed.rindex("edit("))
+        assert d["byte"] == changed.index("slice_put")
+        assert d["binding"]["byte"] == changed.index("out)") and d["accessRoot"]["byte"] == changed.index("data=")
     strict_case(src.replace("16,4", "17,4"), 0, 0, 1)
-    strict_case(src.replace("err(data)", "if true {err(data)} else {ok(0)}"), 1, 0, 1)
     for expr in ("ok(7)", "if cell(0)==0 {err(data)} else {ok(0)}"):
         d, = strict_case(src.replace("err(data)", expr), 0, 1, 1)
         assert d["accessOrigin"] == d["binding"]
@@ -962,7 +975,8 @@ def caller_inputs():
         borrow v=part;
         let n=packed_set(16,33);
     }"""
-    d, = strict_case(src, 1, 0, 1)
+    d, = strict_case(src, 1, 0, 1, fields.spans.OVERLAP)
+    assert d["byte"] == src.index("packed_set")
     assert d["root"]["byte"] == src.index("buf=")
     strict_case(src.replace("16,33", "17,33"), 0, 0, 1)
     for changed in (
@@ -1049,7 +1063,7 @@ def ownership_probes():
     totals = {key: Counter() for key in ("mutation", "stable", "tracked")}
     for case in ownership.cases():
         marked = case.program().encode()
-        sites = set(accumulate(map(len, marked.split(b"@")[:-1])))
+        sites = list(accumulate(map(len, marked.split(b"@")[:-1])))
         trace = case.trace()
         group = "tracked" if case.reject else "mutation" if trace[:4] != trace[4:8] else "stable"
         source = marked.replace(b"@", b"")
@@ -1061,9 +1075,21 @@ def ownership_probes():
         assert status == expected and doc["conflicts"] == int(expected == "conflict"), (case.name, doc)
         assert doc["unknowns"] == 0 and doc["count"] == int(expected != "clear"), (case.name, doc)
         assert run("--deny-unknown", data=source, code=int(expected != "clear")) == doc
+        # The final marker selects the strict diagnostic. For a loan
+        # inside edit, the compiler reports its caller and oloan the body.
+        path = tmp / f"ownership-{case.name}.oil"
+        path.write_bytes(source)
+        rejection = (case.reject or fields.spans.OVERLAP, sites[-1]) if group != "stable" else None
+        for target, runner in runners:
+            error = loans.check([*runner, tmp / f"oil-{target}"], path, "--must-use", "--strict-borrows")
+            assert error == rejection, (case.name, target, error, rejection)
         if expected != "clear":
             issue, = doc["diagnostics"]
             assert issue["byte"] in sites, (case.name, doc)
+            if source.startswith(b"edit(", sites[-1]):
+                assert spelling(issue["owner"], [source]) == b"edit" and issue["byte"] < sites[-1]
+            else:
+                assert issue["byte"] == sites[-1], (case.name, doc)
             assert issue["code"] == "write-during-borrow", (case.name, doc)
             assert issue["evidence"] == ("same-root" if case.reject else "packed-overlap")
             if case.name.startswith(("payload.enum-", "call.offset-", "call.slice-", "call.cell-",

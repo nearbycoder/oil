@@ -318,27 +318,30 @@ failure can leave partial output.
 
 ## Coverage on the ownership probes
 
-The [ownership probes](../../tests/ownership-probes/) execute 87 programs.
-The measurements below use the compiler and generator at `8aa3ed97`.
-Native Linux x64 and emulated Linux ARM64 agreed on the execution traces
-and on each tool report. Each program counts once. Only diagnostics at
-a marked operation or call count toward coverage.
+With the Linux compiler at `7482e197`, strict checking and `oloan` agree
+on all 87 [ownership probes](../../tests/ownership-probes/). Native x64
+and ARM64 under QEMU produced identical traces and diagnostics. Ordinary
+execution establishes which writes changed the bytes seen by a live loan.
 
-| Programs | At `8aa3ed97` (conflict / unknown / clear) | With caller inputs (conflict / unknown / clear) |
-| --- | ---: | ---: |
-| 22 mutations accepted by strict checking | 15 / 7 / 0 | 22 / 0 / 0 |
-| 37 stable controls | 0 / 7 / 30 | 0 / 0 / 37 |
-| 24 mutations rejected by strict span checks | 24 / 0 / 0 | 24 / 0 / 0 |
-| 4 required alias rejections | 1 / 3 / 0 | 4 / 0 / 0 |
+| Ordinary execution | Strict checking | `oloan` |
+| --- | --- | --- |
+| 46 mutations through overlapping byte ranges | 46 rejected | 46 `packed-overlap` conflicts |
+| 4 required alias conflicts | 4 rejected | 4 `same-root` conflicts |
+| 37 stable controls | 37 accepted | 37 clear |
 
-The seven newly resolved pairs pass a byte offset or a second slice
-in either argument order, pass a cell index, pass a result containing
-a slice or extract a slice from an enum returned by a helper. The three
-additional conflicts among the required rejections share the loan's
-descriptor root. Both default mode and `--deny-unknown` exit 1 on all
-50 mutations and 0 on all 37 controls. The worker groups the first and
-third rows together as 46 mutation probes. Compiler admission is measured
-separately by the ownership suite.
+Both default mode and `--deny-unknown` exit 1 on all 50 mutations and 0
+on all 37 controls. Neither reports an unknown. Strict checking now
+rejects all seven mutations it accepted at `23f4159c`. The diagnostics
+point to the same operation in 41 programs, including `capture_end` for
+both overlapping captures, `run` for the deferred write and `poke` for
+the record, enum and guard cases.
+
+In the other nine conflicts, strict checking points to the call to
+`edit` and `oloan` points inside its body. For example, in
+`slice.result-overlap`, a fresh slice inside `ok` overlaps the first
+argument. The compiler reports `edit` at byte 738. The pass follows the
+argument into the match arm and reports `slice_put` at byte 189. Moving
+the destination from byte 14 to 18 clears both reports.
 
 The [interval matrix](../../tests/loan-intervals/) and a second version
 that forwards each operation through two helpers each gave 2,588 conflicts
@@ -387,10 +390,18 @@ calls use the separate delimiter stack.
 Run `bootstrap/tools/oloan/verify.sh` with Bash and Python 3. Each run
 uses a private temporary directory. The suite builds a local compiler
 from source, compares its two tool images with the host seed's builds,
-validates both ELF layouts, checks example programs and runs the alias
-and mixed stdout capture examples. It runs three strict builds where a
-helper ends a caller's capture, including a failing nested begin that
-leaves the first capture active. Tests include exact source locations,
+validates both ELF layouts and runs the alias example. It checks ten
+local captures at the last committed byte and the first untouched byte.
+Strict checking rejects the mixed output example at `capture_end`. Its
+ordinary build observes the last cell change from 0 to 65 while the
+next cell stays at 0.
+
+Three further strict builds exercise a helper ending its caller's
+capture. The commit changes the borrowed byte from 65 to 33, even
+when a failed nested begin leaves the original capture active. The
+pass reports a conflict for the simple overlap and `unknown-alias`
+for the nested case. The adjacent control stays at 65 and is clear.
+Tests include exact source locations,
 168 interval combinations, raw destination edges and gaps, all generated
 ownership probes, scope boundaries, unknowns, malformed input, large
 reports and nesting limits. The suite also compares array element, guard
@@ -401,5 +412,8 @@ byte oracle, and checks the invoking call and underlying write locations.
 Set `QEMU_AARCH64` on Linux x64 or `QEMU_X86_64` on Linux ARM64
 to a local user-mode emulator for second-seed byte comparisons, compiler
 checks on both hosts and identical tool reports and exits on both targets.
-Run `bootstrap/tests/ownership-probes/verify.sh --both` with the same
-emulator setting to reproduce the underlying strict checks and traces.
+The verifier compares each marked program with the strict compiler
+and both `oloan` modes. Run
+`bootstrap/tests/ownership-probes/verify.sh --both --exact --verbose`
+with the same emulator setting to reproduce the executable traces and
+fail on any mutation that passes strict checking.
