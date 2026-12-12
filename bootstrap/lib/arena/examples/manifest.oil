@@ -3,7 +3,7 @@
 fn checked(r: result) -> u64 needs { native } {
     match r {
         ok(n) { n }
-        err(code) { let ignored = fault("manifest error", code); 0 }
+        err(code) { let ignored = fault(arena_error(code), code); 0 }
     }
 }
 

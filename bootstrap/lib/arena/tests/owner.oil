@@ -35,3 +35,17 @@ fn test_owner() -> unit needs { native } {
     expect(arena_close(final), 0);
     reject(arena_new(100, 12, 1), 7)
 }
+
+fn test_errors() -> unit needs { native } {
+    for i in range(8) {
+        let message = arena_error(i + 1);
+        require_test(!equal(message, arena_error(0)), "missing error");
+        for j in range(i) {
+            require_test(!equal(message, arena_error(j + 1)), "duplicate error")
+        }
+    };
+    require_test(equal(arena_error(4097), arena_error(8191)), "I/O error codes");
+    require_test(equal(arena_error(65537), arena_error(81919)), "audit error codes");
+    require_test(!equal(arena_error(4097), arena_error(65537)), "separate errors");
+    require_test(equal(arena_error(0), arena_error(18446744073709551615)), "unknown error")
+}

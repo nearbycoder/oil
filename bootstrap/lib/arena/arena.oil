@@ -296,3 +296,34 @@ fn arena_check(a: u64) -> result needs { native } {
         }
     }
 }
+
+fn _arena_request_error(code: u64) -> bytes {
+    if code == 1 { "invalid arena layout or size" } else {
+        if code == 2 { "invalid arena owner or metadata" } else {
+            if code == 3 { "insufficient bytes or slots" } else {
+                "foreign, stale or wrong-kind handle"
+            }
+        }
+    }
+}
+
+fn _arena_lifetime_error(code: u64) -> bytes {
+    if code == 5 { "invalid byte or range" } else {
+        if code == 6 { "newer reservations are live" } else {
+            if code == 7 { "generation limit reached" } else { "arena control cell occupied" }
+        }
+    }
+}
+
+// A short description for reporting failures alongside the numeric code.
+fn arena_error(code: u64) -> bytes {
+    if code >= 1 && code <= 4 { _arena_request_error(code) } else {
+        if code >= 5 && code <= 8 { _arena_lifetime_error(code) } else {
+            if code > 4096 && code < 8192 { "stream I/O failed" } else {
+                if code > 65536 && code <= 81919 { "inconsistent descriptor" } else {
+                    "unknown arena error"
+                }
+            }
+        }
+    }
+}

@@ -66,3 +66,38 @@ verify_program limits tests/check.oil tests/limits.oil
 verify_program streams tests/check.oil tests/streams.oil
 verify_program hex examples/hex.oil
 verify_program manifest examples/manifest.oil
+
+sed -nE '/^fn [a-z]/ { s/ \{[^{]*$//; p; }' "${sources[@]}" >"$d/api.txt"
+diff -u api.txt "$d/api.txt"
+
+reject_call() {
+    local capabilities=$1 expression=$2 expected=$3 status arch
+    local -a compiler
+    printf 'fn main()->unit needs{%s}{let result_value=%s;}\n' "$capabilities" "$expression" >"$d/bad.oil"
+    for arch in "$host" "$guest"; do
+        if [[ $arch == "$host" ]]; then
+            compiler=("../../seeds/oil-$host")
+        elif [[ -n $emulator ]]; then
+            compiler=("$emulator" "../../seeds/oil-$guest")
+        else
+            continue
+        fi
+        status=0
+        "${compiler[@]}" check --json "${sources[@]}" "$d/bad.oil" >"$d/check" || status=$?
+        if [[ $status != 2 ]] || ! grep -Fq "\"message\":\"$expected\"" "$d/check" ||
+            ! grep -Fq 'bad.oil"' "$d/check"; then
+            echo "Unexpected compiler response for $expression on $arch" >&2
+            cat "$d/check" >&2
+            exit 1
+        fi
+    done
+}
+reject_call stdout 'arena_new(0,100,1)' 'missing effect'
+reject_call native 'buf_read(1,2,1)' 'missing effect'
+reject_call stdin 'buf_read(1,2,1)' 'missing effect'
+reject_call native 'buf_write(1,2,0,1)' 'missing effect'
+reject_call stdout 'buf_write(1,2,0,1)' 'missing effect'
+reject_call native 'arena_alloc(arena_new(0,100,1),4)' 'invalid arguments'
+reject_call native 'buf_edit(1,2,0,0,1)' 'invalid arguments'
+reject_call native 'arena_free(1)' 'invalid arguments'
+echo "Verified public arena signatures, effects and argument checks"

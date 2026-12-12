@@ -4,10 +4,10 @@ fn checked(r: result) -> u64 needs { native } {
     match r {
         ok(n) { n }
         err(code) {
-            if code > 4096 {
+            if code > 4096 && code < 8192 {
                 let ignored = fault("I/O errno", wrap_sub(code, 4096));
             };
-            let ignored = fault("arena error", code);
+            let ignored = fault(arena_error(code), code);
             0
         }
     }
