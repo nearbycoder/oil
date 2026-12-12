@@ -1,0 +1,377 @@
+{
+  "schema": "oil.levenshtein.v1",
+  "suite": "legacy",
+  "source": {
+    "url": "https://github.com/bddicken/languages/tree/48fce55eef1aab3d88cbc969ae0824d6fca31fcc/levenshtein",
+    "commit": "48fce55eef1aab3d88cbc969ae0824d6fca31fcc",
+    "support_sha256": {
+      "rust.lock": "0d6bdd49af9d8113fb39ad5fd2c2118a3dc7d6fd84046b2272bcf2981f3eb6c2"
+    }
+  },
+  "workload": {
+    "input": "input.txt",
+    "sha256": "41052e433aec67a35420b3d2ad6d68a84d7527f3c3cd8426cc7fed9cb14efbeb",
+    "words": 88,
+    "pairs": 7656,
+    "cells": 455965030,
+    "checksum": 7,
+    "reduction": "minimum",
+    "pairing": "i != j"
+  },
+  "environment": {
+    "cpu": "AMD RYZEN AI MAX+ 395 w/ Radeon 8060S",
+    "platform": "Linux-7.2.10-1-cachyos-x86_64-with-glibc2.44",
+    "core": 19,
+    "runs": 3,
+    "warmups": 2,
+    "timing": "process",
+    "clock": "perf_counter_ns",
+    "runner": "3.14.8"
+  },
+  "results": [
+    {
+      "id": "oil",
+      "name": "Oil",
+      "version": "Oil linux-x64 seed 7635ab0723c1",
+      "algorithm": "Wagner\u2013Fischer, six packed 10-bit lanes, two bands with scalar fallback",
+      "command": [
+        "./oilbench"
+      ],
+      "build": [
+        "./seed build main.oil -o oilbench"
+      ],
+      "artifact_sha256": "b4bed40e2599438d9f827228d0d2a0696e068da159a89f4c2aea414f977d7ab5",
+      "checksum": 7,
+      "samples_ms": [
+        478.284314,
+        489.323276,
+        474.470898
+      ],
+      "warmup_ms": [
+        487.263477,
+        501.94854
+      ],
+      "median_ms": 478.284314,
+      "min_ms": 474.470898,
+      "max_ms": 489.323276,
+      "seed_sha256": "7635ab0723c11ca67c2d86c58b1f2aadb068c1e1f6b75a8ede9e4c1bd6bad17b",
+      "source_sha256": "a94a9fb55bd56ae04563ce1c3bdb04aff953737811403b9fa753eb63d6d60481"
+    },
+    {
+      "id": "c",
+      "name": "C",
+      "version": "gcc (GCC) 16.2.1 20260810",
+      "algorithm": "Wagner\u2013Fischer, two rows, shorter columns",
+      "command": [
+        "./c/code"
+      ],
+      "build": [
+        "gcc -O3 c/legacy/code.c -o c/code"
+      ],
+      "artifact_sha256": "05e6c6779f7cde0ade15a7f0889cb3db63b9bdfbf8ab4b65e51fde06d86cd102",
+      "checksum": 7,
+      "samples_ms": [
+        849.525324,
+        781.80823,
+        815.017141
+      ],
+      "warmup_ms": [
+        836.332796,
+        808.587322
+      ],
+      "median_ms": 815.017141,
+      "min_ms": 781.80823,
+      "max_ms": 849.525324
+    },
+    {
+      "id": "cpp",
+      "name": "C++",
+      "version": "g++ (GCC) 16.2.1 20260810",
+      "algorithm": "Wagner\u2013Fischer, two rows, shorter columns",
+      "command": [
+        "./cpp/code"
+      ],
+      "build": [
+        "g++ -std=c++23 -march=native -O3 -Ofast -o cpp/code cpp/code.cpp"
+      ],
+      "artifact_sha256": "a07db3ea8ca655eb6b758c17b9784a4eabd6587828cd2b61838d89cd3f0b9c3f",
+      "checksum": 7,
+      "samples_ms": [
+        707.26455,
+        733.168689,
+        802.466087
+      ],
+      "warmup_ms": [
+        741.338725,
+        679.836296
+      ],
+      "median_ms": 733.168689,
+      "min_ms": 707.26455,
+      "max_ms": 802.466087
+    },
+    {
+      "id": "rust",
+      "name": "Rust",
+      "version": "rustc 1.96.1 (31fca3adb 2026-06-26)",
+      "algorithm": "Wagner\u2013Fischer, two rows, shorter columns",
+      "command": [
+        "./rust/target/release/code"
+      ],
+      "build": [
+        "cargo build --manifest-path rust/Cargo.toml --locked --release"
+      ],
+      "artifact_sha256": "4c1a8b5d63ff695788c75706011801162c33729717221d19b9da63e5e3246bb1",
+      "checksum": 7,
+      "samples_ms": [
+        655.275608,
+        641.619264,
+        651.376584
+      ],
+      "warmup_ms": [
+        679.206056,
+        644.318764
+      ],
+      "median_ms": 651.376584,
+      "min_ms": 641.619264,
+      "max_ms": 655.275608
+    },
+    {
+      "id": "zig",
+      "name": "Zig",
+      "version": "0.13.0",
+      "algorithm": "Wagner\u2013Fischer, two rows, shorter columns",
+      "command": [
+        "./zig/code"
+      ],
+      "build": [
+        "zig build-exe -O ReleaseFast -femit-bin=zig/code zig/code.zig"
+      ],
+      "artifact_sha256": "b589cdaa9d18c04841ad50354b1db933c39763f88b42c59eaa58a687c8121fae",
+      "checksum": 7,
+      "samples_ms": [
+        577.886703,
+        586.077738,
+        519.373533
+      ],
+      "warmup_ms": [
+        595.891466,
+        598.800319
+      ],
+      "median_ms": 577.886703,
+      "min_ms": 519.373533,
+      "max_ms": 586.077738
+    },
+    {
+      "id": "go",
+      "name": "Go",
+      "version": "go version go1.27.1-X:nodwarf5 linux/amd64",
+      "algorithm": "Wagner\u2013Fischer, two rows, shorter columns",
+      "command": [
+        "./go/code"
+      ],
+      "build": [
+        "go build -ldflags \"-s -w\" -o go/code go/code.go"
+      ],
+      "artifact_sha256": "f8a37487a199783e2f98a06a6f4081214c5366f39b23823d77b29ad256792608",
+      "checksum": 7,
+      "samples_ms": [
+        1038.840897,
+        1018.432294,
+        1030.909853
+      ],
+      "warmup_ms": [
+        1065.853111,
+        1028.388576
+      ],
+      "median_ms": 1030.909853,
+      "min_ms": 1018.432294,
+      "max_ms": 1038.840897
+    },
+    {
+      "id": "node",
+      "name": "Node",
+      "version": "v26.11.1",
+      "algorithm": "Wagner\u2013Fischer, two rows, shorter columns",
+      "command": [
+        "node",
+        "js/code.js"
+      ],
+      "build": [],
+      "artifact_sha256": "3764f492243e0cc6000a82c4801de82fd43469d82b6566e5948fb3763561ace7",
+      "checksum": 7,
+      "samples_ms": [
+        1161.854598,
+        1243.178169,
+        1236.805579
+      ],
+      "warmup_ms": [
+        1163.693392,
+        1143.059658
+      ],
+      "median_ms": 1236.805579,
+      "min_ms": 1161.854598,
+      "max_ms": 1243.178169
+    },
+    {
+      "id": "deno",
+      "name": "Deno",
+      "version": "deno 2.9.9 (stable, release, x86_64-unknown-linux-gnu)",
+      "algorithm": "Wagner\u2013Fischer, two rows, shorter columns",
+      "command": [
+        "deno",
+        "run",
+        "js/code.js"
+      ],
+      "build": [],
+      "artifact_sha256": "3764f492243e0cc6000a82c4801de82fd43469d82b6566e5948fb3763561ace7",
+      "checksum": 7,
+      "samples_ms": [
+        1053.064998,
+        1105.180008,
+        1097.574435
+      ],
+      "warmup_ms": [
+        1080.656247,
+        1047.806254
+      ],
+      "median_ms": 1097.574435,
+      "min_ms": 1053.064998,
+      "max_ms": 1105.180008
+    },
+    {
+      "id": "bun",
+      "name": "Bun",
+      "version": "1.4.2",
+      "algorithm": "Wagner\u2013Fischer, two rows, shorter columns",
+      "command": [
+        "bun",
+        "js/code.js"
+      ],
+      "build": [],
+      "artifact_sha256": "3764f492243e0cc6000a82c4801de82fd43469d82b6566e5948fb3763561ace7",
+      "checksum": 7,
+      "samples_ms": [
+        1125.284353,
+        1034.554533,
+        1127.401741
+      ],
+      "warmup_ms": [
+        1028.54572,
+        1040.894613
+      ],
+      "median_ms": 1125.284353,
+      "min_ms": 1034.554533,
+      "max_ms": 1127.401741
+    },
+    {
+      "id": "bun_compiled",
+      "name": "Bun Compiled",
+      "version": "1.4.2",
+      "algorithm": "Wagner\u2013Fischer, two rows, shorter columns",
+      "command": [
+        "./js/bun"
+      ],
+      "build": [
+        "bun build --bytecode --compile js/code.js --outfile js/bun"
+      ],
+      "artifact_sha256": "172fc0493439448992bc1ba15a3d3c5a0f0edfb6db515221afa7987af1517556",
+      "checksum": 7,
+      "samples_ms": [
+        1049.921327,
+        1063.63962,
+        1065.086887
+      ],
+      "warmup_ms": [
+        983.552591,
+        923.045301
+      ],
+      "median_ms": 1063.63962,
+      "min_ms": 1049.921327,
+      "max_ms": 1065.086887
+    },
+    {
+      "id": "luajit",
+      "name": "LuaJIT",
+      "version": "LuaJIT 2.1.1792349434 -- Copyright (C) 2005-2026 Mike Pall. https://luajit.org/",
+      "algorithm": "Wagner\u2013Fischer, two rows, shorter columns",
+      "command": [
+        "luajit",
+        "lua/code"
+      ],
+      "build": [
+        "luajit -b lua/code.lua lua/code"
+      ],
+      "artifact_sha256": "add2479b2376538896e1e6ee1cb59e5b56315c46aaa0fd2267cf964e69b61796",
+      "checksum": 7,
+      "samples_ms": [
+        958.936436,
+        988.032611,
+        964.459343
+      ],
+      "warmup_ms": [
+        953.969873,
+        1007.336396
+      ],
+      "median_ms": 964.459343,
+      "min_ms": 958.936436,
+      "max_ms": 988.032611
+    },
+    {
+      "id": "python",
+      "name": "Python",
+      "version": "Python 3.12.16",
+      "algorithm": "Wagner\u2013Fischer, two rows, shorter columns",
+      "command": [
+        "python3.12",
+        "py/code.py"
+      ],
+      "build": [],
+      "artifact_sha256": "8d29e0c68f858c487d7ebd6eea8894c871c7f63b0c9dae65f8cc67beb89850c9",
+      "checksum": 7,
+      "samples_ms": [
+        67035.708495,
+        68719.355449,
+        70772.0332
+      ],
+      "warmup_ms": [
+        67297.266309,
+        69441.162199
+      ],
+      "median_ms": 68719.355449,
+      "min_ms": 67035.708495,
+      "max_ms": 70772.0332
+    }
+  ],
+  "excluded": [
+    {
+      "id": "blood",
+      "name": "Blood",
+      "reason": "No verifiable compiler or Levenshtein executable in the public Blood release index."
+    },
+    {
+      "id": "objc",
+      "name": "Objective-C",
+      "reason": "The upstream Foundation build targets macOS."
+    },
+    {
+      "id": "php",
+      "name": "PHP",
+      "reason": "php unavailable on the measurement host."
+    },
+    {
+      "id": "php_jit",
+      "name": "PHP JIT",
+      "reason": "php unavailable on the measurement host."
+    },
+    {
+      "id": "ruby",
+      "name": "Ruby",
+      "reason": "ruby unavailable on the measurement host."
+    },
+    {
+      "id": "swift",
+      "name": "Swift",
+      "reason": "swiftc unavailable on the measurement host."
+    }
+  ]
+}
