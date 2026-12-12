@@ -120,7 +120,15 @@ def verify(tmp, arch, runner):
          b'process_exit(cell(0))}', 43),
         (b'fn main()->unit needs{native}{let v=cell(4194304);}', 2),
         (b'fn main()->unit needs{native}{let v=put_cell(18446744073709551615,9);}', 2),
+        (b'fn main()->unit needs{native,stdin,stdout}{let old=put_cell(4194303,888);'
+         b'match read_cells(4194300,4){ok(n){print(n);print(cell(4194300));print(cell(4194301));'
+         b'print(cell(4194303))}err(e){process_exit(2)}}}', 0, (), b"3\n0\n255\n888\n", b"\0\xff!"),
+        (b'fn main()->unit needs{native,stdin}{match read_cells(0,4096){'
+         b'ok(n){process_exit(n)}err(e){process_exit(e)}}}', 0),
     ]
+    for start, count in [(0, 0), (0, 4097), (4194304, 1), (2**64 - 1, 2), (1, 2**64 - 1)]:
+        cases.append((f'fn main()->unit needs{{native,stdin}}{{match read_cells({start},{count})'
+                      '{ok(n){process_exit(n)}err(e){process_exit(e)}}}'.encode(), 22))
     for size in (15536, 15537, 65535):
         cases.append((b'fn main()->unit needs{stdout}{write("' + b'a' * size + b'")}',
                       0, (), b'a' * size))
@@ -175,6 +183,8 @@ def verify(tmp, arch, runner):
         b'fn main()->unit needs{stdout}{print("',
         b'fn main()->unit needs{stdout}{print("\\x00")}',
         b'fn main()->unit needs{stdout}{print("\0")}',
+        b'fn main()->unit needs{native}{let n=read_cells(0,8);}',
+        b'fn main()->unit needs{stdin}{let n=read_cells(0,8);}',
         b'fn main()->unit{let x=cell(0);}',
         b'fn main()->unit{let x=put_cell(0,1);}',
         b'fn main()->unit{write("no")}',

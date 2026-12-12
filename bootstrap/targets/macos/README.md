@@ -42,6 +42,7 @@ conditionals share the bootstrap language rules.
 | --- | --- |
 | `write`, `print` for bytes and u64 | `stdout` |
 | `emit_byte` | `native, stdout` |
+| `read_cells(start, count)` with 1 to 4,096 bytes, returning `ok(n)` or `err(errno)` | `native, stdin` |
 | `read_byte` with EOF sentinel 256 | `native, stdin` |
 | `argc`, `arg` excluding the executable name | `args` |
 | `cell`, `put_cell` with indices 0 through 4,194,303 | `native` |
