@@ -20,6 +20,8 @@ GOOD = {
     "typed": b"41\n42\nmissing flag\nempty\n",
     "band": b"outside\ninside\ninside\noutside\nmissing reading\n",
     "labeled": b"14\n23\n23\n14\n14\n",
+    "updates": (b"22 14 base visible 14 22\nvisible 7 11\n"
+                b"visible 3 4\n18 15 base hidden 5 6\n42 base 6\n"),
 }
 BAD = {
     "division by zero": "fn f(x:u64)->u64{7/x}",
@@ -34,6 +36,10 @@ BAD = {
     "duplicate": "record A(x:u64,y:u64);fn f()->A{A(x:1,x:2)}",
     "missing": "record A(x:u64,y:u64);fn f()->A{A(y:1)}",
     "unknown": "record A(x:u64,y:u64);fn f()->A{A(z:1,y:2)}",
+    "record update base type mismatch":
+        "record A(x:u64);record B(x:u64);fn f(b:B)->A{A(x:1,..b)}",
+    "record update base must be last": "record A(x:u64);fn f(a:A)->A{A(..a,x:1)}",
+    "mixed record arguments": "record A(x:u64,y:u64);fn f(a:A)->A{A(1,..a)}",
     "return type mismatch": "record A(v:bool);record B(v:bool);fn f()->A{B(true)}",
     "result payload type mismatch": "fn f()->result<bool,bytes>{ok(1)}",
     "result argument mismatch":

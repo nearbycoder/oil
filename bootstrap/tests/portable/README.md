@@ -9,7 +9,7 @@ bootstrap/tests/portable/verify.py --mac my-mac
 
 The Python 3.9+ runner uses the checked-in Oil seeds and builds the standalone
 Wasm and Windows generators from Oil. Every backend checks the following
-seven programs against fixed stdout bytes and a successful exit. Sixteen
+eight programs against fixed stdout bytes and a successful exit. Nineteen
 shared negative cases must exit 2 with the expected diagnostic on stderr,
 empty stdout and no output file.
 
@@ -28,6 +28,11 @@ empty stdout and no output file.
 * [labeled.oil](labeled.oil) builds a record in a different field order.
   The trace checks that arguments run once in written order, even during
   projection. Duplicate, missing and unknown labels must fail.
+* [updates.oil](updates.oil) copies a point and replaces some or all of
+  its fields while keeping the original intact. The trace checks that
+  overrides run once in written order and the base runs once at the end,
+  even when every field is replaced. Rejections cover a different record
+  with the same layout, a field after the base and a positional override.
 * [typed.oil](typed.oil) propagates a `bytes` error through `try` as the
   success type changes from `bool` to `slice` to `u64`.
   Successful views observe writes made after selection. Rejections cover
@@ -68,8 +73,8 @@ fixtures to a trusted Mac over noninteractive SSH. The Mac compiles and
 runs the tests in a temporary directory with Python 3. Running the same
 command locally on an Apple silicon Mac tests only the native Mac target.
 
-Each Linux or macOS target runs ten programs and checks 25 rejections.
-Windows and each Wasm mode run seven programs and check 16 rejections each.
-With QEMU, Node and Wine available, the default Linux run totals 41
-executions and 98 rejections. Adding `--mac` brings the totals to 51
-executions and 123 rejections.
+Each Linux or macOS target runs 11 programs and checks 28 rejections.
+Windows and each Wasm mode run eight programs and check 19 rejections each.
+With QEMU, Node and Wine available, the default Linux run totals 46
+executions and 113 rejections. Adding `--mac` brings the totals to 57
+executions and 141 rejections.

@@ -1,0 +1,109 @@
+/// Each item has one pickup locker. Ticket zero means the locker is free.
+record Inventory(
+    sku: u64[1..=999999],
+    locker: u64[1..=99],
+    available: u64,
+    held: u64[0..=99],
+    ticket: u64[0..=9999],
+);
+enum PickupError { Busy(u64), ShortBy(u64), WrongTicket(u64) }
+
+fn opening_stock() -> Inventory {
+    Inventory(sku: 4012, locker: 17, available: 12, ticket: 0, held: 0)
+}
+
+fn reserve(stock: Inventory, ticket: u64[1..=9999], units: u64[1..=99]) -> result<Inventory, PickupError> {
+    if stock.ticket != 0 {
+        err(PickupError.Busy(stock.locker))
+    } else {
+        if units > stock.available {
+            err(PickupError.ShortBy(wrap_sub(units, stock.available)))
+        } else {
+            ok(Inventory(
+                ticket: ticket,
+                held: units,
+                available: wrap_sub(stock.available, units),
+                ..stock,
+            ))
+        }
+    }
+}
+
+fn collect(stock: Inventory, ticket: u64[1..=9999]) -> result<Inventory, PickupError> {
+    if ticket != stock.ticket {
+        err(PickupError.WrongTicket(ticket))
+    } else {
+        // The reservation already deducted the units from available stock.
+        ok(Inventory(held: 0, ticket: 0, ..stock))
+    }
+}
+
+fn test_reserve_exact_stock() -> bool {
+    let before = opening_stock();
+    match reserve(before, 602, 12) {
+        ok(after) {
+            after.sku == 4012 && after.locker == 17 && after.available == 0 &&
+            after.held == 12 && after.ticket == 602 &&
+            before.available == 12 && before.held == 0 && before.ticket == 0
+        }
+        err(problem) { false }
+    }
+}
+
+fn test_collect_preserves_available() -> bool {
+    match reserve(opening_stock(), 602, 7) {
+        ok(pending) {
+            match collect(pending, 602) {
+                ok(done) {
+                    done.sku == 4012 && done.locker == 17 && done.available == 5 &&
+                    done.ticket == 0 && done.held == 0 && pending.held == 7
+                }
+                err(problem) { false }
+            }
+        }
+        err(problem) { false }
+    }
+}
+
+fn test_shortfall() -> bool {
+    match reserve(opening_stock(), 602, 15) {
+        ok(after) { false }
+        err(problem) {
+            match problem {
+                PickupError.Busy(number) { false }
+                PickupError.ShortBy(missing) { missing == 3 }
+                PickupError.WrongTicket(ticket) { false }
+            }
+        }
+    }
+}
+
+fn occupied_locker() -> Inventory {
+    Inventory(locker: 21, ticket: 602, held: 7, available: 5, ..opening_stock())
+}
+
+fn test_busy_locker() -> bool {
+    match reserve(occupied_locker(), 603, 1) {
+        ok(after) { false }
+        err(problem) {
+            match problem {
+                PickupError.Busy(number) { number == 21 }
+                PickupError.ShortBy(missing) { false }
+                PickupError.WrongTicket(ticket) { false }
+            }
+        }
+    }
+}
+
+fn test_wrong_ticket() -> bool {
+    match collect(occupied_locker(), 603) {
+        ok(after) { false }
+        err(problem) {
+            match problem {
+                PickupError.Busy(number) { false }
+                PickupError.ShortBy(missing) { false }
+                PickupError.WrongTicket(ticket) { ticket == 603 }
+            }
+        }
+    }
+}

@@ -1,0 +1,4 @@
+root inventory
+package inventory
+  source src/main.oil
+  source src/locker.oil

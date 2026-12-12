@@ -1,0 +1,33 @@
+use locker;
+
+fn show(stock: Inventory) -> unit needs { stdout } {
+    write("SKU ");
+    write(stock.sku);
+    write(" locker ");
+    write(stock.locker);
+    write(" available ");
+    write(stock.available);
+    write(" held ");
+    print(stock.held)
+}
+
+fn pickup(stock: Inventory) -> result<Inventory, PickupError> needs { stdout } {
+    let pending = try reserve(stock, 602, 7);
+    show(pending);
+    collect(pending, 602)
+}
+
+fn main() -> unit needs { stdout } {
+    let stock = opening_stock();
+    show(stock);
+    match pickup(stock) {
+        ok(done) { show(done) }
+        err(problem) {
+            match problem {
+                PickupError.Busy(number) { write("Busy locker "); print(number) }
+                PickupError.ShortBy(missing) { write("Short by "); print(missing) }
+                PickupError.WrongTicket(ticket) { write("Unknown ticket "); print(ticket) }
+            }
+        }
+    }
+}

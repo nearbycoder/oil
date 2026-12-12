@@ -1,0 +1,31 @@
+// The trace includes the base call even when every field is replaced.
+record Point(x: u64, scale: u64[1..=4], y: u64, visible: bool);
+
+fn mark(n: u64) -> u64 needs { stdout } {
+    write(n);
+    write(" ");
+    n
+}
+
+fn show(p: Point) -> unit needs { stdout } {
+    if p.visible { write("visible ") } else { write("hidden ") };
+    write(p.x / p.scale);
+    write(" ");
+    print(p.y / p.scale)
+}
+
+fn main() -> unit needs { stdout } {
+    let original = Point(6, 2, 8, true);
+    let moved = Point(y: mark(22), x: mark(14), ..base(original),);
+    show(Point(scale: 1, ..moved));
+    show(Point(..moved));
+    show(original);
+    show(Point(visible: false, y: mark(18), scale: 3, x: mark(15), ..base(moved)));
+    print(Point(y: mark(42), ..base(original)).x)
+}
+
+// A call after .. must resolve even when its definition follows main.
+fn base(p: Point) -> Point needs { stdout } {
+    write("base ");
+    p
+}
