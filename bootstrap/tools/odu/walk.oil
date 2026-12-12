@@ -1600,8 +1600,13 @@ fn du_relative(frame: u64, dest: u64, limit: u64, follow: bool) -> unit needs { 
     let initial = put_cell(24, wrap_add(cell(cursor), 1));
     let cleared = put_cell(48, 0);
     let pending = put_cell(49, 0);
+    // Only timestamp output reads beyond the first six metadata fields.
+    let timestamps = cell(64) != 0;
     while cell(24) < limit {
-        match packed_file_info_in(cell(24), 32, follow) {
+        let info = if timestamps {
+            packed_file_info_in(cell(24), 32, follow)
+        } else { packed_usage_in(cell(24), 32, follow) };
+        match info {
             ok(n) {
                 if (cell(32) & mask) == 32768 && n <= room && cell(37) <= max_links {
                     let advance = put_cell(24, wrap_add(wrap_add(cell(24), n), 2));

@@ -34,8 +34,9 @@ and reports an output error with status 1.
 This is a bounded subset of the [host-backed command](../../../tools/odu).
 The path limit is 4,095 bytes. Directory listings use `packed_dir_scan`
 and store a type byte, name and terminator per entry. The walker can
-hold one directory open while `packed_file_info_in` looks up the next
-siblings directly from the listing. It releases the handle before
+hold one directory open while `packed_usage_in` obtains mode, size,
+blocks, device, inode and link count for each sibling. Timestamp output
+uses `packed_file_info_in` for the full record. It releases the handle before
 descending or leaving the directory. Short tails after descent, exclusion filters
 and failed handle selections use `packed_file_info_at` on a reusable
 NUL-terminated path. Each entry still receives a metadata lookup before
