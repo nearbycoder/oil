@@ -189,7 +189,10 @@ Native immutable arrays hold one through eight u64 values.
     fn answer() -> u64 { second([10, 42]) }
 Length is part of the type. Indices start at zero and use literals, module
 constants or checked constant arithmetic. Reads have full u64 bounds.
-A local variable cannot index an array. Lower dynamic reads, updates,
+Use array_with([10, 32], 1, 42) to return [10, 42]. The input stays
+unchanged. The index follows the same rules as a read. A user-defined
+array_with takes precedence. See bootstrap/tests/array-with/copy.oil.
+A local variable cannot index an array. Lower dynamic reads and updates,
 options or nongeneric record elements with bootstrap/tools/oarray first.
 See bootstrap/examples/loadout and bootstrap/examples/packet-log.
 Static protocols also require lowering with bootstrap/tools/oprotocol.

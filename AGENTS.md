@@ -132,8 +132,10 @@ The workflow below assumes the Linux checkout unless a tool lists another host.
   types explicitly and handle out-of-range input.
 - On Linux and Apple silicon, use [native fixed arrays](bootstrap/tests/native-arrays/README.md)
   for one to eight unsigned words. `let a: [u64; 2] = [10, 32];` allows
-  `a[1]`. Use a literal or module constant for the index. Lower dynamic
-  reads, updates and arrays of options or records with [oarray](bootstrap/tools/oarray/README.md).
+  `a[1]`. To [update a copy](bootstrap/tests/array-with/README.md), write
+  `let b = array_with(a, 1, 42);`. Now `b[1]` is 42 and `a[1]` is still 32.
+  Use a literal or module constant for the index. Lower dynamic reads
+  and updates or arrays of options or records with [oarray](bootstrap/tools/oarray/README.md).
   [Protocols](bootstrap/tools/oprotocol/README.md) also require lowering.
 - Keep [model replay](bootstrap/models/README.md) revisions stable across
   fixes. Bump the revision when the meaning of events changes.
