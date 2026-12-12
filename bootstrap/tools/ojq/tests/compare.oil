@@ -1,0 +1,19 @@
+// Each input is a pair of JSON values. Test the comparator, the text
+// serializer and the sorted ASCII printer on the very same object.
+fn main() -> unit needs { native, stdin, stdout } {
+    j_init();
+    j_input(true, 0);
+    j_set(8, 770);
+    while j_nonspace() != 256 {
+        let pair = j_read(49152);
+        let entry = j_get(pair, 1);
+        let a = j_get(entry, 1);
+        let b = j_get(cell(entry), 1);
+        let out = j_empty(5);
+        j_attach(out, 0, j_int(wrap_sub(j_cmp(a, b), 1)));
+        j_attach(out, 0, j_scalar(4, j_tojson(a)));
+        j_attach(out, 0, b);
+        j_output(out)
+    };
+    j_flush()
+}

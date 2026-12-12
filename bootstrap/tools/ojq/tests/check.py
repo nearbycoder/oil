@@ -223,6 +223,24 @@ def compare(data, *args):
     assert run.stdout == ref.stdout, (args, data[:80], run.stdout[:120], ref.stdout[:120])
 
 
+def test_comparison():
+    values = [
+        None, False, True, -109.3, -2, -0.0, 0, 0.01, 0.0100, 1e-10,
+        1, 1.0, 17, 42.2, 1e25, "", "α", "🫛", "x\x00y", [], [1],
+        [1, 0], [None, {}], [1, "a"], [1, "a", []], {}, {"z": 1},
+        {"b": [1], "a": False}, {"a": False, "b": [1]}, {"b": [1], "a": True},
+        {"a": {"b": 0}, "🛢": "é"}, {"a": {"b": 1}, "🛢": "é"},
+    ]
+    pairs = [json.dumps([a, b], ensure_ascii=False).encode() for a in values for b in values]
+    pairs += [b"[1.101000e-3, 0.001101]", b"[1.000000001, 1.0000000001]", b"[0.0e5, -0]"]
+    stream = b"\n".join(pairs)
+    expected = native(stream, "-caS", "[(if .[0] < .[1] then -1 elif .[0] > .[1] then 1 else 0 end), (.[0] | tojson), .[1]]")
+    got = execute("compare", stream).splitlines()
+    for pair, left, right in zip(pairs, got, expected.stdout.splitlines(), strict=True):
+        assert left == right, (pair, left, right)
+    print(f"{ARCH}: {len(pairs)} structural comparisons, JSON captures and sorted ASCII outputs match jq")
+
+
 def test_cli():
     data = b"\n".join(documents())
     for options in (
@@ -442,6 +460,7 @@ if __name__ == "__main__":
     test_numbers()
     test_reader()
     test_output()
+    test_comparison()
     test_cli()
     test_cli_errors()
     test_reachable()
