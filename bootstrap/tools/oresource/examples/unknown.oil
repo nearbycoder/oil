@@ -1,0 +1,16 @@
+// The caller has no resource contract for this helper. The checker
+// also cannot assume that the unchecked transfer succeeded.
+fn maybe_replace(key: u64, replace: bool) -> result needs { native } {
+    if replace { region_reset(key) } else { ok(key) }
+}
+
+fn review(replace: bool) -> result needs { native } {
+    let original = try region_open(0, 8);
+    let changed = maybe_replace(original, replace);
+    let pending = region_transfer(original);
+    region_len(original)
+}
+
+fn main() -> unit needs { native } {
+    let outcome = review(false);
+}

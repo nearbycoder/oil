@@ -1,0 +1,147 @@
+// Compare one earlier issuance with one later invalidation. Distinct
+// parameters can alias. Distinct local acquisitions have separate IDs.
+// Rewind includes the marker itself and declarations issued after it.
+fn relation(p: u64, event: u64, pos: u64) -> u64 needs { native } {
+    let effect = get(event, 4);
+    let victim = get(event, 5);
+    let family = get(target(cell(event)), 11);
+    let kind = get(p, 1);
+    let root = get(p, 2);
+    let table_reset = effect == RESET && family != REGION;
+    // In an arena/table root position only close can invalidate a
+    // root. A successful child move or release preserves its table.
+    if family != REGION && pos == 1 {
+        if effect != CLOSE { 0 } else {
+            if p == victim { CLOSE } else {
+                if kind == PARAM && get(victim, 1) == PARAM { UNKNOWN_ALIAS } else { 0 }
+            }
+        }
+    } else {
+        if table_reset || effect == CLOSE {
+            if root == victim { effect } else {
+                if kind == PARAM || (root != 0 && get(root, 1) == PARAM && get(victim, 1) == PARAM) {
+                    UNKNOWN_ALIAS
+                } else { 0 }
+            }
+        } else {
+            if p == victim || (effect == FINISH_SCOPE && get(p, 3) == victim) { effect } else {
+                if effect == REWIND && p > victim && (kind == BUFFER || kind == MARK) {
+                    if root != 0 && root == get(victim, 2) { effect } else {
+                        if get(victim, 1) == PARAM { UNKNOWN_ALIAS } else { 0 }
+                    }
+                } else {
+                    if kind == PARAM && get(victim, 1) == PARAM { UNKNOWN_ALIAS } else { 0 }
+                }
+            }
+        }
+    }
+}
+
+// Prefer a definite witness over a later uncertain one. Outcomes from
+// sibling arms are invisible until the enclosing control expression joins.
+fn prior_use(call: u64, pos: u64, a: Argument, family: u64) -> unit needs { native, stdout, args } {
+    let p = handle(a.value);
+    if p == 0 { finding(UNKNOWN_HANDLE, call, pos, a, 0) } else {
+        if get(p, 1) == PARAM { put(p, 9, 1) };
+        set(73, cell(47));
+        set(74, 0);
+        set(75, 0);
+        while cell(73) > p {
+            let e = cell(73);
+            if get(e, 8) <= call && get(e, 7) != 2 && get(target(cell(e)), 11) == family {
+                let code = relation(p, e, pos);
+                if code != 0 {
+                    let certain = get(e, 7) == 1 && code != UNKNOWN_ALIAS;
+                    if certain || cell(74) == 0 {
+                        set(74, e);
+                        set(75, if certain || code == UNKNOWN_ALIAS { code } else { UNKNOWN_OUTCOME })
+                    };
+                    if certain { break }
+                }
+            };
+            set(73, get(e, 6))
+        };
+        if cell(74) != 0 { finding(cell(75), call, pos, a, cell(74)) } else {
+            if pos > 1 && get(p, 2) != 0 && family != REGION && get(p, 2) != cell(60) {
+                finding(UNKNOWN_ALIAS, call, pos, a, 0)
+            }
+        }
+    }
+}
+
+fn modeled_call(i: u64, d: u64, stop: u64) -> u64 needs { native, args, stdout } {
+    let family = get(d, 11);
+    let kind = get(d, 12);
+    let effect = get(d, 13);
+    inc(54);
+    set(60, 0);
+    set(61, 0);
+    set(62, 0);
+    set(64, wrap_add(i, 2));
+    set(65, 0);
+    set(66, get(d, 15));
+    while cell(64) < stop {
+        let a = argument(cell(64), stop);
+        if a.begin >= a.end { syntax(i, "empty_argument") };
+        if cell(65) < 2 { put(60, cell(65), handle(a.value)) };
+        set(62, a.value);
+        if (cell(66) & 1) != 0 { prior_use(i, next(cell(65)), a, family) };
+        set(66, cell(66) / 2);
+        inc(65);
+        set(64, next(a.end))
+    };
+    if cell(65) != get(d, 4) { syntax(i, "resource_arity") };
+    if effect == 0 && kind == 0 { 0 } else {
+        let child = (kind == BUFFER || kind == MARK || kind == OWNER || kind == LOAN || kind == SCOPE);
+        let root = if child { cell(60) } else { 0 };
+        let scope = if kind == LOAN && get(d, 15) == 7 { cell(61) } else { 0 };
+        let victim = if family == REGION || effect == RESET || effect == CLOSE { cell(60) } else { cell(61) };
+        let p = issue(i, kind, root, scope, effect, victim);
+        if is_finish(effect) && cell(62) >= RESULT_BIT { put(p, 9, object(cell(62))) };
+        RESULT_BIT | p
+    }
+}
+
+fn unmodeled_call(i: u64, stop: u64) -> unit needs { native, args, stdout } {
+    if resembles_api(i) {
+        finding(UNKNOWN_API, i, 0, Argument(0, 0, 0, 0), 0)
+    } else {
+        set(64, wrap_add(i, 2));
+        set(65, 1);
+        while cell(64) < stop {
+            let a = argument(cell(64), stop);
+            let p = object(a.value);
+            if p != 0 && (get(p, 1) != PARAM || get(p, 9) != 0) {
+                finding(UNKNOWN_CALL, i, cell(65), a, 0)
+            };
+            inc(65);
+            set(64, next(a.end))
+        }
+    }
+}
+
+// Dispatch at ')' so both nested arguments and the body result supplied
+// to a finish operation have already run. A callback has no direct target.
+fn visit_call(stop: u64) -> unit needs { native, args, stdout } {
+    let open = mate(stop);
+    let i = prev(open);
+    if alpha(first(i)) {
+        let d = if role(i) == 1 { target(i) } else { 0 };
+        let family = if d == 0 { 0 } else { get(d, 11) };
+        if family != 0 && family < PRIVATE {
+            let v = modeled_call(i, d, stop);
+            set(link(stop), open | wrap_mul(v, 524288))
+        } else {
+            if is_name(i, "ok") && !arm_binding(next(open)) {
+                let v = handle(expression(next(open), stop).value);
+                if v != 0 { set(link(stop), open | wrap_mul(RESULT_BIT | v, 524288)) }
+            } else {
+                if family != PLANNER && (role(i) == 1 || role(i) == 7 ||
+                    callback_parameter(cell(42), i) != 0 || is_name(i, "defer") ||
+                    is_name(i, "run") || is_name(i, "some")) && !arm_binding(next(open)) {
+                    unmodeled_call(i, stop)
+                }
+            }
+        }
+    }
+}

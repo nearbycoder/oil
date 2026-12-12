@@ -1,0 +1,40 @@
+// Reuse storage through the surviving roots and the replacement key.
+fn scratch() -> result needs { native } {
+    let arena = try arena_new(0, 64, 3);
+    let first = try arena_alloc(arena, 8);
+    let saved = try buf_push(arena, first, 7);
+    let dropped = try arena_reset(arena);
+    let replacement = try arena_alloc(arena, 8);
+    buf_len(arena, replacement)
+}
+
+fn words() -> result needs { native } {
+    let table = try own_new(64, 64, 3);
+    let first = try own_alloc(table, 2);
+    let saved = try own_set(table, first, 0, 7);
+    let cleared = try own_reset(table);
+    let replacement = try own_alloc(table, 2);
+    own_get(table, replacement, 0)
+}
+
+fn packet() -> result needs { native } {
+    let owner = try region_open(1024, 8);
+    let saved = try region_put(owner, 0, 7);
+    match region_reset(owner) {
+        ok(fresh) { region_finish(fresh, region_get(fresh, 0)) }
+        err(code) { region_finish(owner, err(code)) }
+    }
+}
+
+fn show(r: result) -> unit needs { stdout } {
+    match r {
+        ok(n) { print(n) }
+        err(code) { print(code) }
+    }
+}
+
+fn main() -> unit needs { native, stdout } {
+    show(scratch());
+    show(words());
+    show(packet())
+}

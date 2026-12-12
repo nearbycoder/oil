@@ -1,0 +1,110 @@
+// Active names have independent declaration tokens. Their values point
+// to the same issuance across aliases, including aliases of a result.
+// Only direct names, whole calls and grouping preserve identity.
+record Argument(begin: u64, end: u64, key: u64, value: u64);
+
+fn next(i: u64) -> u64 { wrap_add(i, 1) }
+fn prev(i: u64) -> u64 { wrap_sub(i, 1) }
+fn mate(i: u64) -> u64 needs { native } { cell(link(i)) & 524287 }
+
+fn local(key: u64) -> u64 needs { native } {
+    fold n in range(cell(43)) with slot = 0 {
+        let p = wrap_add(200, wrap_mul(n, 2));
+        if same_name(cell(p), key) { p } else { slot }
+    }
+}
+
+fn bind(key: u64, v: u64) -> unit needs { native, stdout, args } {
+    if cell(43) == 64 { syntax(key, "binding_limit") };
+    let p = wrap_add(200, wrap_mul(cell(43), 2));
+    set(p, key);
+    put(p, 1, v);
+    inc(43)
+}
+
+fn expression(begin: u64, end: u64) -> Argument needs { native } {
+    set(70, begin);
+    set(71, end);
+    while cell(70) < cell(71) && first(cell(70)) == 40 && next(mate(cell(70))) == cell(71) {
+        inc(70);
+        set(71, prev(cell(71)))
+    };
+    let i = cell(70);
+    if next(i) == cell(71) && alpha(first(i)) {
+        let p = local(i);
+        if p == 0 { Argument(begin, end, 0, 0) } else { Argument(begin, end, cell(p), get(p, 1)) }
+    } else {
+        // Closing parentheses keep the original opener under the value.
+        if next(i) < cell(71) && alpha(first(i)) && first(next(i)) == 40 &&
+            next(mate(next(i))) == cell(71) {
+            Argument(begin, end, 0, cell(link(prev(cell(71)))) / 524288)
+        } else { Argument(begin, end, 0, 0) }
+    }
+}
+
+fn argument(begin: u64, end: u64) -> Argument needs { native } {
+    set(72, begin);
+    while cell(72) < end && first(cell(72)) != 44 {
+        let i = cell(72);
+        set(72, next(if first(i) == 40 || first(i) == 123 { mate(i) } else { i }))
+    };
+    let label = next(begin) < cell(72) && first(next(begin)) == 58;
+    expression(if label { wrap_add(begin, 2) } else { begin }, cell(72))
+}
+
+// One row per parameter, acquisition or invalidator in evaluation order.
+// 0 producer token, 1 issued kind, 2 arena/table, 3 loan scope,
+// 4 effect, 5 victim, 6 previous effect, 7 outcome, 8 visible from,
+// 9 parameter role or the result forwarded by finish. A move/reset
+// issues a new row and targets only earlier rows.
+fn issue(i: u64, kind: u64, root: u64, scope: u64, effect: u64, victim: u64) -> u64 needs { native, args, stdout } {
+    if cell(46) == 4096 { syntax(i, "resource_limit") };
+    let p = wrap_add(2922000, wrap_mul(cell(46), 10));
+    inc(46);
+    set(p, i);
+    put(p, 1, kind);
+    put(p, 2, root);
+    put(p, 3, scope);
+    put(p, 4, effect);
+    put(p, 5, victim);
+    put(p, 6, cell(47));
+    put(p, 7, 0);
+    put(p, 8, 0);
+    put(p, 9, 0);
+    if effect != 0 && victim != 0 { set(47, p) };
+    p
+}
+
+fn handle(v: u64) -> u64 { if v >= RESULT_BIT { 0 } else { v } }
+fn object(v: u64) -> u64 { v & 4194303 }
+fn is_finish(effect: u64) -> bool { effect == FINISH || effect == FINISH_SCOPE }
+
+// Outcome 0 is unobserved, 1 successful and 2 failed. A try-success
+// lasts through the rest of its block. A match refines one arm at a time.
+// An error from finish can also be the forwarded body error.
+// A successful finish also proves success of its supplied result.
+// Follow nested cleanups in reverse evaluation order. Each link points
+// strictly backwards, including when the payload is the expired handle.
+fn observe(v: u64, success: bool) -> u64 needs { native } {
+    set(77, if v >= RESULT_BIT { object(v) } else { 0 });
+    while cell(77) != 0 {
+        let p = cell(77);
+        let effect = get(p, 4);
+        if effect != 0 && get(p, 7) == 0 && (success || !is_finish(effect)) {
+            put(2965000, cell(48), p);
+            inc(48);
+            put(p, 7, if success { 1 } else { 2 })
+        };
+        if !success || !is_finish(effect) { break };
+        set(77, get(p, 9))
+    };
+    let p = cell(77);
+    if success && p != 0 && get(p, 1) != 0 { p } else { 0 }
+}
+
+fn restore(saved: u64) -> unit needs { native } {
+    while cell(48) > saved {
+        set(48, prev(cell(48)));
+        put(get(2965000, cell(48)), 7, 0)
+    }
+}

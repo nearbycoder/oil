@@ -1,0 +1,215 @@
+const RESULT_BIT: u64 = 4194304;
+const ARENA: u64 = 1;
+const BUFFER: u64 = 2;
+const MARK: u64 = 3;
+const TABLE: u64 = 4;
+const OWNER: u64 = 5;
+const LOAN: u64 = 6;
+const SCOPE: u64 = 7;
+const REGION: u64 = 8;
+const VIEW: u64 = 9;
+const PARAM: u64 = 10;
+const PRIVATE: u64 = 11;
+const PLANNER: u64 = 12;
+
+const RESET: u64 = 1;
+const CLOSE: u64 = 2;
+const FREE: u64 = 3;
+const REWIND: u64 = 4;
+const MOVE: u64 = 5;
+const RELEASE: u64 = 6;
+const END: u64 = 7;
+const FINISH: u64 = 8;
+const FINISH_SCOPE: u64 = 9;
+const TRANSFER: u64 = 10;
+const UNKNOWN_CALL: u64 = 11;
+const UNKNOWN_API: u64 = 12;
+const UNKNOWN_HANDLE: u64 = 13;
+const UNKNOWN_ALIAS: u64 = 14;
+const UNKNOWN_OUTCOME: u64 = 15;
+const UNKNOWN_LOOP: u64 = 16;
+
+// An API contract belongs to a resolved declaration. Oil has a single
+// namespace, so even an exact name and signature could mean a user stub.
+// Recognize each reviewed group of declarations, including private helpers,
+// independently of paths, comments, formatting and bundle order. FNV-1a
+// with a NUL between tokens is a drift check, not authentication.
+fn reviewed(n: u64, count: u64, expected: u64) -> bool needs { native } {
+    if wrap_add(n, count) > cell(8) { false } else {
+        let begin = get(decl(n), 1);
+        let last = get(decl(wrap_sub(wrap_add(n, count), 1)), 3);
+        let signature = fold j in range(wrap_add(wrap_sub(last, begin), 1)) with h = 14695981039346656037 {
+            let i = wrap_add(begin, j);
+            let word = fold k in range(size(i)) with v = h {
+                wrap_mul(v ^ src(wrap_add(start(i), k)), 1099511628211)
+            };
+            wrap_mul(word, 1099511628211)
+        };
+        signature == expected
+    }
+}
+
+// Group bits identify arena, buffer, io, table, owner, vector, scope,
+// regions. Group membership is temporary until dependencies are known.
+fn group(n: u64, key: bytes, count: u64, signature: u64, bit: u64) -> unit needs { native } {
+    if is_name(cell(decl(n)), key) && reviewed(n, count, signature) {
+        for j in range(count) { put(decl(wrap_add(n, j)), 11, bit) };
+        set(40, cell(40) | bit)
+    }
+}
+
+fn complete(bit: u64) -> bool needs { native } {
+    let m = cell(40);
+    if bit == 2 { (m & 1) != 0 } else {
+        if bit == 4 { (m & 3) == 3 } else {
+            if bit == 16 { (m & 8) != 0 } else {
+                if bit == 32 || bit == 64 { (m & 24) == 24 } else { true }
+            }
+        }
+    }
+}
+
+// After indexing, declaration fields 11..13 and 15 hold family, issued
+// handle kind, success effect and a bit per handle argument. Constructors
+// have no handle inputs. Keep size, value, offset and count positions out.
+fn contract(d: u64, kind: u64, effect: u64, args_mask: u64) -> unit needs { native } {
+    put(d, 12, kind);
+    put(d, 13, effect);
+    put(d, 15, args_mask)
+}
+
+fn arena_contract(d: u64, i: u64) -> unit needs { native } {
+    if is_name(i, "arena_new") { contract(d, ARENA, 0, 0) };
+    if is_name(i, "arena_close") { contract(d, 0, CLOSE, 1) };
+    if is_name(i, "arena_reset") { contract(d, 0, RESET, 1) };
+    if is_name(i, "arena_free") { contract(d, 0, FREE, 3) };
+    if is_name(i, "arena_rewind") { contract(d, 0, REWIND, 3) };
+    if is_name(i, "arena_mark") { contract(d, MARK, 0, 1) };
+    if is_name(i, "arena_alloc") || is_name(i, "arena_alloc_aligned") { contract(d, BUFFER, 0, 1) };
+    if is_name(i, "arena_check") || is_name(i, "arena_remaining") ||
+        is_name(i, "arena_slots_left") || is_name(i, "arena_padding") { contract(d, 0, 0, 1) };
+    if is_name(i, "buf_len") || is_name(i, "buf_capacity") || is_name(i, "buf_reserve") ||
+        is_name(i, "buf_remaining") || is_name(i, "buf_get") || is_name(i, "buf_set") ||
+        is_name(i, "buf_push") || is_name(i, "buf_fill") || is_name(i, "buf_resize") ||
+        is_name(i, "buf_pad_to") || is_name(i, "buf_clear") || is_name(i, "buf_append") ||
+        is_name(i, "buf_edit") || is_name(i, "buf_find") || is_name(i, "buf_count") ||
+        is_name(i, "buf_read") || is_name(i, "buf_write") { contract(d, 0, 0, 3) };
+    if is_name(i, "buf_snapshot") { contract(d, BUFFER, 0, 3) };
+    if is_name(i, "buf_copy") { contract(d, 0, 0, 11) };
+    if is_name(i, "buf_extend") { contract(d, 0, 0, 7) }
+}
+
+fn owned_contract(d: u64, i: u64) -> unit needs { native } {
+    if is_name(i, "own_len") || is_name(i, "own_get") || is_name(i, "own_set") ||
+        is_name(i, "ovec_len") || is_name(i, "ovec_capacity") || is_name(i, "ovec_bits") ||
+        is_name(i, "ovec_at") || is_name(i, "ovec_low32") || is_name(i, "ovec_high32") ||
+        is_name(i, "ovec_set") || is_name(i, "ovec_push") || is_name(i, "ovec_pop") ||
+        is_name(i, "ovec_reserve") || is_name(i, "ovec_resize") { contract(d, 0, 0, 3) };
+    if is_name(i, "own_new") { contract(d, TABLE, 0, 0) };
+    if is_name(i, "own_reset") { contract(d, 0, RESET, 1) };
+    if is_name(i, "own_alloc") || is_name(i, "ovec_new") { contract(d, OWNER, 0, 1) };
+    if is_name(i, "own_move") { contract(d, OWNER, MOVE, 3) };
+    if is_name(i, "own_release") { contract(d, 0, RELEASE, 3) };
+    if is_name(i, "own_borrow") || is_name(i, "own_borrow_mut") { contract(d, LOAN, 0, 3) };
+    if is_name(i, "own_end") { contract(d, 0, END, 3) };
+    if is_name(i, "own_finish") { contract(d, 0, FINISH, 3) };
+    if is_name(i, "own_scope_new") { contract(d, SCOPE, 0, 1) };
+    if is_name(i, "own_scope_borrow") || is_name(i, "own_scope_borrow_mut") { contract(d, LOAN, 0, 7) };
+    if is_name(i, "own_scope_finish") { contract(d, 0, FINISH_SCOPE, 3) }
+}
+
+fn region_contract(d: u64, i: u64) -> unit needs { native } {
+    if is_name(i, "region_len") || is_name(i, "region_get") || is_name(i, "region_put") ||
+        is_name(i, "region_get32_le") || is_name(i, "region_put32_le") ||
+        is_name(i, "region_read") || is_name(i, "region_write") { contract(d, 0, 0, 1) };
+    if is_name(i, "region_open") { contract(d, REGION, 0, 0) };
+    if is_name(i, "region_borrow") { contract(d, VIEW, 0, 1) };
+    if is_name(i, "region_reset") { contract(d, REGION, RESET, 1) };
+    if is_name(i, "region_transfer") { contract(d, REGION, TRANSFER, 1) };
+    if is_name(i, "region_finish") { contract(d, 0, FINISH, 1) };
+    if is_name(i, "region_copy") { contract(d, 0, 0, 5) }
+}
+
+fn prefix(i: u64, word: bytes) -> bool needs { native } {
+    size(i) >= len(word) && fold j in range(len(word)) with yes = true {
+        yes && src(wrap_add(start(i), j)) == byte_or(word, j, 0)
+    }
+}
+
+// Exact API spellings without a reviewed target are unknown. Try the
+// catalogue in a scratch row. A common prefix by itself carries no facts.
+fn resembles_api(i: u64) -> bool needs { native } {
+    contract(100, 0, 0, 0);
+    if prefix(i, "arena_") || prefix(i, "buf_") { arena_contract(100, i) };
+    if prefix(i, "own_") || prefix(i, "ovec_") { owned_contract(100, i) };
+    if prefix(i, "region_") { region_contract(100, i) };
+    cell(112) != 0 || cell(115) != 0
+}
+
+fn install(d: u64, bit: u64) -> unit needs { native } {
+    let i = cell(d);
+    if first(i) == 95 { put(d, 11, PRIVATE) } else {
+        if bit < 8 {
+            put(d, 11, ARENA);
+            arena_contract(d, i)
+        } else {
+            if bit < 128 {
+                put(d, 11, TABLE);
+                owned_contract(d, i)
+            } else {
+                put(d, 11, REGION);
+                region_contract(d, i)
+            }
+        };
+        if get(d, 12) == 0 && get(d, 15) == 0 { put(d, 11, PLANNER) } else { inc(41) }
+    }
+}
+
+// A single call forwarding every parameter unchanged, once and in order,
+// has exactly the callee's result and effect. Field 14 is free after
+// references(). Save the underlying API declaration there for reporting.
+fn forward(d: u64) -> unit needs { native } {
+    let i = body_start(d);
+    let count = get(d, 4);
+    let end = get(d, 3);
+    if get(d, 11) == 0 && get(d, 10) == 0 && count != 0 && role(i) == 1 &&
+        target(i) != 0 && is_name(get(d, 5), "result") && !typed_result_at(get(d, 5)) &&
+        body_length(d) == wrap_add(wrap_mul(count, 2), 2) && first(wrap_sub(end, 1)) == 41 {
+        let callee = target(i);
+        let family = get(callee, 11);
+        if family != 0 && family < PRIVATE && get(callee, 14) == 0 && count == get(callee, 4) &&
+            fold j in range(count) with yes = true {
+                let t = wrap_add(wrap_add(i, 2), wrap_mul(j, 2));
+                yes && same_name(t, parameter_token(d, j)) && (j == 0 || first(wrap_sub(t, 1)) == 44)
+            } {
+            put(d, 11, family);
+            contract(d, get(callee, 12), get(callee, 13), get(callee, 15));
+            put(d, 14, callee);
+            inc(55)
+        }
+    }
+}
+
+fn models() -> unit needs { native } {
+    for n in range(cell(8)) {
+        group(n, "_arena_base", 42, 4365128331477983611, 1);
+        group(n, "_buf_start", 24, 8201818391988521673, 2);
+        group(n, "_buf_io_error", 3, 4553701216961646272, 4);
+        group(n, "_own_get", 25, 3090477288140294109, 8);
+        group(n, "_own_owner", 16, 5800634117361047486, 16);
+        group(n, "ovec_cells", 20, 8641903837504232138, 32);
+        group(n, "own_scope_new", 6, 18174565724508922192, 64);
+        group(n, "region_capacity", 25, 868772263416110665, 128)
+    };
+    for n in range(cell(8)) {
+        let d = decl(n);
+        put(d, 14, 0);
+        let bit = get(d, 11);
+        if bit != 0 {
+            if complete(bit) {
+                install(d, bit)
+            } else { put(d, 11, 0) }
+        }
+    };
+    for n in range(cell(8)) { forward(decl(n)) }
+}

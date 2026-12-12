@@ -1,0 +1,153 @@
+// Keep ten words per diagnostic so a limit or syntax error can still
+// return one complete error before the report starts. Rows outlive the
+// per-function issuance table and therefore store only source tokens.
+fn row(n: u64) -> u64 { wrap_add(4110000, wrap_mul(n, 10)) }
+fn finding(code: u64, call: u64, position: u64, arg_span: Argument, event: u64) -> unit needs { native, stdout, args } {
+    if cell(50) == 8192 { syntax(call, "diagnostic_limit") };
+    let r = row(cell(50));
+    inc(50);
+    if code <= TRANSFER { inc(51) } else { inc(52) };
+    set(r, code);
+    put(r, 1, cell(cell(42)));
+    put(r, 2, call);
+    put(r, 3, position);
+    put(r, 4, arg_span.begin);
+    put(r, 5, arg_span.end);
+    put(r, 6, arg_span.key);
+    let p = object(arg_span.value);
+    if p != 0 {
+        put(r, 7, cell(p));
+        let root = get(p, 2);
+        if root != 0 { put(r, 8, cell(root)) }
+    };
+    if event != 0 { put(r, 9, cell(event)) }
+}
+
+fn options() -> unit needs { native, stdout, args } {
+    if argc() == 1 && equal(arg(0), "--help") {
+        print("{\"schema\":\"oil.resource.v1\",\"ok\":true,\"usage\":\"oresource [--json] [--deny-unknown] [--] [FILE ...]\"}");
+        process_exit(0)
+    };
+    while cell(6) < argc() {
+        let flag = arg(cell(6));
+        if equal(flag, "--") { inc(6); break };
+        if equal(flag, "--deny-unknown") { set(53, 1) } else {
+            if !equal(flag, "--json") {
+                if byte_or(flag, 0, 0) != 45 { break };
+                print("{\"schema\":\"oil.resource.v1\",\"ok\":false,\"error\":{\"code\":\"unknown_option\"}}");
+                process_exit(2)
+            }
+        };
+        inc(6)
+    }
+}
+
+fn code_name(code: u64) -> bytes {
+    if code == RESET { "use-after-reset" } else {
+    if code == CLOSE { "use-after-close" } else {
+    if code == FREE { "use-after-free" } else {
+    if code == REWIND { "use-after-rewind" } else {
+    if code == MOVE { "use-after-move" } else {
+    if code == RELEASE { "use-after-release" } else {
+    if code == END { "use-after-end" } else {
+    if code == FINISH || code == FINISH_SCOPE { "use-after-finish" } else {
+    if code == TRANSFER { "use-after-transfer" } else {
+    if code == UNKNOWN_CALL { "unknown-call" } else {
+    if code == UNKNOWN_API { "unknown-api" } else {
+    if code == UNKNOWN_HANDLE { "unknown-handle" } else {
+    if code == UNKNOWN_ALIAS { "unknown-alias" } else {
+    if code == UNKNOWN_LOOP { "unknown-loop" } else {
+        "unknown-outcome"
+    } } } } } } } } } } } } } }
+}
+
+fn message(code: u64) -> bytes {
+    if code <= TRANSFER { "This argument uses a handle invalidated on the modeled success path." } else {
+    if code == UNKNOWN_CALL { "Handle crosses a call without a modeled resource contract." } else {
+    if code == UNKNOWN_API { "No reviewed API declaration matches this call." } else {
+    if code == UNKNOWN_HANDLE { "Cannot trace this handle to a binding or modeled acquisition." } else {
+    if code == UNKNOWN_ALIAS { "The relationship between these handles is unknown." } else {
+    if code == UNKNOWN_LOOP { "A later iteration may reuse this outer handle." } else {
+        "Invalidation may have failed or run on only some paths."
+    } } } } } }
+}
+
+fn location(i: u64) -> unit needs { native, stdout } {
+    let index = get(token(i), 4);
+    let offset = wrap_sub(start(i), cell(file(index)));
+    out("\"file\":"); number(index);
+    out(",\"byte\":"); number(offset);
+    out(",\"endByte\":"); number(wrap_add(offset, size(i)));
+    out(",\"combinedByte\":"); number(start(i));
+    out(",\"line\":"); number(get(token(i), 2));
+    out(",\"column\":"); number(get(token(i), 3))
+}
+
+fn related(label: bytes, i: u64) -> unit needs { native, stdout } {
+    if i != 0 {
+        out(",\""); out(label); out("\":{");
+        location(i);
+        out("}")
+    }
+}
+
+fn diagnostic(r: u64) -> unit needs { native, stdout } {
+    let code = cell(r);
+    let i = get(r, 2);
+    let d = target(i);
+    out("{\"kind\":\""); out(if code <= TRANSFER { "conflict" } else { "unknown" });
+    out("\",\"code\":\""); out(code_name(code));
+    out("\",\"message\":\""); out(message(code));
+    out("\",\"operation\":"); name(i);
+    out(","); location(i);
+    related("owner", get(r, 1));
+    if d != 0 {
+        related("declaration", if role(i) == 7 { field_token(d, i) } else { cell(d) });
+        if get(d, 14) != 0 { related("apiDeclaration", cell(get(d, 14))) }
+    } else {
+        related("declaration", callback_parameter(resolve(get(r, 1)), i))
+    };
+    if get(r, 3) != 0 {
+        out(",\"argument\":"); number(get(r, 3));
+        out(",\"argumentSpan\":["); number(start(get(r, 4)));
+        let last = prev(get(r, 5));
+        out(","); number(wrap_add(start(last), size(last))); out("]")
+    };
+    related("binding", get(r, 6));
+    related("origin", get(r, 7));
+    related("root", get(r, 8));
+    let event = get(r, 9);
+    if event != 0 {
+        related("invalidator", event);
+        related("invalidatorDeclaration", cell(target(event)));
+        let api = get(target(event), 14);
+        if api != 0 { related("invalidatorApiDeclaration", cell(api)) }
+    };
+    out("}")
+}
+
+fn report() -> unit needs { native, stdout, args } {
+    out("{\"schema\":\"oil.resource.v1\",\"ok\":true,\"files\":[");
+    for i in range(cell(15)) {
+        if i != 0 { out(",") };
+        out("{\"path\":"); flush(); path(i);
+        out(",\"start\":"); number(cell(file(i)));
+        out(",\"bytes\":"); number(get(file(i), 1)); out("}")
+    };
+    out("],\"modeledDeclarations\":"); number(cell(41));
+    out(",\"forwarders\":"); number(cell(55));
+    out(",\"calls\":"); number(cell(54));
+    out(",\"diagnostics\":[");
+    for i in range(cell(50)) {
+        if i != 0 { out(",") };
+        diagnostic(row(i))
+    };
+    out("],\"count\":"); number(cell(50));
+    out(",\"conflicts\":"); number(cell(51));
+    out(",\"unknowns\":"); number(cell(52));
+    out(",\"status\":\"");
+    out(if cell(51) != 0 { "conflict" } else { if cell(52) != 0 { "unknown" } else { "clear" } });
+    out("\"}\n");
+    flush();
+    if cell(51) != 0 || (cell(52) != 0 && cell(53) != 0) { process_exit(1) }
+}

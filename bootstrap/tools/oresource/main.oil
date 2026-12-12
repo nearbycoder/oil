@@ -1,0 +1,14 @@
+fn main() -> unit needs { native, args, fs, stdin, stdout } {
+    set(2, 1);
+    set(3, 1);
+    options();
+    inputs();
+    parse();
+    references();
+    models();
+    for n in range(cell(8)) {
+        let d = decl(n);
+        if get(d, 10) == 0 && get(d, 11) == 0 { analyze(d) }
+    };
+    report()
+}

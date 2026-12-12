@@ -1,0 +1,42 @@
+// All three functions type-check. The runtime rejects each stale key.
+fn scratch() -> result needs { native } {
+    let arena = try arena_new(0, 64, 3);
+    let handle = try arena_alloc(arena, 8);
+    let saved: u64 = (handle);
+    let alias = arena;
+    let dropped = try arena_reset(alias);
+    let replacement = try arena_alloc(arena, 8);
+    buf_len(arena, saved)
+}
+
+fn words() -> result needs { native } {
+    let table = try own_new(64, 64, 3);
+    let original = try own_alloc(table, 2);
+    let pending = own_reset(table);
+    let status = pending;
+    let cleared = try status;
+    let replacement = try own_alloc(table, 2);
+    own_get(table, original, 0)
+}
+
+fn packet() -> result needs { native } {
+    let owner = try region_open(1024, 8);
+    let alias = owner;
+    match region_reset(owner) {
+        ok(fresh) { region_copy(fresh, 0, alias, 0, 1) }
+        err(code) { err(code) }
+    }
+}
+
+fn show(r: result) -> unit needs { stdout } {
+    match r {
+        ok(n) { print(n) }
+        err(code) { print(code) }
+    }
+}
+
+fn main() -> unit needs { native, stdout } {
+    show(scratch());
+    show(words());
+    show(packet())
+}

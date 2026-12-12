@@ -1,0 +1,171 @@
+// Match headers and bodies once before walking. oindex already paired
+// delimiters in one direction. High bits on '{' store a control keyword.
+// The 8192 pending headers fit between the file and hash tables.
+fn header(open: u64) -> u64 needs { native } { cell(link(open)) / 524288 }
+fn prepare(d: u64) -> unit needs { native, stdout, args } {
+    set(45, 0);
+    for j in range(body_length(d)) {
+        let i = wrap_add(body_start(d), j);
+        let c = first(i);
+        if c == 41 || c == 123 { set(link(mate(i)), i) };
+        if c == 123 && !arm_binding(wrap_sub(i, 2)) && !none_pattern(prev(i)) {
+            if cell(45) == 0 { syntax(i, "missing_header") };
+            set(45, prev(cell(45)));
+            set(link(i), mate(i) | wrap_mul(get(3335000, cell(45)), 524288))
+        };
+        if alpha(c) && !projection_member(i) && label_callee(i) == 0 &&
+            (is_name(i, "for") || is_name(i, "fold") || is_name(i, "while") ||
+             is_name(i, "if") || is_name(i, "else") || is_name(i, "match")) {
+            if cell(45) == 8192 { syntax(i, "nesting_limit") };
+            put(3335000, cell(45), i);
+            inc(45)
+        }
+    };
+    if cell(45) != 0 { syntax(get(d, 3), "missing_body") }
+}
+
+// Each brace saves its opener, statement start, live names, effect head
+// and outcome stack. A pending initializer cannot shadow its own RHS.
+fn frame(depth: u64) -> u64 { wrap_add(4050000, wrap_mul(depth, 5)) }
+fn top() -> u64 needs { native } { frame(prev(cell(44))) }
+
+fn statement(stop: u64) -> unit needs { native, args, stdout } {
+    let f = top();
+    let i = get(f, 1);
+    if i < stop && (is_name(i, "let") || borrow_statement(i)) {
+        let key = next(i);
+        let end = if first(next(key)) == 58 { after_type(wrap_add(key, 2)) } else { next(key) };
+        let eq = if is_name(prev(end), ">=") { prev(end) } else { end };
+        if next(eq) >= stop || first(stop) != 59 || !alpha(first(key)) ||
+            !(is_name(eq, "=") || is_name(eq, ">=")) { syntax(i, "invalid_binding") };
+        let unwrap = try_initializer(next(eq));
+        let a = expression(if unwrap { wrap_add(eq, 2) } else { next(eq) }, stop);
+        if unwrap && a.value >= RESULT_BIT && get(object(a.value), 7) == 2 {
+            set(7, prev(mate(cell(f))))
+        };
+        bind(key, if unwrap { observe(a.value, true) } else { a.value })
+    } else {
+        let jump = next(i) == stop && loop_keyword(i) && local(i) == 0;
+        let exits = is_name(i, "process_exit") && role(i) == 1 && target(i) == 0 &&
+            first(next(i)) == 40 && next(mate(next(i))) == stop;
+        if jump || exits { set(7, prev(mate(cell(f)))) }
+    };
+    put(f, 1, next(stop))
+}
+
+fn iteration(h: u64) -> bool needs { native } {
+    h != 0 && (is_name(h, "for") || is_name(h, "fold") || is_name(h, "while"))
+}
+
+fn unreachable(open: u64, h: u64) -> bool needs { native } {
+    if h == 0 { false } else {
+        if is_name(h, "else") && first(prev(h)) == 125 {
+            let prior = mate(prev(h));
+            let test = header(prior);
+            test != 0 && wrap_add(test, 2) == prior && is_name(next(test), "true")
+        } else {
+            if is_name(h, "for") || is_name(h, "fold") {
+                let paren = wrap_add(h, 4);
+                paren < open && first(paren) == 40 && mate(paren) == wrap_add(paren, 2) &&
+                    is_name(next(paren), "0")
+            } else {
+                (is_name(h, "if") || is_name(h, "while")) && wrap_add(h, 2) == open &&
+                    is_name(next(h), "false")
+            }
+        }
+    }
+}
+
+fn enter(open: u64) -> unit needs { native, args, stdout } {
+    let h = header(open);
+    let f = frame(cell(44));
+    set(f, open);
+    put(f, 1, next(open));
+    put(f, 2, cell(43));
+    put(f, 3, cell(47));
+    put(f, 4, cell(48));
+    let key = wrap_sub(open, 2);
+    if cell(44) != 0 && arm_binding(key) {
+        let parent = cell(top());
+        let tag = wrap_sub(open, 4);
+        if is_name(tag, "ok") || is_name(tag, "err") {
+            let v = expression(next(header(parent)), parent).value;
+            let success = is_name(tag, "ok");
+            let state = if v >= RESULT_BIT { get(object(v), 7) } else { 0 };
+            if (state == 1 && !success) || (state == 2 && success) {
+                set(7, prev(mate(open)))
+            };
+            bind(key, observe(v, success))
+        } else { bind(key, 0) }
+    };
+    if iteration(h) && !is_name(h, "while") {
+        let paren = wrap_add(h, 4);
+        if paren >= open || first(paren) != 40 { syntax(h, "invalid_loop") };
+        bind(next(h), 0);
+        if is_name(h, "fold") {
+            let acc = wrap_add(mate(paren), 2);
+            if acc >= open { syntax(h, "invalid_loop") };
+            bind(acc, 0)
+        }
+    };
+    inc(44);
+    if unreachable(open, h) { set(7, prev(mate(open))) }
+}
+
+fn single_iteration(h: u64) -> bool needs { native } {
+    let paren = wrap_add(h, 4);
+    !is_name(h, "while") && mate(paren) == wrap_add(paren, 2) && is_name(next(paren), "1")
+}
+
+// Events inside an arm can affect later statements, never a sibling.
+// On exit forget local success assumptions. At a join these events can
+// therefore yield an unknown, but cannot prove a stale access.
+fn leave(i: u64) -> unit needs { native, args, stdout } {
+    let f = top();
+    let open = cell(f);
+    if mate(open) != i { syntax(i, "invalid_scope") };
+    set(43, get(f, 2));
+    restore(get(f, 4));
+    set(44, prev(cell(44)));
+    let h = header(open);
+    let parent = if cell(44) == 0 { 0 } else { cell(top()) };
+    let after = if parent != 0 && header(parent) != 0 && is_name(header(parent), "match") {
+        mate(parent)
+    } else {
+        if is_name(next(i), "else") && first(wrap_add(i, 2)) == 123 { mate(wrap_add(i, 2)) } else { i }
+    };
+    set(76, cell(47));
+    while cell(76) != get(f, 3) {
+        let e = cell(76);
+        put(e, 8, after);
+        if iteration(h) && cell(get(e, 5)) < open && !single_iteration(h) {
+            finding(UNKNOWN_LOOP, cell(e), 0, Argument(0, 0, 0, get(e, 5)), e)
+        };
+        set(76, get(e, 6))
+    }
+}
+
+fn analyze(d: u64) -> unit needs { native, args, stdout } {
+    prepare(d);
+    set(42, d);
+    set(43, 0);
+    set(44, 0);
+    set(46, 0);
+    set(47, 0);
+    set(48, 0);
+    set(7, get(d, 2));
+    for j in range(get(d, 4)) {
+        let key = parameter_token(d, j);
+        let scalar = is_name(wrap_add(key, 2), "u64");
+        bind(key, if scalar { issue(key, PARAM, 0, 0, 0, 0) } else { 0 })
+    };
+    while cell(7) <= get(d, 3) {
+        let i = cell(7);
+        let c = first(i);
+        if c == 123 { enter(i) };
+        if c == 41 { visit_call(i) };
+        if c == 59 { statement(i) };
+        if c == 125 { leave(i) };
+        inc(7)
+    }
+}
