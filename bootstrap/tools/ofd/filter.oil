@@ -706,8 +706,10 @@ fn suffix(start: u64, n: u64, ext: u64) -> bool needs { native } {
 fn extensions(start: u64, n: u64) -> bool needs { native } {
     let count = cell(3);
     if count == 0 { true } else {
-        fold i in range(count) with found = false {
-            found || suffix(start, n, wrap_add(2048, wrap_mul(i, 256)))
+        if count == 1 { suffix(start, n, 2048) } else {
+            fold i in range(count) with found = false {
+                found || suffix(start, n, wrap_add(2048, wrap_mul(i, 256)))
+            }
         }
     }
 }

@@ -11,6 +11,10 @@ fn main() -> unit needs { args, fs, native, stdout, stderr } {
         process_exit(1)
     };
     prepare_paths();
+    let plain = cell(24) == 0 && cell(97) == 0 && cell(118) == 0;
+    if plain { set(175, 1) };
+    let metadata = cell(19) != 0 || cell(20) != 0 || cell(90) != 0 || cell(167) != 0;
+    if plain && !metadata && cell(27) == 1 && selected_type(8) { set(174, 1) };
     if cell(11) == 0 { walk(".") } else {
         for i in range(cell(11)) {
             if cell(28) < cell(18) {

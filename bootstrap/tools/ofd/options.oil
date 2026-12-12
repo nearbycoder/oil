@@ -16,9 +16,7 @@ fn lower(c: u64) -> u64 {
 }
 
 fn copy(start: u64, source: u64, count: u64) -> unit needs { native } {
-    for i in range(count) {
-        let saved = put_cell(wrap_add(start, i), cell(wrap_add(source, i)));
-    }
+    let bytes_copied = packed_copy(wrap_mul(start, 8), wrap_mul(source, 8), wrap_mul(count, 8));
 }
 
 fn load(start: u64, text: bytes, skip: u64, count: u64) -> unit needs { native } {

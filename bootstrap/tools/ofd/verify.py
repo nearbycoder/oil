@@ -328,6 +328,25 @@ def ordering():
             unordered=True)
 
 
+def batches():
+    for n in [1, 2, 7, 8, 9, 15, 16, 17, 31, 32, 33, 63, 64, 65, 127, 128, 129, 255]:
+        write("names/" + "x" * n)
+    for i in range(1200):
+        write(f"files/plain-{i}.RS")
+    write("files/.hidden.rs")
+    write("files/other.md")
+    write("files/-dash.md")
+    write("special/.ignore", b"*.RS\n")
+    write("special/drop.RS")
+    write("special/keep.md")
+    Path("alias").symlink_to("files")
+    compare([
+        [], ["-Htf"], ["-I0"], ["-I", "-e", "rs"], ["-e", "rs", "-emd"],
+        ["--min-depth=2", "-tf"], ["-Ltf", "-e", "rs"], ["-tf", "-0", "", "files"],
+        ["--format={/}", "-tf"], ["--path-separator=::", "-tf"],
+    ], unordered=True)
+
+
 def benchmark():
     # The same cardinalities, filenames and arguments as bench/run.py.
     for i in range(128):
@@ -339,7 +358,7 @@ def benchmark():
 
 
 if __name__ == "__main__":
-    for check in [regular, matching, unicode_names, classes, formatting, path_modes, roots, dates, sizes, ignores, worktrees, ordering, benchmark]:
+    for check in [regular, matching, unicode_names, classes, formatting, path_modes, roots, dates, sizes, ignores, worktrees, ordering, batches, benchmark]:
         with TemporaryDirectory() as temp:
             origin = Path.cwd()
             try:

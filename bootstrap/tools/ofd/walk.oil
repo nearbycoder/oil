@@ -597,6 +597,16 @@ fn send_leaf(name: u64, length: u64, prefix: u64, size: u64) -> unit needs { nat
     inc(28)
 }
 
+fn record_leaf(name: u64, length: u64, prefix: u64, materialized: bool) -> unit needs { native, stdout } {
+    let size = wrap_add(prefix, length);
+    let protect = cell(29) == 0 && (if prefix == cell(95) { cell(name) == 45 } else { cell(wrap_add(30000, cell(95))) == 45 });
+    if cell(40) != 0 && cell(175) != 0 && !protect && size < 4096 {
+        send_leaf(name, length, prefix, size)
+    } else {
+        emit(if materialized { size } else { child(name, length, prefix) }, false)
+    }
+}
+
 fn modified_between() -> bool needs { native } {
     let raw = cell(46008);
     let seconds = wrap_add(time_epoch(), raw);
@@ -641,14 +651,7 @@ fn entry(kind: u64, name: u64, length: u64, prefix: u64, next: u64) -> unit need
             directory(n, path, selected, next)
         } else {
             if selected && (cell(19) == 0 || (actual == 8 && cell(46001) == 0)) && (cell(20) == 0 || actual != 8 || (cell(46000) & 73) != 0) {
-                let size = wrap_add(prefix, length);
-                let protect = cell(29) == 0 && (if prefix == cell(95) { cell(name) == 45 } else { cell(wrap_add(30000, cell(95))) == 45 });
-                if cell(40) == 1 && cell(24) == 0 && cell(97) == 0 && cell(118) == 0 && size < 4096 && !protect {
-                    send_leaf(name, length, prefix, size)
-                } else {
-                    let used = if stat || check_rules || cell(101) != 0 { size } else { child(name, length, prefix) };
-                    emit(used, false)
-                }
+                record_leaf(name, length, prefix, stat || check_rules || cell(101) != 0)
             }
         }
     }
@@ -666,13 +669,30 @@ fn step() -> unit needs { native, fs, stdout } {
     } else {
         let name = wrap_add(cursor, 1);
         set(31, name);
+        // The low byte of each cell holds the name. A 64-byte mask
+        // checks eight characters. Only bits 0, 8, ..., 56 are relevant.
+        while wrap_add(cell(31), 8) <= limit && cell(cell(31)) != 0 {
+            let p = cell(31);
+            let zero = packed_mask(wrap_mul(p, 8), 64, 0) & 72340172838076673;
+            let next = put_cell(31, wrap_add(p, trailing_zeros(zero) / 8));
+        };
         while cell(cell(31)) != 0 {
             let next = put_cell(31, wrap_add(cell(31), 1));
         };
         let end = cell(31);
         set(at, wrap_add(end, 1));
         if cell(0) == 1 || cell(name) != 46 || cell(80) != 1100000 {
-            entry(cell(cursor), name, wrap_sub(end, name), cell(wrap_add(at, 2)), limit)
+            let prefix = cell(wrap_add(at, 2));
+            let length = wrap_sub(end, name);
+            let kind = cell(cursor);
+            // A regular file with no active ignore rules, name pattern
+            // or metadata constraints only needs the depth and suffix tests.
+            let plain = kind == 8 && cell(174) != 0 && cell(80) == 1100000;
+            if plain {
+                if cell(30) >= cell(5) && (cell(3) == 0 || extensions(name, length)) {
+                    record_leaf(name, length, prefix, false)
+                }
+            } else { entry(kind, name, length, prefix, limit) }
         }
     }
 }
