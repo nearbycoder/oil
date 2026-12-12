@@ -1,0 +1,30 @@
+record Pair(x:u64, y:u64);
+
+fn mark(label:bytes, n:u64)->u64 needs{stdout} {
+    write(label);
+    write(n);
+    write(" ");
+    n
+}
+
+fn report(pair:Pair, limit:u64)->unit needs{stdout} {
+    let a = pair.x;
+    let b = pair.y;
+    let gap = if a >= b {
+        let n = mark("T", a - b);
+        if n > limit { print(n - limit) } else { print(limit - n) };
+        a - b
+    } else {
+        let n = mark("F", b - a);
+        if n > limit { print(n - limit) } else { print(limit - n) };
+        b - a
+    };
+    print(gap);
+    if a < b { write("L"); print(b - a) } else { write("R"); print(a - b) }
+}
+
+fn main()->unit needs{stdout} {
+    report(Pair(y:mark("y", 2), x:mark("x", 9)), mark("k", 3));
+    report(Pair(y:mark("y", 9), x:mark("x", 2)), mark("k", 10));
+    report(Pair(y:mark("y", 5), x:mark("x", 5)), mark("k", 0))
+}
