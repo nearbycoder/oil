@@ -91,6 +91,21 @@ for delim, flags in [(10, "-ic"), (0, "-zic")]:
             for offset in range(8):
                 pairs.extend(b"a" * offset + bytes([x]) + b"B" * (7 - offset) for x in (i, i ^ 32))
     compare(bytes([delim]).join(pairs), flags)
+mixed = b"1 a\n2 A\n3 b\n4 c\n5 C\n6 c\n7 d\n8 d\n9 e"
+for option in ("-D", "--all-repeated", "--all-repeated=none",
+               "--all-repeated=prepend", "--all-repeated=separate"):
+    compare(b"", option)
+    compare(sample, option)
+    compare(mixed, option, "-if1")
+    compare(mixed, "-uif1", option)
+    compare(mixed.replace(b"\n", b"\x00"), option, "-izdf1")
+    compare(b"x\ny\nz", option)
+compare(b"first\n" + b"A" * 80000 + b"\n" + b"a" * 80000 + b"\n", "-Di")
+compare((b"Ax\nax\nAY\naY\n" * 20000), "-i", "--all-repeated=separate")
+compare(sample, "--all-repeated=prepend", "-D")
+compare(sample, "-D", "--all-repeated=prepend")
+for args in [("-cD",), ("-Du", "--count"), ("--all-repeated=append",), ("--all-repeated=",)]:
+    compare(sample, *args)
 compare(b"", "--invalid")
 compare(b"", "-q")
 compare(b"", "one", "two", "three")

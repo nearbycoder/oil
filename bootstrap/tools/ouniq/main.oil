@@ -1,4 +1,4 @@
-// Reserve packed bytes [4096, 69632) for buffered output. The first
+// Reserve packed bytes [4096, 69632) for buffered output. Each saved
 // row always includes a delimiter, synthesized at EOF if necessary.
 fn uq_write(start: u64, n: u64) -> unit needs { native, stdout } {
     let written = uq_io(packed_write(start, n), "ouniq: write failed with errno");
@@ -20,6 +20,23 @@ fn uq_emit(start: u64, length: u64) -> unit needs { native, stdout } {
         let copied = packed_copy(wrap_add(4096, cell(0)), start, n);
         uq_set(0, wrap_add(cell(0), copied))
     }
+}
+
+fn uq_separator() -> unit needs { native, stdout } {
+    if cell(0) == 65536 { uq_flush() };
+    let stored = packed_set(wrap_add(4096, cell(0)), cell(7));
+    uq_set(0, wrap_add(cell(0), 1))
+}
+
+// Delay each original row until its successor confirms a repeated
+// key. Singleton gaps cannot cause extra separators. Cell 32 records
+// whether any repeated group has already started printing.
+fn uq_repeat() -> unit needs { native, stdout } {
+    if cell(3) == 1 {
+        if cell(30) == 2 || (cell(30) == 3 && cell(32) != 0) { uq_separator() };
+        uq_set(32, 1)
+    };
+    uq_emit(cell(1), cell(2))
 }
 
 // Right-align the decimal count in at least seven columns. One digit
@@ -119,27 +136,35 @@ fn uq_skip(start: u64, n: u64) -> u64 needs { native } {
     if offset > n { n } else { offset }
 }
 
-// Cache the key relative to the representative, so moving a partial
-// group to the saved window does not require rescanning its fields.
+// Cache the key relative to the pending row, so moving a partial group
+// to the saved window does not require rescanning its fields.
+fn uq_keep(start: u64, n: u64, offset: u64, width: u64) -> unit needs { native } {
+    uq_set(1, start);
+    uq_set(2, n);
+    uq_set(23, offset);
+    uq_set(24, width)
+}
+
 fn uq_record(start: u64, n: u64) -> unit needs { native, stdout } {
     let offset = if cell(27) == 0 { 0 } else { uq_skip(start, n) };
     let remaining = wrap_sub(n, offset);
     let width = if remaining < cell(21) { remaining } else { cell(21) };
     if width == cell(24) && cell(3) != 0 &&
        uq_equal(wrap_add(start, offset), wrap_add(cell(1), cell(23)), width) {
+        if cell(30) != 0 {
+            uq_repeat();
+            uq_keep(start, n, offset, width)
+        };
         uq_set(3, sat_add(cell(3), 1))
     } else {
         uq_finish();
-        uq_set(1, start);
-        uq_set(2, n);
-        uq_set(3, 1);
-        uq_set(23, offset);
-        uq_set(24, width)
+        uq_keep(start, n, offset, width);
+        uq_set(3, 1)
     }
 }
 
 // Input starts at 16 MiB. Keep up to 15 MiB of a partial line, then
-// read 64 KiB beyond it. Search only newly read bytes. A group's first
+// read 64 KiB beyond it. Search only newly read bytes. The pending
 // row stays in the read window until it would be overwritten, at which
 // point save it (including its delimiter) in the region at 512 KiB.
 fn uq_scan(from: u64, end: u64) -> unit needs { native, stdout, stderr } {

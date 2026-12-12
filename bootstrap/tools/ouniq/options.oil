@@ -1,8 +1,8 @@
 // Cell 0 holds the output fill. Cells 1..3 hold the pending group's
-// first row, its length excluding the separator, and its multiplicity.
+// pending row, its length excluding the separator, and the group size.
 // Options: 4 repeated, 5 unique, 6 count, 7 delimiter, 8 ignore case,
-// 13..14 input and output
-// argument + 1, 15 end of options. Cells 9..12 and 16 track scanning.
+// 13..14 file argument + 1, 15 end of options. Cells 9..12 and 16 track
+// scanning. Cell 30 selects --all-repeated (1 none, 2 prepend, 3 separate).
 fn uq_set(slot: u64, value: u64) -> unit needs { native } {
     let saved = put_cell(slot, value);
 }
@@ -24,6 +24,7 @@ fn uq_help() -> unit needs { stdout } {
     print("Print the first line of each group of adjacent equal lines.");
     print("  -c, --count       prefix each selected line with its group size");
     print("  -d, --repeated    print only groups with multiple lines");
+    print("  -D, --all-repeated[=none|prepend|separate]  print all repeated lines");
     print("  -u, --unique      print only lines that occur singly");
     print("  -i, --ignore-case     fold ASCII letters in comparisons");
     print("  -z, --zero-terminated use NUL as input and output delimiter");
@@ -76,15 +77,23 @@ fn uq_named(word: bytes, name: bytes, slot: u64) -> bool needs { native, args, s
     }
 }
 
+fn uq_enable(slot: u64, value: u64) -> unit needs { native } {
+    uq_set(slot, value);
+    uq_set(31, 1)
+}
+
 fn uq_flag(c: u64, word: bytes) -> unit needs { native, stdout, stderr } {
-    if c == 100 || equal(word, "--repeated") { uq_set(4, 1) } else {
-    if c == 117 || equal(word, "--unique") { uq_set(5, 1) } else {
-    if c == 99 || equal(word, "--count") { uq_set(6, 1) } else {
-    if c == 122 || equal(word, "--zero-terminated") { uq_set(7, 0) } else {
-    if c == 105 || equal(word, "--ignore-case") { uq_set(8, 1) } else {
-    if equal(word, "--help") { uq_help(); process_exit(0) } else {
-        uq_fail("ouniq: unknown option\n")
-    } } } } } }
+    uq_set(31, 0);
+    if c == 100 || equal(word, "--repeated") { uq_enable(4, 1) };
+    if c == 117 || equal(word, "--unique") { uq_enable(5, 1) };
+    if c == 99 || equal(word, "--count") { uq_enable(6, 1) };
+    if c == 122 || equal(word, "--zero-terminated") { uq_enable(7, 0) };
+    if c == 105 || equal(word, "--ignore-case") { uq_enable(8, 1) };
+    if c == 68 || equal(word, "--all-repeated") || equal(word, "--all-repeated=none") { uq_enable(30, 1) };
+    if equal(word, "--all-repeated=prepend") { uq_enable(30, 2) };
+    if equal(word, "--all-repeated=separate") { uq_enable(30, 3) };
+    if equal(word, "--help") { uq_help(); process_exit(0) };
+    if cell(31) == 0 { uq_fail("ouniq: unknown option or method\n") }
 }
 
 // An option taking a number consumes the rest of its cluster or the
@@ -125,5 +134,9 @@ fn uq_options() -> unit needs { native, args, stdout, stderr } {
                 }
             }
         }
+    };
+    if cell(30) != 0 {
+        if cell(6) != 0 { uq_fail("ouniq: --count conflicts with --all-repeated\n") };
+        uq_set(4, 1)
     }
 }

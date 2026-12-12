@@ -29,6 +29,12 @@ symlinks are never replaced. Shell redirection can supply an open file.
   right-aligned in at least seven columns, followed by a space. The
   counter saturates at 2⁶⁴ − 1.
 * `-d`, `--repeated` select groups of two or more lines.
+* `-D`, `--all-repeated[=METHOD]` print all original lines in repeated
+  groups. The default `none` adds no separators. `prepend` inserts an
+  empty record before every repeated group and `separate` inserts one
+  between printed groups. With `-z`, that empty record is a NUL byte.
+  Combining `-D` with `-u` omits the final line of each repeated group,
+  as in GNU uniq. Combining `-D` with `-c` is an error.
 * `-u`, `--unique` select singleton groups. Combining `-du` selects none.
 * `-i`, `--ignore-case` compare ASCII letters without regard to case.
   Bytes above 127 are unchanged. Locale-specific folding is unsupported.
