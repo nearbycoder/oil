@@ -9,7 +9,7 @@ bootstrap/tests/portable/verify.py --mac my-mac
 
 The Python 3.9+ runner uses the checked-in Oil seeds and builds the standalone
 Wasm and Windows generators from Oil. Every backend checks the following
-20 programs against fixed stdout bytes and a successful exit. The 89
+22 programs against fixed stdout bytes and a successful exit. The 100
 shared negative cases must exit 2 with the expected diagnostic on stderr,
 empty stdout and no output file.
 
@@ -38,6 +38,15 @@ empty stdout and no output file.
   the divisor is nonzero. The checker rejects an unknown field, an
   out-of-range constructor argument and a different record type with
   the same layout.
+* [record-options.oil](record-options.oil) passes two eight-word records
+  to one function. Three optional fields sit beside a bounded unsigned
+  divisor and a signed offset. The trace checks override and base order,
+  preservation of the original and the distinction between absence,
+  zero, false and empty bytes.
+* [record-option-limits.oil](record-option-limits.oil) carries a seven-word
+  record through both result arms and an enum. A guard observes the updated
+  option tag. The enum fills eight words, and retaining seven local copies
+  alongside the parameter fills all 64 live slots.
 * [labeled.oil](labeled.oil) builds a record in a different field order.
   The trace checks that arguments run once in written order, even during
   projection. Duplicate, missing and unknown labels must fail.
@@ -98,9 +107,31 @@ empty stdout and no output file.
   one pair of parentheses. The literal control is built only and is
   excluded from program counts.
 
+## Optional field limits
+
+The two option-field programs share eleven rejections covering payloads,
+field types and bounds, incomplete matches, misuse of `try`, record width,
+enum and result payload width and live slots. Each checks the complete
+diagnostic message. For an invalid field bound, Wasm reports
+`argument outside declared range` and native targets report
+`field outside declared range`. For a 65th local word Wasm reports
+`too many local slots` and native targets add `(limit 64)`.
+
+[record-option-arguments.oil](record-option-arguments.oil) passes two
+eight-word records and a final boolean. Calling the same function with
+both boolean values checks that the seventeenth word selects the right
+record and preserves every tag and payload.
+
+* Linux, macOS and Windows reject both the isolated signature and the
+  full program with `too many argument slots`. Their limit is 16 words.
+* Both Wasm modes execute the full program. They reject 17 source
+  parameters with `too many parameters` and nine parameters occupying
+  65 words with `too many local slots`.
+
+## Seed-specific cases
+
 The Linux and Apple silicon seeds also reject a narrow enum payload and
-run six additional programs. The first four have three related rejection
-checks each.
+run four additional programs. Each has three related rejection checks.
 
 * [readings.oil](readings.oil) recovers a cached reading from a record
   inside an error variant. A generic function forwards the result. Missing
@@ -120,21 +151,8 @@ checks each.
   orders, invoking one directly through its parameter and forwarding
   the other. Rejections cover effects, a wrong result type and a
   restricted parameter.
-* [record-options.oil](record-options.oil) passes two eight-word records
-  to one function. Three optional fields sit beside a bounded unsigned
-  divisor and a signed offset. The trace checks override and base order,
-  preservation of the original and the distinction between absence,
-  zero, false and empty bytes.
-* [record-option-limits.oil](record-option-limits.oil) carries a seven-word
-  record through both result arms and an enum. A guard observes the updated
-  option tag. The enum fills eight words, and retaining seven local copies
-  alongside the parameter fills all 64 live slots.
 
-The two option-field programs share twelve rejections covering payloads,
-field types and bounds, incomplete matches, misuse of `try`, record width,
-enum and result payload width, argument words and live slots.
-`RECORD_OPTION_TARGETS` in [verify.py](verify.py) selects the backend
-families that run both programs and their rejections.
+## Runners and totals
 
 Linux uses QEMU for the other CPU when available. Set `QEMU_AARCH64`
 or `QEMU_X86_64` to an emulator path if it is outside PATH. Node runs
@@ -156,8 +174,9 @@ fixtures to a trusted Mac over noninteractive SSH. The Mac compiles and
 runs the tests in a temporary directory with Python 3. Running the same
 command locally on an Apple silicon Mac tests only the native Mac target.
 
-Each Linux or Apple silicon run checks 26 programs and 114 rejections.
-Windows and each Wasm mode run 20 programs and check 89 rejections each.
-With QEMU, Node and Wine available the default Linux run totals 138
-executions and 609 rejections, including the Linux-hosted ARM64 harness.
-Adding `--mac` verifies another 26 programs and 114 rejections on macOS.
+Each Linux or Apple silicon run checks 26 programs and 115 rejections.
+Windows runs 22 programs, and each Wasm mode runs 23. All three check
+102 rejections each. With QEMU, Node and Wine available the default Linux
+run totals 146 executions and 651 rejections, including the Linux-hosted
+ARM64 harness. Adding `--mac` verifies another 26 programs and 115
+rejections on macOS.

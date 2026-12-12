@@ -1,0 +1,26 @@
+// Two eight-word records and a final boolean occupy seventeen words.
+// Use the last argument twice with the same records to catch a dropped flag.
+record R(n: option<u64>, scale: u64[1..=4], active: option<bool>,
+         offset: i64[-10..=10], label: option<bytes>);
+
+fn choose(a: R, b: R, extra: bool) -> R {
+    if extra { b } else { a }
+}
+
+fn show(row: R) -> unit needs { stdout } {
+    match row.n { some(n) { write(n) } none { write("-") } };
+    write(" "); write(84 / row.scale); write(" ");
+    match row.active {
+        some(on) { write(if on { "on" } else { "off" }) }
+        none { write("-") }
+    };
+    write(" "); write(row.offset); write(" ");
+    match row.label { some(s) { print(s) } none { print("-") } }
+}
+
+fn main() -> unit needs { stdout } {
+    let a = R(some(18446744073709551615), 2, some(false), -3, none);
+    let b = R(none, 4, none, 5, some("right"));
+    show(choose(a, b, false));
+    show(choose(a, b, true))
+}

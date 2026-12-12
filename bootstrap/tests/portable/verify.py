@@ -133,27 +133,29 @@ SEED_BAD = {
 }
 
 
-# Add "windows-" or "wasm" to enable these programs and rejections
-# together on that backend family, including both Wasm modes.
-RECORD_OPTION_TARGETS = ("linux-", "macos-")
+# The Windows target suite also imports these fixtures and the default
+# record_option_rejections() to compare its diagnostics with Linux.
 RECORD_OPTION_GOOD = {
     "record-options": (b"0 42 off -3 []\n18446744073709551615 21 on 5 [ok]\n"
                        b"TNB 18446744073709551615 42 - -3 [ok]\n0 42 off -3 []\n- 21 - 5 -\n"),
     "record-option-limits": b"7 9223372036854775808\nsaved\n8 -\n",
 }
+WIDE_CALL = "record-option-arguments"
 
 
-def record_option_rejections():
+def record_option_rejections(*, wasm=False):
     # Keep one boundary violation per case. Record option tags contribute
     # to both the argument and live-slot counts.
     row = ("record R(n:option<u64>,scale:u64[1..=4],active:option<bool>,"
            "offset:i64[-10..=10],label:option<bytes>);")
     copies = "".join(f"let copy{i}=r;" for i in range(7))
-    return [
+    field_range = "argument outside declared range" if wasm else "field outside declared range"
+    local_limit = "too many local slots" if wasm else "too many local slots (limit 64)"
+    failures = [
         ("invalid option payload type", "record R(x:option<slice>);"),
         ("record field type mismatch", row + "fn f()->R{R(some(false),1,none,-3,none)}"),
         ("record field type mismatch", row + "fn f(r:R)->R{R(label:r.n,..r)}"),
-        ("outside declared range", row + "fn f(r:R)->R{R(scale:0,..r)}"),
+        (field_range, row + "fn f(r:R)->R{R(scale:0,..r)}"),
         ("try expects result", row + "fn f(r:R)->result{let n=try r.n;ok(n)}"),
         ("missing match arm", row + "fn f(r:R)->unit{match r.active{none{}}}"),
         ("too many record words", row.replace(");", ",extra:bool);")),
@@ -161,9 +163,19 @@ def record_option_rejections():
                                   "d:option<u64>,e:option<bool>);"),
         ("invalid variant payload type", row + "enum Event{Data(R)}"),
         ("invalid result payload type", row + "fn f(input:result<R,bool>)->unit{}"),
-        ("too many argument slots", row + "fn f(a:R,b:R,extra:bool)->unit{}"),
-        ("too many local slots", row + "fn f(r:R)->unit{" + copies + "let extra=0;}"),
+        (local_limit, row + "fn f(r:R)->unit{" + copies + "let extra=0;}"),
     ]
+    if wasm:
+        # Count source parameters separately from the live words they use.
+        scalars = ",".join(f"n{i}:u64" for i in range(16))
+        rows = ",".join(f"r{i}:R" for i in range(8))
+        failures.extend([
+            ("too many parameters", row + f"fn f(r:R,{scalars})->unit{{}}"),
+            (local_limit, row + f"fn f({rows},extra:bool)->unit{{}}"),
+        ])
+    else:
+        failures.append(("too many argument slots", row + "fn f(a:R,b:R,extra:bool)->unit{}"))
+    return failures
 
 
 def constant_rejections(label):
@@ -265,9 +277,11 @@ def cases(label, wide=True, narrow=True):
         failures.extend(SEED_BAD.items())
         if narrow:
             failures.append(("invalid variant payload type", "enum Event{Value(u16)}"))
-    if label.startswith(RECORD_OPTION_TARGETS):
-        programs.update(RECORD_OPTION_GOOD)
-        failures.extend(record_option_rejections())
+    programs.update(RECORD_OPTION_GOOD)
+    wasm = label.startswith("wasm")
+    failures.extend(record_option_rejections(wasm=wasm))
+    if wasm:
+        programs[WIDE_CALL] = b"18446744073709551615 42 off -3 -\n- 21 - 5 right\n"
     return programs, failures
 
 
@@ -326,15 +340,31 @@ def exercise(tmp, label, builder, runner, *, wide=True, narrow=True, env=None, s
             result = invoke([*runner, image], environment=env, timeout=60)
             if result.returncode or result.stdout != expected:
                 raise RuntimeError(f"{label} {source.name} expected {expected!r}, got {result}")
+
+    def reject(path, reason, *, exact):
+        dest = folder / "invalid"
+        result = invoke([*builder, path, "-o", dest, *suffix])
+        # PE prints file:line:column: message at byte N. The other
+        # compilers print message N. Keep older fragment checks intact.
+        message = result.stderr.rpartition(b" ")[0]
+        if label == "windows-x64":
+            message = message.rpartition(b": ")[2].removesuffix(b" at byte")
+        matches = message == reason.encode() if exact else reason.encode() in result.stderr
+        if result.returncode != 2 or result.stdout or not matches or dest.exists():
+            raise RuntimeError(f"{label} should reject {path.read_text()[-240:]} for {reason}, got {result}")
+
+    exact = set(record_option_rejections(wasm=label.startswith("wasm")))
     for i, (reason, source) in enumerate(failures):
-        bad, dest = folder / f"bad{i}.oil", folder / "invalid"
+        bad = folder / f"bad{i}.oil"
         bad.write_text(source + " fn main()->unit{}")
-        result = invoke([*builder, bad, "-o", dest, *suffix])
-        if (result.returncode != 2 or result.stdout or reason.encode() not in result.stderr
-                or dest.exists()):
-            raise RuntimeError(f"{label} should reject {source[-240:]} for {reason}, got {result}")
+        reject(bad, reason, exact=(reason, source) in exact)
+    rejected = len(failures)
+    if WIDE_CALL not in programs:
+        # Check the identical call site as well as the isolated signature.
+        reject(HERE / f"{WIDE_CALL}.oil", "too many argument slots", exact=True)
+        rejected += 1
     outcome = "executed" if runner is not None else "built (SKIP execution, no runner)"
-    print(f"{label}: {len(sources)} {outcome}, {len(failures)} rejected", flush=True)
+    print(f"{label}: {len(sources)} {outcome}, {rejected} rejected", flush=True)
 
 
 def macos_on_linux(tmp, runner, narrow):
@@ -409,6 +439,7 @@ def remote_mac(host, narrow=True):
         raise ValueError("Expected an SSH host or alias")
     programs, _ = cases("macos-arm64", narrow=narrow)
     files = ["seeds/oil-macos-arm64", "tests/portable/verify.py",
+             f"tests/portable/{WIDE_CALL}.oil",
              *(f"tests/portable/{name}.oil" for name in programs)]
     bundle = subprocess.check_output(["tar", "-C", ROOT, "-czf", "-", *files])
     subprocess.run(["ssh", "-T", "-oBatchMode=yes", "-oConnectTimeout=10", host, f"""
