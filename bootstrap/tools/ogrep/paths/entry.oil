@@ -9,32 +9,39 @@ fn test_path_switch(operand: bytes, name: bytes, slot: u64, value: u64) -> bool 
     if equal(operand, name) { path_set(slot, value); true } else { false }
 }
 
+fn test_path_value(key: u64, operand: bytes) -> unit needs { native } {
+    if key == 127 || key == 128 {
+        path_glob(operand, key == 128)
+    } else {
+        if key == 187 { path_set(187, wrap_add(byte_or(operand, 0, 0), 1)) } else {
+            path_set(key, wrap_add(test_path_number(operand), 1))
+        }
+    }
+}
+
+fn test_path_option(operand: bytes) -> unit needs { native, fs, stdin, stdout } {
+    let glob = test_path_switch(operand, "-g", 150, 127) || test_path_switch(operand, "--iglob", 150, 128);
+    let output = test_path_switch(operand, "--files", 126, 1) || test_path_switch(operand, "-0", 12, 1);
+    let mode = test_path_switch(operand, "-q", 9, 1) || test_path_switch(operand, "-L", 122, 1);
+    let limits = test_path_switch(operand, "--max-depth", 150, 124) || test_path_switch(operand, "--max-filesize", 150, 125);
+    let hidden = test_path_switch(operand, "--hidden", 121, 1) || test_path_switch(operand, "--no-ignore", 123, 1);
+    let vcs = test_path_switch(operand, "--no-ignore-vcs", 177, 1) || test_path_switch(operand, "--no-ignore-dot", 178, 1);
+    let repo = test_path_switch(operand, "--no-ignore-exclude", 179, 1) || test_path_switch(operand, "--no-require-git", 180, 1);
+    let ignore_case = test_path_switch(operand, "--ignore-file-case-insensitive", 181, 1);
+    let extra = test_path_switch(operand, "--sortr=path", 182, 1) || test_path_switch(operand, "--one-file-system", 183, 1);
+    let parents = test_path_switch(operand, "--no-ignore-parent", 176, 1);
+    let separators = test_path_switch(operand, "--path-separator", 150, 187);
+    let folding = test_path_switch(operand, "--glob-case-insensitive", 185, 1) || test_path_switch(operand, "--no-glob-case-insensitive", 185, 0);
+    let manual = test_path_switch(operand, "--ignore-file", 150, 186) || test_path_switch(operand, "--no-ignore-files", 186, 1);
+    if !manual && !separators && !folding && !parents && !extra && !vcs && !repo && !ignore_case && !glob && !output && !mode && !limits && !hidden { walk_paths(operand) }
+}
+
 fn test_path_arg(operand: bytes) -> unit needs { native, fs, stdin, stdout } {
     let key = cell(150);
     path_set(150, 0);
     if key != 0 {
-        if key == 127 || key == 128 {
-            path_glob(operand, key == 128)
-        } else {
-            if key == 187 { path_set(187, wrap_add(byte_or(operand, 0, 0), 1)) } else {
-                path_set(key, wrap_add(test_path_number(operand), 1))
-            }
-        }
-    } else {
-        let glob = test_path_switch(operand, "-g", 150, 127) || test_path_switch(operand, "--iglob", 150, 128);
-        let output = test_path_switch(operand, "--files", 126, 1) || test_path_switch(operand, "-0", 12, 1);
-        let mode = test_path_switch(operand, "-q", 9, 1) || test_path_switch(operand, "-L", 122, 1);
-        let limits = test_path_switch(operand, "--max-depth", 150, 124) || test_path_switch(operand, "--max-filesize", 150, 125);
-        let hidden = test_path_switch(operand, "--hidden", 121, 1) || test_path_switch(operand, "--no-ignore", 123, 1);
-        let vcs = test_path_switch(operand, "--no-ignore-vcs", 177, 1) || test_path_switch(operand, "--no-ignore-dot", 178, 1);
-        let repo = test_path_switch(operand, "--no-ignore-exclude", 179, 1) || test_path_switch(operand, "--no-require-git", 180, 1);
-        let ignore_case = test_path_switch(operand, "--ignore-file-case-insensitive", 181, 1);
-        let extra = test_path_switch(operand, "--sortr=path", 182, 1) || test_path_switch(operand, "--one-file-system", 183, 1);
-        let parents = test_path_switch(operand, "--no-ignore-parent", 176, 1);
-        let separators = test_path_switch(operand, "--path-separator", 150, 187);
-        let folding = test_path_switch(operand, "--glob-case-insensitive", 185, 1) || test_path_switch(operand, "--no-glob-case-insensitive", 185, 0);
-        if !separators && !folding && !parents && !extra && !vcs && !repo && !ignore_case && !glob && !output && !mode && !limits && !hidden { walk_paths(operand) }
-    }
+        if key == 186 { path_ignore_file(operand) } else { test_path_value(key, operand) }
+    } else { test_path_option(operand) }
 }
 
 fn main() -> unit needs { args, fs, native, stdin, stdout } {

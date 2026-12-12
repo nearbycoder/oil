@@ -306,6 +306,28 @@ fn path_rule(first: u64, count: u64, origin: u64, name: u64, n: u64, directory: 
     }
 }
 
+// Ordered globs grow up from 2620000. Option records grow down from
+// 2700000. Neither side can consume the active directory stack.
+fn path_option_space(size: u64) -> u64 needs { native } {
+    let free = wrap_sub(wrap_sub(80000, cell(2600040)), cell(2600010));
+    if size > free { process_exit(2) };
+    path_set(2600040, wrap_add(size, cell(2600040)));
+    wrap_sub(2700000, cell(2600040))
+}
+
+fn path_ignore_file(file: bytes) -> unit needs { native } {
+    let n = len(file);
+    if n > 4095 { process_exit(2) };
+    let base = path_option_space(wrap_add(n, 3));
+    path_set(base, 0);
+    path_set(wrap_add(base, 1), n);
+    let name = wrap_add(base, 2);
+    for i in range(n) { path_set(wrap_add(name, i), byte_or(file, i, 0)) };
+    path_set(wrap_add(name, n), 0);
+    if cell(2600042) == 0 { path_set(2600041, base) } else { path_set(cell(2600042), base) };
+    path_set(2600042, base)
+}
+
 // Expand one innermost brace group per pass. The same bounded table
 // stores pending and completed alternatives. No recursive call stack.
 fn path_alternative(base: u64, open: u64, close: u64, first: u64, stop: u64) -> unit needs { native } {
@@ -318,7 +340,7 @@ fn path_alternative(base: u64, open: u64, close: u64, first: u64, stop: u64) -> 
     let size = wrap_add(used, right);
     let offset = cell(2600010);
     let end = wrap_add(offset, wrap_add(size, 2));
-    if end > 80000 { process_exit(2) };
+    if end > wrap_sub(80000, cell(2600040)) { process_exit(2) };
     let dest = wrap_add(2620000, offset);
     path_set(dest, size);
     path_set(wrap_add(dest, 1), cell(wrap_add(base, 1)));
@@ -382,7 +404,7 @@ fn path_glob(pattern: bytes, insensitive: bool) -> unit needs { native } {
     let n = len(pattern);
     let offset = cell(2600010);
     let base = wrap_add(2620000, offset);
-    if n > 4095 || wrap_add(offset, wrap_add(n, 2)) > 80000 {
+    if n > 4095 || wrap_add(offset, wrap_add(n, 2)) > wrap_sub(80000, cell(2600040)) {
         process_exit(2)
     };
     let excluded = byte_or(pattern, 0, 0) == 33;
@@ -468,6 +490,41 @@ fn path_rule_read(frame: u64, path: bytes, origin: u64, priority: u64) -> unit n
     }
 }
 
+// Explicit files are separate from --no-ignore. Their patterns are
+// relative to the working directory, even when the file lives elsewhere.
+// A missing explicit file is non-fatal, matching the native exit status.
+fn path_manual_rules() -> unit needs { native, fs } {
+    let frame = cell(2600008);
+    path_set(wrap_add(frame, 4), wrap_add(frame, 10));
+    path_set(wrap_add(frame, 8), 0);
+    path_set(wrap_add(frame, 9), 0);
+    path_set(2600021, 0);
+    path_set(2600043, cell(2600041));
+    while cell(2600043) != 0 && cell(2600021) == 0 {
+        let node = cell(2600043);
+        let n = cell(wrap_add(node, 1));
+        let name = wrap_add(node, 2);
+        match file_info_at(name, 2600120, true) {
+            ok(value) {
+                if ((cell(2600120) / 4096) & 15) == 8 {
+                    if n >= bytes_remaining() { path_set(2600021, 1) } else {
+                        path_rule_read(frame, bytes_from_cells(name, n), 2601000, 0)
+                    }
+                }
+            }
+            err(code) {}
+        };
+        path_set(2600043, cell(node))
+    };
+    if cell(2600021) == 0 {
+        path_set(2600009, frame);
+        path_set(2600008, cell(wrap_add(frame, 4)))
+    } else {
+        path_status(2);
+        path_set(2600008, 3500000)
+    }
+}
+
 fn path_rule_file(frame: u64, name: bytes, priority: u64) -> unit needs { native, fs } {
     let n = cell(wrap_add(frame, 1));
     let slash = n > 0 && cell(wrap_add(2600999, n)) != 47;
@@ -525,12 +582,12 @@ fn path_ignore_decision(name: u64, n: u64, directory: bool) -> u64 needs { nativ
     while cell(2600023) != 0 {
         let rule = cell(2600023);
         let priority = cell(wrap_add(rule, 1));
-        if priority > cell(2600024) && (priority > 2 || rule >= repository) {
+        if priority >= cell(2600024) && (priority == 0 || priority > 2 || rule >= repository) {
             let origin = cell(wrap_add(rule, 2));
             let first = cell(wrap_add(rule, 3));
             let size = cell(wrap_add(rule, 4));
             if path_rule(first, size, origin, name, n, directory, cell(181) == 1) {
-                path_set(2600024, priority);
+                path_set(2600024, wrap_add(priority, 1));
                 path_set(2600025, cell(wrap_add(rule, 5)))
             }
         };
@@ -656,6 +713,7 @@ fn path_ancestor(prefix: u64) -> unit needs { native, fs } {
 fn path_root(path: bytes, n: u64) -> unit needs { native, fs } {
     path_set(2600008, 2700000);
     path_set(2600009, 0);
+    if cell(2600041) != 0 && cell(186) == 0 { path_manual_rules() };
     let relative = n != 0 && byte_or(path, 0, 0) != 47;
     let parents = relative && cell(123) == 0 && !equal(path, ".") && !equal(path, "./");
     if parents { path_ancestor(0) };

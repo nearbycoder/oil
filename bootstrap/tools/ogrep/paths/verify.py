@@ -92,6 +92,21 @@ def verify(tmp):
     for size in ("0", "1", "3", "4"):
         check("--files", "--max-filesize", size, "s", files=sizes)
     check("-L", "--max-filesize", "3", "s", files=sizes, links={"s/z": "large", "s/b": "exact"})
+    manual = {"r/ex": b"/src/tmp/\n*.old\n!keep.old\n", "src/tmp/no": b"X", "src/d/tmp/yes": b"X",
+              "src/keep.old": b"X", "src/n.old": b"X", "src/t": b"X", "other/n.old": b"X"}
+    for flags in [(), ("--no-ignore",), ("--no-ignore-files",), ("--no-ignore-parent",)]:
+        check("--files", "--ignore-file", "r/ex", *flags, "src", files=manual)
+    check("--files", "--ignore-file", "r/ex", "./src", "other", files=manual)
+    check("--files", "--ignore-file", "missing", "src", files=manual)
+    check("--ignore-file", "r/ex", "src", files=manual)
+    manual["extra"] = b"!n.old\nkeep.old\n"
+    check("--files", "--ignore-file", "r/ex", "--ignore-file", "extra", "src", files=manual)
+    check("--files", "--ignore-file", "extra", "--ignore-file", "r/ex", "src", files=manual)
+    manual["src/.ignore"] = b"!n.old\nkeep.old\n"
+    check("--files", "--ignore-file", "r/ex", "src", files=manual)
+    check("--files", "--ignore-file", "r/ex", "--no-ignore-files", "src", files=manual)
+    check("--files", "--ignore-file", "r/ex", "-g", "*.old", "src", files=manual)
+    check("--files", "--ignore-file", "r/ex", "src", dirs=["src/.git"], files={**manual, "src/.gitignore": b"t\n"})
     globs = {"src/f.rs": b"X", "src/ab.rs": b"X", "src/X.RS": b"X", "src/file.c": b"X",
              "src/.a.rs": b"X", "src/dir/x.rs": b"X", "src/.d/y.rs": b"X", "src/?.c": b"X"}
     for flags in [("-g", "*.rs"), ("--iglob", "*.rs"), ("-g", "?.rs"), ("-g", "!?*.c"),
