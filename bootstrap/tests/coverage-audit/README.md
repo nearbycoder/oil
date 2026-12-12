@@ -36,9 +36,10 @@ invocation cannot repair a missing local invocation.
   keep new files in those directories visible.
 * **opt-in flag absent** in verbose output identifies selected additional
   modes outside the usual invocation. Check their prerequisites before
-  enabling them. In particular, the result-paths `--exact` mode can fail
-  on documented compiler limitations. The obligations suite already
-  requires `--exact`.
+  enabling them. The audit requires `--exact` to reach both the shell
+  wrapper and Python runner for obligations, loan intervals and the
+  [ownership probes](../ownership-probes/). Omitting this flag would let
+  an accepted mutation pass the ownership check.
 
 Linux target verification can build and inspect an image while skipping
 execution. Nothing here establishes that QEMU, Wine, a debugger, another

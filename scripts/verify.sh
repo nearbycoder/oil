@@ -65,7 +65,8 @@ bootstrap/tests/tile-project/verify.sh
 bootstrap/tests/project-cache-replay/verify.sh
 bootstrap/tests/loan-views/verify.sh
 bootstrap/tests/borrow-conflicts/verify.sh
-bootstrap/tests/ownership-probes/verify.sh
+bootstrap/tests/ownership-probes/verify.sh --exact
+bootstrap/tests/wrapped-loans/verify.sh
 bootstrap/tests/loan-records/verify.sh --exact
 bootstrap/tests/field-spans/verify.sh
 bootstrap/tests/helper-overlap/verify.sh --exact

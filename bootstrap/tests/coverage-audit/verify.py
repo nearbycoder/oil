@@ -53,6 +53,8 @@ FLAGS = {
     "bootstrap/tests/typed/run.sh": "bootstrap/seeds/oil-linux-$host",
     "bootstrap/tests/obligations/verify.sh": "--exact",
     "bootstrap/tests/obligations/verify.py": "--exact",
+    "bootstrap/tests/ownership-probes/verify.sh": "--exact",
+    "bootstrap/tests/ownership-probes/verify.py": "--exact",
     "bootstrap/tests/loan-intervals/verify.sh": "--exact",
     "bootstrap/tests/loan-intervals/verify.py": "--exact",
     "bootstrap/targets/macos/tests/tools/verify.py": "--stage",
