@@ -1,0 +1,54 @@
+record Entry(item: option<$kind>);
+
+fn mark(x: $kind) -> $kind needs { stdout } {
+    write("V");
+    x
+}
+
+fn lookup(i: u64) -> result<Entry, u64> needs { stdout } {
+    write("L");
+    write(i);
+    if i == 1 { ok(Entry(none)) } else {
+        if i == 2 { ok(Entry(some(mark($low)))) } else {
+            if i == 3 { ok(Entry(some(mark($high)))) } else { err(i) }
+        }
+    }
+}
+
+// Only a successful empty slot can request a second lookup.
+fn choose(first: result<Entry, u64>, fallback: u64) -> result<Entry, u64> needs { stdout } {
+    let slot = try first;
+    write("A");
+    match slot.item {
+        none {
+            let next = try lookup(fallback);
+            write("B");
+            ok(next)
+        }
+        some(x) { ok(slot) }
+    }
+}
+
+fn show(r: result<Entry, u64>) -> unit needs { stdout } {
+    match r {
+        err(i) { write(" miss "); write(i) }
+        ok(slot) {
+            match slot.item {
+                some(x) { write(" ["); write($display); write("]") }
+                none { write(" none") }
+            }
+        }
+    }
+}
+
+fn check(i: u64, j: u64) -> unit needs { stdout } {
+    let original = lookup(i);
+    let selected: result<Entry, u64> = choose(original, j);
+    show(selected);
+    show(original);
+    print("")
+}
+
+fn main() -> unit needs { stdout } {
+    $calls
+}

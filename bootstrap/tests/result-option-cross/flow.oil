@@ -1,0 +1,71 @@
+record Count(item: option<u64>);
+record Flag(item: option<bool>);
+record Label(item: option<bytes>);
+
+const MAX: u64 = 18446744073709551615;
+
+fn count(r: result) -> result<Count, u64> needs { stdout } {
+    let n = try r;
+    write("C");
+    ok(Count(if n == 1 { none } else { some(n) }))
+}
+
+fn flag(r: result<Count, u64>) -> result<Flag, u64> needs { stdout } {
+    let n = try r;
+    write("F");
+    match n.item {
+        some(x) { ok(Flag(some(x != 0))) }
+        none { ok(Flag(none)) }
+    }
+}
+
+fn label(r: result<Flag, u64>) -> result<Label, u64> needs { stdout } {
+    let b = try r;
+    write("L");
+    ok(Label(match b.item {
+        none { none }
+        some(on) { some(if on { "active" } else { "" }) }
+    }))
+}
+
+fn size(r: result<Label, u64>) -> result needs { stdout } {
+    let s = try r;
+    write("S");
+    ok(match s.item { none { MAX } some(text) { len(text) } })
+}
+
+// Each remaining iteration must see the first error and skip the update.
+fn scan(stop: u64) -> result<Count, u64> needs { stdout } {
+    fold i in range(4) with acc = ok(Count(none)) {
+        write(".");
+        let slot = try acc;
+        write("+");
+        if i == stop { err(MAX) } else {
+            match slot.item {
+                none { ok(Count(some(i))) }
+                some(n) { ok(Count(some(wrap_add(n, i)))) }
+            }
+        }
+    }
+}
+
+fn report(r: result<Count, u64>) -> unit needs { stdout } {
+    match size(label(flag(r))) {
+        ok(n) { write(" size "); print(n) }
+        err(e) { write(" miss "); print(e) }
+    }
+}
+
+fn main() -> unit needs { stdout } {
+    report(count(err(0)));
+    report(count(err(MAX)));
+    report(count(ok(0)));
+    report(count(ok(1)));
+    report(count(ok(MAX)));
+    report(ok(Count(none)));
+    let empty: result<Count, u64> = ok(Count(none));
+    report(empty);
+    report(scan(0));
+    report(scan(2));
+    report(scan(4))
+}
