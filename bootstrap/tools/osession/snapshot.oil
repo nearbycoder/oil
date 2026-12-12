@@ -1,0 +1,66 @@
+// Stage orepair's path NUL contents NUL framing in the unused token table.
+// At most 524288 path bytes (including terminators) and 2097153 source
+// bytes with terminators fit in cells 300000..2999999. file_read keeps
+// stdin available for requests. The packed copy is the only query input.
+fn load_sources() -> bytes needs { native, fs, args, stdout } {
+    set(15, wrap_sub(argc(), cell(6)));
+    set(2, 1);
+    set(3, 1);
+    if cell(15) > 16384 { error("file_limit") };
+    let end = fold i in range(cell(15)) with at = 300000 {
+        if i != 0 {
+            if cell(4) == 2097152 { input_error("source_limit", cell(4)) };
+            let lf = packed_set(wrap_add(8192, cell(4)), 10);
+            inc(4)
+        };
+        set(5, i);
+        let base = cell(4);
+        set(file(i), base);
+        let path = arg(wrap_add(cell(6), i));
+        let length = len(path);
+        let begin = wrap_add(wrap_add(at, length), 1);
+        if length == 0 || length > 4096 || wrap_sub(begin, base) > 300000 + 524288 {
+            input_error("path_limit", base)
+        };
+        let copied = bytes_to_cells(path, at, length);
+        set(wrap_sub(begin, 1), 0);
+        let capacity = wrap_sub(2097152, base);
+        let n = match file_read(path, begin, capacity) {
+            ok(count) { count }
+            err(code) {
+                if code == 27 { input_error("source_limit", base) };
+                set(14, code);
+                input_error("read_source", base);
+                0
+            }
+        };
+        put(file(i), 1, n);
+        for j in range(n) {
+            let stored = packed_set(wrap_add(wrap_add(8192, base), j), get(begin, j));
+        };
+        set(4, wrap_add(base, n));
+        put(begin, n, 0);
+        wrap_add(wrap_add(begin, n), 1)
+    };
+    sha256(300000, wrap_sub(end, 300000), 272);
+    for i in range(32) {
+        let b = cell(272 + i);
+        set(304 + 2 * i, byte_or("0123456789abcdef", b / 16, 0));
+        set(305 + 2 * i, byte_or("0123456789abcdef", b % 16, 0))
+    };
+    // Only this string is allocated for the lifetime of the process.
+    let digest = bytes_from_cells(304, 64);
+    // Restore zero-filled lookahead and EOF records before scanning.
+    for i in range(wrap_sub(end, 300000)) { put(300000, i, 0) };
+    for i in range(cell(15)) {
+        set(5, i);
+        set(2, 1);
+        set(3, 1);
+        set(0, cell(file(i)));
+        set(4, wrap_add(cell(0), get(file(i), 1)));
+        scan()
+    };
+    parse();
+    references();
+    digest
+}

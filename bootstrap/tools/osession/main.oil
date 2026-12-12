@@ -1,0 +1,54 @@
+fn handle_line(digest: bytes) -> unit needs { native, stdout, args } {
+    if cell(40) > 4096 { problem(digest, "request_limit") } else {
+        match select_query(cell(40), digest) {
+            err(code) { problem(digest, code) }
+            ok(mode) { reply(digest, mode) }
+        }
+    };
+    set(40, 0)
+}
+
+// A read may split a request or contain several. Saturate the saved
+// length at limit + 1, draining through LF before resuming normal input.
+fn read_requests(digest: bytes) -> unit needs { native, stdin, stdout, args } {
+    while cell(41) == 0 {
+        match packed_read(2130000, 16384) {
+            err(code) { problem(digest, "read"); process_exit(2) }
+            ok(n) {
+                if n == 0 {
+                    if cell(40) != 0 { handle_line(digest) };
+                    set(41, 1)
+                };
+                let end = wrap_add(2130000, n);
+                set(42, 2130000);
+                while cell(42) < end {
+                    let p = cell(42);
+                    let lf = packed_find(p, wrap_sub(end, p), 10);
+                    let size = wrap_add(cell(40), wrap_sub(lf, p));
+                    if size <= 4096 {
+                        let copied = packed_copy(wrap_add(2120000, cell(40)), p, wrap_sub(lf, p));
+                        set(40, size)
+                    } else { set(40, 4097) };
+                    if lf != end { handle_line(digest) };
+                    set(42, wrap_add(lf, 1))
+                }
+            }
+        }
+    }
+}
+
+fn main() -> unit needs { native, fs, args, stdin, stdout } {
+    if argc() == 1 && equal(arg(0), "--help") {
+        write("{\"schema\":\"oil.session.v1\",\"ok\":true,\"usage\":\"osession [--] FILE ...\",");
+        write("\"modes\":[\"snapshot\",\"impact\",\"deps\",\"effect\",\"tests\"],");
+        print("\"requestBytes\":4096,\"responseBytes\":65536}");
+        process_exit(0)
+    };
+    if equal(arg(0), "--") { set(6, 1) };
+    if argc() <= cell(6) || (cell(6) == 0 && byte_or(arg(0), 0, 0) == 45) {
+        print("{\"schema\":\"oil.session.v1\",\"ok\":false,\"error\":{\"code\":\"usage\"}}");
+        process_exit(2)
+    };
+    let digest = load_sources();
+    read_requests(digest)
+}

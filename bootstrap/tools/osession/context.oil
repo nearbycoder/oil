@@ -1,0 +1,181 @@
+// Keep ocontext's signature spelling. Only identifiers, decimal numbers
+// and validated punctuation can reach this part of a declaration.
+fn session_signature(d: u64) -> unit needs { native, stdout } {
+    let begin = get(d, 1);
+    let end = if get(d, 10) == 0 { after_type(get(d, 5)) } else { wrap_add(get(d, 3), 1) };
+    out_byte(34);
+    for j in range(wrap_sub(end, begin)) {
+        let t = wrap_add(begin, j);
+        if j != 0 {
+            let prev = wrap_sub(t, 1);
+            if is_name(t, "->") || is_name(prev, "->") || is_name(prev, ":") || is_name(prev, ",") ||
+                is_name(prev, "{") || is_name(prev, ";") || is_name(t, "{") || is_name(t, "}") ||
+                (alpha(first(prev)) && (alpha(first(t)) || digit(first(t)))) { out(" ") }
+        };
+        for k in range(size(t)) { out_byte(src(wrap_add(start(t), k))) }
+    };
+    out_byte(34)
+}
+
+// Emit directly from the indexed bytes. bytes_from_cells would consume
+// space in the permanent string arena on every request.
+fn session_source(begin: u64, end: u64) -> unit needs { native, stdout } {
+    let n = wrap_sub(end, begin);
+    let length = if n <= 4096 { n } else {
+        fold i in range(3) with count = 4096 {
+            if path_tail(src(wrap_add(begin, count))) { wrap_sub(count, 1) } else { count }
+        }
+    };
+    out(",\"source\":\"");
+    let skipped = fold i in range(length) with skip = 0 {
+        let c = src(wrap_add(begin, i));
+        if skip != 0 { out_byte(c); wrap_sub(skip, 1) } else {
+            if c >= 128 {
+                match utf8_packed_decode(wrap_add(8192, begin), length, i) {
+                    ok(scalar) { out_byte(c); wrap_sub(utf8_width(scalar), 1) }
+                    err(code) { out("\\ufffd"); 0 }
+                }
+            } else {
+                if c < 32 {
+                    out("\\u00");
+                    out_byte(byte_or("0123456789abcdef", c / 16, 0));
+                    out_byte(byte_or("0123456789abcdef", c & 15, 0))
+                } else {
+                    if c == 34 || c == 92 { out_byte(92) };
+                    out_byte(c)
+                };
+                0
+            }
+        }
+    };
+    out_byte(34);
+    if length < n {
+        out(",\"sourceOmittedBytes\":");
+        number(wrap_sub(n, length))
+    }
+}
+
+fn session_row(d: u64) -> unit needs { native, stdout } {
+    let index = get(token(get(d, 1)), 4);
+    let base = cell(file(index));
+    let begin = start(get(d, 1));
+    let end = wrap_add(start(get(d, 3)), 1);
+    out("{\"id\":");
+    number(symbol_id(d));
+    out(",\"name\":");
+    name(cell(d));
+    out(",\"kind\":\"");
+    if get(d, 10) == 0 { out("function") };
+    if get(d, 10) == 1 { out("model") };
+    if get(d, 10) == 2 { out("record") };
+    if get(d, 10) == 3 { out("enum") };
+    out("\",\"file\":");
+    number(index);
+    out(",\"start\":");
+    number(wrap_sub(begin, base));
+    out(",\"end\":");
+    number(wrap_sub(end, base));
+    out(",\"signature\":");
+    session_signature(d);
+    out(",\"effects\":[");
+    for j in range(get(d, 7)) {
+        comma(j);
+        name(wrap_add(get(d, 6), wrap_mul(j, 2)))
+    };
+    out("]");
+    if cell(10) >= 5 {
+        out(",\"distance\":");
+        number(wrap_sub(get(d, 13), 1));
+        if get(d, 13) == 1 { session_source(begin, end) }
+    };
+    out("}")
+}
+
+fn session_context(mode: u64) -> unit needs { native, stdout } {
+    if mode >= 5 {
+        out(if mode == 6 { "impact" } else { "deps" });
+        out("\",\"root\":");
+        name(cell(get(4060000, 0)));
+        if cell(34) != 0 { cursor() }
+    } else {
+        if mode == 3 {
+            out("effect\",\"effect\":\"");
+            for i in range(cell(17)) { out_byte(get(128, i)) };
+            out_byte(34)
+        } else { out("tests\"") }
+    };
+    out(",\"matched\":");
+    number(cell(23));
+    out(",\"omitted\":");
+    number(wrap_sub(cell(8), cell(23)));
+    out(",\"declarations\":[");
+    let rows = fold i in range(cell(8)) with count = 0 {
+        let d = decl(i);
+        if get(d, 13) != 0 {
+            comma(count);
+            session_row(d);
+            wrap_add(count, 1)
+        } else { count }
+    };
+    out("],\"tests\":[");
+    let tests = fold i in range(cell(8)) with count = 0 {
+        let d = decl(i);
+        if get(d, 13) != 0 && project_test(d) {
+            comma(count);
+            name(cell(d));
+            wrap_add(count, 1)
+        } else { count }
+    };
+    out("]")
+}
+
+fn header(digest: bytes) -> unit needs { native, stdout } {
+    out("{\"schema\":\"oil.session.v1\",\"snapshot\":\"");
+    out(digest);
+    out("\"")
+}
+fn problem(digest: bytes, code: bytes) -> unit needs { native, stdout } {
+    header(digest);
+    out(",\"ok\":false,\"error\":{\"code\":\"");
+    out(code);
+    out("\"}}\n");
+    flush()
+}
+
+// Oindex can flush while writing a name or path. Capture the whole
+// response so even an oversized closure yields a single valid JSON line.
+fn reply(digest: bytes, mode: u64) -> unit needs { native, stdout, args } {
+    match capture_begin(4110000, 65536) {
+        ok(n) {}
+        err(code) { process_exit(2) }
+    };
+    header(digest);
+    out(",\"ok\":true,\"total\":");
+    number(cell(8));
+    out(",\"mode\":\"");
+    if mode == 0 {
+        out("snapshot\",\"bytes\":");
+        number(cell(4));
+        out(",\"tokens\":");
+        number(cell(1));
+        out(",\"files\":[");
+        for i in range(cell(15)) {
+            comma(i);
+            flush();
+            path(i)
+        };
+        out("]")
+    } else { session_context(mode) };
+    out("}\n");
+    flush();
+    match capture_end() {
+        err(code) { problem(digest, "response_limit") }
+        ok(n) {
+            for i in range(wrap_add(n, 4095) / 4096) {
+                let at = wrap_mul(i, 4096);
+                let left = wrap_sub(n, at);
+                let sent = write_cells(wrap_add(4110000, at), if left > 4096 { 4096 } else { left });
+            }
+        }
+    }
+}

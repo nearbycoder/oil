@@ -1,0 +1,272 @@
+"""Compare one ordered stream with independent ocontext and oindex processes."""
+
+import hashlib
+import json
+import os
+from pathlib import Path
+from select import select
+import subprocess
+import sys
+import tempfile
+
+
+SESSION, CONTEXT, INDEX, *RUNNER = sys.argv[1:]
+STOCK = ["examples/project/" + p for p in ("vendor/stock/order.oil", "src/receipt.oil", "src/main.oil")]
+FRAMES = ["examples/frames/src/protocol.oil", "examples/frames/src/main.oil"]
+SNAPSHOT = {"mode": "snapshot"}
+TESTS = {"mode": "tests"}
+
+
+def digest(files):
+    h = hashlib.sha256()
+    for path in files:
+        h.update(os.fsencode(path) + b"\0" + Path(path).read_bytes() + b"\0")
+    return h.hexdigest()
+
+
+def encode(request):
+    return request if isinstance(request, bytes) else json.dumps(request, separators=(",", ":")).encode()
+
+
+def run(binary, *args, data=b"", exit_code=0):
+    result = subprocess.run([*RUNNER, binary, *args], input=data, capture_output=True, timeout=30)
+    assert result.returncode == exit_code and not result.stderr, (args, result.returncode, result.stderr, result.stdout[:500])
+    return result.stdout
+
+
+def decode(line, snapshot):
+    assert line.endswith(b"\n") and len(line) <= 65536, line[:200]
+    doc = json.loads(line)
+    assert doc.pop("schema") == "oil.session.v1" and doc.pop("snapshot") == snapshot, doc
+    if not doc["ok"]:
+        assert doc == {"ok": False, "error": {"code": doc["error"]["code"]}}, doc
+    return doc
+
+
+def batch(files, requests, eof=False):
+    expected = digest(files)
+    data = b"\n".join(map(encode, requests)) + (b"" if eof else b"\n")
+    lines = run(SESSION, "--", *files, data=data).splitlines(keepends=True)
+    assert len(lines) == len(requests), (len(lines), len(requests))
+    return [decode(line, expected) for line in lines]
+
+
+def named(name, mode="impact"):
+    return {"mode": mode, "name": name}
+
+
+def position(file, line, column, mode="deps"):
+    return {"mode": mode, "file": file, "line": line, "column": column}
+
+
+def compare(files, cases):
+    """Check every context field or the error code, in the same live process."""
+    requests = [dict(query, snapshot=digest(files)) if i % 2 else query
+                for i, (query, _) in enumerate(cases)]
+    docs = batch(files, requests, eof=True)
+    for (query, error), doc in zip(cases, docs):
+        selector = [query["name"]] if "name" in query else [
+            "--position", str(query["file"]), str(query["line"]), str(query["column"])]
+        ref = json.loads(run(CONTEXT, "--" + query["mode"], *selector, "--", *files, exit_code=2 if error else 0))
+        if error:
+            assert not doc["ok"] and doc["error"]["code"] == ref["error"]["code"] == error, (query, doc, ref)
+        else:
+            assert ref.pop("schema") == "oil.context.v1" and ref.pop("files") == list(map(str, files))
+            assert doc == ref, (query, doc, ref)
+    return docs
+
+
+def project_cases():
+    order = named("order")
+    docs = compare(STOCK, [
+        (order, None), (position(2, 4, 24, "impact"), None), (named("main", "deps"), None),
+        (position(1, 6, 16), None), (position(0, 1, 12), "no_symbol"),
+        (position(2, 6, 18, "impact"), None), (named("absent"), "missing_root"),
+        (position(5, 1, 1), "invalid_position"), (position(2, 1, 15), "invalid_position"),
+        (position(2, 100, 1), "invalid_position"), (order, None),
+    ])
+    assert docs[0] == docs[-1] and docs[0]["matched"] == 5
+    assert docs[0]["tests"] == ["test_exact_stock", "test_shortfall", "test_remaining"]
+    assert docs[1]["cursor"]["name"] == "order" and docs[3]["root"] == "Order"
+    assert docs[5]["root"] == "Receipt"
+    compare(FRAMES, [(named("decode", "deps"), None), (named("validate"), None)])
+    # Large responses exercise multiple writes and transitions between
+    # complete and partial closures on the compiler itself.
+    compare(["oil.oil"], [(named("emit"), None), (named("main", "deps"), None), (named("lex"), None)])
+
+    effect = named("stdout", "effect")
+    info, matches, tests, empty, again = batch(STOCK, [SNAPSHOT, effect, TESTS, named("network", "effect"), order])
+    index = json.loads(run(INDEX, "--effect", "stdout", *STOCK))
+    assert info == {"ok": True, "mode": "snapshot", "files": STOCK,
+                    **{key: index[key] for key in ("total", "bytes", "tokens")}}
+    assert matches["effect"] == "stdout" and matches["matched"] == index["matched"] == 1
+    assert matches["declarations"][0]["effects"] == index["declarations"][0]["effects"] == ["stdout"]
+    assert empty["matched"] == 0 and empty["omitted"] == 8 and empty["declarations"] == []
+    entries = json.loads(run(INDEX, "--unreachable", *STOCK))["entryPoints"]
+    assert tests["tests"] == [e["name"] for e in entries if e["kind"] == "test"] == docs[0]["tests"]
+    for filtered, names in ((matches, ["main"]), (tests, tests["tests"])):
+        expected = [{k: v for k, v in row.items() if k != "distance"} for row in docs[0]["declarations"]
+                    if row["name"] in names]
+        assert filtered["declarations"] == expected and filtered["matched"] == len(expected)
+    assert again == docs[0]
+
+
+def protocol_cases():
+    # Each bad record is followed by the same guarded request. Unknown
+    # fields, even if spelled with escapes, must never weaken a guard.
+    guard = digest(STOCK)
+    good = dict(named("order"), snapshot=guard)
+    bad = {
+        "invalid_json": [b"", b"{", b'{"mode":"tests"}{}', b'"\xff"', b'{"mode":"\0"}',
+                         b'[[[[[]]]]]', b"[" + b"0," * 32 + b"1]", br'"\ud800"'],
+        "invalid_request": [None, [], 1, {}, {"mode": "bogus"}, {"mode": 0}, {"mode": "deps"},
+                            dict(TESTS, extra=False), dict(good, file=1), dict(position(0, 1, 1), name="f"),
+                            br'{"mode":"tests","m\u006fde":"tests"}',
+                            br'{"mode":"deps","name":"order","na\u006de":"main"}',
+                            br'{"mode":"tests","snapshot":null,"snap\u0073hot":null}'],
+        "invalid_name": [named(x) for x in ("", 3, True, "3a", "x!", "x\0", "é", "x" * 257)],
+        "invalid_position": [position(0, 1, x) for x in (None, "1", -1, 0, 1.0, 10000000)] +
+                            [position(0, 0, 1), position(9999999, 1, 1),
+                             b'{"mode":"deps","file":0,"line":1e0,"column":1}'],
+        "invalid_snapshot": [dict(good, snapshot=x) for x in (None, 0, "", "a" * 63, "b" * 65, "A" * 64, "z" * 64)],
+        "stale_snapshot": [dict(good, snapshot="0" * 64), dict(SNAPSHOT, snapshot=digest(STOCK[::-1]))],
+        "request_limit": [encode(good).ljust(4097), b"x" * 100000 + encode(good)],
+    }
+    sequence = [good]
+    errors = []
+    for code, cases in bad.items():
+        for case in cases:
+            sequence.extend([case, good])
+            errors.append(code)
+    docs = batch(STOCK, sequence)
+    assert all(doc == docs[0] and doc["ok"] for doc in docs[::2])
+    for q, doc, code in zip(sequence[1::2], docs[1::2], errors):
+        assert not doc["ok"] and doc["error"]["code"] == code, (q, doc, code)
+    exact = encode(good).ljust(4096)
+    escaped = br'{"m\u006fde":"imp\u0061ct","name":"\u006frder"}' + b"\r"
+    assert batch(STOCK, [escaped, exact, exact], eof=True) == [docs[0]] * 3
+    assert not run(SESSION, *STOCK)
+    assert batch(STOCK, [b"!" * 4097], eof=True)[0]["error"]["code"] == "request_limit"
+
+
+def live_session(path):
+    # Force a split record, wait for each reply before EOF, then edit
+    # and remove the file between queries. Only an explicit restart sees it.
+    path.write_bytes(b"fn value()->u64 { 1 }")
+    old = digest([path])
+    query = named("value")
+    with subprocess.Popen([*RUNNER, SESSION, path], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                          stderr=subprocess.PIPE, env=dict(os.environ, PATH="")) as proc:
+        def ask(q):
+            proc.stdin.write(encode(q) + b"\n")
+            proc.stdin.flush()
+            assert select([proc.stdout], [], [], 10)[0], "reply not flushed"
+            return decode(proc.stdout.readline(), old)
+
+        try:
+            proc.stdin.write(b'{"mode":')
+            proc.stdin.flush()
+            assert not select([proc.stdout], [], [], 0.05)[0]
+            assert ask(b'"snapshot"}')["files"] == [str(path)]
+            before = ask(query)
+            assert before["declarations"][0]["source"].encode() == path.read_bytes()
+            path.write_bytes(b"fn value()->u64 { 2 }")
+            new = digest([path])
+            assert new != old
+            assert ask(dict(query, snapshot=new))["error"]["code"] == "stale_snapshot"
+            assert ask(dict(query, snapshot=old)) == before
+            stale, after = batch([path], [dict(query, snapshot=old), dict(query, snapshot=new)])
+            assert stale["error"]["code"] == "stale_snapshot"
+            assert after["declarations"][0]["source"].encode() == path.read_bytes()
+            path.unlink()
+            assert ask(query) == before
+            proc.stdin.close()
+            assert proc.wait(timeout=10) == 0 and not proc.stdout.read() and not proc.stderr.read()
+        finally:
+            if proc.poll() is None:
+                proc.kill()
+
+
+def source_cases(tmp):
+    path = tmp / 'café "quotes"\\\t\n.oil'
+    live_session(path)
+    path.write_bytes(b"fn score()->u64 { 1 }\nfn work()->u64 { score() }\nmodel score { step work; }")
+    compare([path], [(named("score"), "ambiguous_name"), (position(0, 2, 22, "impact"), None),
+                     (position(0, 3, 7), None), (named("score", "deps"), "ambiguous_name"),
+                     (position(0, 3, 20), None)])
+    body = '\tlet s = "😀é"; A(x: p.x).x'.encode()
+    path.write_bytes(b"record A(x:u64);\r\nrecord B(x:u64);\r\nfn field(p:B)->u64 {\r\n" +
+                     body + b"\r\n}\r\nfn choose<T>(a:T)->T { a }\r\nfn read(b:Missing)->unit { print(b.x) }")
+    compare([path], [(position(0, 4, body.index(b"x:") + 1), None),
+                     (position(0, 4, body.index(b"p.x") + 3, "impact"), None),
+                     (position(0, 4, len(body) + 1), "no_symbol"), (position(0, 6, 11), None),
+                     (position(0, 7, 11), "unresolved_reference"), (position(0, 7, 29), "unresolved_reference"),
+                     (position(0, 7, 36), "unresolved_reference"), (position(0, 7, 34), "no_symbol")])
+    path.write_bytes(b"fn left()->bool { right() }\nfn right()->bool { left() }\n"
+                     b"fn test_x()->bool { left() }\nfn test_arg(x:bool)->bool { right() }\n"
+                     b"fn test_effect()->bool needs { stdout } { left() }")
+    docs = compare([path], [(named("left"), None), (named("right", "deps"), None),
+                            (named("test_x", "deps"), None), (named("right"), None)])
+    assert docs[0]["tests"] == docs[-1]["tests"] == ["test_x"] and docs[1]["tests"] == []
+    assert batch([path], [TESTS])[0]["tests"] == ["test_x"]
+    path.write_bytes(b'fn text()->unit { // \xff\xf0\x01\t\r\n "a\\"b\\\\c" }')
+    compare([path], [(named("text"), None)])
+    path.write_bytes(b"fn split()->unit {")
+    other = tmp / "tail.oil"
+    other.write_bytes(b"}\nfn okay()->unit {}")
+    compare([path, other], [(named("split"), "cross_file_declaration"), (named("okay", "deps"), None)])
+    assert json.loads(run(SESSION, "--help"))["requestBytes"] == 4096
+    for args in ([], ["--"], ["-"], ["--unknown", path]):
+        assert json.loads(run(SESSION, *args, exit_code=2))["error"]["code"] == "usage"
+    path.unlink()
+    assert json.loads(run(SESSION, path, exit_code=2))["error"]["code"] == "read_source"
+    for source in (b"fn bad()->unit {", b"fn f()->unit {}\0", b"fn f()->unit {} fn f()->unit {}"):
+        path.write_bytes(source)
+        expected = run(CONTEXT, "--deps", "f", path, exit_code=2)
+        assert run(SESSION, path, data=encode(SNAPSHOT), exit_code=2) == expected
+
+
+def limits(tmp):
+    path = tmp / "large.oil"
+    path.write_bytes(b"fn " + b"x" * 256 + b"()->bool { true }")
+    compare([path], [(named("x" * 256), None)])
+    path.write_bytes(b"fn f()->unit { // ".ljust(4094) + "😀".encode() + b"x" * 65536 + b"\n}")
+    query = named("f")
+    ref, = compare([path], [(query, None)])
+    row, = ref["declarations"]
+    assert len(row["source"]) == 4094 and row["sourceOmittedBytes"] == path.stat().st_size - 4094
+    # More than 8 MiB of returned roots would exhaust the string arena
+    # if requests used the one-shot bytes_from_cells conversion.
+    if not RUNNER:
+        assert all(doc == ref for doc in batch([path], [query] * 2100))
+    path.write_bytes(b"fn f()->bool { true }\n" + b"".join(
+        b"fn test_%d()->bool{f()}\n" % i for i in range(700)))
+    good = named("f", "deps")
+    first, large, tests, again = batch([path], [good, query, TESTS, good])
+    assert large["error"]["code"] == tests["error"]["code"] == "response_limit"
+    assert first["ok"] and first == again
+    # A single huge name can bypass the regular 64 KiB output buffer.
+    path.write_bytes(b"fn f()->bool { true }\nfn " + b"x" * 70000 + b"()->bool { f() }")
+    large, small = batch([path], [query, good])
+    assert large["error"]["code"] == "response_limit" and small["ok"]
+    # The loader stages the digest in the token area. Exercise the last
+    # legal token record and EOF after that space has been reused.
+    for field, size, source, extra, code in [
+        ("bytes", 2097152, b"fn f()->bool { true }\n".ljust(2097152), b" ", "source_limit"),
+        ("tokens", 524288, b"fn f()->unit {" + b";" * (524288 - 8) + b"}", b";", "token_limit"),
+        ("total", 16384, b"".join(b"fn a%d()->unit{}" % i for i in range(16384)),
+         b"fn last()->unit{}", "declaration_limit"),
+    ]:
+        path.write_bytes(source)
+        assert batch([path], [SNAPSHOT])[0][field] == size
+        path.write_bytes(source + extra)
+        assert json.loads(run(SESSION, path, exit_code=2))["error"]["code"] == code
+
+
+if __name__ == "__main__":
+    project_cases()
+    protocol_cases()
+    with tempfile.TemporaryDirectory() as directory:
+        source_cases(Path(directory))
+        limits(Path(directory))
+    print("osession stream, snapshot, limits and one-shot parity tests passed")

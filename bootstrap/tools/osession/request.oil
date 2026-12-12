@@ -1,0 +1,187 @@
+// Between the packed source and token records: JSON document at cell
+// 264000, decoded field at byte 2115000, request at 2120000 and stdin
+// block at 2130000. Decode only into reusable workspace, including NULs.
+fn request_value(value: result, problem: bytes) -> result<u64, bytes> {
+    match value { ok(n) { ok(n) } err(code) { err(problem) } }
+}
+
+fn request_field(key: bytes) -> result<u64, bytes> needs { native } {
+    request_value(json_member(264000, 1, key), "invalid_request")
+}
+
+fn decoded(i: u64) -> u64 needs { native } { packed_get(wrap_add(2115000, i)) }
+fn decoded_is(n: u64, word: bytes) -> bool needs { native } {
+    n == len(word) && fold i in range(n) with same = true {
+        same && decoded(i) == byte_or(word, i, 0)
+    }
+}
+
+// Return the number of guard fields so the caller can check the exact
+// object shape. A duplicate (even an escaped key) is never a missing guard.
+fn check_guard(digest: bytes) -> result<u64, bytes> needs { native } {
+    match json_member(264000, 1, "snapshot") {
+        err(code) { if json_error_code(code) == 15 { ok(0) } else { err("invalid_request") } }
+        ok(id) {
+            let n = try request_value(json_decode(264000, id, 2115000, 64), "invalid_snapshot");
+            let hex = fold i in range(n) with valid = n == 64 {
+                let c = decoded(i);
+                valid && (digit(c) || (c >= 97 && c <= 102))
+            };
+            if !hex { err("invalid_snapshot") } else {
+                if decoded_is(n, digest) { ok(1) } else { err("stale_snapshot") }
+            }
+        }
+    }
+}
+
+fn request_name() -> result<u64, bytes> needs { native } {
+    let id = try request_field("name");
+    let n = try request_value(json_decode(264000, id, 2115000, 256), "invalid_name");
+    let valid = fold i in range(n) with yes = n != 0 {
+        let c = decoded(i);
+        put(128, i, c);
+        yes && (alpha(c) || (i > 0 && digit(c)))
+    };
+    if valid { set(17, n); ok(n) } else { err("invalid_name") }
+}
+
+fn coordinate(key: bytes) -> result<u64, bytes> needs { native } {
+    let id = try request_field(key);
+    let p = try request_value(json_start(264000, id), "invalid_position");
+    let n = try request_value(json_length(264000, id), "invalid_position");
+    if json_kind(264000, id) != 4 || n > 7 { err("invalid_position") } else {
+        let value = fold i in range(n) with state = ok(0) {
+            let v = try state;
+            let c = packed_get(wrap_add(p, i));
+            if digit(c) { ok(wrap_add(wrap_mul(v, 10), wrap_sub(c, 48))) } else { err(1) }
+        };
+        request_value(value, "invalid_position")
+    }
+}
+
+// As in ocontext, distinguish a missing member/type from an ordinary
+// local. Never fall back to the enclosing function on a failed lookup.
+fn unlinked(i: u64) -> bool needs { native } {
+    let prev = wrap_sub(i, 1);
+    projection_member(i) || label_callee(i) != 0 ||
+        (record_name(i) && (annotation_colon(prev) || is_name(prev, "->") ||
+                            payload_annotation(i) || first(wrap_add(i, 1)) == 46))
+}
+
+fn position_root() -> result<u64, bytes> needs { native } {
+    locate();
+    let owner = cell(27);
+    if cell(28) == 0 {
+        let missing = owner != 0 && fold j in range(sites_length(owner)) with found = false {
+            let i = wrap_add(sites_start(owner), j);
+            found || (under_cursor(i) && alpha(first(i)) && unlinked(i))
+        };
+        err(if missing { "unresolved_reference" } else { "no_symbol" })
+    } else {
+        if cell(26) == 0 { err("unresolved_reference") } else {
+            visit(cell(26), 1, 0);
+            ok(cell(26))
+        }
+    }
+}
+
+// File-local coordinates allow a cursor on LF or EOF, never on a later
+// line. Unlike oindex's CLI position_offset, errors return to the loop.
+fn request_position() -> result<u64, bytes> needs { native } {
+    let index = try coordinate("file");
+    let line = try coordinate("line");
+    let column = try coordinate("column");
+    if index >= cell(15) || line == 0 || column == 0 { err("invalid_position") } else {
+        let f = file(index);
+        let stop = wrap_add(wrap_add(8192, cell(f)), get(f, 1));
+        set(25, wrap_add(8192, cell(f)));
+        set(36, 1);
+        while cell(36) < line && cell(25) <= stop {
+            set(25, wrap_add(packed_find(cell(25), wrap_sub(stop, cell(25)), 10), 1));
+            inc(36)
+        };
+        let n = wrap_sub(column, 1);
+        if wrap_add(cell(25), n) > stop || packed_count(cell(25), n, 10) != 0 {
+            err("invalid_position")
+        } else {
+            set(25, wrap_sub(wrap_add(cell(25), n), 8192));
+            set(34, 1);
+            position_root()
+        }
+    }
+}
+
+fn request_mode() -> result<u64, bytes> needs { native } {
+    let id = try request_field("mode");
+    let n = try request_value(json_decode(264000, id, 2115000, 8), "invalid_request");
+    if decoded_is(n, "snapshot") { ok(0) } else {
+        if decoded_is(n, "tests") { ok(1) } else {
+            if decoded_is(n, "effect") { ok(3) } else {
+                if decoded_is(n, "deps") { ok(5) } else {
+                    if decoded_is(n, "impact") { ok(6) } else { err("invalid_request") }
+                }
+            }
+        }
+    }
+}
+
+// Each shape requires every field exactly once. Counting the members in
+// addition to unique lookup also rejects extra or mixed selectors.
+fn request(size: u64, digest: bytes) -> result<u64, bytes> needs { native } {
+    let tokens = try request_value(json_parse(264000, 32, 4, 2120000, size), "invalid_json");
+    let count = try request_value(json_children(264000, 1), "invalid_request");
+    let mode = try request_mode();
+    let guarded = try check_guard(digest);
+    let fixed = wrap_add(1, guarded);
+    if mode <= 1 && count == fixed { ok(mode) } else {
+        if mode >= 3 && count == wrap_add(fixed, 1) {
+            let length = try request_name();
+            ok(mode)
+        } else {
+            if mode >= 5 && count == wrap_add(fixed, 3) {
+                let root = try request_position();
+                ok(mode)
+            } else { err("invalid_request") }
+        }
+    }
+}
+
+// Only the queue, marked declarations and query scratch change. Preserve
+// the incoming links (field 14) for the next walk in either direction.
+fn reset_query() -> unit needs { native } {
+    for i in range(cell(23)) {
+        let d = get(4060000, i);
+        put(d, 13, 0);
+        put(d, 15, 0)
+    };
+    for i in range(7) { set(22 + i, 0) };
+    set(17, 0);
+    set(34, 0)
+}
+
+fn select_query(size: u64, digest: bytes) -> result<u64, bytes> needs { native } {
+    reset_query();
+    let mode = try request(size, digest);
+    set(10, mode);
+    if mode >= 5 { closure() } else {
+        if mode != 0 {
+            for i in range(cell(8)) {
+                let d = decl(i);
+                if (mode == 1 && project_test(d)) || (mode == 3 && direct_selection(d)) {
+                    visit(d, 1, 0)
+                }
+            }
+        }
+    };
+    if mode >= 5 && cell(23) == 0 { err("missing_root") } else {
+        if mode >= 5 && cell(23) > 1 && get(get(4060000, 1), 13) == 1 {
+            err("ambiguous_name")
+        } else {
+            let split = fold i in range(cell(23)) with found = false {
+                let d = get(4060000, i);
+                found || get(token(get(d, 1)), 4) != get(token(get(d, 3)), 4)
+            };
+            if split { err("cross_file_declaration") } else { ok(mode) }
+        }
+    }
+}
