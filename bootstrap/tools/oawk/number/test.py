@@ -434,3 +434,34 @@ fn main() -> unit needs { native, stdout } {
 
 
 calculations()
+
+
+def roundtrips():
+    numbers = [0, -0.0, 5e-324, 2.0**-1022, 1.7976931348623157e308, -1.7976931348623157e308]
+    for power in (-300, -120, -15, -4, 0, 5, 7, 15, 17, 110, 307):
+        n = 10.0**power
+        numbers.extend([n, -n, math.nextafter(n, 0), math.nextafter(n, math.inf)])
+    numbers.extend(value(rng.randrange(bits(math.inf))) * rng.choice((-1, 1)) for _ in range(250))
+    for n in numbers:
+        yield f"roundtrip({bits(n)})", bits(n)
+
+
+build("roundtrip", roundtrips(), """
+fn roundtrip(v: u64) -> u64 needs { native } {
+    let left = put_cell(3399615, 111);
+    let right = put_cell(3410384, 222);
+    let n = an_render(v, 3399616, 103, 17);
+    if an_error() != 0 || n == 0 || n > 384 { let bad = fault("render", an_error()); };
+    let parsed = an_parse(3399616, n);
+    if an_error() != 0 || !an_strnum() { let bad = fault("parse", an_error()); };
+    let size = an_render(parsed, 3410000, 103, 17);
+    if an_error() != 0 || size != n { let bad = fault("re-render", an_error()); };
+    for i in range(size) {
+        if cell(wrap_add(3399616, i)) != cell(wrap_add(3410000, i)) {
+            let bad = fault("unstable byte", i);
+        }
+    };
+    if cell(3399615) != 111 || cell(3410384) != 222 { let bad = fault("span", n); };
+    parsed
+}
+""")
