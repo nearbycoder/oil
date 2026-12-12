@@ -1,0 +1,129 @@
+// The opack reader calls note only on its way to process_exit(2). Preserve
+// its detail, quoting printable manifest data even for invalid directives.
+// Cells 23..24 are free until the index pass. No path supplied by argv is
+// included in the report.
+fn note(text: bytes) -> unit needs { native, stdout } {
+    if cell(23) == 0 {
+        set(23, 1);
+        out("{\"schema\":\"oil.vis.v1\",\"ok\":false,\"diagnostics\":[{\"message\":\"");
+        if equal(text, "opack: dependency cycle: ") { set(24, 1) };
+        if equal(text, "opack: import cycle: ") { set(24, 2) }
+    };
+    if equal(text, "Oil.lock mismatch: ") || equal(text, "unexpected data after final Oil.lock entry") { set(24, 3) };
+    for j in range(len(text)) {
+        let c = byte_or(text, j, 0);
+        if c != 10 {
+            if c == 34 || c == 92 { out_byte(92) };
+            out_byte(c)
+        }
+    }
+}
+
+fn pack_abort() -> unit needs { native, stdout } {
+    out("\",\"code\":\"");
+    if cell(24) == 0 { out("project_error") };
+    if cell(24) == 1 { out("dependency_cycle") };
+    if cell(24) == 2 { out("import_cycle") };
+    if cell(24) == 3 { out("lock_mismatch") };
+    out("\"}]}\n");
+    flush();
+    process_exit(2)
+}
+
+// After lock verification, project the graph into the gaps between oindex
+// tables. 2112000..2399999 packed bytes hold names and paths (a subset
+// of the 128 KiB manifest) and 1025 SHA-256 strings. File entries hold
+// path, owner, digest and original packed source address. Package slots
+// hold names and the dependency matrix has a cell per ordered pair.
+fn module_slot(i: u64) -> u64 { wrap_add(3303000, wrap_mul(i, 4)) }
+fn owner(i: u64) -> u64 needs { native } { get(module_slot(i), 1) }
+fn package_number(p: u64) -> u64 { wrap_sub(p, 150000) / 8 }
+fn dependency_slot(a: u64, b: u64) -> u64 { wrap_add(3320000, wrap_add(wrap_mul(a, 256), b)) }
+
+fn save_text(key: u64, n: u64) -> u64 needs { native } {
+    let at = cell(25);
+    for j in range(n) {
+        let saved = packed_set(wrap_add(at, j), get(key, j));
+    };
+    let zero = packed_set(wrap_add(at, n), 0);
+    set(25, wrap_add(wrap_add(at, n), 1));
+    at
+}
+
+fn save_digest(id: u64) -> u64 needs { native } {
+    digest_hex(id);
+    save_text(5000, 64)
+}
+
+fn saved_string(at: u64) -> unit needs { native, stdout } {
+    out_byte(34);
+    set(800, at);
+    while packed_get(cell(800)) != 0 {
+        out_byte(packed_get(cell(800)));
+        inc(800)
+    };
+    out_byte(34)
+}
+
+fn graph_report() -> unit needs { native, stdout } {
+    if wrap_add(cell(16), wrap_sub(cell(18), 1)) > 2097152 {
+        invalid_input("source_limit")
+    };
+    set(25, 2112000);
+    set(801, save_digest(0));
+    set(802, cell(18));
+    for i in range(cell(3)) {
+        let p = record(i);
+        put(3310000, i, save_text(cell(p), width(cell(p))));
+        let begin = get(p, 2);
+        for j in range(wrap_sub(get(p, 3), begin)) {
+            set(dependency_slot(i, package_number(get(begin, j))), 1)
+        }
+    };
+    for i in range(cell(18)) {
+        let id = get(171000, i);
+        let key = source_token(id);
+        let m = module_slot(i);
+        set(m, save_text(key, width(key)));
+        put(m, 1, package_number(source_owner(id)));
+        put(m, 2, save_digest(id));
+        let addr = get(161000, id);
+        put(m, 3, addr);
+        put(file(i), 1, wrap_sub(get(163000, id), addr))
+    }
+}
+
+// File bytes below 4 MiB in opack's workspace are metadata only. Copy
+// the verified originals once, in graph order, with a sentinel for each
+// scan. Parsing each file at its own EOF forbids split declarations.
+fn index_project() -> unit needs { native, stdout, args } {
+    for i in range(800) { set(i, 0) };
+    // A large last read can overlap the start of the declaration table.
+    // Other index tables above the tokens start beyond the largest read
+    // (1048576 + 2097152 cells). The scanner overwrites every token.
+    for i in range(145728) { put(3000000, i, 0) };
+    for i in range(cell(802)) {
+        if i != 0 {
+            let sep = packed_set(wrap_add(8192, cell(4)), 10);
+            inc(0);
+            inc(4)
+        };
+        set(5, i);
+        set(2, 1);
+        set(3, 1);
+        let f = file(i);
+        set(f, cell(4));
+        let copied = packed_copy(wrap_add(8192, cell(4)), get(module_slot(i), 3), get(f, 1));
+        set(4, wrap_add(cell(4), copied));
+        let zero = packed_set(wrap_add(8192, cell(4)), 0);
+        let first_token = cell(1);
+        let first_decl = cell(8);
+        scan();
+        put(token(cell(1)), 1, 0);
+        parse();
+        if first_decl != 0 && get(decl(wrap_sub(first_decl, 1)), 10) == 1 && first_token != cell(1) {
+            syntax(first_token, "model_must_be_last")
+        };
+        exports(i, first_token, first_decl)
+    }
+}

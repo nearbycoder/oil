@@ -1,0 +1,158 @@
+// All source names here are scanner-validated ASCII identifiers. Locations
+// are relative to original file bytes, including comments and use headers.
+fn site(i: u64) -> unit needs { native, stdout } {
+    let index = module_of(i);
+    out("\"name\":");
+    name(i);
+    out(",");
+    location(index, start(i), get(token(i), 2), get(token(i), 3));
+    out(",\"endByte\":");
+    number(wrap_sub(wrap_add(start(i), size(i)), cell(file(index))))
+}
+
+fn site_kind(i: u64) -> bytes needs { native } {
+    let k = role(i);
+    if k == 1 { "call" } else {
+        if k == 2 { "defer" } else {
+            if k == 3 { "and_then" } else {
+                if k == 4 { "recover" } else {
+                    if k == 5 { "model" } else {
+                        if k == 7 || projection_member(i) || label_callee(i) != 0 { "member" } else { "type" }
+                    }
+                }
+            }
+        }
+    }
+}
+
+fn problem(code: bytes, d: u64, i: u64, to: u64) -> unit needs { native, stdout } {
+    if cell(808) < 64 {
+        if cell(808) != 0 { out(",") };
+        out("{\"code\":\"");
+        out(code);
+        out("\",\"kind\":\"");
+        out(site_kind(i));
+        out("\",\"caller\":");
+        name(cell(d));
+        out(",");
+        site(i);
+        out(",\"target\":");
+        if to == 0 { out("null") } else {
+            out("{");
+            site(cell(to));
+            out("}")
+        };
+        out("}")
+    };
+    inc(808)
+}
+
+fn primitive(i: u64) -> bool needs { native } {
+    is_name(i, "u64") || is_name(i, "bool") || is_name(i, "unit") ||
+        is_name(i, "bytes") || is_name(i, "slice") || is_name(i, "result")
+}
+
+fn public_signature(d: u64, i: u64) -> bool needs { native } {
+    get(d, 8) != 0 && (get(d, 10) >= 2 || i < get(d, 2))
+}
+
+fn check_site(d: u64, i: u64) -> unit needs { native, stdout } {
+    let k = role(i);
+    let to = target(i);
+    if to == 0 {
+        if k != 0 {
+            // The compiler also accepts result-returning builtins as
+            // deferred handlers. Leave their service types to oil check.
+            let b = builtin(i);
+            if b == unknown_flag() { problem("unresolved_reference", d, i, 0) } else {
+                if k >= 2 && k <= 4 && (b & result_flag()) == 0 { problem("invalid_callback", d, i, 0) }
+            }
+        } else {
+            let prev = wrap_sub(i, 1);
+            if projection_member(i) || label_callee(i) != 0 {
+                problem("unresolved_member", d, i, 0)
+            } else {
+                if (annotation_colon(prev) || is_name(prev, "->") || payload_annotation(i)) &&
+                    type_parameter_ref(i) == 0 && !primitive(i) {
+                    problem("unresolved_type", d, i, 0)
+                }
+            }
+        }
+    } else {
+        // A label or variant shares its constructor/qualifier's owner.
+        // Report the explicit type once. A projection is its own use.
+        if k != 7 || (get(to, 10) == 2 && projection_member(i)) {
+            inc(809);
+            let from = module_of(i);
+            let dest = module_of(cell(to));
+            if k >= 2 && k <= 5 && get(to, 10) != 0 { problem("invalid_callback", d, i, to) };
+            if get(to, 8) == 0 {
+                if public_signature(d, i) { problem("private_signature", d, i, to) } else {
+                    if from != dest { problem("private_reference", d, i, to) }
+                }
+            };
+            if owner(from) != owner(dest) && cell(dependency_slot(owner(from), owner(dest))) == 0 {
+                problem("undeclared_dependency", d, i, to)
+            };
+            if get(d, 12) != 0 && get(d, 12) == get(to, 12) {
+                problem("reference_cycle", d, i, to)
+            }
+        }
+    }
+}
+
+fn module_report() -> unit needs { native, stdout } {
+    set(810, 0);
+    for i in range(cell(802)) {
+        let m = module_slot(i);
+        if i != 0 { out(",") };
+        out("{\"path\":");
+        saved_string(cell(m));
+        out(",\"package\":");
+        saved_string(get(3310000, owner(i)));
+        out(",\"sha256\":");
+        saved_string(get(m, 2));
+        out(",\"exports\":[");
+        set(811, 0);
+        while cell(810) < cell(8) && module_of(cell(decl(cell(810)))) == i {
+            let d = decl(cell(810));
+            if get(d, 8) != 0 {
+                if cell(811) != 0 { out(",") };
+                name(cell(d));
+                inc(811)
+            };
+            inc(810)
+        };
+        out("]}")
+    }
+}
+
+fn check() -> unit needs { native, stdout } {
+    out("{\"schema\":\"oil.vis.v1\",\"manifestSha256\":");
+    saved_string(cell(801));
+    out(",\"modules\":[");
+    module_report();
+    out("],\"declarations\":");
+    number(cell(8));
+    out(",\"diagnostics\":[");
+    set(808, 0);
+    set(809, 0);
+    for n in range(cell(8)) {
+        let d = decl(n);
+        for j in range(sites_length(d)) {
+            let i = wrap_add(sites_start(d), j);
+            if alpha(first(i)) { check_site(d, i) }
+        }
+    };
+    out("],\"references\":");
+    number(cell(809));
+    out(",\"violations\":");
+    number(cell(808));
+    out(",\"truncated\":");
+    out(if cell(808) > 64 { "true" } else { "false" });
+    out(",\"ok\":");
+    out(if cell(808) == 0 { "true" } else { "false" });
+    out("}\n");
+    flush();
+    if cell(808) != 0 { process_exit(1) }
+}

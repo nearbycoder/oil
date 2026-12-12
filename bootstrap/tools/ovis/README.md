@@ -1,0 +1,157 @@
+# Check module privacy with ovis
+
+`ovis check [DIRECTORY]` is an opt-in gate for a locked [opack](../opack/)
+project. It treats each listed source as a module. **A declaration is private
+to its file until the file exports it.** The gate inspects every declaration,
+including unused helpers and tests. The compiler's shared namespace and the
+behavior of existing projects are unchanged.
+
+## Run the ticket example
+
+Run in Bash at the repository root on Linux. Choose `linux-arm64` on ARM64.
+The temporary directory provides new output paths.
+
+```bash
+set -euo pipefail
+target=linux-x64
+tmp=$(mktemp -d)
+project=bootstrap/tools/ovis/example
+bootstrap/tools/ovis/build.sh "$tmp/ovis" "$target"
+bootstrap/tools/opack/build.sh "$tmp/opack" "$target"
+"$tmp/ovis" check "$project"
+"$tmp/opack" locked "$project" | "bootstrap/seeds/oil-$target" > "$tmp/tickets"
+chmod +x "$tmp/tickets"
+"$tmp/tickets"
+```
+
+The report has `"ok":true` and the program prints `Day pass: 12`.
+[The fare module](example/vendor/fare.oil) exports a record and a function.
+[The receipt module](example/src/receipt.oil) uses that record in its
+signature. The price of a single ride stays private.
+
+Try a violation in a copy. Refresh the copy's lock to get past the input
+check and inspect the actual reference. The final check exits 1.
+
+```bash
+cp -R "$project" "$tmp/bad"
+printf '\nfn extra()->u64{single_fare()}\n' >> "$tmp/bad/src/main.oil"
+"$tmp/opack" lock "$tmp/bad" > "$tmp/bad/Oil.lock.new"
+mv "$tmp/bad/Oil.lock.new" "$tmp/bad/Oil.lock"
+"$tmp/ovis" check "$tmp/bad"
+```
+
+The diagnostic names `extra`, the call in `src/main.oil` and the private
+definition in `vendor/fare.oil`. Calling `day_fare` keeps pricing decisions
+inside the fare module. In a real project, review intentional changes to
+both the sources and the lock before accepting them.
+
+## Declare a surface
+
+Write one directive per name in the source header, before the first
+declaration. Leading `use` directives and ordinary comments may be interleaved.
+
+```oil
+// ovis export Fare
+// ovis export day_fare
+record Fare(price: u64, capped: bool);
+
+fn single_fare() -> u64 { 3 }
+fn day_fare(rides: u64) -> Fare {
+    if rides > 4 { Fare(12, true) } else { Fare(wrap_mul(rides, single_fare()), false) }
+}
+```
+
+* A line comment whose first word is `ovis` is reserved. Use the exact
+  verb `export` followed by one case-sensitive identifier. Names must
+  identify functions, records or enums in this file. An existing Oil
+  `export fn` also exports the function. Listing it again is an error.
+  The header is part of the original source hash in `Oil.lock`.
+* A cross-file reference requires an export, including between two
+  files in one package. A cross-package reference also requires a
+  **direct** `dep` from the caller's package to the owner's package.
+  A `use` directive determines import order and grants no access.
+  Explicit sibling imports are optional. The check follows references
+  even when the files meet only through `Oil.pack`.
+* Public signatures may mention only public nominal types, even within
+  their own file. This includes parameter and return types, both payloads
+  of a typed result, record field types and enum payloads. An exported
+  type exposes its fields or variants together. An exported function
+  can call private helpers in its own file.
+* Calls, constructors, record updates, annotations, enum qualifiers,
+  projections, deferred handlers and model callbacks are checked.
+  Labels and variants use their owner's visibility. A local named
+  `price` can coexist with a function named `price`. A bare `price`
+  reads the local and `price()` still calls the function. A record
+  local can shadow an enum qualifier. Match patterns name the enum.
+* Names of top-level functions, records and enums must be unique across
+  the project, including private declarations. There is no aliasing,
+  mangling or selection by file order. Reusing a live local name is
+  rejected. Package cycles, import cycles and recursive declaration
+  cycles are rejected independently.
+
+## Read the report
+
+Each check writes one LF-terminated JSON object with `schema` equal to
+`oil.vis.v1`, a boolean `ok` and an array of `diagnostics`. The directory
+defaults to `.`. All paths in the report are relative to the project.
+
+| Exit | Meaning | Representative diagnostic codes |
+| --- | --- | --- |
+| 0 | All checks passed | Empty array |
+| 1 | Complete analysis with violations | `private_reference`, `private_signature`, `undeclared_dependency`, `reference_cycle`, `unresolved_reference`, `unresolved_type`, `unresolved_member`, `invalid_callback` |
+| 2 | No complete analysis | `usage`, `project_error`, `lock_mismatch`, `dependency_cycle`, `import_cycle`, `source_limit`, `duplicate_declaration`, `invalid_export`, `unknown_export`, `duplicate_export`, `misplaced_export`, `unresolved_binding`, `shadowed_binding`, scanner and parser errors |
+
+Complete reports include `manifestSha256` and `modules` in
+[locked graph order](../opack/#inspect-a-locked-graph). Each module gives
+its `path`, `package`, original `sha256` and `exports` in declaration order.
+`declarations` counts all declarations. `references` counts resolved
+user-declaration sites, including local calls and field projections.
+A constructor label or variant shares its explicit owner's site.
+
+The first 64 violations appear in source order. `violations` counts all of
+them and `truncated` says whether any were omitted. Each row gives a
+`code`, reference `kind`, `caller`, name, file and location. `target` gives
+the definition's name and location or is null for an unresolved or builtin
+target. Byte ranges use zero-based `byte` and exclusive `endByte`. Lines
+and byte columns start at 1. LF starts a line. An exit 2 report gives the
+first failure, with a source position or packager message when available,
+and omits the inventory. Require exit 0 and a complete successful report.
+
+## Implementation and bounds
+
+The executable is freestanding Oil. It reads the project once, runs no
+project code, starts no subprocesses and writes no files. [build.sh](build.sh)
+uses Bash and awk to combine temporary copies of selected functions from
+opack and [oindex](../oindex/) in Oil's shared namespace. It adapts
+colliding helper names and error output at build time. The binary uses
+opack's `graph-locked` assembly with original import tokens preserved.
+[project.oil](project.oil) saves the graph metadata before reusing the
+workspace for the index. Each source reaches its own EOF during parsing.
+The checker uses the [olint builtin catalogue](../olint/builtins.oil).
+
+Use a trusted lock and keep the tree stable during the check and subsequent
+build. File metadata checks and reads are separate, and a later compiler
+invocation reads its own inputs. Run the compiler as well. The gate checks
+statically identifiable references. It does not validate all expressions,
+types, arities, effects, model schemas or match coverage. An unresolved
+receiver fails closed, so code outside the indexer's inference capabilities
+may require an explicit type annotation. Only the freestanding declaration
+grammar is supported.
+
+The [opack limits](../opack/#bounds-and-verification) apply, including 256
+packages and 1,024 sources. The index further limits original source to
+2 MiB combined including one LF between files, 524,288 tokens, 16,384
+declarations and 8,192 nested delimiters. See [oindex](../oindex/#scope-and-verification)
+for signature limits. Interrupted output can leave an incomplete report.
+
+## Verify
+
+Run `bootstrap/tools/ovis/verify.sh` from the repository root. It builds
+both Linux ELF targets, runs the example and uses Python to compare the
+inventory to `opack graph-locked`, verify source coordinates and test
+visibility against a generated graph with shuffled module order. It also
+checks compiler-accepted negative controls, stale locks, shadowing,
+signature leaks, callbacks, cycles and input boundaries. Set
+`QEMU_AARCH64` on x64 or `QEMU_X86_64` on ARM64 to the absolute path of
+a user-mode emulator to compare both seeds' executable bytes and both
+targets' output bytes.

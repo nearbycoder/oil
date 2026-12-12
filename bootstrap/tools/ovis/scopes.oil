@@ -1,0 +1,124 @@
+// A bare expression is a local read. Calls, callbacks and member names
+// have separate syntax, even if a parameter has the same spelling.
+// Reuse the indexer's scoped hash chains with zero receiver type.
+// Stacks 4050000/4060000 hold saved chains and pending lets by block,
+// 4080000 holds control headers awaiting a body. The SCC pass can
+// reuse these cells only after all temporary binding links are popped.
+fn bind_local(i: u64) -> unit needs { native, stdout, args } {
+    let existing = nominal_lookup(i);
+    if cell(796) != 0 { syntax(i, "shadowed_binding") };
+    if cell(link(i)) != 0 { syntax(i, "invalid_scope") };
+    nominal_bind(i, 0)
+}
+
+// oindex loop_bindings calls this once per index and accumulator at
+// the opening brace, after the range and initializer have been checked.
+fn open_binding(i: u64, begin: u64, end: u64) -> unit needs { native, stdout, args } {
+    if i >= begin || begin >= end { syntax(i, "invalid_scope") };
+    bind_local(i)
+}
+
+fn begin_block(i: u64) -> unit needs { native, stdout, args } {
+    let level = cell(806);
+    if level == 8192 { syntax(i, "nesting_limit") };
+    put(4050000, level, cell(791));
+    put(4060000, level, 0);
+    inc(806);
+    let key = wrap_sub(i, 2);
+    if arm_binding(key) { bind_local(key) } else {
+        if cell(807) != 0 {
+            set(807, wrap_sub(cell(807), 1));
+            let header = get(4080000, cell(807));
+            if is_name(header, "fold") || is_name(header, "for") { loop_bindings(header, i) }
+        }
+    }
+}
+
+fn control_word(i: u64) -> bool needs { native } {
+    is_name(i, "for") || is_name(i, "fold") || is_name(i, "if") ||
+        is_name(i, "while") || is_name(i, "match") || is_name(i, "else")
+}
+
+fn special_word(i: u64) -> bool needs { native } {
+    is_name(i, "true") || is_name(i, "false") || is_name(i, "ok") || is_name(i, "err") ||
+        is_name(i, "defer") || is_name(i, "run") || is_name(i, "and_then") || is_name(i, "recover")
+}
+
+fn check_read(i: u64) -> unit needs { native, args, stdout } {
+    let prev = wrap_sub(i, 1);
+    let next = wrap_add(i, 1);
+    let boundary = first(prev) == 123 || first(prev) == 59;
+    if boundary && (is_name(i, "let") || borrow_statement(i)) {
+        let slot = wrap_sub(cell(806), 1);
+        if !alpha(first(next)) || len(binding(next)) == 0 || get(4060000, slot) != 0 {
+            syntax(i, "invalid_scope")
+        };
+        put(4060000, slot, next)
+    } else {
+        if control_word(i) {
+            if cell(807) == 8192 { syntax(i, "nesting_limit") };
+            put(4080000, cell(807), i);
+            inc(807)
+        } else {
+            let loop_word = (is_name(i, "in") && is_name(next, "range")) ||
+                (is_name(i, "range") && is_name(prev, "in")) ||
+                (is_name(i, "with") && alpha(first(next)));
+            if !loop_word && !special_word(i) && !try_initializer(i) && !loop_keyword(i) {
+                let ty = nominal_lookup(i);
+                if cell(796) == 0 { syntax(i, "unresolved_binding") }
+            }
+        }
+    }
+}
+
+fn check_locals(d: u64) -> unit needs { native, args, stdout } {
+    body_pairs(d);
+    set(806, 1);
+    set(807, 0);
+    set(4050000, 0);
+    set(4060000, 0);
+    for p in range(get(d, 4)) { bind_local(parameter_token(d, p)) };
+    for j in range(wrap_add(body_length(d), 1)) {
+        let i = wrap_add(body_start(d), j);
+        let c = first(i);
+        let slot = wrap_sub(cell(806), 1);
+        if c == 123 { begin_block(i) };
+        if c == 125 {
+            if get(4060000, slot) != 0 { syntax(i, "invalid_scope") };
+            nominal_pop(get(4050000, slot));
+            set(806, slot)
+        };
+        if c == 59 && get(4060000, slot) != 0 {
+            bind_local(get(4060000, slot));
+            put(4060000, slot, 0)
+        };
+        if alpha(c) && role(i) == 0 && !projection_member(i) && label_callee(i) == 0 &&
+            !annotation_colon(wrap_sub(i, 1)) && !payload_annotation(i) && len(binding(i)) == 0 {
+            check_read(i)
+        }
+    };
+    if cell(807) != 0 { syntax(get(d, 3), "invalid_scope") }
+}
+
+fn complete_links() -> unit needs { native, args, stdout } {
+    for j in range(cell(8)) {
+        let d = decl(j);
+        let key = cell(d);
+        if get(d, 10) == 0 {
+            if builtin(key) != unknown_flag() || special_word(key) || control_word(key) {
+                syntax(key, "reserved_declaration")
+            };
+            for p in range(type_parameter_count(d)) {
+                let t = type_parameter_token(d, p);
+                let named = resolve(t);
+                if named != 0 && get(named, 10) >= 2 { syntax(t, "ambiguous_type_parameter") }
+            };
+            check_locals(d)
+        };
+        // The indexer's navigation pass omits record field annotations.
+        // Account for them even in structurally valid partial programs.
+        if get(d, 10) == 2 {
+            for p in range(get(d, 4)) { type_site(wrap_add(parameter_token(d, p), 2), j) }
+        }
+    }
+}

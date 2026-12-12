@@ -1,0 +1,8 @@
+root tickets
+package tickets
+  dep fares
+  source src/main.oil
+  source src/receipt.oil
+
+package fares
+  source vendor/fare.oil

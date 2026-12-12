@@ -1,0 +1,9 @@
+// ovis export Fare
+// ovis export day_fare
+record Fare(price: u64, capped: bool);
+
+fn single_fare() -> u64 { 3 }
+
+fn day_fare(rides: u64) -> Fare {
+    if rides > 4 { Fare(12, true) } else { Fare(wrap_mul(rides, single_fare()), false) }
+}

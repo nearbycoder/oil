@@ -1,0 +1,5 @@
+// ovis export receipt
+fn receipt(cost: Fare) -> unit needs { stdout } {
+    write(if cost.capped { "Day pass: " } else { "Single rides: " });
+    print(cost.price)
+}

@@ -1,0 +1,5 @@
+use receipt;
+
+fn main() -> unit needs { stdout } {
+    receipt(day_fare(5))
+}

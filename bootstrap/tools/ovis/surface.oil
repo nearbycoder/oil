@@ -1,0 +1,87 @@
+// Reserve one synthetic token above oindex's EOF record to look up a
+// header identifier in the declaration table, with full byte equality.
+fn header_word(begin: u64, end: u64) -> u64 needs { native } {
+    let t = 524289;
+    set(token(t), begin);
+    put(token(t), 1, wrap_sub(end, begin));
+    t
+}
+
+fn module_of(t: u64) -> u64 needs { native } { get(token(t), 4) }
+
+fn header_error(code: bytes, at: u64) -> unit needs { native, stdout, args } {
+    let base = cell(file(cell(5)));
+    let line = packed_count(wrap_add(8192, base), wrap_sub(at, base), 10);
+    set(803, at);
+    while cell(803) > base && src(wrap_sub(cell(803), 1)) != 10 { set(803, wrap_sub(cell(803), 1)) };
+    fail(code, cell(5), at, wrap_add(line, 1), wrap_add(wrap_sub(at, cell(803)), 1))
+}
+
+fn skip_space(at: u64, end: u64) -> u64 needs { native } {
+    set(804, at);
+    while cell(804) < end && space(src(cell(804))) { inc(804) };
+    cell(804)
+}
+
+fn word_end(at: u64, end: u64) -> u64 needs { native } {
+    set(804, at);
+    while cell(804) < end && word_byte(src(cell(804))) { inc(804) };
+    cell(804)
+}
+
+fn directive_comment(at: u64, end: u64, header: bool) -> unit needs { native, stdout, args } {
+    let key = skip_space(wrap_add(at, 2), end);
+    let stop = word_end(key, end);
+    if is_name(header_word(key, stop), "ovis") {
+        if !header { header_error("misplaced_export", key) };
+        let verb = skip_space(stop, end);
+        let after = word_end(verb, end);
+        let begin = skip_space(after, end);
+        let finish = word_end(begin, end);
+        if !is_name(header_word(verb, after), "export") || begin == finish ||
+            !alpha(src(begin)) || skip_space(finish, end) != end {
+            header_error("invalid_export", key)
+        };
+        let d = resolve(header_word(begin, finish));
+        if d == 0 || module_of(cell(d)) != cell(5) { header_error("unknown_export", begin) };
+        if get(d, 8) != 0 { header_error("duplicate_export", begin) };
+        put(d, 8, 1)
+    }
+}
+
+// Only inter-token gaps contain real comments. Inspect even the final
+// gap to diagnose a misplaced directive, without searching string bytes.
+fn comments(begin: u64, end: u64, header: bool) -> unit needs { native, stdout, args } {
+    set(805, begin);
+    while cell(805) < end {
+        let at = cell(805);
+        let slash = wrap_sub(packed_find(wrap_add(8192, at), wrap_sub(end, at), 47), 8192);
+        if slash == end { set(805, end) } else {
+            let stop = wrap_sub(packed_find(wrap_add(8192, slash), wrap_sub(end, slash), 10), 8192);
+            directive_comment(slash, stop, header);
+            set(805, wrap_add(stop, 1))
+        }
+    }
+}
+
+fn exports(index: u64, first_token: u64, first_decl: u64) -> unit needs { native, stdout, args } {
+    // oindex accepts concatenated bundles with repeated use headers.
+    // Here only the contiguous leading header was followed by opack.
+    let limit = if first_decl == cell(8) { cell(1) } else { get(decl(first_decl), 1) };
+    let last = fold j in range(wrap_sub(cell(8), first_decl)) with prev = limit {
+        let n = wrap_add(first_decl, j);
+        let d = decl(n);
+        if prev != get(d, 1) { syntax(prev, "misplaced_import") };
+        if j != 0 && get(d, 10) >= 2 && get(decl(wrap_sub(n, 1)), 10) == 0 {
+            syntax(get(d, 1), "misplaced_type")
+        };
+        if get(d, 10) == 1 && resolve(cell(d)) != 0 { syntax(cell(d), "duplicate_declaration") };
+        wrap_add(get(d, 3), 1)
+    };
+    if last != cell(1) { syntax(last, "misplaced_import") };
+    let done = fold j in range(wrap_add(wrap_sub(cell(1), first_token), 1)) with begin = cell(file(index)) {
+        let i = wrap_add(first_token, j);
+        if start(i) > begin { comments(begin, start(i), i <= limit) };
+        wrap_add(start(i), size(i))
+    };
+}
