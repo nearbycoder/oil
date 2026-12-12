@@ -9,6 +9,7 @@
 // functions 1600000..1714687,
 // failed name buckets 1714688..1718783, borrow state 1718784..1718787,
 // last integer token and value 1718790..1718791, direct field bounds 1718792,
+// frame of the last local read 1718793,
 // must-use state 1718800..1718803, driver options 1718804..1718806,
 // current enum outcome 1718807, summary parameter, alternate path bit
 // and abrupt paths 1718808..1718810, active boolean folds 1718811,
@@ -3273,12 +3274,39 @@ fn valid_operator(priority: u64) -> bool needs { native, args, stdout } {
     if len(message) == 0 { true } else { reject_body(message, offset()); false }
 }
 
+// Only active if arms can witness the order of these two descriptors.
+// Walk out to the function root even after a match. A surrounding range
+// loop owns a changing index and, for a fold, a changing accumulator.
+fn ordered_subtraction(op: u64) -> bool needs { native } {
+    let left = f(8);
+    let right = cell(49);
+    if left == 0 || cursor() != add(op, 2) || cell(48) != add(op, 1) { false } else {
+        let ancestors = sub(cell(8), 1721016) / 16;
+        fold i in range(ancestors) with proven = false {
+            let p = sub(cell(8), mul(add(i, 1), 16));
+            let s = cell(p);
+            if s == 22 {
+                let slot = getn(p, 3);
+                let index = variable(slot);
+                let acc = variable(add(slot, 2));
+                proven && left != index && right != index &&
+                    (getn(p, 4) == 0 || (left != acc && right != acc))
+            } else {
+                let in_if = s == 9 || (s == 8 && getn(p, 14) == 0);
+                proven || (in_if && getn(p, 12) == 0 &&
+                    getn(p, 7) == (if s == 8 { left } else { right }) &&
+                    getn(p, 8) == (if s == 8 { right } else { left }))
+            }
+        }
+    }
+}
+
 fn valid_arithmetic(op: u64, symbol: u64, lo: u64, hi: u64) -> bool needs { native, args, stdout } {
     let message = if (symbol == 47 || symbol == 37) && lo == 0 {
         "possible division by zero"
     } else { if symbol == 43 && add(f(6), hi) < hi {
         "possible addition overflow"
-    } else { if symbol == 45 && f(5) < hi {
+    } else { if symbol == 45 && f(5) < hi && (f(6) < lo || !ordered_subtraction(op)) {
         "possible underflow"
     } else { if hi != 0 {
         if symbol == 42 && f(6) > 18446744073709551615 / hi { "possible multiplication overflow" } else { "" }
@@ -3395,6 +3423,10 @@ fn infix() -> unit needs { native, args, stdout } {
         let saved_priority = put_cell(wrap_add(p, 4), priority);
         let low = put_cell(wrap_add(p, 5), cell(17));
         let high = put_cell(wrap_add(p, 6), cell(18));
+        if priority == 8 {
+            // A trailing local in x * y - z was read by a child frame.
+            save(8, if cell(48) == sub(op, 1) && cell(1718793) == p { cell(49) } else { 0 })
+        };
         if priority < 3 {
             must(cell(9) == 2, "logical operator expects bool");
             if must_use() {
@@ -3788,7 +3820,10 @@ fn unsigned_bounds(op: u64, symbol: u64, lo: u64, hi: u64) -> unit needs { nativ
             set(18, add(f(6), hi))
         };
         if symbol == 45 {
-            set(17, sub(f(5), hi));
+            // Overlapping ordered intervals give a lower bound of zero.
+            // valid_arithmetic rejects a negative upper bound, even in
+            // an unreachable arm. Only the inferred lower bound saturates.
+            set(17, sat_sub(f(5), hi));
             set(18, sub(f(6), lo))
         };
         if symbol == 42 {
@@ -4884,6 +4919,7 @@ fn read_name(t: u64) -> unit needs { native, args, stdout } {
     } else {
         let token_id = put_cell(48, t);
         let descriptor = put_cell(49, v);
+        let owner = put_cell(1718793, cell(8));
         // A direct read immediately following its own binding still has
         // the value in rax/x0. Loop condition entry can share the same PC.
         let slot = getn(v, 2);
@@ -5154,12 +5190,31 @@ fn loop_transfer() -> unit needs { native, args, stdout } {
     result_type(4)
 }
 
+// Without an interval guard (slot 12 zero), slots 7 and 8 hold the
+// greater and lesser local in the then arm. The else arm reverses them.
+fn remember_order() -> unit needs { native } {
+    save(7, 0);
+    let op = f(5);
+    if f(2) != 0 && f(6) == 1 && op == add(f(12), 1) &&
+        cursor() == add(op, 2) && cell(48) == add(op, 1) {
+        let symbol = token_byte(op, 0);
+        if symbol == 60 || symbol == 62 {
+            let left = lookup(f(12));
+            if left != 0 {
+                save(7, if symbol == 62 { left } else { cell(49) });
+                save(8, if symbol == 62 { cell(49) } else { left })
+            }
+        }
+    }
+}
+
 fn conditional(s: u64) -> unit needs { native, args, stdout } {
     if s == 7 || s == 57 {
         must(cell(9) == 2, "expected bool");
         // Slot 9 holds a while's scope boundary or the for frame whose
         // normal completion requires this if's true arm.
         if must_use() && s == 7 { save(9, if f(14) != 0 { cell(7) } else { 0 }) };
+        if s == 7 && f(14) == 0 { remember_order() };
         comparison_guard();
         if f(2) == 0 { save(2, condition(false)) };
         if must_use() {

@@ -1,0 +1,36 @@
+fn width(a:u64, b:u64)->u64 {
+    if b > a { b - a } else { 0 }
+}
+
+fn distance(a:u64, b:u64)->u64 {
+    if a < b { b - a } else { a - b }
+}
+
+fn bounded(a:u8[4..=10], b:u8[6..=13])->u8[0..=9] {
+    if b >= a { b - a } else { a - b }
+}
+
+fn nested(x:u64, y:u64, z:u64)->u64 {
+    let low = x;
+    let high = y;
+    if low <= high {
+        if high > z {
+            let gap = high - z;
+            if gap == 0 { 0 } else { (high - low) / gap }
+        } else { high - low }
+    } else { low - high }
+}
+
+fn main()->unit needs{stdout} {
+    print(width(0, 18446744073709551615));
+    print(width(9, 2));
+    print(distance(0, 1));
+    print(distance(18446744073709551615, 0));
+    print(distance(42, 42));
+    print(bounded(4, 13));
+    print(bounded(10, 6));
+    print(bounded(7, 7));
+    print(nested(1, 9, 7));
+    print(nested(1, 9, 12));
+    print(nested(9, 1, 1))
+}
