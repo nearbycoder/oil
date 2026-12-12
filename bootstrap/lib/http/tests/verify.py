@@ -64,6 +64,7 @@ def main():
         check(folder, "query", *REQUEST, "query")
         check(folder, "response", "core", "response")
         check(folder, "emit", *RESPONSE)
+        check(folder, "local", *REQUEST, "local")
         print("HTTP checks passed on", ", ".join(RUNNERS))
 
 

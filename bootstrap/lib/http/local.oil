@@ -1,0 +1,134 @@
+// Adapt packed HTTP spans to the runtime's one-byte-per-cell sockets.
+// Both scratch arguments use byte units. The first four aligned cells
+// hold progress and the remainder supplies up to 4096 payload cells.
+fn http_scratch(start: u64, n: u64) -> bool {
+    http_fits(start, n) && start % 8 == 0 && n % 8 == 0 && n >= 40
+}
+
+fn http_page_limit(n: u64) -> u64 {
+    let count = wrap_sub(n / 8, 4);
+    if count > 4096 { 4096 } else { count }
+}
+
+fn http_input_init(start: u64, n: u64) -> result needs { native } {
+    if !http_scratch(start, n) { err(1) } else {
+        let buffer = start / 8;
+        http_put(buffer, 0, n);
+        http_put(buffer, 1, 0);
+        http_put(buffer, 2, 0);
+        http_put(buffer, 3, 0);
+        ok(http_page_limit(n) & 8191)
+    }
+}
+
+fn http_read_page(stream: u64, page: u64, limit: u64) -> result needs { local, native } {
+    match local_wait(stream, 5000) {
+        ok(ready) {
+            if ready == 0 { err(366) } else {
+                match local_read(stream, page, limit) {
+                    ok(n) {
+                        // Compact forwards. Every store lands in a cell
+                        // already read, including the first at offset zero.
+                        let start = wrap_mul(page, 8);
+                        for i in range(n) {
+                            let saved = packed_set(wrap_add(start, i), cell(wrap_add(page, i)));
+                        };
+                        ok(n)
+                    }
+                    err(code) { err(wrap_add(256, code) & 65535) }
+                }
+            }
+        }
+        err(code) { err(wrap_add(256, code) & 65535) }
+    }
+}
+
+fn http_input_page(stream: u64, req: u64, buffer: u64, limit: u64) -> unit needs { native, local } {
+    match http_read_page(stream, wrap_add(buffer, 4), limit) {
+        ok(n) {
+            http_put(buffer, 1, 0);
+            http_put(buffer, 2, n);
+            if n == 0 && http_offset(req) == 0 { http_put(buffer, 3, 2) }
+        }
+        err(code) { http_put(buffer, 3, wrap_add(256, code)) }
+    }
+}
+
+fn http_input_step(req: u64, buffer: u64) -> unit needs { native } {
+    let cursor = http_get(buffer, 1);
+    let n = wrap_sub(http_get(buffer, 2), cursor);
+    let page = wrap_mul(wrap_add(buffer, 4), 8);
+    match http_feed(req, wrap_add(page, cursor), n, n == 0) {
+        ok(count) {
+            http_put(buffer, 1, wrap_add(cursor, count));
+            if http_ready(req) { http_put(buffer, 3, 1) }
+        }
+        err(code) { http_put(buffer, 3, wrap_add(256, code)) }
+    }
+}
+
+// Keep the same input page between calls. Use a distinct output scratch
+// area for persistent connections and reset the request after handling it.
+fn http_receive_more(stream: u64, req: u64, start: u64, n: u64) -> result needs { local, native } {
+    let buffer = start / 8;
+    let limit = http_page_limit(n);
+    if !http_scratch(start, n) || !http_request_valid(req) || !http_request_separate(req, start, n) ||
+        cell(buffer) != n || http_get(buffer, 1) > http_get(buffer, 2) || http_get(buffer, 2) > limit {
+        err(1)
+    } else {
+        if http_get(req, 6) >= 8 { err(2) } else {
+            if http_get(buffer, 3) == 1 { http_put(buffer, 3, 0) };
+            while http_get(buffer, 3) == 0 {
+                if http_get(buffer, 1) == http_get(buffer, 2) {
+                    http_input_page(stream, req, buffer, limit)
+                };
+                if http_get(buffer, 3) == 0 { http_input_step(req, buffer) }
+            };
+            let state = http_get(buffer, 3);
+            if state == 1 { ok(1) } else {
+                if state == 2 { ok(0) } else { err(wrap_sub(state, 256) & 65535) }
+            }
+        }
+    }
+}
+
+// One request per connection. Bytes read after its boundary are discarded.
+fn http_receive(stream: u64, req: u64, start: u64, n: u64) -> result needs { local, native } {
+    if !http_request_valid(req) || !http_request_separate(req, start, n) { err(1) } else {
+        match http_input_init(start, n) {
+            ok(limit) { http_receive_more(stream, req, start, n) }
+            err(code) { err(code) }
+        }
+    }
+}
+
+fn http_send(stream: u64, span: u64, start: u64, n: u64) -> result needs { local, native } {
+    let source = http_start(span);
+    let size = http_size(span);
+    if !http_scratch(start, n) || !http_valid_span(span) || http_overlaps(source, size, start, n) {
+        err(1)
+    } else {
+        let buffer = start / 8;
+        let page = wrap_add(buffer, 4);
+        let limit = http_page_limit(n);
+        http_put(buffer, 0, 0);
+        http_put(buffer, 1, 0);
+        while cell(buffer) < size && http_get(buffer, 1) == 0 {
+            let done = cell(buffer);
+            let at = wrap_add(source, done);
+            let left = wrap_sub(size, done);
+            let count = if left < limit { left } else { limit };
+            for i in range(count) { http_put(page, i, http_byte(at, i)) };
+            match local_write(stream, page, count) {
+                ok(sent) {
+                    if sent == 0 { http_put(buffer, 1, 261) } else {
+                        http_put(buffer, 0, wrap_add(done, sent))
+                    }
+                }
+                err(code) { http_put(buffer, 1, wrap_add(256, code)) }
+            }
+        };
+        let error = http_get(buffer, 1);
+        if error != 0 { err(error & 65535) } else { ok(size & 67108863) }
+    }
+}

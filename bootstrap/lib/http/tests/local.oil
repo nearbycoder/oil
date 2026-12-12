@@ -1,0 +1,17 @@
+fn main() -> unit needs { native, local } {
+    let req = 0;
+    let size = value(http_request_init(req, 4, 256, 256));
+    let one = value(http_span(8192, 1));
+    reject(http_receive(0, req, 0, 32768), 1);
+    reject(http_receive(0, req, 1025, 32768), 1);
+    reject(http_receive(0, req, 1024, 32), 1);
+    reject(http_receive(0, req, 33554432, 32768), 1);
+    reject(http_receive(0, req, 1024, 32768), 265);
+    reject(http_send(0, one, 8192, 32768), 1);
+    reject(http_send(0, one, 1024, 4096), 265);
+    reject(http_send(0, one, 1024, 0), 1);
+    expect(value(http_send(0, value(http_span(0, 0)), 1024, 40)), 0);
+    expect(value(http_input_init(1024, 32768)), 4092);
+    expect(value(http_input_init(1024, 65536)), 4096);
+    expect(value(http_input_init(33554392, 40)), 1)
+}
