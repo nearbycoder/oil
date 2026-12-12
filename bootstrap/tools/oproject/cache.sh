@@ -60,12 +60,12 @@ cache_helper_hashes() {
         sources+=("$pack/../../seeds/oil-$host")
     fi
     if [[ $cmd == test ]]; then sources+=("${suite_sources[@]}"); fi
-    hashes=$(cd -- "$tmp" && "${sha[@]}" seed "${helper_names[@]}" "$tools/oproject"/{oproject,cache.sh} \
+    hashes=$(cd -- "$tmp" && "${sha[@]}" "oil-$host" "${helper_names[@]}" "$tools/oproject"/{oproject,cache.sh} \
         "${sources[@]}") || finish 2 'cannot hash project helpers'
     helper_hashes=$host$'\n'$hashes
 }
 
-cache_load_helpers() {
+cache_select_helpers() {
     local part
     local -a copies
     stage=cache
@@ -78,7 +78,10 @@ cache_load_helpers() {
         [[ -f $cache_dir/$part ]] || return 0
         copies+=("$cache_dir/$part")
     done
-    cp "${copies[@]}" "$tmp/" || finish 2 'cannot copy project helpers'
+    tools_to_copy+=("${copies[@]}")
+}
+
+cache_verify_helpers() {
     cache_helper_hashes
     if [[ -x $tmp/opack && ( $cmd != test || -x $tmp/suite ) && $helper_hashes == "$(<"$cache_dir/$helper_stamp")" ]]; then
         helpers_hit=true
@@ -207,7 +210,7 @@ cache_check_key() {
         fi
         if [[ -n $focused ]]; then inputs+=("project/$focused"); fi
     else
-        inputs=("$tools/oproject"/{oproject,cache.sh} seed opack snapshot)
+        inputs=("$tools/oproject"/{oproject,cache.sh} "oil-$host" opack snapshot)
     fi
     hashes=$(cd -- "$tmp" && "${sha[@]}" "${inputs[@]}") ||
         finish 2 'cannot hash compiler inputs'

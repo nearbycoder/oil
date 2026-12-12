@@ -162,9 +162,12 @@ the two flags preserves both keys. A snapshot hit reuses the successful
 check and its compiler probes for that mode and compiler.
 
 Cached builds reuse the compiled `opack` helper across projects and edits.
-Before packing, the driver checks a private executable copy against
-`pack-hashes`. This covers the host, pinned seed, compiled packager, driver
-scripts, packager build script and all of its Oil inputs. If a symlinked
+The driver copies the compiler and any complete set of candidate helpers
+into a private workspace in one `cp` invocation. The compiler keeps its
+`oil-HOST` basename on both hits and misses. Before packing, the driver
+checks the private executables against `pack-hashes`. This covers the
+host, pinned seed, compiled packager, driver scripts, packager build
+script and all of its Oil inputs. If a symlinked
 packager uses a different seed, both seeds are covered.
 The first successful compilation can populate the helper cache. A helper
 hit still requires a fresh snapshot, lock verification in locked mode and
@@ -276,6 +279,13 @@ back above 10,000 token slots to leave space for string relocations.
 Libraries already include the generated driver in their check.
 
 ### Local timings
+
+The [compiler and helper copy study](../../../bench/agent/project-edits-driver/)
+compares 96 Linux x64 rounds per edit against `bdf6d0c0`. Combining two
+copy commands saved 0.420 ms by paired median on first cached builds
+after valid edits. Clean builds still won 754 of 768 pairs, with a
+4.506 ms median advantage. Cold builds measured 0.095 ms slower with
+the change, with a 95% interval from −0.126 to +0.232 ms.
 
 The [build key comparison](../../../bench/agent/project-edits-next/) pairs
 96 Linux x64 rounds per edit against `558679fc`. For eight valid edits

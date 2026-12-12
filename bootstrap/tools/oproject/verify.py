@@ -1215,12 +1215,23 @@ def build_edits(host, runner):
         return clean
 
     first = pair(b"2\n", cold=True)
+    original = entries / build_key(folder, paths, entries, host, host)
     leaf.write_text("const VALUE:u64=3;\n")
     stale = build(*options, status=2, stage="pack")
     assert "Oil.lock mismatch: leaf.oil" in stale["message"] and "cache" not in stale
     assert not helpers.read_text() and not trace.read_text() and not image.exists()
     changed = pair(b"3\n")
     assert first["check"] == changed["check"] and first["artifact"] != changed["artifact"]
+    # A complete entry with the same check report but the old constant
+    # must fail verification under the edited snapshot's key.
+    current = entries / build_key(folder, paths, entries, host, host)
+    good = current.read_bytes()
+    current.write_bytes(original.read_bytes())
+    repaired = build(*options)
+    assert repaired.pop("cache") == dict(key=current.name, hit=False) and repaired == changed
+    assert trace.read_text().splitlines() == calls and not helpers.read_text()
+    assert current.read_bytes() == good and run(folder, *runner, image) == b"3\n"
+    image.unlink()
     main.write_text(main.read_text().replace("test_value", "test_renamed"))
     pair(b"3\n")
     # Preserve literal suffix text, backslashes and trailing newlines in

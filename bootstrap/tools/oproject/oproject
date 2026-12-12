@@ -202,27 +202,33 @@ build=(build)
 if [[ $must_use == true ]]; then build+=(--must-use); fi
 if [[ $strict_borrows == true ]]; then build+=(--strict-borrows); fi
 check=(check --json "${build[@]:1}")
-if [[ -n $cache_dir || ${#build[@]} -gt 1 ]]; then
-    # Pin the same bytes for hashing, capability checks and compilation.
-    stage=bootstrap
-    cp "$seed" "$tmp/seed" || finish 2 'cannot copy compiler'
-    seed=$tmp/seed
-fi
 if [[ $cmd == test ]]; then
     suite_sources=("$tools"/oindex/{scan,declarations,buffer}.oil
         "$tools"/../lib/json/{strings,parse,navigation,values}.oil
         "$tools"/oproject/{baseline,suite}.oil)
 fi
+tools_to_copy=("$seed")
 if [[ -n $cache_dir ]]; then
     source "$tools/oproject/cache.sh"
     if [[ $cmd == test && -d $cache_dir ]]; then
         cache_setup
-        cache_load_helpers
+        cache_select_helpers
     elif [[ $cmd == build && -d $cache_dir ]] && cache_private; then
         # Reuse only a verified packager here. Defer all output checks,
         # cache creation and project lookup until packaging has succeeded.
-        cache_load_helpers
+        cache_select_helpers
     fi
+fi
+if [[ -n $cache_dir || ${#build[@]} -gt 1 ]]; then
+    # Pin the compiler and any candidate helpers in one copy. Hash and
+    # execute only these private copies, even after a concurrent rename.
+    if ! cp "${tools_to_copy[@]}" "$tmp/"; then
+        if (( ${#tools_to_copy[@]} > 1 )); then finish 2 'cannot copy project tools'; fi
+        stage=bootstrap
+        finish 2 'cannot copy compiler'
+    fi
+    seed=$tmp/oil-$host
+    if (( ${#tools_to_copy[@]} > 1 )); then cache_verify_helpers; fi
 fi
 stage=bootstrap
 if [[ $helpers_hit == false ]]; then "$tools/opack/build.sh" "$tmp/opack" "$host"; fi
