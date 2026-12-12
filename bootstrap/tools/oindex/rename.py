@@ -176,6 +176,13 @@ plan("none", "count", "let", ["definition", "read", "read"],
      b"fn main()->unit{let @none=8;let z=match some(@none){some(n){n}none{@none}};}")
 plan("some", "x", "parameter", ["definition", "read"],
      b"fn f(@some:u64)->option<u64>{some(@some)}fn main()->unit{}")
+# An optional field's label, the constructor, the arm and the payload
+# binding can all use the same spelling in a generic record update.
+plan("some", "value", "field", ["definition", "field", "field"],
+     b"record Keep<T>(@some:option<u64>,owner:T,none:option<bool>);",
+     b"fn patch(k:Keep<u64>,some:u64)->Keep<u64>{Keep(@some:some(some),none:none,..k)}"
+     b"fn get(k:Keep<u64>)->u64{match k.@some{some(some){some}none{0}}}"
+     b"fn main()->unit{let a=Keep(none,3,some(false));let n=get(patch(a,4));}")
 plan("n", "some", "accumulator", ["definition", "read"],
      b"fn f(v:option<u64>)->u64{fold i in range(2) with @n=match v{none{0}some(x){x}}"
      b"{@n}}fn main()->unit{}")

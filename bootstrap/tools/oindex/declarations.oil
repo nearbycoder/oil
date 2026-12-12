@@ -62,11 +62,19 @@ fn nominal_declaration(d: u64) -> bool needs { native } {
 }
 // All sixteen declaration fields are in use during graph and doc queries.
 // Cells 3263000..3279383 hold one word per declaration. The low three
-// bits count type parameters. The next 16 mark callback positions.
+// bits count type parameters. A function uses the next 16 for callback
+// positions. A record uses them to count extra words for option tags.
 // The token links cannot hold this data because odoc reuses them for text.
 fn type_parameter_slot(d: u64) -> u64 { wrap_add(3263000, symbol_id(d)) }
 fn type_parameter_count(d: u64) -> u64 needs { native } { cell(type_parameter_slot(d)) & 7 }
-fn callback_mask(d: u64) -> u64 needs { native } { cell(type_parameter_slot(d)) / 8 }
+fn callback_mask(d: u64) -> u64 needs { native } {
+    if get(d, 10) == 0 { cell(type_parameter_slot(d)) / 8 } else { 0 }
+}
+// The field count and every field index remain in source order. Only
+// storage limits need to include the tag accompanying each option.
+fn record_words(d: u64) -> u64 needs { native } {
+    wrap_add(get(d, 4), cell(type_parameter_slot(d)) / 8)
+}
 fn type_parameter_token(d: u64, index: u64) -> u64 needs { native } {
     wrap_add(wrap_add(cell(d), 2), wrap_mul(index, 2))
 }
@@ -349,12 +357,25 @@ fn parameters(d: u64) -> unit needs { native, stdout, args } {
         };
         expect(":", "expected_colon");
         let t = signature_type(d);
+        if fields && typed_option_at(t) {
+            let payload = wrap_add(t, 2);
+            if !is_name(payload, "u64") && !is_name(payload, "bool") && !is_name(payload, "bytes") {
+                syntax(payload, "expected_option_payload")
+            };
+            let slot = type_parameter_slot(d);
+            set(slot, wrap_add(cell(slot), 8))
+        };
         if is_name(t, "fn") {
             let bit = fold j in range(get(d, 4)) with mask = 8 { wrap_mul(mask, 2) };
             let slot = type_parameter_slot(d);
             set(slot, cell(slot) | bit)
         };
         inc(wrap_add(d, 4));
+        // Preserve the wider structural limit for scalar-only drafts.
+        if fields {
+            let words = record_words(d);
+            if words > 8 && words > get(d, 4) { syntax(name, "record_word_limit") }
+        };
         if !here(")") { expect(",", "expected_comma") }
     };
     inc(7);
@@ -401,7 +422,7 @@ fn constant_body(d: u64) -> unit needs { native, args, stdout } {
 fn variant_payload(i: u64) -> bool needs { native } {
     let d = if record_name(i) { resolve(i) } else { 0 };
     is_name(i, "u64") || is_name(i, "bool") || is_name(i, "bytes") || is_name(i, "slice") ||
-        (d != 0 && get(d, 10) == 2 && type_parameter_count(d) == 0 && get(d, 4) <= 7)
+        (d != 0 && get(d, 10) == 2 && type_parameter_count(d) == 0 && record_words(d) <= 7)
 }
 fn enum_body(d: u64) -> unit needs { native, args, stdout } {
     inc(7);

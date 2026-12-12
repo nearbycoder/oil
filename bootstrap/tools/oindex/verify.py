@@ -608,6 +608,23 @@ assert [source[a:b] for a, b in constructor["arguments"]] == [fold_arg, b"true"]
 fields = b",".join(f"x{i}:u64".encode() for i in range(16))
 assert len(query(b"record R(" + fields + b",);")["declarations"][0]["fields"]) == 16
 query(b"record R(" + fields + b",last:bool);", error="field_limit")
+# Field locations and constructor arguments stay indexed by source field.
+# Physical word limits include one extra tag per concrete option.
+options = b"a:option<u64>,b:option<bytes>,c:option<bool>"
+seven = b"record R(" + options + b",id:u8);"
+eight = b"record R(" + options + b",d:option<u64>);"
+enum = b"enum E{Item(R)}"
+assert query(seven + enum, "--path", "E", "R")["path"] == [1, 0]
+assert len(query(eight)["declarations"][0]["fields"]) == 4
+query(eight + enum, error="expected_variant_type")
+query(b"record R(" + options + b",d:option<u64>,extra:bool);", error="record_word_limit")
+query(b"record R(a:u8,b:u8,c:u8,d:u8,e:u8,f:u8,g:u8,extra:option<bool>);", error="record_word_limit")
+for payload in (b"T", b"Missing", b"slice", b"u8", b"unit"):
+    query(b"record R<T>(v:T,x:option<" + payload + b">);", error="expected_option_payload")
+query(b"record R(x:option<i64>);", error="unsupported_signed_payload")
+query(b"record R(x:option<option<u64>>);", error="expected_option_type")
+# The result width and aggregate parameter budget belong to the compiler.
+query(seven + enum + b"fn relay(x:result<E,u64>,y:R,z:R)->unit{}")
 for source, code in [
     (b"record point(x:u64);", "invalid_record_name"), (b"record P();", "expected_field"),
     (b"record P(x:u64,x:bool);", "duplicate_field"), (b"record P(x u64);", "expected_colon"),

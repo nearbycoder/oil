@@ -27,6 +27,8 @@ for target in "$host" "$other"; do
     ./seeds/oil-"$host" build "${library[@]}" "${planner[@]}" tools/oagent/rewrite.oil -o "$tmp/rewrite-$target" --target "$target"
     python3 tools/oindex/tests/wildcards.py "$tmp/$target" "$tmp/context-$target" "$tmp/rewrite-$target" \
         "./seeds/oil-$target" "${runner[@]}"
+    python3 tools/oindex/tests/option_fields.py "$tmp/$target" "$tmp/context-$target" "$tmp/rewrite-$target" \
+        "./seeds/oil-$target" "${runner[@]}"
 done
 python3 tools/oindex/verify.py "$tmp/$host"
 if [[ -n $emulator ]]; then

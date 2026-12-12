@@ -274,9 +274,17 @@ record and enum names, and unresolved annotations it would capture.
 ## Options
 
 The index prints [option](../../tests/option/) annotations as
-`option<u64>`, `option<bool>` or `option<bytes>`. The compiler checks payload
-types. A draft such as `option<Missing>` preserves the spelling without
+`option<u64>`, `option<bool>` or `option<bytes>`. In a parameter or return
+type, a draft such as `option<Missing>` preserves the spelling without
 creating a nominal reference. Neither `some(value)` nor `none` adds a call.
+
+Record fields require one of the three concrete option types, including
+in generic records. In `record Item<T>(note: option<bytes>, id: T);`,
+`note` uses two words but has one entry in `fields` and takes one
+constructor argument. Renaming it reaches the label in
+`Item(note: none, ..item)` and the projection in `item.note`. A nested
+update has its own set of labels. A duplicate override in either update
+blocks the entire rename.
 
 In `match value { none { 0 } some(n) { n } }`, `--locals` reports `n` with
 kind `some`. A rename at either occurrence of `n` edits both. The same
@@ -506,8 +514,13 @@ outside the supported subset.
 
 Limits are 2 MiB of combined input, 524,288 source tokens, 16,384 files,
 16,384 declarations, 8,192 nested delimiters, 16 fields per record,
-8 variants per enum (up to 7 fields in a payload record),
+8 variants per enum (up to 7 words in a payload record),
 4 type parameters, 16 value parameters and 256 effect names per function.
+Each option field adds one tag word. A record containing options must
+fit in 8 words (`record_word_limit`). For drafts without options the
+index permits all 16 fields. Use `oil check` to enforce the native record
+limit on those drafts, check result payload sizes and validate aggregate
+argument and local storage limits.
 Identifier operands accept 1–256 ASCII bytes each.
 The `--at` decimal offset can be up to 2,097,152. Builtins and generated
 code consume part of the compiler's budgets, so an indexable program can still exceed
