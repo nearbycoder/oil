@@ -25,6 +25,8 @@ def route_io(image, end, mode):
         words = []
         if mode == "error":
             words += [0xD28000A0, 0xEB00001F]  # EIO with carry set
+        elif mode == "denied":
+            words += [0xD28001A0, 0xEB00001F]  # EACCES with carry set
         elif mode == "zero":
             words += [0xD2800000, 0xAB1F03FF]
         else:
@@ -133,6 +135,17 @@ def verify(tmp, arch, runner):
          0, (), b"", b"", b" 0\n"),
         (b'fn main()->unit needs{native,args}{let v=fault_status(arg(0),42,18446744073709551615);}',
          255, ("bad input",), b"", b"", b"bad input 42\n"),
+        (b'fn report(s:bytes)->result needs{stderr}{write_error(s)}'
+         b'fn main()->unit needs{native,args,stderr}{match report(arg(0)){'
+         b'ok(n){process_exit(n)}err(e){process_exit(e)}}}',
+         16, ("diagnostic: λ\n!",), b"", b"", b"diagnostic: \xce\xbb\n!",
+         {"zero": 5, "error": 5, "denied": 13}),
+        (b'fn main()->unit needs{stderr,stdout}{match write_error(""){'
+         b'ok(n){print(n)}err(e){print(e)}};let d=write_error("extra");write("out")}',
+         0, (), b"0\nout", b"", b"extra"),
+        (b'fn main()->unit needs{native,stdout}{let v=packed_set(0,65);match packed_write(0,1){'
+         b'ok(n){process_exit(n)}err(e){process_exit(e)}}}',
+         1, (), b"A", b"", b"", {"zero": 5, "error": 5, "denied": 13}),
         (b"fn main()->unit{}", 0),
         (Path("../../slices.oil").read_bytes(), 0, (), b"255\n255\nerror 34\n0\n"),
         (slices.encode(), 0, (), observations),
@@ -279,6 +292,7 @@ def verify(tmp, arch, runner):
         stdout = options[1] if len(options) > 1 else b""
         data = options[2] if len(options) > 2 else b""
         stderr = options[3] if len(options) > 3 else b""
+        failures = options[4] if len(options) > 4 else {"zero": 2, "error": 2}
         src = tmp / "shared.oil"
         src.write_bytes(source)
         native = tmp / f"reference-{arch}-{i}"
@@ -310,11 +324,11 @@ def verify(tmp, arch, runner):
             if stdout or stderr:
                 retried = execute(tmp, runner, image, args, data, mode="retry")
                 expect((retried.returncode, retried.stdout, retried.stderr), (expected, stdout, stderr))
-                for mode in ("zero", "error"):
+                for mode, status in failures.items():
                     if mode == "zero" and data:
                         continue  # zero bytes read signals EOF
                     failed = execute(tmp, runner, image, args, data, mode=mode)
-                    expect((failed.returncode, failed.stdout), (2, b""))
+                    expect((failed.returncode, failed.stdout, failed.stderr), (status, b"", b""))
     # Run the same checked-in packed workspace conformance program as
     # the Linux backend, without adapting any of its Oil source.
     packed = tmp / f"packed-{arch}"
@@ -387,6 +401,8 @@ def verify(tmp, arch, runner):
         b'fn main()->unit{let x=bytes_from_cells(0,1);}',
         b'fn main()->unit{let v=fault("missing",0);}',
         b'fn main()->unit needs{stderr}{let v=fault_status("missing",0,1);}',
+        b'fn main()->unit needs{native,stdout}{let r=write_error("no");}',
+        b'fn main()->unit needs{stderr}{let r=write_error(5);}',
         b'fn main()->unit needs{native}{let v=fault_status("missing",0,true);}',
         b'fn main()->unit{let x=cell(0);}',
         b'fn main()->unit{let x=put_cell(0,1);}',

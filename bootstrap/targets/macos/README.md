@@ -60,6 +60,7 @@ loops, folds and conditionals share the bootstrap language rules.
 | Builtins | Required effects |
 | --- | --- |
 | `write`, `print` for bytes and u64 | `stdout` |
+| `write_error(text)` for diagnostics without an added newline | `stderr` |
 | `write_cells(start, count)` with 0 to 4,096 low bytes | `native, stdout` |
 | `emit_byte` | `native, stdout` |
 | `read_cells(start, count)` with 1 to 4,096 bytes, returning `ok(n)` or `err(errno)` | `native, stdin` |
@@ -105,6 +106,12 @@ into an immutable string. An 8 MiB arena holds all snapshots for the life
 of the program. Each snapshot consumes its length plus one terminator.
 Use `bytes_remaining()` to check capacity. A bad value, an out-of-bounds
 source range or exhausted arena ends the program with status 2.
+
+`write_error(text)` returns `ok(byte_count)` or `err(errno)`. It shares
+the `packed_write` retry loop for interrupted calls and short writes.
+Zero progress on a nonempty write gives `err(5)`. Other failures report
+the Darwin errno, which may differ from Linux. Earlier bytes may have
+already been written.
 
 Both fault calls emit the message, one space, the unsigned decimal
 value and a newline. They unwind directly to the system entry point,

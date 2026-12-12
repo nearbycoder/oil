@@ -189,10 +189,18 @@ fn darwin_packed_io() -> unit needs { native, args, stdout } {
     code("0903008bea0301aaeb0301aaca0100b4000080d2e10309aae2030aaa700080d2011000d4");
     code("c30000541f1000f120ffff540000008b00040091c0035fd600f87fd3c0035fd6a00580d2c0035fd6");
     let writer = builtin_type("packed_write", 11, 5, 5, pc());
-    code("e00b40f9e10340f90340a0d2630001eb430300541f0003eb08030054");
-    code("0903008bea0301aaeb0301aa0a0200b4200080d2e10309aae2030aaa900080d2011000d4");
+    code("e00b40f9e10340f90340a0d2630001ebe30000541f0003eba8000054");
+    code("0903008bea0301aa2f0080d2"); // x9 = data, x10 = count, x15 = stdout
+    let send = branch(false);
+    code("a00580d2c0035fd6"); // invalid packed range
+    let diagnostic = builtin_type("write_error", 3, 5, 128, pc());
+    code("e90340f90a0080d22c696a386c0000344a050091fdffff174f0080d2"); // count bytes, x15 = stderr
+    // Both writers return a result and reload the descriptor on every
+    // attempt. An empty request succeeds without invoking the kernel.
+    link(send, pc(), false);
+    code("eb030aaa0a0200b4e0030faae10309aae2030aaa900080d2011000d4");
     code("c30000541f1000f120ffff540000008b00040091c0035fd6c00000b42901008b4a0100eb41feff54");
-    code("60f97fd3c0035fd6600180d2c0035fd6a00580d2c0035fd6")
+    code("60f97fd3c0035fd6600180d2c0035fd6")
 }
 
 // ARM64 byte-scanning kernels follow the bootstrap argument layout.
