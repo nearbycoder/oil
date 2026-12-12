@@ -101,6 +101,9 @@ def formatting(rng):
         'OFMT="%.2f"; CONVFMT="%.5g"; print 1/3, "[" 1/3 "]", 4.0',
     ]:
         yield ["BEGIN{" + body + "}"], b""
+    floats = rows(["-3.25", "0", "0.1", "1e55", "2.75", "1e-300", "-14", "3.14159"])
+    for fmt in ["%a", "%+019.3A", "%-15.0a", "%#20.0a", "%A", "% 025.9A"]:
+        yield ['{printf "' + fmt + r'\n",$1}'], floats
     for _ in range(32):
         value = rng.choice([0, 1, 4.7, 2.51, -3.5, 32, 223, -42, 1000, 1.24e-6])
         kinds = "dfegGiouxX"

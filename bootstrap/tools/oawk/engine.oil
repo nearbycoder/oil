@@ -278,15 +278,16 @@ fn ae_decimal(v: u64, out: u64, tag: u64) -> u64 needs { native } {
         let last = wrap_sub(size,1);
         let kind = ae_at(s,last);
         let fixed = start < last && ae_at(s,start) == 46;
+        let hex_real = kind == 65 || kind == 97;
         let precision = if fixed {
             let from = wrap_add(start,1);
             fold i in range(wrap_sub(last,from)) with value = 0 {
                 let c = ae_at(s,wrap_add(from,i));
                 if ae_digit(c) && value <= 18 { wrap_add(wrap_mul(value,10),wrap_sub(c,48)) } else { 19 }
             }
-        } else { 6 };
-        if cell(s) != 37 || precision > 18 || (!fixed && start != last)
-            || !((kind >= 101 && kind <= 103) || (kind >= 69 && kind <= 71)) {
+        } else { if hex_real { 19 } else { 6 } };
+        if cell(s) != 37 || (fixed && precision > 18) || (!fixed && start != last)
+            || !(hex_real || (kind >= 101 && kind <= 103) || (kind >= 69 && kind <= 71)) {
             fail("oawk invalid numeric format at record",cell(6))
         };
         if alt { an_render_alt(v,out,kind,precision) } else { an_render(v,out,kind,precision) }
@@ -1220,12 +1221,15 @@ fn ae_fmt_string(v: u64, kind: u64, width: u64, precision: u64) -> unit needs { 
     if cell(2300303) != 0 { ae_repeat(32,pad) }
 }
 fn ae_fmt_number(v: u64, kind: u64, width: u64, precision: u64) -> unit needs { native, stdout } {
-    let floating = (kind >= 101 && kind <= 103) || (kind >= 69 && kind <= 71);
+    let hex_real = kind == 97 || kind == 65;
+    let floating = hex_real || (kind >= 101 && kind <= 103) || (kind >= 69 && kind <= 71);
     let hex = kind == 120 || kind == 88;
     let signed = kind == 100 || kind == 105 || floating;
     if !signed && !hex && kind != 111 && kind != 117 { ae_bad("oawk invalid format at record") };
-    let places = if cell(2300310) != 0 { precision } else { if floating { 6 } else { 1 } };
-    if places > 18 { ae_bad("oawk excessive numeric precision at record") };
+    let places = if cell(2300310) != 0 { precision } else {
+        if hex_real { 19 } else { if floating { 6 } else { 1 } }
+    };
+    if cell(2300310) != 0 && places > 18 { ae_bad("oawk excessive numeric precision at record") };
     let value = ae_number(v);
     let out = ae_temp(384);
     let alt = cell(2300307) != 0;
@@ -1247,8 +1251,13 @@ fn ae_fmt_number(v: u64, kind: u64, width: u64, precision: u64) -> unit needs { 
     if sign != 0 { ae_byte_out(sign) };
     if prefix != 0 { ae_byte_out(48) };
     if prefix == 2 { ae_byte_out(kind) };
+    let start = if negative { wrap_add(out,1) } else { out };
+    // Hexadecimal floats already include the radix prefix. In zero-pad
+    // mode the width applies after both sign and prefix.
+    let head = if hex_real && zero { 2 } else { 0 };
+    if head != 0 { ae_append(start,head) };
     if zero { ae_repeat(48,pad) };
-    ae_append(if negative { wrap_add(out,1) } else { out },digits);
+    ae_append(wrap_add(start,head),wrap_sub(digits,head));
     if left { ae_repeat(32,pad) }
 }
 fn ae_format(args: u64) -> u64 needs { native, stdout } {
