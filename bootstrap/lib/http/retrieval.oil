@@ -1,0 +1,134 @@
+// If-Range dates require exact equality and a trustworthy second-level
+// validator. A repeated or invalid condition selects the complete response.
+fn http_if_range(req: u64, tag: u64, modified: u64, strong_date: bool) -> bool needs { native } {
+    match http_header(req, "If-Range") {
+        ok(field) {
+            if http_valid_etag(field) { http_same_tag(field, tag, true) } else {
+                if !strong_date { false } else {
+                    match http_parse_date(field) {
+                        ok(date) { date == modified }
+                        err(code) { false }
+                    }
+                }
+            }
+        }
+        err(code) { code == 12 }
+    }
+}
+
+// No weak ETags on partial responses. Ignore ranges on HEAD and any
+// Range input outside our single-range subset.
+fn http_requested_part(req: u64, body: u64, tag: u64, modified: u64, strong_date: bool) -> result needs { native } {
+    if http_is_head(req) || packed_get(http_start(tag)) == 87 { err(12) } else {
+        match http_header(req, "Range") {
+            ok(field) {
+                if http_if_range(req, tag, modified, strong_date) { http_byte_range(field, body) } else { err(12) }
+            }
+            err(code) { err(code) }
+        }
+    }
+}
+
+fn http_header_date(out: u64, name: bytes, seconds: u64) -> result needs { native } {
+    if seconds > 253402300799 { err(21) } else {
+        match http_begin_field(out, name, 29) {
+            ok(size) {
+                // The field reservation includes all 29 bytes and CRLF.
+                match http_format_date(seconds, http_position(out), 29) {
+                    ok(span) {
+                        http_put(out, 3, wrap_add(http_get(out, 3), 29));
+                        http_append_text(out, "\r\n");
+                        ok(size)
+                    }
+                    err(code) { err(code) }
+                }
+            }
+            err(code) { err(code) }
+        }
+    }
+}
+
+fn http_retrieval_fields(out: u64, body: u64, part: u64, tag: u64, modified: u64) -> result needs { native } {
+    let status = http_get(out, 4);
+    let ranges = if packed_get(http_start(tag)) == 87 { "none" } else { "bytes" };
+    match http_header_span(out, "ETag", tag) {
+        ok(used) {
+            match http_header_date(out, "Last-Modified", modified) {
+                ok(date) {
+                    match http_header_text(out, "Accept-Ranges", ranges) {
+                        ok(accept) {
+                            if status == 206 || status == 416 {
+                                http_content_range(out, body, part)
+                            } else { ok(0) }
+                        }
+                        err(code) { err(code) }
+                    }
+                }
+                err(code) { err(code) }
+            }
+        }
+        err(code) { err(code) }
+    }
+}
+
+fn http_retrieval_init(req: u64, out: u64, capacity: u64, closing: bool, body: u64, tag: u64, modified: u64, status: u64, part: u64) -> result needs { native } {
+    let close = closing || !http_keep_alive(req);
+    match http_response_init(out, status, close, http_is_head(req), capacity) {
+        ok(n) {
+            match http_retrieval_fields(out, body, part, tag, modified) {
+                ok(done) { http_span(http_start(part), http_size(part)) }
+                err(code) {
+                    // A partially built header set must never be finalized.
+                    http_put(out, 0, 0);
+                    err(code)
+                }
+            }
+        }
+        err(code) { err(code) }
+    }
+}
+
+fn http_retrieval_space(req: u64, out: u64, capacity: u64, body: u64, tag: u64) -> bool needs { native } {
+    match http_response_space(capacity) {
+        ok(n) {
+            let start = wrap_mul(out, 8);
+            let size = wrap_mul(n, 8);
+            out <= wrap_sub(4194304, n) && http_request_separate(req, start, size) &&
+                http_valid_span(body) && !http_overlaps(start, size, http_start(body), http_size(body)) &&
+                http_valid_span(tag) && !http_overlaps(start, size, http_start(tag), http_size(tag))
+        }
+        err(code) { false }
+    }
+}
+
+// Begin an existing representation's GET or HEAD response. The result is
+// the span to pass unchanged to http_finish after application headers.
+fn http_retrieval_begin(req: u64, out: u64, capacity: u64, closing: bool, body: u64, tag: u64, modified: u64, strong_date: bool) -> result needs { native } {
+    if !http_ready(req) || (!http_is_head(req) && !http_is(http_get(req, 13), "GET")) { err(2) } else {
+        if !http_retrieval_space(req, out, capacity, body, tag) || http_size(tag) == 0 { err(1) } else {
+            match http_preconditions(req, tag, modified) {
+                ok(status) {
+                    if status != 200 {
+                        http_retrieval_init(req, out, capacity, closing, body, tag, modified, status, 0)
+                    } else {
+                        match http_requested_part(req, body, tag, modified, strong_date) {
+                            ok(part) { http_retrieval_init(req, out, capacity, closing, body, tag, modified, 206, part) }
+                            err(code) {
+                                if code == 24 {
+                                    http_retrieval_init(req, out, capacity, closing, body, tag, modified, 416, 0)
+                                } else {
+                                    http_retrieval_init(req, out, capacity, closing, body, tag, modified, 200, body)
+                                }
+                            }
+                        }
+                    }
+                }
+                err(code) { err(code) }
+            }
+        }
+    }
+}
+
+fn http_response_status(out: u64) -> result needs { native } {
+    if !http_response_valid(out) { err(1) } else { ok(http_get(out, 4) & 1023) }
+}

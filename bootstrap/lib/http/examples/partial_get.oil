@@ -1,0 +1,26 @@
+// A single conditional request and response, without a socket adapter.
+// The example uses fixed data so any unexpected error ends the program.
+fn sample_result(r: result) -> u64 needs { native } {
+    match r {
+        ok(n) { n }
+        err(code) { let failed = fault("retrieval failed", code); 0 }
+    }
+}
+
+fn main() -> unit needs { native, stdout } {
+    let req = 128;
+    let out = 256;
+    let wire = sample_result(http_text(0, 256, "GET /doc HTTP/1.1\r\nHost: local\r\nRange: bytes=4-\r\nIf-Range: \"rev3\"\r\n\r\n"));
+    let reader = sample_result(http_request_init(req, 8, 512, 0));
+    let consumed = sample_result(http_feed(req, 0, http_size(wire), true));
+    let body = sample_result(http_text(256, 32, "Oil document"));
+    let tag = sample_result(http_text(288, 32, "\"rev3\""));
+    let send = sample_result(http_retrieval_begin(req, out, 512, true, body, tag, 784111777, false));
+    let date = sample_result(http_header_date(out, "Date", 784111778));
+    let status = sample_result(http_response_status(out));
+    if status == 200 || status == 206 {
+        let field = sample_result(http_header_text(out, "Content-Type", "text/plain"));
+    };
+    let reply = sample_result(http_finish(out, send));
+    let written = sample_result(packed_write(http_start(reply), http_size(reply)));
+}

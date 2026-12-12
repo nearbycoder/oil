@@ -1,0 +1,66 @@
+fn read_request(text: bytes) -> u64 needs { native } {
+    let req = 128;
+    let wire = fixture(0, text);
+    let init = value(http_request_init(req, 8, 512, 0));
+    expect(value(http_feed(req, 0, http_size(wire), true)), len(text));
+    req
+}
+
+fn selection(text: bytes, tag: bytes, precise: bool, expected: u64, data: bytes) -> unit needs { native } {
+    let req = read_request(text);
+    let body = fixture(512, "0123456789");
+    let current = fixture(600, tag);
+    let part = value(http_retrieval_begin(req, 256, 512, false, body, current, 1, precise));
+    expect(value(http_response_status(256)), expected);
+    require_true(http_is(part, data));
+    let wire = value(http_finish(256, part));
+    if http_is_head(req) {
+        require_true(http_is(wire, "HTTP/1.1 200 OK\r\nConnection: close\r\nETag: \"x\"\r\nLast-Modified: Thu, 01 Jan 1970 00:00:01 GMT\r\nAccept-Ranges: bytes\r\nContent-Length: 10\r\n\r\n"))
+    };
+    if expected == 304 {
+        require_true(http_is(wire, "HTTP/1.1 304 Not Modified\r\nETag: \"x\"\r\nLast-Modified: Thu, 01 Jan 1970 00:00:01 GMT\r\nAccept-Ranges: bytes\r\n\r\n"))
+    };
+    if expected == 416 {
+        require_true(http_is(wire, "HTTP/1.1 416 Range Not Satisfiable\r\nETag: \"x\"\r\nLast-Modified: Thu, 01 Jan 1970 00:00:01 GMT\r\nAccept-Ranges: bytes\r\nContent-Range: bytes */10\r\nContent-Length: 0\r\n\r\n"))
+    }
+}
+
+fn main() -> unit needs { native } {
+    let tag = "\"x\"";
+    let full = "0123456789";
+    selection("GET / HTTP/1.1\r\nHost: t\r\n\r\n", tag, false, 200, full);
+    selection("GET / HTTP/1.1\r\nHost: t\r\nRange: bytes=-3\r\n\r\n", tag, false, 206, "789");
+    selection("GET / HTTP/1.1\r\nHost: t\r\nRange: bytes=9-\r\nIf-Range: \"x\"\r\n\r\n", tag, false, 206, "9");
+    selection("GET / HTTP/1.1\r\nHost: t\r\nRange: bytes=9-\r\nIf-Range: W/\"x\"\r\n\r\n", tag, false, 200, full);
+    selection("GET / HTTP/1.1\r\nHost: t\r\nRange: bytes=9-\r\n\r\n", "W/\"x\"", false, 200, full);
+    selection("GET / HTTP/1.1\r\nHost: t\r\nRange: bytes=4-\r\nIf-Range: Thu, 01 Jan 1970 00:00:01 GMT\r\n\r\n", tag, true, 206, "456789");
+    selection("GET / HTTP/1.1\r\nHost: t\r\nRange: bytes=4-\r\nIf-Range: Thu, 01 Jan 1970 00:00:01 GMT\r\n\r\n", tag, false, 200, full);
+    selection("GET / HTTP/1.1\r\nHost: t\r\nRange: bytes=4-\r\nIf-Range: Thu, 01 Jan 1970 00:00:02 GMT\r\n\r\n", tag, true, 200, full);
+    selection("GET / HTTP/1.1\r\nHost: t\r\nRange: bytes=99-\r\nIf-Range: \"old\"\r\n\r\n", tag, true, 200, full);
+    selection("GET / HTTP/1.1\r\nHost: t\r\nRange: bytes=4-\r\nIf-Range: *\r\n\r\n", tag, true, 200, full);
+    selection("GET / HTTP/1.1\r\nHost: t\r\nRange: bytes=4-\r\nIf-Range: \"x\"\r\nIf-Range: \"x\"\r\n\r\n", tag, true, 200, full);
+    selection("GET / HTTP/1.1\r\nHost: t\r\nRange: bytes=99-\r\n\r\n", tag, false, 416, "");
+    selection("GET / HTTP/1.1\r\nHost: t\r\nRange: bytes=99-\r\nIf-None-Match: \"x\"\r\n\r\n", tag, false, 304, "");
+    selection("GET / HTTP/1.1\r\nHost: t\r\nRange: bytes=99-\r\nIf-Match: \"old\"\r\n\r\n", tag, false, 412, "");
+    selection("GET / HTTP/1.1\r\nHost: t\r\nRange: bytes=0-1,3-4\r\n\r\n", tag, false, 200, full);
+    selection("GET / HTTP/1.1\r\nHost: t\r\nRange: bytes=0-1\r\nRange: bytes=3-\r\n\r\n", tag, false, 200, full);
+    selection("HEAD / HTTP/1.1\r\nHost: t\r\nConnection: close\r\nRange: bytes=1-2\r\n\r\n", tag, false, 200, full);
+    let current = fixture(600, tag);
+    let body = fixture(512, full);
+    let post = read_request("POST / HTTP/1.1\r\nHost: t\r\n\r\n");
+    reject(http_retrieval_begin(post, 256, 512, false, body, current, 1, false), 2);
+    let req = read_request("GET / HTTP/1.1\r\nHost: t\r\n\r\n");
+    reject(http_retrieval_begin(req, 128, 512, false, body, current, 1, false), 1);
+    reject(http_retrieval_begin(req, 64, 512, false, body, current, 1, false), 1);
+    reject(http_retrieval_begin(req, 75, 256, false, body, current, 1, false), 1);
+    reject(http_retrieval_begin(req, 256, 512, false, body, 0, 1, false), 1);
+    reject(http_retrieval_begin(req, 256, 512, false, body, fixture(700, "x"), 1, false), 22);
+    reject(http_retrieval_begin(req, 256, 50, false, body, current, 1, false), 19);
+    reject(http_response_status(256), 1);
+    reject(http_finish(256, body), 1);
+    let fresh = value(http_response_init(256, 200, false, false, 128));
+    reject(http_header_date(256, "Date", 253402300800), 21);
+    reject(http_header_date(256, "Content-Length", 1), 20);
+    expect(value(http_header_date(256, "Date", 0)), 37);
+    require_true(http_is(value(http_finish(256, 0)), "HTTP/1.1 200 OK\r\nDate: Thu, 01 Jan 1970 00:00:00 GMT\r\nContent-Length: 0\r\n\r\n"))
+}

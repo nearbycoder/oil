@@ -227,6 +227,43 @@ Use an empty span for both arguments on a 416 response while still
 supplying the original body for the complete length. The caller checks
 request preconditions and If-Range before choosing a status.
 
+### Preparing a GET or HEAD response
+
+[examples/partial_get.oil](examples/partial_get.oil) prepares a response
+for a conditional range request without opening a socket. From this
+directory, use the seed and temporary directory from the first example.
+
+```bash
+"$oil" build "${request[@]}" date.oil etag.oil conditions.oil ranges.oil \
+    response.oil emit.oil range_writer.oil retrieval.oil \
+    examples/partial_get.oil -o "$d/get"
+"$d/get"
+```
+
+[retrieval.oil](retrieval.oil) combines the modules above. For an
+authorized GET or HEAD of an existing representation, call
+`http_retrieval_begin(req, out, capacity, closing, body, tag, modified, strong_date)`.
+Supply a complete packed body, entity tag of up to 4096 bytes and modification
+time in Unix seconds. Reserve a separate response allocation. No other
+scratch space is required. A true `closing` forces connection close.
+The helper also honors a close request from the client.
+
+On success `http_response_status(out)` returns 200, 206, 304, 412 or 416.
+ETag, Last-Modified, Accept-Ranges and applicable Content-Range fields are
+already set. Add application fields such as Content-Type, Cache-Control
+or `http_header_date(out, "Date", now)`, then pass the **unchanged**
+span from `http_retrieval_begin` to `http_finish`. This includes HEAD,
+where the writer will suppress the bytes. As usual, check the result of
+every operation. Allow capacity for the complete response. Reinitialize
+the output after a failed begin.
+
+Preconditions run before ranges. HEAD, weak representation tags, repeated
+Range fields and unsupported range syntax select a full response when
+preconditions pass. If-Range requires a matching strong entity tag or an
+exact matching date. Set `strong_date` only when the timestamp uniquely
+identifies the representation at one-second resolution. Otherwise
+date-based If-Range always selects the full representation.
+
 ### Socket adapter
 
 [local.oil](local.oil) takes stream handles from the bootstrap local I/O
