@@ -1,6 +1,6 @@
 # Freestanding oawk
 
-This field reader builds directly with a [Linux Oil seed](../../README.md).
+This AWK interpreter builds directly with a [Linux Oil seed](../../README.md).
 The executable needs only the kernel. It covers a subset of the
 [general oawk CLI](../../../tools/oawk/main.oil) in pure Oil.
 
@@ -21,7 +21,7 @@ A field number starts at 1, optionally prefixed with `$`. Missing fields
 print empty. Use 0 or omit selectors for the whole original record. `NR`
 is the global record number, `FNR` restarts for each file, `NF` counts
 fields, and `$NF` selects the last one. Select `FILENAME` for the active
-input path, `ARGIND` for its one-based position (zero for implicit stdin),
+input path, `ARGIND` for its one-based position (zero with no operands),
 and `RT` for the normalized terminator or an empty string on an unterminated row.
 
 The long forms of `-F` and `-v` are `--field-separator` and `--assign`.
@@ -32,8 +32,9 @@ Input defaults to stdin. To process multiple files, append `-- FILE ...`
 after the selectors, for example `./oawk -F, sum 2 -- a.txt b.txt`.
 With a quoted AWK program, append the paths directly after the program.
 Use `-` anywhere among the filenames to read stdin. Processing a named
-file preserves the original stdin position. An input boundary ends an unterminated
-record, and column totals carry over across files. Use `-v NAME=VALUE` to set
+file preserves the original stdin position. Only the first `-` reads input.
+Later occurrences still run file hooks. Input boundaries end unterminated
+records. Totals carry across files. Use `-v NAME=VALUE` to set
 a variable before `BEGIN`. Bare assignments in the file list apply at
 their position, even between the last record and `END`. Prefix filenames
 containing an equals sign with `./` to avoid assignment syntax.
@@ -43,7 +44,7 @@ and trailing whitespace. With a custom record separator, newlines inside
 a record also separate fields in this mode. Use `-F,`, `-F ','` or
 `-v FS=,` for a literal delimiter. Empty fields are retained. An empty
 record always has zero fields. `-F ''` selects individual bytes.
-A longer FS uses the byte regex matcher, so `-F '(,|;|:)+'` splits on
+A longer FS uses the [byte regex matcher](regex.oil), so `-F '(,|;|:)+'` splits on
 runs of commas, semicolons and colons. Empty regex matches are skipped.
 
 `-v` also accepts `RS` (record separator), `OFS` (output field separator)
@@ -62,7 +63,7 @@ With a longer RS, the byte regex matcher finds each nonempty terminator.
 For example, `-v 'RS=\r?\n'` accepts both LF and CRLF. Partial matches are
 retained between reads. A script can switch between byte, paragraph and
 regex separators at record boundaries. The limit is 64 KiB per regex terminator
-and a little over 1 MiB of unresolved data including the record and any lookahead.
+and up to 1,130,496 bytes of unresolved data including the record and lookahead.
 Patterns accepting an empty string skip zero-length matches without dropping
 text. GNU awk 5.4.1 can duplicate delimiters in this case.
 
@@ -117,20 +118,19 @@ The record limit applies even to unselected bytes.
 
 ## AWK program syntax
 
-Use a quoted script for the supported AWK subset. The parser runs once
-before reading the input. Alternatively, use
-`-e PROGRAM` (`--source`) or `-f PATH` (`--file`). Source fragments
+The command parses each script before processing input. Use a quoted
+program directly, `-e PROGRAM` (`--source`) or `-f PATH` (`--file`). Fragments
 are joined in order, with a newline between them. Sources must contain
 no NULs. Input files follow the options directly. Use `-f -` to supply
 the script through stdin with separate data files, or `-E PATH`
-(`--exec`) for a script file that ends option processing.
+(`--exec`) to treat every following argument as a filename.
 
 ```sh
 printf 'a,b,c\n' | ./oawk -F, '{print NR, $3, $1, NF}'
 printf 'a,b,12\nx,y,30' | ./oawk -F, '{ s += $3 } END { print s }'
 ```
 
-The general interpreter evaluates rules, conditions, loops, associative
+The [script engine](engine.oil) evaluates rules, conditions, loops, associative
 arrays, field edits, arithmetic and string concatenation. It runs `BEGIN`,
 `BEGINFILE`, per-record actions, `ENDFILE` and `END` in order. Use `next`,
 `nextfile` or `exit` to end processing a record, a file or the input stream.
@@ -145,15 +145,24 @@ A script is limited to 4,096 bytes. Programs consisting of a selector
 projection or a single lowercase variable sum followed by `END { print s }`
 or `END { print s+0 }` use the optimized paths described above. A bare
 uninitialized total prints empty on empty input. The general interpreter
-uses software binary64 arithmetic, so rounding can differ between paths.
+uses [software binary64 arithmetic](number/README.md), so rounding can differ
+between paths. Expression evaluation has separate storage bounds of 530,000
+persistent cells for variables and arrays, and 400,000 scratch cells shared
+by transient values. Scripts can exhaust either pool while processing a
+record within the input size limit.
+
 For example, group a column total by another field with an associative array.
 
 ```sh
-printf 'east,7\\nwest,3\\neast,2\\n' | ./oawk -F, '{s[$1]+=$2} END {print s["east"],s["west"]}'
+printf 'east,7\nwest,3\neast,2\n' | ./oawk -F, '{s[$1]+=$2} END {print s["east"],s["west"]}'
 ```
 
-The published general-tool timings refer to the separate host-backed
-implementation.
+Two more examples process quoted CSV and a regex-delimited stream.
+
+```sh
+printf 'id,amount\n"a,b",42\nc,9\n' | ./oawk --csv 'NR>1 {printf "%s = %d\n",$1,$2}'
+printf 'one---two--end' | ./oawk -v 'RS=--+' '{print NR, $0, length(RT)}'
+```
 
 ## Verification
 
