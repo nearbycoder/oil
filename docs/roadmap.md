@@ -16,7 +16,7 @@ the measurements and remaining gaps for the general commands.
 - [x] 06. Detect symlink cycles without suppressing distinct paths to a shared directory.
 - [x] 07. Add a long listing mode and compare permissions, sizes and timestamps under a fixed locale.
 - [x] 08. Execute a user-supplied argument vector per result and test spaces, quotes and leading hyphens. [Hosted ofd](../tools/ofd/README.md)
-- [ ] 09. Support bounded parallel traversal and test result sets at one, two and eight workers.
+- [x] 09. Support bounded parallel traversal and test result sets at one, two and eight workers. [Hosted ofd](../tools/ofd/README.md#directory-workers)
 - [x] 10. Measure peak memory and first-result latency on a generated million-entry tree. [Full and sparse walks](../bench/agent/million-walk/)
 
 ## Text processing · oawk

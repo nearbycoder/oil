@@ -8,7 +8,7 @@ The tools do not shell out to the reference executables.
 | Front end | Engine | Native reference | Known boundaries |
 |---|---|---|---|
 | [ogrep](ogrep/main.oil) | PCRE2 and FTS | rg | Opt into up to eight workers with `-j` for eligible directory searches. Multiline supports JSON and context. Some ignore, encoding and regex rules differ from rg. |
-| [ofd](ofd/main.oil) | PCRE2 and directory traversal | fd | Single thread. Sorts up to 1,000 results and streams larger listings. Includes long listings and [direct command execution](ofd/README.md) with a fixed executable via `-x` or `-X`. |
+| [ofd](ofd/main.oil) | PCRE2 and directory traversal | fd | Serial by default. Use `-j2` through `-j8` for [parallel discovery](ofd/README.md#directory-workers). Sorts up to 1,000 results and streams larger listings. Includes long listings and serial command execution via `-x` or `-X`. |
 | [odu](odu/main.oil) | File metadata and inode tracking | GNU du | C locale, limited time format extensions, bounded directory handles with buffering of unread siblings. |
 | [ojq](ojq/main.oil) | libjq | jq | Shares the filter library with jq. Formatting and errors can vary with library version. |
 | [oawk](oawk/main.oil) | Interpreter with POSIX regex and batched scalar arithmetic | GNU awk | Supports UTF-8, CSV and streaming paragraphs. Regex separators can buffer a file. No general extensions or pipes. |
