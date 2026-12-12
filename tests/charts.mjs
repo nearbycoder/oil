@@ -1,6 +1,19 @@
 import { readFileSync } from "node:fs";
 import assert from "node:assert/strict";
 import { metrics, laboratory } from "../site/charts.mjs";
+import { measurement } from "../site/view.mjs";
+for (const [suite, expected] of [
+  ["freestanding", /self-hosted compiler/],
+  ["streams", /through a pipe/],
+  ["commands", /libjq/],
+  [undefined, /yyjson/],
+]) {
+  const caption = measurement({ suite, runs: 31 }, true);
+  assert.match(caption, expected);
+  assert.match(caption, /31 runs.*Dots/);
+  if (suite === "freestanding" || suite === "streams")
+    assert.doesNotMatch(caption, /libjq|yyjson/);
+}
 const read = (name) => JSON.parse(readFileSync(name, "utf8"));
 const { results, environment } = read("bench/results/linux-x86_64.json");
 const tasks = Object.keys(results).length;
