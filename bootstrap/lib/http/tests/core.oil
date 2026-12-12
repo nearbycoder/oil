@@ -1,0 +1,26 @@
+fn main() -> unit needs { native } {
+    let huge = 18446744073709551615;
+    reject(http_span(huge, 1), 1);
+    reject(http_span(1, huge), 1);
+    reject(http_at(huge, 0), 1);
+    expect(http_size(value(http_span(0, 33554432))), 33554432);
+    expect(http_start(value(http_span(33554432, 0))), 33554432);
+    let at = fixture(33554428, "Host");
+    expect(value(http_at(at, 3)), 116);
+    reject(http_at(at, 4), 1);
+    require_true(http_is(at, "Host") && !http_is(at, "host"));
+    require_true(http_matches(http_start(at), 4, "host", true));
+    let tally = fold i in range(256) with n = 0 {
+        if http_token_byte(i) { wrap_add(n, 1) } else { n }
+    };
+    expect(tally, 77);
+    require_true(!http_token_byte(58) && !http_token_byte(32));
+    require_true(http_value_byte(9) && http_value_byte(255) && !http_value_byte(127));
+    expect(value(http_number(fixture(0, "9223372036854775807"), false)), 9223372036854775807);
+    expect(value(http_number(fixture(0, "7fFfffffffffffff"), true)), 9223372036854775807);
+    reject(http_number(fixture(0, "9223372036854775808"), false), 3);
+    reject(http_number(fixture(0, "8000000000000000"), true), 3);
+    reject(http_number(fixture(0, "10a"), false), 3);
+    reject(http_number(fixture(0, "+1"), false), 3);
+    reject(http_number(fixture(0, ""), true), 3)
+}

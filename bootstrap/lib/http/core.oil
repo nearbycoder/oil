@@ -1,0 +1,105 @@
+// A span is an absolute packed byte offset and length in one result
+// payload. Both ends of the 32 MiB workspace can represent empty spans.
+export fn http_fits(start: u64, size: u64) -> bool {
+    start <= 33554432 && size <= wrap_sub(33554432, start)
+}
+
+fn http_pack(start: u64, n: u64) -> u64 {
+    wrap_add(wrap_mul(start, 67108864), n)
+}
+
+export fn http_span(start: u64, n: u64) -> result {
+    if http_fits(start, n) {
+        ok(http_pack(start, n) & 4503599627370495)
+    } else { err(1) }
+}
+
+export fn http_start(span: u64) -> u64 { span / 67108864 }
+export fn http_size(span: u64) -> u64 { span & 67108863 }
+
+export fn http_valid_span(span: u64) -> bool {
+    http_fits(http_start(span), http_size(span))
+}
+
+fn http_overlaps(start: u64, n: u64, other: u64, m: u64) -> bool {
+    n != 0 && m != 0 && start < wrap_add(other, m) && other < wrap_add(start, n)
+}
+
+fn http_get(handle: u64, index: u64) -> u64 needs { native } {
+    cell(wrap_add(handle, index))
+}
+
+fn http_put(handle: u64, index: u64, n: u64) -> unit needs { native } {
+    let stored = put_cell(wrap_add(handle, index), n);
+}
+
+fn http_byte(start: u64, at: u64) -> u64 needs { native } {
+    packed_get(wrap_add(start, at))
+}
+
+fn http_at(span: u64, at: u64) -> result needs { native } {
+    if !http_valid_span(span) || at >= http_size(span) { err(1) } else {
+        ok(http_byte(http_start(span), at) & 255)
+    }
+}
+
+fn http_lower(c: u64) -> u64 {
+    if c >= 65 && c <= 90 { c | 32 } else { c }
+}
+
+fn http_matches(start: u64, n: u64, text: bytes, flexible: bool) -> bool needs { native } {
+    if n != len(text) || n > 4096 { false } else {
+        fold i in range(n) with matched = true {
+            if !matched { false } else {
+                let a = http_byte(start, i);
+                let b = byte_or(text, i, 256);
+                if flexible { http_lower(a) == http_lower(b) } else { a == b }
+            }
+        }
+    }
+}
+
+fn http_is(span: u64, text: bytes) -> bool needs { native } {
+    http_valid_span(span) && http_matches(http_start(span), http_size(span), text, false)
+}
+
+export fn http_token_byte(c: u64) -> bool {
+    (c >= 48 && c <= 57) || (c >= 65 && c <= 90) ||
+    (c >= 97 && c <= 122) || c == 33 || (c >= 35 && c <= 39) ||
+    c == 42 || c == 43 || c == 45 || c == 46 || c == 94 ||
+    c == 95 || c == 96 || c == 124 || c == 126
+}
+
+export fn http_value_byte(c: u64) -> bool {
+    c == 9 || (c >= 32 && c <= 255 && c != 127)
+}
+
+fn http_hex(c: u64) -> u64 {
+    if c >= 48 && c <= 57 { wrap_sub(c, 48) } else {
+        let x = http_lower(c);
+        if x >= 97 && x <= 102 { wrap_sub(x, 87) } else { 16 }
+    }
+}
+
+// Return the parsed length only if it fits in a result payload. All
+// characters must be digits in the requested base, including the first.
+fn http_number(span: u64, hex: bool) -> result needs { native } {
+    if !http_valid_span(span) { err(1) } else {
+        if http_size(span) == 0 { err(3) } else {
+            let base = if hex { 16 } else { 10 };
+            fold i in range(http_size(span)) with parsed = ok(0) {
+                match parsed {
+                    ok(n) {
+                        let digit = http_hex(http_byte(http_start(span), i));
+                        if digit >= base || n > wrap_sub(9223372036854775807, digit) / base {
+                            err(3)
+                        } else {
+                            ok(wrap_add(wrap_mul(n, base), digit) & 9223372036854775807)
+                        }
+                    }
+                    err(code) { parsed }
+                }
+            }
+        }
+    }
+}

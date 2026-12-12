@@ -1,0 +1,28 @@
+fn expect(got: u64, wanted: u64) -> unit needs { native } {
+    if got != wanted { let failed = fault("unexpected value", got); }
+}
+
+fn value(r: result) -> u64 needs { native } {
+    match r {
+        ok(n) { n }
+        err(code) { let failed = fault("unexpected error", code); 0 }
+    }
+}
+
+fn reject(r: result, wanted: u64) -> unit needs { native } {
+    match r {
+        ok(n) { let failed = fault("unexpected success", n); }
+        err(code) { expect(code, wanted) }
+    }
+}
+
+fn require_true(test: bool) -> unit needs { native } {
+    if !test { let failed = fault("assertion failed", 1); }
+}
+
+fn fixture(start: u64, text: bytes) -> u64 needs { native } {
+    for i in range(len(text)) {
+        let added = packed_set(wrap_add(start, i), byte_or(text, i, 0));
+    };
+    value(http_span(start, len(text)))
+}
