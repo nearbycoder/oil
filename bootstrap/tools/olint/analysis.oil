@@ -1,0 +1,17 @@
+fn zero(i: u64) -> bool needs { native } {
+    size(i) != 0 && fold j in range(size(i)) with all = true {
+        all && src(wrap_add(start(i), j)) == 48
+    }
+}
+
+fn inspect(d: u64) -> unit needs { native } {
+    let end = get(d, 3);
+    for j in range(body_length(d)) {
+        let i = wrap_add(body_start(d), j);
+        if j >= 3 && wrap_add(i, 3) < end && is_name(i, "range") && is_name(wrap_sub(i, 1), "in") &&
+            (is_name(wrap_sub(i, 3), "for") || is_name(wrap_sub(i, 3), "fold")) &&
+            first(wrap_add(i, 1)) == 40 && zero(wrap_add(i, 2)) && first(wrap_add(i, 3)) == 41 {
+            note(wrap_add(i, 2), 1)
+        }
+    }
+}

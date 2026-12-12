@@ -1,0 +1,82 @@
+// The indexer has finished all validation when these fields are reused.
+// Keep each token's original 14-bit file id and put finding bits above
+// it. Emit in source order once, independent of the order of the passes.
+fn note(i: u64, bit: u64) -> unit needs { native } {
+    put(token(i), 4, get(token(i), 4) | wrap_mul(bit, 16384))
+}
+
+fn file_id(i: u64) -> u64 needs { native } {
+    get(token(i), 4) & 16383
+}
+
+fn offset(i: u64) -> u64 needs { native } {
+    wrap_sub(start(i), cell(file(file_id(i))))
+}
+
+fn end_offset(i: u64) -> u64 needs { native } {
+    wrap_add(offset(i), size(i))
+}
+
+fn files() -> unit needs { native, stdout, args } {
+    out(",\"files\":[");
+    for i in range(cell(15)) {
+        if i != 0 { out(",") };
+        out("{\"path\":");
+        flush();
+        path(i);
+        out(",\"start\":");
+        number(cell(file(i)));
+        out(",\"bytes\":");
+        number(get(file(i), 1));
+        out("}")
+    };
+    out("]")
+}
+
+fn location(i: u64) -> unit needs { native, stdout } {
+    out(",\"file\":");
+    number(file_id(i));
+    out(",\"byte\":");
+    number(offset(i));
+    out(",\"endByte\":");
+    number(end_offset(i));
+    out(",\"combinedByte\":");
+    number(start(i));
+    out(",\"line\":");
+    number(get(token(i), 2));
+    out(",\"column\":");
+    number(get(token(i), 3))
+}
+
+fn finding(i: u64, code: bytes, message: bytes) -> unit needs { native, stdout } {
+    if cell(50) != 0 { out(",") };
+    inc(50);
+    out("{\"code\":\"");
+    out(code);
+    out("\",\"message\":\"");
+    out(message);
+    out("\"");
+    location(i);
+    out("}")
+}
+
+fn rules(i: u64, flags: u64) -> unit needs { native, stdout } {
+    if (flags & 1) != 0 {
+        finding(i, "empty-range", "This zero-length loop cannot execute its body.")
+    }
+}
+
+fn report() -> unit needs { native, stdout, args } {
+    out("{\"schema\":\"oil.lint.v1\",\"ok\":true");
+    files();
+    out(",\"diagnostics\":[");
+    for i in range(cell(1)) {
+        let flags = get(token(i), 4) / 16384;
+        if flags != 0 { rules(i, flags) }
+    };
+    out("],\"count\":");
+    number(cell(50));
+    out("}\n");
+    flush();
+    if cell(50) != 0 { process_exit(1) }
+}

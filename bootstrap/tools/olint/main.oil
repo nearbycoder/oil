@@ -1,0 +1,13 @@
+fn main() -> unit needs { native, args, fs, stdin, stdout } {
+    set(2, 1);
+    set(3, 1);
+    if argc() > 0 && equal(arg(0), "--") { set(6, 1) };
+    inputs();
+    parse();
+    references();
+    for i in range(cell(8)) {
+        let d = decl(i);
+        if get(d, 10) == 0 { inspect(d) }
+    };
+    report()
+}
