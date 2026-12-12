@@ -66,6 +66,7 @@ bootstrap/tests/borrow-conflicts/verify.sh
 bootstrap/tests/ownership-probes/verify.sh
 bootstrap/tests/loan-records/verify.sh --exact
 bootstrap/tests/field-spans/verify.sh
+bootstrap/tests/helper-overlap/verify.sh
 bootstrap/tests/loan-intervals/verify.sh --exact
 bootstrap/tests/strict-spans/verify.sh
 python3 -IB bootstrap/tests/loan-literals/verify.py
@@ -76,6 +77,7 @@ bootstrap/tests/order-ranges/verify.sh
 python3 -IB bootstrap/tests/ordered-cross/verify.py
 bootstrap/tests/pe-json/verify.sh
 python3 -IB tests/agent-guide/verify.py
+python3 -IB bootstrap/tests/guide-portable/verify.py
 bootstrap/tests/agent-handoff/verify.sh
 bootstrap/tests/result-paths/verify.sh --exact
 bootstrap/tests/constant-folding/verify.sh
@@ -107,6 +109,7 @@ bootstrap/examples/framed-sensor/verify.sh
 bootstrap/examples/framed-recovery/verify.sh
 bootstrap/examples/reading-cache/verify.sh
 bootstrap/examples/telemetry-window/verify.sh
+bootstrap/examples/status-board/verify.sh
 bootstrap/examples/packet-log/verify.sh
 bootstrap/examples/array-kernel/verify.sh
 bootstrap/examples/event-counts/verify.sh bootstrap/seeds
@@ -148,6 +151,7 @@ bootstrap/examples/cancel-group/verify.sh
 bootstrap/tests/task-retirement/verify.sh
 bootstrap/tests/live-deadlines/verify.sh
 bootstrap/tests/frame-deadlines/verify.sh
+bootstrap/tests/frame-pipes/verify.sh
 bootstrap/examples/compact-issue/verify.sh
 bootstrap/examples/pcm/verify.sh
 bootstrap/examples/loadout/verify.sh
