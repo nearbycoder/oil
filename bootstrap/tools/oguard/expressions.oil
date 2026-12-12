@@ -1,3 +1,14 @@
+// The payload expression has finished. Its reads and exits already
+// contribute to cell 40. Keep only a definite boolean with the tag.
+fn constructor_kind(variant: u64) -> u64 needs { native, args, stdout } {
+    let d = enum_declaration(wrap_sub(variant, 2));
+    let index = variant_index(d, variant);
+    let tag = wrap_mul(wrap_add(index, 1), 16);
+    if is_name(wrap_add(variant_token(d, index), 2), "bool") {
+        tag | remembered(cell(43))
+    } else { tag }
+}
+
 fn finish_call(f: u64, callee: u64, d: u64) -> unit needs { native, args, stdout } {
     let saved = get(f, 9);
     if d != 0 { invoke(f, callee, d) } else {
@@ -7,7 +18,9 @@ fn finish_call(f: u64, callee: u64, d: u64) -> unit needs { native, args, stdout
             apply_summary(callee, saved ^ plan_flag(), cell(40), 0);
             set(43, 11)
         } else {
-            if callee == 0 || saved >= plan_flag() { set(43, saved) } else {
+            if callee == 0 || saved >= plan_flag() {
+                set(43, if callee == 0 && saved != 0 { constructor_kind(saved) } else { saved })
+            } else {
                 if is_name(callee, "process_exit") || is_name(callee, "fault") ||
                     is_name(callee, "fault_status") {
                     record_exit(callee, cell(40))
@@ -77,7 +90,7 @@ fn atom(f: u64) -> unit needs { native, args, stdout } {
                 let function = d != 0 && get(d, 10) == 0;
                 put(f, 4, if direct && (function || d == 0) { key } else { 0 });
                 put(f, 8, if d == 0 { 0 } else { callback_mask(d) });
-                put(f, 9, if variant == 0 { 0 } else { wrap_add(variant, 12) });
+                put(f, 9, variant);
                 put(f, 10, if function { d } else { 0 });
                 put(f, 6, 0);
                 argument(f)

@@ -21,14 +21,37 @@ fn find_slot(i: u64) -> u64 needs { native } {
 // Expression kinds: 0 ordinary, 1 result, 2 ok, 3 err. Keep literal
 // booleans (4/5), zero/positive limits (6/7), and some/none (9/10).
 // 8 and 11 carry separate outcome masks for ordinary values and results.
-// Enum variants store their token index plus 12. Above the token limit,
-// a deferred plan carries the possible outcomes of running its handlers.
+// A known enum stores its one-based variant index (1..8) times 16,
+// plus 4/5 for a known boolean payload. Checked arms have the same type.
+// A deferred plan carries the possible outcomes of running its handlers.
 fn plan_flag() -> u64 { 1048576 }
 fn is_result(kind: u64) -> bool { (kind >= 1 && kind <= 3) || kind == 11 }
 fn joined(kind: u64) -> u64 { if is_result(kind) { 1 } else { 0 } }
 fn split_kind(kind: u64) -> u64 {
     // Checked branches of plan type must refer to the same plan.
-    if kind >= plan_flag() { kind } else { if is_result(kind) { 11 } else { 8 } }
+    if kind >= 16 { kind } else { if is_result(kind) { 11 } else { 8 } }
+}
+
+// Merge two reachable arms after split_kind. Different flags lose only
+// the payload. A different or unknown variant loses the entire fact.
+fn merge_kind(prior: u64, kind: u64) -> u64 {
+    if prior == kind || kind < 16 || kind >= plan_flag() { kind } else {
+        if prior / 16 == kind / 16 { wrap_mul(kind / 16, 16) } else { 8 }
+    }
+}
+
+fn enum_declaration(tag: u64) -> u64 needs { native, args, stdout } {
+    let d = resolve(tag);
+    if d == 0 || get(d, 10) != 3 || get(d, 4) > 8 { syntax(tag, "guard_unknown_enum") };
+    d
+}
+
+fn variant_index(d: u64, variant: u64) -> u64 needs { native, args, stdout } {
+    let index = fold i in range(get(d, 4)) with found = get(d, 4) {
+        if same_name(variant_token(d, i), variant) { i } else { found }
+    };
+    if index == get(d, 4) { syntax(variant, "guard_unknown_variant") };
+    index
 }
 
 // Masks belong to one evaluation. A local can remember the tag only

@@ -122,10 +122,11 @@ result, option and enum matches, short-circuit `&&` and `||`, and direct
 calls to `process_exit`, `fault` and `fault_status`. At a join it unions
 pending reads separately for each possible outcome, such as `some` and
 `none`. A following match, condition or `try` sees only the paths reaching
-that outcome. An immutable local keeps a known boolean or option or result
-tag when all reachable outcomes agree. A provably empty fold preserves
-the initializer's outcomes. Parameters, payloads and changing fold states
-start with unknown tags. Options introduce no result obligation.
+that outcome. An immutable local keeps a known boolean or an option,
+result or enum tag when all reachable outcomes agree. A provably empty
+fold preserves the initializer's outcomes. Parameters, values extracted
+from results and changing fold states start with unknown enum tags.
+Options introduce no result obligation.
 
 ### Calls that can exit
 
@@ -190,6 +191,14 @@ Enum guards run in order for each variant. For example, in
 needs its own read. A guard such as `x && valid(p)` can skip the read,
 leaving `p` pending on that path.
 
+For a known variant, the worker also keeps a known boolean payload through
+parentheses, immutable copies and joins. For example, after
+`let event = if b { Event.A(true) } else { Event.A(false) };`, only
+`Event.A` is possible. The guard `Event.A(x) if x` can still fail. If
+both branches return `Event.A(true)`, the guard always succeeds. Only
+branches that reach the join count. Different tags or an enum returned
+by a function leave the variant unknown.
+
 A final enum wildcard receives the unmentioned variants and the paths
 where all guards for a variant failed. An unconditional arm closes that
 variant. For example, both ways into the wildcard below have already
@@ -236,15 +245,9 @@ The Linux compiler's [`--must-use`](../../tests/must-use/) check runs
 during `check` or `build`. The separate `oguard` report provides a first
 read and an uncovered exit, and can report several bindings in one body.
 The compiler's `--all` mode reports one issue per independent body.
-The following differences remain.
-
-* Both checks remember a direct enum constructor's tag through immutable
-  aliases. The worker loses the tag across branch joins and treats
-  boolean payloads as unknown. For example, a guard on the payload of
-  `Route.Sale(true)` can lead to an extra finding on the fallback path.
-* The compiler can prove numeric bounds for expressions such as
-  `range(1 + 1)`, some invariant boolean folds and reads at a particular
-  loop index. The worker can report extra findings in these cases.
+The compiler can prove numeric bounds for expressions such as
+`range(1 + 1)`, some invariant boolean folds and reads at a particular
+loop index. The worker can report extra findings in these cases.
 
 ## Verification
 
@@ -257,7 +260,9 @@ compiler's generic record, option, guarded match, wildcard and callback
 examples, 192 constant expressions and [targeted result checks](tests/check.py).
 It builds temporary compilers from `bootstrap/oil.oil` and compares binding
 locations against `check --json --all --must-use` for 280 wildcard cases,
-96 immutable outcomes, nested matches, transfers and shadowed names.
+96 immutable outcomes, 128 enum joins, nested matches, transfers and
+shadowed names. A limit test binds a known boolean payload in the last
+of 64 live slots while matching the eighth variant.
 It checks deferred inputs, service evaluation, typed recovery, private
 handlers in both file orders and both paths of a multi-file program with
 a forwarded callback. Hidden calls and callback references must fail at
@@ -268,13 +273,13 @@ from both executables.
 
 The verifier compares all 456 [result-paths](../../tests/result-paths/)
 bodies with the predicted reads and the compiler's binding locations.
-On Linux x64 and QEMU ARM64, modeling `run` raised agreement from 442 to
-445 bodies. All 254 drops were found. The three new findings are in
-`callees`, where `stopService` exits as the initial handler, after a
-success or during recovery. The 11 existing extra findings remain
-unchanged, seven for enum guards and four for folds and loop indices.
+On Linux x64 and QEMU ARM64, tracking enum tags and boolean payloads
+raised agreement from 445 to 452 bodies. Six extra findings in `payloads`
+and one in `controls` disappeared. All 254 drops were found, including
+three exits through `run`. The four remaining extra findings involve
+invariant boolean folds and loop indices.
 
 Run `bootstrap/tests/result-paths/verify.sh --exact` separately from
-the repository root to execute the probes. Each of the three missed
-reads produced `B` and exit status 23. Reading first produced `BR`
-with the same status.
+the repository root to execute the probes. Each of the three deferred
+exits produced `B` and exit status 23. Reading first produced `BR` with
+the same status.

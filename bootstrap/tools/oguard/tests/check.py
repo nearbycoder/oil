@@ -318,10 +318,7 @@ def result_paths():
     # cannot discharge this one. Keep the known extra findings explicit
     # so a missing exit cannot cancel an extra finding in the totals.
     programs = run_path("tests/result-paths/programs.py")
-    extras = {
-        "payloads": {1, 3, 7, 11, 14, 15},  # enum tags and payloads across joins
-        "controls": {3, 9, 10, 11, 13},  # literal payload, invariant folds and loop indices
-    }
+    extras = {"controls": {9, 10, 11, 13}}  # invariant folds and loop indices
     total = drops = additional = 0
     runs = []
     for family in programs["FAMILIES"]:
@@ -350,7 +347,8 @@ def result_paths():
     # stopService never returns. The two conditional steps can be
     # bypassed because the compiler treats choose's service as unknown.
     assert runs == [False, True, True], runs
-    print(f"{total} result-paths bodies, {drops} drops including {len(runs)} deferred exits, "
+    print(f"{total - additional}/{total} result-paths bodies agreed, "
+          f"{drops} drops including {len(runs)} deferred exits, "
           f"{additional} known extra findings")
 
 
@@ -642,6 +640,46 @@ fn main()->unit{}
                    [source.index("first:result")])
 
 
+def enum_joins():
+    header = """enum E{A(bool),B(bool)}
+fn use(r:result)->unit{match r{ok(v){}err(e){}}}
+fn flip(v:E)->E{E.B(true)}
+"""
+    # Each initializer lists the possible arms of the second match:
+    # guarded A, B, or fallback. The first match can select either
+    # initializer. Repeating the left one must not erase a disagreement.
+    values = [("E.A(true)", (0,)), ("E.A(false)", (2,)),
+              ("E.A(flag)", (0, 2)), ("input", (0, 1, 2))]
+    cases = []
+    for (left, a), (right, b), mask in product(values, values, range(8)):
+        missing = any(not (mask & (1 << arm)) for arm in a + b)
+        yes, other, no = ("use(p)" if mask & bit else "" for bit in (1, 2, 4))
+        cases.append(f"fn join{len(cases)}({'@' if missing else ''}p:result,choice:E,input:E,flag:bool)->unit{{"
+                     f"let e=match choice{{E.A(x) if x{{{left}}} E.B(y){{{right}}} _{{{left}}}}};"
+                     f"let copy:E=((e));match copy{{E.A(x) if x{{{yes}}} E.B(y){{{other}}} _{{{no}}}}}}}")
+    for start in range(0, len(cases), 32):
+        marked_cases(f"enum-joins-{start}", header, cases[start:start + 32])
+
+    examples = [
+        "fn rebound(p:result)->unit{let f=false;match E.A(f){E.A(x) if x{} "
+        "E.B(y){} E.A(z) if !z{use(p)} _{}}}",
+        "fn nested(p:result)->unit{let e=match some(1){none{E.B(true)} "
+        "some(n){if true{E.A(!false)}else{E.A(false)}}};match e{E.A(x) if x{use(p)} _{}}}",
+        "fn returning(p:result,b:bool)->unit needs{native}{let e=if b{use(p);process_exit(1);"
+        "E.A(true)}else{E.B(false)};match e{E.B(y) if !y{use(p)} _{}}}",
+        "fn skipped(@p:result)->unit{match E.A(false){E.A(x) if x{use(p)} _{}}}",
+        "fn mixed(@p:result,b:bool)->unit{let e=if b{E.A(true)}else{E.B(true)};"
+        "match e{E.A(x){use(p)} _{}}}",
+        "fn opaque(@p:result)->unit{match flip(E.A(true)){E.A(x){use(p)} _{}}}",
+        "fn exit(@p:result)->unit needs{native}{match E.A(true){E.A(x) if x{process_exit(3)} "
+        "_{use(p)}}}",
+    ]
+    report = marked_cases("enum-examples", header, examples)
+    assert [(row["exit"]["kind"], bool(row["firstUse"])) for row in report["diagnostics"]] == [
+        ("scope-end", False), ("scope-end", True), ("scope-end", True), ("process_exit", False)]
+    print(f"{len(cases)} enum joins and {len(examples)} payload and reachability cases matched --must-use")
+
+
 def constant_ranges():
     # Reuse the compiler suite's independent Python arithmetic oracle.
     # Each XOR must be zero. A wrong value makes a dropped result reachable.
@@ -720,6 +758,16 @@ def limits():
     assert row["exit"]["callee"] == "f0" and row["firstUse"] is None
     flags = "".join(f"let f{i}=true;" for i in range(64))
     fixture("flags", f"fn main()->unit{{{flags}if f63{{}}}}", 0)
+    # The selected result occupies two slots. Bind a known boolean in
+    # slot 63, using the final entry in the eight-way variant table.
+    variants = "enum Last{" + ",".join(f"V{i}(bool)" for i in range(8)) + "}\n"
+    variants += "fn use(r:result)->unit{match r{ok(v){}err(e){}}}\n"
+    padding = "".join(f"let f{i}=true;" for i in range(61))
+    last = marked_cases("last-variant", variants, [
+        f"fn active(p:result)->unit{{{padding}match Last.V7(f60){{Last.V7(x) if x{{use(p)}} _{{}}}}}}",
+        f"fn skipped(@p:result)->unit{{{padding}match Last.V7(!f60){{Last.V7(x) if x{{use(p)}} _{{}}}}}}",
+    ])
+    assert last["diagnostics"][0]["firstUse"] is None
     widths = scratch / "widths.oil"
     run_path("tests/wildcards/verify.py")["widths"](widths)
     checked([widths], 0)
@@ -741,6 +789,7 @@ def limits():
         (b"fn f()->unit{let r=run(0,1);}", "guard_expected_plan"),
         (b"const A:u64=B;", "guard_unknown_constant"),
         (b"fn f()->unit{match x{Unknown.A(n){}}}", "guard_unknown_enum"),
+        (b"enum E{A(bool)}fn f()->unit{let e=E.B(true);}", "guard_unknown_variant"),
         (b"fn f()->unit{match x{other(n){}}}", "guard_unknown_pattern"),
         (b"fn f()->unit{match x{none if true{}}}", "guard_expected_variant"),
         (b"fn f()->unit{match x{_{} _{}}}", "guard_wildcard_last"),
@@ -784,6 +833,7 @@ if __name__ == "__main__":
     deferred_handlers()
     private_calls()
     wildcards()
+    enum_joins()
     constant_ranges()
     bundles()
     limits()

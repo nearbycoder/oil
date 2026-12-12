@@ -1,7 +1,7 @@
 // Walk checked bodies in evaluation order. Use the indexer's token cursor
 // (7) and explicit continuations in cells 2922000..2954767. Each has a
 // state, seven scratch fields and space for eight variant path masks
-// (calls use 8..12 for callback positions, an enum tag or plan, the target
+// (calls use 8..12 for callback positions, a variant token or plan, the target
 // declaration and the two outcomes of the selected argument).
 // Cell 43 returns the kind.
 // 1..4 operand, operator, grouped value, call argument
@@ -115,7 +115,13 @@ fn statement(f: u64, state: u64) -> unit needs { native, args, stdout } {
 
 // Keep the two possible outcomes separate across expression joins so
 // that a following guard, match or try sees just its own pending paths.
+// Field 7 holds the common kind. Until an arm returns, retain the type
+// of the dead expression but let the first returning arm replace it.
 fn save_arm(f: u64) -> unit needs { native } {
+    let kind = split_kind(cell(43));
+    if (get(f, 2) | get(f, 3)) == 0 { put(f, 7, kind) } else {
+        if cell(40) != 0 { put(f, 7, merge_kind(get(f, 7), kind)) }
+    };
     put(f, 2, get(f, 2) | cell(48));
     put(f, 3, get(f, 3) | cell(49))
 }
@@ -123,7 +129,7 @@ fn join_arms(f: u64) -> unit needs { native } {
     set(48, get(f, 2));
     set(49, get(f, 3));
     set(40, cell(48) | cell(49));
-    set(43, split_kind(cell(43)));
+    set(43, get(f, 7));
     pop()
 }
 
@@ -156,23 +162,19 @@ fn conditional(f: u64, state: u64) -> unit needs { native, args, stdout } {
 // Keep the false path of each guard for the next arm of that variant.
 // Other variants may be interleaved and nested matches have their own masks.
 fn variant_path(f: u64, tag: u64, variant: u64) -> u64 needs { native, args, stdout } {
-    let d = resolve(tag);
-    if d == 0 || get(d, 10) != 3 || get(d, 4) > 8 { syntax(tag, "guard_unknown_enum") };
+    let d = enum_declaration(tag);
     // Resolve the subject's enum on its first qualified arm. Even
     // unmentioned variants can still enter a final wildcard.
-    let kind = get(f, 1);
-    if kind < decl(0) {
+    if get(f, 6) == 0 {
+        let known = get(f, 1) / 16;
+        let paths = get(f, 8) | get(f, 9);
         for j in range(get(d, 4)) {
-            let active = kind < 12 || same_name(wrap_sub(kind, 12), variant_token(d, j));
-            put(f, wrap_add(8, j), if active { get(f, 6) | get(f, 7) } else { 0 })
+            let active = known == 0 || known == wrap_add(j, 1);
+            put(f, wrap_add(8, j), if active { paths } else { 0 })
         };
-        put(f, 1, d)
-    } else { if kind != d { syntax(tag, "guard_unknown_enum") } };
-    let entry = fold i in range(get(d, 4)) with path = 0 {
-        if same_name(variant_token(d, i), variant) { wrap_add(f, wrap_add(8, i)) } else { path }
-    };
-    if entry == 0 { syntax(variant, "guard_unknown_variant") };
-    entry
+        put(f, 6, d)
+    } else { if get(f, 6) != d { syntax(tag, "guard_unknown_enum") } };
+    wrap_add(f, wrap_add(8, variant_index(d, variant)))
 }
 
 fn arm_pattern(f: u64) -> unit needs { native, args, stdout } {
@@ -185,14 +187,16 @@ fn arm_pattern(f: u64) -> unit needs { native, args, stdout } {
         // Only a failed guard can reopen this variant.
         set(entry, 0)
     } else {
-        set(40, if is_name(tag, "ok") || is_name(tag, "some") { get(f, 6) } else { get(f, 7) })
+        set(40, if is_name(tag, "ok") || is_name(tag, "some") { get(f, 8) } else { get(f, 9) })
     };
     let saved = cell(41);
     if entry != 0 || !is_name(tag, "none") {
         expect("(", "guard_expected_pattern");
         let key = ident();
         expect(")", "guard_expected_pattern");
-        introduce(key, 0)
+        // A failed guard can bind the same immutable payload again.
+        let known = entry != 0 && cell(40) != 0 && get(f, 1) >= 16;
+        introduce(key, if known { get(f, 1) & 15 } else { 0 })
     };
     if take("if") {
         if entry == 0 { syntax(tag, "guard_expected_variant") };
@@ -209,8 +213,10 @@ fn next_arm(f: u64, state: u64) -> unit needs { native, args, stdout } {
     if state == 30 {
         expect("{", "guard_expected_match");
         put(f, 1, cell(43));
-        put(f, 6, cell(48));
-        put(f, 7, cell(49));
+        // Result and option arms use two slots. A qualified enum arm
+        // expands their union into the per-variant table in 8..15.
+        put(f, 8, cell(48));
+        put(f, 9, cell(49));
         set(f, 31)
     } else { save_arm(f) };
     if take("}") {
@@ -220,8 +226,8 @@ fn next_arm(f: u64, state: u64) -> unit needs { native, args, stdout } {
         if take("_") {
             // A lone wildcard has no enum table. Neither form binds a
             // payload or reads a local named _ in the surrounding scope.
-            let d = get(f, 1);
-            let paths = if d < decl(0) { get(f, 6) | get(f, 7) } else {
+            let d = get(f, 6);
+            let paths = if d == 0 { get(f, 8) | get(f, 9) } else {
                 fold j in range(get(d, 4)) with p = 0 { p | get(f, wrap_add(8, j)) }
             };
             set(40, paths);
