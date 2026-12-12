@@ -43,6 +43,28 @@ def compare(command, cases):
         assert actual == wanted, (case, actual, wanted)
 
 
+def malformed(command):
+    patterns = [
+        "(", "(", "((", "[", "[]", "[z-a]", "[a-b-c]", "[[:nada:]]",
+        "[[.ab.]]", "[[=aa=]]", "[a-[:digit:]]", "[\\", "\\",
+        "*", "?", "+", "{2}", "x{2,1}", "x{2", "x{2,x}",
+        "x{32768}", "x{1,,}", "x{2u}", "(?x)", "a|*", "[[:space:]",
+    ]
+    for pattern in patterns:
+        result = subprocess.run(["gawk", "--", ORACLE, "x", pattern, "0", "0"],
+                                capture_output=True, timeout=10,
+                                env=dict(os.environ, LC_ALL="C"))
+        assert result.returncode == 2, (pattern, result)
+    # Failed compiles cannot reuse a previous success or leave capture
+    # offsets visible. Repeat a failure and recover in the same process.
+    args = [x for p in ["(x)", *patterns, "(x)"] for x in ("x", p, "0", "0")]
+    lines = run(*command, *args).splitlines()
+    assert lines[0] == lines[-1] == b"0 0 1 0,1 0,1"
+    for pattern, line in zip(patterns, lines[1:-1], strict=True):
+        assert line == b"0 2 0", (pattern, line)
+    return len(patterns)
+
+
 def shortest(command):
     # GNU awk added shortest matches after POSIX ERE. Older versions
     # compile these patterns with different semantics.
@@ -169,7 +191,8 @@ def verify():
             compare([*runner, binary], cases())
             streaming([*runner, binary])
             count = len(cases()) + shortest([*runner, binary])
-            print(f"{count} GNU awk matches checked on Linux {host}")
+            errors = malformed([*runner, binary])
+            print(f"{count} matches and {errors} invalid patterns checked against GNU awk on Linux {host}")
 
 
 if __name__ == "__main__":
