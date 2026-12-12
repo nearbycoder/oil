@@ -201,4 +201,13 @@ assert diff(a, private, "--all", status=1)["changes"][0]["reasons"] == ["export_
 assert diff(private, a, "--all")["changes"][0]["reasons"] == ["export_added"]
 change, = diff(a, fx("stdout"), "--rename", "a", "show", "--all", status=1)["changes"]
 assert change["reasons"] == ["effect_added", "renamed", "export_removed"]
+assert diff(b"// alpha\n// beta\n" + a, b"  /// alpha\r\n //! beta\r\n" + a)["changes"] == []
+for n in [0, 7, 8, 15, 16, 65536]:
+    base = b"// " + b"q" * n
+    changed = diff(base + b"A\n" + a, base + b"B\n" + a)
+    assert changed["changeCount"] == 1 and changed["breakingCount"] == 0
+    assert changed["changes"][0]["reasons"] == ["documentation"]
+    assert changed["changes"][0]["after"]["doc"].endswith("B")
+assert diff(a, b"//\n" + a)["changes"][0]["reasons"] == ["documentation"]
+assert diff(b"// text\n" + a, b, "--rename", "a", "b", status=1)["changes"][0]["reasons"] == ["renamed", "documentation"]
 print(f"Verified odoc on {command[-1]}")

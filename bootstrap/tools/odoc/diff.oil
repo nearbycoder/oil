@@ -48,6 +48,23 @@ fn cap_list(d: u64, other: u64) -> unit needs { native, stdout } {
 fn export_delta(a: u64, b: u64) -> u64 needs { native } {
     if get(a, 8) == get(b, 8) { 0 } else { if get(a, 8) != 0 { 512 } else { 1024 } }
 }
+// Prefix spelling, indentation and CRLF differences do not change the
+// normalized documentation. Preserve the distinction between absent and empty.
+fn same_doc(a: u64, b: u64) -> bool needs { native } {
+    let n = get(a, 14);
+    let x = get(a, 13);
+    let y = get(b, 13);
+    let words = n / 8;
+    let tail = wrap_mul(words, 8);
+    n == get(b, 14) && ((get(a, 12) == 0) == (get(b, 12) == 0)) &&
+        fold i in range(words) with same = true {
+            let j = wrap_mul(i, 8);
+            same && packed_word(wrap_add(x, j)) == packed_word(wrap_add(y, j))
+        } && fold i in range(n % 8) with same = true {
+            let j = wrap_add(tail, i);
+            same && packed_get(wrap_add(x, j)) == packed_get(wrap_add(y, j))
+        }
+}
 fn differences(a: u64, b: u64) -> u64 needs { native } {
     if a == 0 {
         if b == 0 { 0 } else { 2 }
@@ -57,7 +74,8 @@ fn differences(a: u64, b: u64) -> u64 needs { native } {
             let added = if extra_caps(b, a) { 64 } else { 0 };
             let dropped = if extra_caps(a, b) { 128 } else { 0 };
             let renamed = if same_name(cell(a), cell(b)) { 0 } else { 256 };
-            parameters_delta(a, b) | ret | added | dropped | renamed | export_delta(a, b)
+            let docs = if same_doc(a, b) { 0 } else { 2048 };
+            parameters_delta(a, b) | ret | added | dropped | renamed | export_delta(a, b) | docs
         }
     }
 }
@@ -86,7 +104,8 @@ fn reasons(flags: u64) -> unit needs { native, stdout } {
     reason(flags, 128, "effect_removed");
     reason(flags, 256, "renamed");
     reason(flags, 512, "export_removed");
-    reason(flags, 1024, "export_added")
+    reason(flags, 1024, "export_added");
+    reason(flags, 2048, "documentation")
 }
 fn collect_changes() -> unit needs { native } {
     for i in range(cell(8)) {
@@ -112,6 +131,8 @@ fn diff_json() -> unit needs { native, args, stdout } {
     number(cell(56));
     out(",\"afterCount\":");
     number(cell(57));
+    out(",\"changeCount\":");
+    number(cell(54));
     out(",\"breakingCount\":");
     number(cell(55));
     out(",\"changes\":[");
