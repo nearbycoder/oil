@@ -60,8 +60,13 @@ fn disposition(key: u64, value: u64, semi: u64) -> u64 needs { native } {
     let annotated = first(after(key)) == 58 && is_name(wrap_add(key, 2), "result");
     let call = alpha(first(rhs)) && first(after(rhs)) == 40 && after(mate(after(rhs))) == stop;
     let alias = if simple && alpha(first(rhs)) { lookup(rhs) } else { 0 };
-    if annotated || (call && returns_result(rhs)) || (alias != 0 && get(alias, 1) == 64) {
-        64
+    let inherited = if alias == 0 { 0 } else { get(alias, 1) };
+    if annotated || (call && returns_result(rhs)) || inherited == 64 || inherited == 1048576 {
+        // Failure paths often cannot report a diagnostic about stderr
+        // itself. Keep this distinct policy choice in strict mode.
+        if inherited == 1048576 || (call && target(rhs) == 0 && is_name(rhs, "write_error")) {
+            1048576
+        } else { 64 }
     } else {
         if simple { 65536 } else { 0 }
     }

@@ -5,6 +5,16 @@ fn terminates(i: u64) -> bool needs { native } {
     first(i) == 125 && (cell(link(i)) & 1048576) != 0
 }
 
+// The current compiler has no bottom type. An exiting branch often needs
+// a final placeholder to match its sibling's type, e.g. process_exit(2); 0.
+fn placeholder(i: u64, end: u64) -> bool needs { native } {
+    let c = first(i);
+    let single = alpha(c) || digit(c) || c == 34;
+    (single && first(after(i)) == 125) ||
+        (wrap_add(i, 4) <= end && (is_name(i, "ok") || is_name(i, "err")) &&
+            first(after(i)) == 40 && mate(after(i)) == wrap_add(i, 3) && first(wrap_add(i, 4)) == 125)
+}
+
 fn following(last: u64, end: u64) -> unit needs { native } {
     let next = after(last);
     let separated = next < end && first(next) == 59;
@@ -12,7 +22,7 @@ fn following(last: u64, end: u64) -> unit needs { native } {
     if statement <= end && first(statement) == 125 {
         set(link(statement), mate(statement) | 1048576)
     } else {
-        if separated && statement < end { note(statement, 16) }
+        if separated && statement < end && !placeholder(statement, end) { note(statement, 16) }
     }
 }
 

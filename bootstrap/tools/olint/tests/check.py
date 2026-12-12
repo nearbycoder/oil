@@ -145,7 +145,7 @@ def bindings():
 def outcomes():
     prefix = b"fn read()->result{ok(1)}fn main()->unit{"
     for expr in (b"ok(1)", b"err(2)", b"(read())", b"run(p,true)", b"file_read(a,0,1)",
-                 b"write_error(text)", b"local_accept(fd)", b"monotonic_ms()", b"packed_write(1,0)"):
+                 b"local_accept(fd)", b"monotonic_ms()", b"packed_write(1,0)"):
         check(prefix+b"let r="+expr+b";}", [("unused-result", b"r")], ("--only", "unused-result"))
     check(prefix+b"let r:result=if true{ok(1)}else{err(1)};}", [("unused-result", b"r")])
     check(prefix+b"let r=read();let s=r;}", [("unused-result", b"s")])
@@ -210,6 +210,17 @@ def deficits():
           b"fn f()->unit{let p=defer(h,2);}", [])
 
 
+def intentional():
+    diag = b'fn main()->unit needs{stderr}{let prefix=write_error("bad input");}'
+    check(diag, [])
+    check(diag, [("unchecked-diagnostic", b"prefix")], ("--strict",))
+    check(b"fn f()->u64 needs{native}{process_exit(1);0}", [])
+    check(b"fn f()->result needs{native}{process_exit(1);err(1)}", [])
+    check(b"fn f()->bool needs{native}{process_exit(1);false}", [])
+    check(b'fn f()->unit needs{native,stdout}{process_exit(1);print("unreachable")}',
+          [("after-exit", b"print")])
+
+
 if __name__ == "__main__":
     folder = Path(sys.argv[1])
     COMMANDS = [[sys.argv[2]]]
@@ -228,5 +239,6 @@ if __name__ == "__main__":
     private()
     capabilities()
     deficits()
+    intentional()
     fixtures(folder)
     print("Verified olint examples and source spans on", len(COMMANDS), "architectures")
