@@ -1,0 +1,29 @@
+const LAST: u64 = 3 - 1;
+
+fn main() -> unit needs { stdout } {
+    show(ok(6));
+    show(err(0))
+}
+
+fn show(input: result) -> unit needs { stdout } {
+    let row: [u64; LAST + 1] = match input {
+        ok(n) { [tap(1), [tap(2), tap(n), tap(3)][1], tap(4),] }
+        err(e) { [tap(5), tap(e), tap(7)] }
+    };
+    let divisor = row[1];
+    let chosen = if divisor > 0 {
+        [row[LAST], 84 / divisor, row[0]]
+    } else {
+        row
+    };
+    print(chosen[0]);
+    print(chosen[1]);
+    print(chosen[LAST]);
+    print(row[1])
+}
+
+fn tap(n: u64) -> u64 needs { stdout } {
+    write(n);
+    write(" ");
+    n
+}
