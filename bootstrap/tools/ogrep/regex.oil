@@ -344,6 +344,87 @@ fn regex_quantify(fragment: u64) -> u64 needs { native } {
     } else { fragment }
 }
 
+// Iterative parser frames carry the open concatenation, prior alternatives,
+// their shared join and the first node in this group. No expression calls
+// itself, even for deeply nested groups.
+fn regex_frame() -> u64 needs { native } {
+    wrap_add(1282000, wrap_mul(cell(107), 8))
+}
+
+fn regex_chain(frame: u64) -> unit needs { native } {
+    let open = regex_emit(6, 0, 0, 0);
+    regex_set(frame, open);
+    regex_set(wrap_add(frame, 1), open)
+}
+
+fn regex_open() -> unit needs { native } {
+    let frame = regex_frame();
+    regex_chain(frame);
+    regex_set(wrap_add(frame, 2), 0);
+    regex_set(wrap_add(frame, 3), 0);
+    regex_set(wrap_add(frame, 4), cell(frame))
+}
+
+fn regex_concat(part: u64) -> unit needs { native } {
+    let tail = wrap_add(regex_frame(), 1);
+    regex_link(cell(tail), part & 8191);
+    regex_set(tail, part / 8192)
+}
+
+fn regex_alternative(frame: u64) -> u64 needs { native } {
+    let prior = cell(wrap_add(frame, 2));
+    if prior == 0 {
+        regex_fragment(cell(frame), cell(wrap_add(frame, 1)))
+    } else {
+        let join = cell(wrap_add(frame, 3));
+        regex_link(cell(wrap_add(frame, 1)), join);
+        let branch = regex_emit(5, 0, prior, cell(frame));
+        regex_fragment(branch, join)
+    }
+}
+
+fn regex_bar() -> unit needs { native } {
+    let frame = regex_frame();
+    let prior = regex_alternative(frame);
+    if cell(wrap_add(frame, 2)) == 0 {
+        let join = regex_emit(6, 0, 0, 0);
+        regex_link(prior / 8192, join);
+        regex_set(wrap_add(frame, 3), join)
+    };
+    regex_set(wrap_add(frame, 2), prior & 8191);
+    regex_chain(frame)
+}
+
+fn regex_group() -> unit needs { native } {
+    if cell(107) >= 2047 { regex_set(101, 2) } else {
+        if regex_peek() == 63 {
+            let question = regex_take();
+            if regex_take() != 58 { regex_set(101, 2) }
+        };
+        regex_set(107, wrap_add(cell(107), 1));
+        regex_open()
+    }
+}
+
+fn regex_close() -> unit needs { native } {
+    if cell(107) == 0 { regex_set(101, 2) } else {
+        let group = regex_alternative(regex_frame());
+        regex_set(107, wrap_sub(cell(107), 1));
+        regex_concat(regex_quantify(group))
+    }
+}
+
+fn regex_parse(c: u64) -> unit needs { native } {
+    if c == 40 { regex_group() } else {
+        if c == 41 { regex_close() } else {
+            if c == 124 { regex_bar() } else {
+                let atom = if c == 91 { regex_class() } else { regex_atom(c) };
+                regex_concat(regex_quantify(regex_fragment(atom, atom)))
+            }
+        }
+    }
+}
+
 fn regex_compile() -> unit needs { native } {
     regex_set(103, 0);
     regex_set(104, 0);
@@ -356,17 +437,15 @@ fn regex_compile() -> unit needs { native } {
             c != 63 && c != 40 && c != 41 && c != 123 && c != 91 && c != 124
     };
     if !plain || cell(10) != 0 {
-        let head = regex_emit(6, 0, 0, 0);
-        regex_set(104, head);
-        regex_set(109, head);
+        regex_set(107, 0);
+        regex_open();
         while cell(105) < cell(102) && cell(101) == 0 {
-            let c = regex_take();
-            let atom = if c == 91 { regex_class() } else { regex_atom(c) };
-            let part = regex_quantify(regex_fragment(atom, atom));
-            regex_link(cell(109), part & 8191);
-            regex_set(109, part / 8192)
+            regex_parse(regex_take())
         };
-        regex_link(cell(109), regex_emit(0, 0, 0, 0))
+        if cell(107) != 0 { regex_set(101, 2) };
+        let program = regex_alternative(regex_frame());
+        regex_set(104, program & 8191);
+        regex_link(program / 8192, regex_emit(0, 0, 0, 0))
     }
 }
 
