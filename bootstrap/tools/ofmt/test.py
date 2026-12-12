@@ -114,7 +114,16 @@ def formatting():
               b"fn a() -> unit {}\n\n// new  \nfn b() -> unit {}\n")
     canonical("// π\nfn f()->unit{\n// ☕\nlet a=1;// in body  \n\n\nprint(a)}".encode(),
               "// π\nfn f() -> unit {\n    // ☕\n    let a = 1; // in body  \n\n    print(a)\n}\n".encode())
-    canonical(b"x/ // slash after divide\n2;//eof", b"x / // slash after divide\n2; //eof\n")
+    canonical(b"x/ // slash after divide\n2;//eof", b"x / // slash after divide\n    2; //eof\n")
+    canonical(b"fn f()->u64{let a= // value\n// after tax\nx+ // delta\ny;a}",
+              b"fn f() -> u64 {\n    let a = // value\n        // after tax\n        x + // delta\n"
+              b"        y;\n    a\n}\n")
+    canonical(b"if x&&// test\nready(a,// arg\nb){go()};next()",
+              b"if x && // test\n    ready(\n        a, // arg\n        b\n    ) {\n    go()\n};\nnext()\n")
+    canonical(b"f(a,// +\nb); // =\ng()", b"f(\n    a, // +\n    b\n); // =\ng()\n")
+    canonical(b"if x&&// why\n(((if p{a}else{b}))){ok()};end()",
+              b"if x && // why\n    (((if p {\n        a\n    } else {\n        b\n    }))) {\n"
+              b"    ok()\n};\nend()\n")
     canonical(b"// {} () \xff\n\n\n//x\n//y", b"// {} () \xff\n\n//x\n//y\n")
 
 
@@ -159,6 +168,9 @@ def formatting():
 
 
     lhs = b"a" * 75
+    canonical(b"if !(" + lhs + b"&&(if p{a}else{b})){ok()}",
+              b"if !(" + lhs + b" &&\n    (if p {\n        a\n    } else {\n        b\n    })) {\n"
+              b"    ok()\n}\n")
     canonical(b"if " + lhs + b" && ready(1, call(x,y)) || published {}",
               b"if " + lhs + b" &&\n    ready(1, call(x, y)) || published {}\n")
     canonical(b"fn g()->bool{" + lhs + b"||!allowed(token)&&ok}",

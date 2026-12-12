@@ -77,6 +77,9 @@ Failed reports have `ok: false`, `code` and `message`. Source errors
 - Function headers budget for the return type, `needs` list and opening
   brace when deciding whether to wrap parameters. A single parameter
   can break onto a new line. Empty parameter lists stay compact.
+- A comment after an operator indents the next operand by one level.
+  A parenthesized continuation keeps that indent through nested
+  blocks and releases it at the matching parenthesis.
 - Accept at most 2 MiB each of source and formatted output, 1,048,576
   tokens including comments and 2,048 nested delimiter pairs. Each checked
   bound is independent. Inputs fitting these budgets can still exceed

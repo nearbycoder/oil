@@ -66,11 +66,21 @@ fn choose_layout(i: u64) -> unit needs { native } {
     let split_args = (info & 4194304) != 0 && (width_here > 96 || (info & 67108864) != 0);
     let tail = signature_tail(i);
     let split_header = tail != 0 && wrap_add(width_here, tail) > 96;
-    if (info & 8388608) != 0 || split_args || split_header {
-        let flags = if cell(20) == 1 {
-            16777216 | 33554432
-        } else {
+    let split = (info & 8388608) != 0 || split_args || split_header;
+    // Even an inline wrapper can contain a multiline expression. Carry
+    // the continuation once, through the outermost such wrapper.
+    let carry = cell(20) == 1 && (split || (info & 67108864) != 0);
+    if split || carry {
+        let line_flag = if split {
             16777216
+        } else {
+            0
+        };
+        let flags = if carry {
+            set(20, 0);
+            line_flag | 33554432
+        } else {
+            line_flag
         };
         add_to(metadata(i), flags);
         add_to(metadata(partner(i)), flags)
@@ -170,7 +180,15 @@ fn wrap_condition(i: u64, indent: u64) -> bool needs { native } {
     wrap_add(column, cell(19)) > 96 && column >= continuation
 }
 
+// A comment can interrupt an expression after a unary or binary
+// operator. Remember the operator across any number of comment lines.
+fn pending_operand(k: u64) -> bool {
+    k == 259 || k == 33 || k == 37 || k == 38 || k == 42 || k == 43 || k == 45 || k == 47 ||
+        k == 60 || k == 61 || k == 62 || k == 94 || k == 124
+}
+
 fn layout() -> unit needs { native, stdout } {
+    set(6, 0);
     let final_depth = fold t in range(cell(4)) with depth = 0 {
         let i = wrap_add(t, 1);
         let indent = if closes_block(i) {
@@ -181,8 +199,13 @@ fn layout() -> unit needs { native, stdout } {
         if t != 0 {
             let n = line_count(i, indent);
             if n != 0 {
-                newline(n, indent);
-                set(20, continuation_indent(i))
+                if pending_operand(kind(cell(6))) && !closes_block(i) {
+                    newline(n, wrap_add(indent, 1));
+                    set(20, 1)
+                } else {
+                    newline(n, indent);
+                    set(20, continuation_indent(i))
+                }
             } else {
                 if logical(t) && kind(i) != 258 && wrap_condition(i, indent) {
                     newline(1, wrap_add(indent, 1));
@@ -198,10 +221,20 @@ fn layout() -> unit needs { native, stdout } {
             choose_layout(i)
         };
         copy(start_of(i), width(i));
+        if kind(i) != 258 {
+            set(6, i)
+        };
         if opens_block(i) {
             wrap_add(indent, wrap_add(1, continuation_indent(i)))
         } else {
-            wrap_sub(indent, continuation_indent(i))
+            if kind(i) == 40 {
+                wrap_add(indent, continuation_indent(i))
+            } else {
+                if continuation_indent(i) == 1 {
+                    set(20, 1)
+                };
+                wrap_sub(indent, continuation_indent(i))
+            }
         }
     };
     if cell(4) > 0 {
