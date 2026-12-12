@@ -125,6 +125,24 @@ fn test_lifetimes() -> unit needs { native } {
     reject(region_finish(reopened, ok(42)), 116)
 }
 
+// The body tag is independent of all 64 payload bits. A failed release
+// takes precedence over a body error and must leave the active loan intact.
+fn test_finish(payload: u64) -> unit needs { native } {
+    let owner = take(region_open(40, 1));
+    let first = take(region_borrow(owner, 0, 1));
+    expect(region_finish(first, ok(payload)), payload);
+    let second = take(region_borrow(owner, 0, 1));
+    reject(region_finish(owner, err(payload)), 16);
+    reject(region_finish(first, err(payload)), 116);
+    expect(region_put(second, 0, 42), 42);
+    reject(region_finish(second, err(payload)), payload);
+    expect(region_get(owner, 0), 42);
+    reject(region_finish(owner, err(payload)), payload);
+    reject(region_len(owner), 116);
+    let reopened = take(region_open(40, 1));
+    expect(region_finish(reopened, ok(payload)), payload)
+}
+
 fn test_streams(closed: bool) -> unit needs { native, stdin, stdout } {
     let owner = take(region_open(200, 10));
     let loan = take(region_borrow(owner, 3, 6));
@@ -173,6 +191,9 @@ fn test_limits() -> unit needs { native } {
 fn main() -> unit needs { args, native, stdin, stdout } {
     test_bounds();
     test_lifetimes();
+    test_finish(0);
+    test_finish(9223372036854775809);
+    test_finish(18446744073709551615);
     test_streams(argc() != 0);
     test_limits()
 }

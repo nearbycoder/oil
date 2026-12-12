@@ -7,16 +7,20 @@ library checks lifetimes at runtime and returns errors as values.
 Build the [streaming ASCII converter](upper.oil) from the repository root
 on Linux x64. Choose `oil-linux-arm64` on ARM64.
 
-```sh
-cd bootstrap/lib/regions
+```bash
+set -e
 d=$(mktemp -d)
-../../seeds/oil-linux-x64 build regions.oil upper.oil -o "$d/upper"
+oil=bootstrap/seeds/oil-linux-x64
+inputs=(--must-use --strict-borrows bootstrap/lib/regions/{regions,upper}.oil)
+"$oil" check --json --all "${inputs[@]}"
+"$oil" build "${inputs[@]}" -o "$d/upper"
 printf 'Oil 123\n' | "$d/upper"
 ```
 
 This prints `OIL 123`. Each chunk gets a fresh owner. The converter
 borrows just the bytes received, leaving all non-ASCII bytes unchanged.
-It releases the loan before writing from the owner.
+It releases the loan before writing from the owner. On a read or write
+failure it releases the owner and exits with the Linux errno.
 
 ## Storage and access
 
@@ -43,11 +47,13 @@ if their reservations stay outside every live region.
   supplied `result` unchanged, even on failure. Finishing a loan
   restores access through the owner. Finishing an owner releases its
   reservation without erasing the bytes. A stale or suspended key
-  gives a release error. Changes made before a body error persist.
+  gives a release error even if the body also failed. Changes made
+  before a body error persist.
 
-Cleanup is explicit. In each successful acquisition arm pass the
-completed operation to `region_finish`. A returned loan key is already
-stale after that call. A process exit or trap skips cleanup.
+Cleanup is explicit. After acquisition, pass the complete operation
+result to `region_finish`. Applying `try` to the operation first would
+skip cleanup on failure. A returned loan key is already stale after
+that call. A process exit or trap skips cleanup.
 
 ```oil
 fn read_field(owner: u64, offset: u64) -> result needs { native } {
@@ -94,7 +100,9 @@ transfer or reset consumes one of 2⁵⁷ − 1 generations. The low six key
 bits select a directory slot. Generation exhaustion leaves current keys
 and data intact. Finishing keys still works.
 
-Run `bootstrap/lib/regions/verify.sh` from the repository root. It builds
-both Linux targets and runs the host tests and example. Set
+Run `bootstrap/lib/regions/verify.sh` from the repository root. It checks
+caller diagnostics, builds both Linux targets with `--must-use` and
+`--strict-borrows`, and runs the host tests and example, including
+closed descriptors and a write to `/dev/full`. Set
 `QEMU_AARCH64` on x64 or `QEMU_X86_64` on ARM64 to run the other seed
 and compare both compilers' output for each target.

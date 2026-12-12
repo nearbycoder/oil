@@ -128,12 +128,14 @@ fn region_borrow(owner: u64, at: u64, count: u64) -> result needs { native } {
 // End either kind of scope even if the work failed. Releasing a loan
 // unlocks its owner. Neither path needs another generation.
 fn region_finish(key: u64, body: result) -> result needs { native } {
-    match _region_view(key) {
-        ok(pos) {
-            let released = put_cell(pos, 0);
-            body
-        }
+    let release = match _region_view(key) {
+        ok(pos) { ok(put_cell(pos, 0)) }
         err(e) { err(e) }
+    };
+    // Read the body before propagating a release error, which takes precedence.
+    match body {
+        ok(value) { let cleared = try release; ok(value) }
+        err(code) { let cleared = try release; err(code) }
     }
 }
 

@@ -2,39 +2,24 @@
 // change the rest of the allocation or transfer the owner's storage.
 fn uppercase(loan: u64, n: u64) -> result needs { native } {
     fold i in range(n) with state = ok(0) {
-        match state {
-            ok(previous) {
-                match region_get(loan, i) {
-                    ok(c) {
-                        if c >= 97 && c <= 122 { region_put(loan, i, sat_sub(c, 32)) }
-                        else { ok(c) }
-                    }
-                    err(code) { err(code) }
-                }
-            }
-            err(code) { err(code) }
-        }
+        let previous = try state;
+        let c = try region_get(loan, i);
+        if c >= 97 && c <= 122 { region_put(loan, i, sat_sub(c, 32)) }
+        else { ok(c) }
     }
 }
 
 fn convert(owner: u64, n: u64) -> result needs { native } {
-    match region_borrow(owner, 0, n) {
-        ok(loan) { region_finish(loan, uppercase(loan, n)) }
-        err(code) { err(code) }
-    }
+    let loan = try region_borrow(owner, 0, n);
+    // Pass the whole result so a failed conversion also releases the loan.
+    region_finish(loan, uppercase(loan, n))
 }
 
 fn chunk(owner: u64) -> result needs { native, stdin, stdout } {
-    match region_read(owner, 0, 4096) {
-        ok(n) {
-            if n == 0 { ok(0) } else {
-                match convert(owner, n) {
-                    ok(done) { region_write(owner, 0, n) }
-                    err(code) { err(code) }
-                }
-            }
-        }
-        err(code) { err(code) }
+    let n = try region_read(owner, 0, 4096);
+    if n == 0 { ok(0) } else {
+        let done = try convert(owner, n);
+        region_write(owner, 0, n)
     }
 }
 
