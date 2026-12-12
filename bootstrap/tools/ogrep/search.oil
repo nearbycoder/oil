@@ -501,7 +501,7 @@ fn inspect(path: bytes, start: u64, size: u64, terminated: bool, render: u64) ->
 }
 
 fn render_row(path: bytes, start: u64, size: u64, terminated: bool, selected: bool) -> unit needs { native, stdout } {
-    if cell(184) == 0 {
+    if cell(184) == 0 || cell(189) == 1 {
         output(start, size, terminated, selected)
     } else {
         inspect(path, start, size, terminated, 3);

@@ -272,6 +272,8 @@ def command_cases(modern):
     yield ["-Unbo", r"BEGIN\n\nend"], b"pre\nxx BEGIN\n\nend tail\n"
     yield ["-Unbo", "--multiline-dotall", "x.*?z"], b"x yy\n\nz\nxz"
     yield ["-UFo", "a\nb"], b"qa\nbox\na\nb"
+    for mode in ("-U", "-Uo", "-Un", "-UnC1", "-Unob", "-Unb --column"):
+        yield [*mode.split(), "-r", "$2:$1", r"([A-Z]+)\n([0-9]+)"], b"id=CAT\n34;\nid=DOG\n52;\n"
     for flag in ("", "--binary", "-uuu", "-a"):
         for mode in ("-n", "-c", "-q", "-l", "--files-without-match", "--count-matches"):
             yield [*flag.split(), mode, "foo", "binary"], sample

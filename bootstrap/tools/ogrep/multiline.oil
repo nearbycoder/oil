@@ -93,6 +93,16 @@ fn multiline_begin(path: bytes, first: u64) -> unit needs { native, stdout } {
     set(241, first);
     set(242, wrap_add(cell(32), 1));
     set(244, cell(242));
+    // Adjacent transformed rows share rendered line numbering. A gap
+    // starts a new group at the corresponding physical line number.
+    let line = if cell(184) == 1 && first == cell(246) { cell(245) } else { cell(242) };
+    set(247, line);
+    if cell(184) == 1 {
+        set(206, cell(238));
+        set(216, 1048576);
+        set(217, first);
+        set(218, 0)
+    };
     set(32, cell(242));
     if cell(31) == 1 {
         flush_before(path, wrap_add(5242880, first));
@@ -106,7 +116,26 @@ fn multiline_piece(path: bytes) -> unit needs { native, stdout } {
     set(242, wrap_add(cell(242), preceding));
     set(241, pos);
     set(32, cell(242));
-    multiline_parts(path, wrap_add(5242880, pos), wrap_sub(cell(232), pos), wrap_sub(pos, cell(235)), true)
+    let size = wrap_sub(cell(232), pos);
+    if cell(184) == 0 {
+        multiline_parts(path, wrap_add(5242880, pos), size, wrap_sub(pos, cell(235)), true)
+    } else {
+        // Capture positions refer to the original subject until the next
+        // search. Render to a disjoint window before advancing the matcher.
+        if cell(6) == 1 {
+            let gap = wrap_sub(pos, cell(217));
+            let at = wrap_add(cell(216), gap);
+            let preceding_lines = packed_count(wrap_add(5242880, cell(217)), gap, cell(239));
+            set(247, wrap_add(cell(247), preceding_lines));
+            set(32, cell(247));
+            replace_hit(path, 5242880, pos, size, 3);
+            let width = wrap_sub(cell(216), at);
+            multiline_parts(path, at, width, wrap_sub(at, 1048576), true);
+            set(247, wrap_add(cell(247), packed_count(at, width, cell(239))))
+        } else {
+            replace_hit(path, 5242880, pos, size, 3)
+        }
+    }
 }
 
 fn multiline_finish() -> unit needs { native } {
@@ -133,7 +162,7 @@ fn multiline_group(path: bytes) -> unit needs { native, stdout } {
     set(235, first);
     set(236, wrap_add(cell(231), 1));
     set(37, wrap_sub(cell(231), first));
-    let direct = cell(6) == 1 && cell(2) == 0 && show_lines() && cell(34) < cell(8);
+    let direct = (cell(6) == 1 || cell(184) == 1) && cell(2) == 0 && show_lines() && cell(34) < cell(8);
     if direct { multiline_begin(path, first) };
     while cell(231) < cell(236) && cell(231) < cell(238) {
         if cell(232) >= cell(236) || cell(232) == cell(231) {
@@ -146,6 +175,19 @@ fn multiline_group(path: bytes) -> unit needs { native, stdout } {
         multiline_next()
     };
     if direct {
+        if cell(184) == 1 {
+            let at = wrap_add(5242880, cell(217));
+            let tail = wrap_sub(cell(236), cell(217));
+            replacement_copy(at, tail);
+            if cell(6) == 0 {
+                set(32, cell(247));
+                multiline_parts(path, 1048576, wrap_sub(cell(216), 1048576), cell(37), false);
+                set(245, cell(32))
+            } else {
+                set(245, wrap_add(cell(247), packed_count(at, tail, cell(239))))
+            };
+            set(246, cell(236))
+        };
         multiline_finish()
     } else {
         while cell(240) < cell(236) && cell(39) == 0 {
@@ -163,6 +205,7 @@ fn multiline_scan(path: bytes) -> unit needs { native, stdin, stdout } {
     set(238, size);
     set(239, sep);
     set(240, 0);
+    set(246, 4194304);
     if cell(14) == 0 && sep != 0 {
         let nul = wrap_sub(packed_find(5242880, size, 0), 5242880);
         if nul < size { set(38, wrap_add(nul, 1)) }
