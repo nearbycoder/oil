@@ -2037,22 +2037,34 @@ fn callback_params(t: u64) -> u64 {
     sub(t, 100000000000000000) / 10
 }
 
-fn payload_annotation(optional: bool) -> u64 needs { native, args, stdout } {
+// Only record descriptors can store option<T>. Encode these as 32 + T
+// (42..45), distinct from concrete options and the fixed arrays at 21..28.
+// Every instantiation must resolve the payload to a concrete option scalar.
+fn option_annotation(field: bool) -> u64 needs { native, args, stdout } {
     let start = cursor();
     let t = typename();
-    if optional {
-        require(option_scalar(t) && plain_payload(start),
-            "invalid option payload type", sub(pos(start), 10000))
-    } else {
-        // The tag takes one of the eight product registers.
-        // A 9-bit nominal payload ID cannot carry record type arguments.
-        // Only the success side of result<[u64; N], u64> admits an array.
-        // The error annotation still checks for a narrow or ranged type.
-        let array_success = is_fixed_array(t) && at_word(",") && is_at(add(cursor(), 1), "u64");
-        require(t != 4 && t != 5 && t != 8 && t != 16 && record_arity(t) == 0 &&
-            value_width(t) <= 7 && (plain_payload(start) || array_success),
-            "invalid result payload type", sub(pos(start), 10000))
-    };
+    require((option_scalar(t) || (field && type_variable(t))) && plain_payload(start),
+        "invalid option payload type", sub(pos(start), 10000));
+    add(if type_variable(t) { 32 } else { 16 }, t)
+}
+
+fn option_parameter(d: u64, v: u64) -> bool needs { native } {
+    fold i in range(getn(d, 1)) with found = false {
+        found || getn(field_slot(d, i), 1) == add(32, v)
+    }
+}
+
+fn result_payload_annotation() -> u64 needs { native, args, stdout } {
+    let start = cursor();
+    let t = typename();
+    // The tag takes one of the eight product registers.
+    // A 9-bit nominal payload ID cannot carry record type arguments.
+    // Only the success side of result<[u64; N], u64> admits an array.
+    // The error annotation still checks for a narrow or ranged type.
+    let array_success = is_fixed_array(t) && at_word(",") && is_at(add(cursor(), 1), "u64");
+    require(t != 4 && t != 5 && t != 8 && t != 16 && record_arity(t) == 0 &&
+        value_width(t) <= 7 && (plain_payload(start) || array_success),
+        "invalid result payload type", sub(pos(start), 10000));
     t
 }
 
@@ -2073,7 +2085,9 @@ fn record_annotation(d: u64, binding: bool) -> u64 needs { native, args, stdout 
         let start = cursor();
         let t = typename();
         require(type_argument(t) && plain_payload(start), "invalid type argument", sub(pos(start), 10000));
-        packed | mul(t, substitution_scale(add(10, i)))
+        let v = add(10, i);
+        require(option_scalar(t) || !option_parameter(d, v), "invalid option payload type", sub(pos(start), 10000));
+        packed | mul(t, substitution_scale(v))
     };
     must(!at_word(","), "wrong record type argument count");
     end_type_arguments(binding);
@@ -2084,10 +2098,10 @@ fn annotation(binding: bool) -> u64 needs { native, args, stdout } {
     let t = typename();
     if t == 16 || (t == 5 && at_word("<")) {
         need("<");
-        let first = payload_annotation(t == 16);
-        let ty = if t == 16 { add(16, first) } else {
+        let ty = if t == 16 { option_annotation(false) } else {
+            let first = result_payload_annotation();
             need(",");
-            result_pair(first, payload_annotation(false))
+            result_pair(first, result_payload_annotation())
         };
         end_type_arguments(binding);
         ty
@@ -2167,12 +2181,14 @@ fn record_declaration() -> unit needs { native, args, stdout } {
         let raw = typename();
         let t = if raw == 16 {
             need("<");
-            let payload = payload_annotation(true);
+            let option = option_annotation(true);
             need(">");
-            add(16, payload)
-        } else { raw };
-        require(integer_type(t) || t == 2 || type_variable(t) || is_option(t),
-            "expected integer, bool, option or type parameter field", position);
+            option
+        } else {
+            require(integer_type(raw) || raw == 2 || type_variable(raw),
+                "expected integer, bool, option or type parameter field", position);
+            raw
+        };
         // Of the field types admitted above, only option IDs are >= 17.
         // Count one or two words directly in the record width nibble.
         let packed = wrap_add(cell(layout), if t >= 17 { 32 } else { 16 });
@@ -2189,10 +2205,11 @@ fn record_declaration() -> unit needs { native, args, stdout } {
     must(getn(d, 1) > 0, "empty record");
     need(")");
     need(";");
-    // A complete constructor must infer every type from its fields.
+    // Either a bare field or an option payload can bind each parameter.
     for i in range(cell(106)) {
         let used = fold j in range(getn(d, 1)) with seen = false {
-            seen || getn(field_slot(d, j), 1) == add(10, i)
+            let field = getn(field_slot(d, j), 1);
+            seen || field == add(10, i) || field == add(42, i)
         };
         require(used, "unused type parameter", sub(pos(getn(107, i)), 10000))
     };
@@ -2787,10 +2804,10 @@ fn constructor_pair(expected: u64, success: bool, actual: u64, at: u64) -> u64 n
     }
 }
 
-// An unbound bare none needs an expected option type. Initialize both
-// words so an absent value is safe to save, forward and return.
+// Context 16 defers the payload of none until a later field or update
+// base binds it. Both words have the same layout for all three payloads.
 fn absent_option(t: u64) -> unit needs { native, args, stdout } {
-    if !is_option(f(15)) {
+    if f(15) != 16 && !is_option(f(15)) {
         reject_body("cannot infer option payload", sub(pos(t), 10000))
     } else {
         immediate(0);
@@ -3431,7 +3448,9 @@ fn project_field() -> unit needs { native, args, stdout } {
     read_field(src);
     if src != 0 && field >= 17 { move_field(add(src, 1), 1) };
     let roots = cell(1718785);
-    result_type(if type_variable(field) { record_argument(t, field) } else { field });
+    result_type(if field >= 32 { add(16, record_argument(t, sub(field, 32))) } else {
+        if type_variable(field) { record_argument(t, field) } else { field }
+    });
     if roots != 0 && slice_payload(cell(9)) { set(1718785, roots) };
     // Only a direct local projection can use that binding's proof.
     // Calls, constructors and other expressions keep the declared bounds.
@@ -4431,6 +4450,10 @@ fn argument_offset() -> u64 needs { native } {
 
 fn infer_argument(t: u64, actual: u64) -> unit needs { native, args, stdout } {
     if !type_argument(actual) { argument_error("invalid type argument", argument_offset()) };
+    // A plain field may share its parameter with an optional field.
+    if !option_scalar(actual) && f(13) != 0 && option_parameter(f(13), t) {
+        argument_error("invalid option payload type", argument_offset())
+    };
     let prior = substitution(t);
     if prior != 0 && prior != actual { argument_error("type argument mismatch", argument_offset()) };
     if prior == 0 { save(15, f(15) | mul(actual, substitution_scale(t))) }
@@ -4683,6 +4706,12 @@ fn invoke(record_type: u64) -> unit needs { native, args, stdout } {
         if count != getn(record_type, 1) {
             stop(if positional { "wrong record field count" } else { "missing record field" }, sub(pos(f(2)), 10000))
         };
+        // A complete constructor has no update base left to resolve none.
+        for i in range(record_arity(record_type)) {
+            if substitution(add(10, i)) == 0 {
+                stop("cannot infer option payload", sub(pos(f(2)), 10000))
+            }
+        };
         if positional { pop_fields(record_words(record_type)) } else { labeled_fields(record_type, false) };
         result_type(record_instance(record_type, f(15)));
         if cell(1718784) != 0 { set(1718785, getn(call_loans(), 2)) };
@@ -4782,7 +4811,7 @@ fn argument_expr(record_type: u64) -> unit needs { native, args, stdout } {
             // Slot 11 is otherwise unused in a record call. Keep the call
             // continuation active so loop exits see pending overrides.
             save(11, cursor());
-            expr(1, 0)
+            expr(1, if f(3) != 0 { f(3) } else { record_instance(record_type, f(15)) })
         } else {
             let n = record_field_index(record_type);
             // Save the field row across nested expressions. A zero row
@@ -4793,7 +4822,12 @@ fn argument_expr(record_type: u64) -> unit needs { native, args, stdout } {
             } else { 0 };
             let row = put_cell(wrap_add(frame, 12), p);
             let field = if p == 0 { 0 } else { cell(wrap_add(p, 1)) };
-            expr(1, if field == 8 || field >= 17 { field } else { 0 })
+            let expected = if field >= 32 {
+                let v = sub(field, 32);
+                let bound = substitution(v);
+                add(16, if bound != 0 { bound } else { record_argument(f(3), v) })
+            } else { if field == 8 || field >= 17 { field } else { 0 } };
+            expr(1, expected)
         }
     } else {
         let d = f(14);
@@ -4848,6 +4882,9 @@ fn begin_call(t: u64, c: u64) -> unit needs { native, args, stdout } {
         let mask = put_cell(wrap_add(p, 9), meta & 65535);
         if record_type != 0 {
             must(!is_enum(record_type), "expected qualified variant");
+            // Slot 3 is unused for records. Keep a matching expected
+            // instance for none without pre-binding other arguments.
+            if record_base(f(15)) == record_type { save(3, f(15)) };
             save(10, 0)
         } else {
             if (meta & 65535) != 0 { save(10, (meta / 65536) & 65535) }
@@ -4881,13 +4918,18 @@ fn constructor_argument() -> unit needs { native, args, stdout } {
     let p = cell(wrap_add(cell(8), 12));
     if p == 0 { stop("too many record fields", argument_offset()) };
     let field = cell(wrap_add(p, 1));
-    if type_variable(field) { infer_argument(field, cell(9)) } else {
+    if field >= 32 {
+        if cell(9) != 16 {
+            if !is_option(cell(9)) { stop("record field type mismatch", argument_offset()) };
+            infer_argument(sub(field, 32), option_payload(cell(9)))
+        }
+    } else { if type_variable(field) { infer_argument(field, cell(9)) } else {
         if cell(9) != field { stop("record field type mismatch", argument_offset()) };
         if integer_type(field) && !fits_bounds(getn(p, 2), getn(p, 3)) {
             stop("field outside declared range", argument_offset())
-        };
-        if field >= 17 { stack_field(1, true) }
-    }
+        }
+    } };
+    if field >= 17 { stack_field(1, true) }
 }
 
 // The final base expression has already filled every result register.
