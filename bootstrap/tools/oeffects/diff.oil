@@ -1,20 +1,14 @@
 // Diff workspace: 920 is the active snapshot (0 normal, 1 before, 2 after),
 // 921 the path split, 922 the first token, 923 the number of saved rows,
-// 924 the number of current functions, 925..928 output counters.
-// The two row lists above the output buffer each hold 16,384 addresses.
+// 924 the combined DFS count, 925..928 output counters, 929 a chain lookup.
+// Above the output buffer, 4110000 holds up to 16,384 saved rows in source
+// order. 4130000 holds up to 32,768 functions in callee-first order.
 fn diff_options() -> unit needs { native, stdout, args } {
     set(920, 1);
     if take_option("--before-files") {
-        let text = arg(cell(6));
-        if len(text) == 0 || len(text) > 5 { effects_usage(false) };
-        let count = fold i in range(len(text)) with n = 0 {
-            let c = byte_or(text, i, 0);
-            if !digit(c) { effects_usage(false) };
-            wrap_add(wrap_mul(n, 10), wrap_sub(c, 48))
-        };
+        let count = file_number();
         if count == 0 { effects_usage(false) };
-        set(921, count);
-        inc(6)
+        set(921, count)
     }
 }
 
@@ -74,14 +68,31 @@ fn snapshot(begin: u64, end: u64) -> unit needs { native, args, fs, stdin, stdou
 
 // Preserve selected rows in their own dead signature tokens. Even the
 // shortest function has four tokens between the name and opening brace
-// ( ) -> unit, giving 20 cells for the 16-field descriptor. Names, source
-// bytes, body tokens and via sites stay in place. Read only the role and
-// presence of a target from old links after reusing the declaration table.
+// ( ) -> unit, giving 20 cells for the 16-field descriptor.
+fn saved_row(d: u64) -> u64 needs { native } { token(after(cell(d))) }
+
 fn save_snapshot() -> unit needs { native } {
+    // Redirect the DFS list and each selected witness to its saved row
+    // while all original declaration addresses are still valid. The low
+    // 22 bits of a link hold its target. Keep the role and source token.
+    for n in range(cell(924)) {
+        let d = get(4130000, n);
+        let selected = get(d, 12) == 2;
+        put(4130000, n, if selected { saved_row(d) } else { 0 });
+        if selected {
+            for j in range(body_length(d)) {
+                let i = wrap_add(body_start(d), j);
+                let to = target(i);
+                if to != 0 && site_caps(i) != 0 {
+                    set(link(i), (cell(link(i)) ^ to) | saved_row(to))
+                }
+            }
+        }
+    };
     for i in range(cell(8)) {
         let d = decl(i);
         if get(d, 10) == 0 && get(d, 12) == 2 {
-            let row = token(after(cell(d)));
+            let row = saved_row(d);
             for k in range(16) { put(row, k, get(d, k)) };
             put(row, 15, 0);
             put(4110000, cell(923), row);
@@ -102,40 +113,70 @@ fn save_snapshot() -> unit needs { native } {
     set(914, 0)
 }
 
-// Field 15 now pairs exact names, including private witness functions.
-// Field 14 records changed witness chains for common bits. The second DFS
-// finished callees first, so each shared suffix is compared just once.
-// Source positions are evidence, not identity.
-fn compare_chains(old: u64, d: u64) -> u64 needs { native } {
-    let shared = get(old, 11) & get(d, 11);
-    fold j in range(effect_width()) with changed = 0 {
-        let bit = argument_bit(j);
-        if (shared & bit) == 0 { changed } else {
-            let a = witness(old, bit);
-            let b = witness(d, bit);
-            let to = target(b);
-            if role(a) != role(b) || (target(a) == 0) != (to == 0) || !same_name(a, b) ||
-                (to != 0 && (get(to, 14) & bit) != 0) {
-                changed | bit
-            } else { changed }
+// Pair only exports by name in field 15. Field 14 accumulates changes to
+// the witness paths for capabilities retained by each matched export.
+fn pair_exports() -> u64 needs { native } {
+    for i in range(cell(8)) {
+        let d = decl(i);
+        if get(d, 10) == 0 { put(d, 14, 0); put(d, 15, 0) }
+    };
+    fold i in range(cell(923)) with shared = 0 {
+        let old = get(4110000, i);
+        if get(old, 8) == 0 { shared } else {
+            let d = resolve(cell(old));
+            if d == 0 || get(d, 10) != 0 || get(d, 8) == 0 { shared } else {
+                put(old, 15, d);
+                put(d, 15, old);
+                shared | (get(old, 11) & get(d, 11))
+            }
         }
     }
 }
 
-fn pair_snapshots() -> unit needs { native } {
-    for i in range(cell(924)) { put(get(4130000, i), 15, 0) };
-    for i in range(cell(923)) {
-        let old = get(4110000, i);
-        let d = resolve(cell(old));
-        if d != 0 && get(d, 10) == 0 && get(d, 12) == 2 {
-            put(old, 15, d);
-            put(d, 15, old)
-        }
+// Intern one witness path per function for this bit. Field 4 is its
+// representative row. Zero denotes the end of a path. Fields 5..7 store the
+// site, callee's representative and next hash entry. Compare exact steps
+// on collisions. Two helpers with the same name can have different suffixes, or
+// move between files without changing a path.
+fn chain_id(d: u64, i: u64) -> u64 needs { native } {
+    let to = target(i);
+    let suffix = if to == 0 { 0 } else { get(to, 4) };
+    let slot = wrap_add(3400000, (bucket(i) ^ suffix) & 65535);
+    set(929, cell(slot));
+    while cell(929) != 0 && !(get(cell(929), 6) == suffix &&
+        role(get(cell(929), 5)) == role(i) && same_name(get(cell(929), 5), i)) {
+        set(929, get(cell(929), 7))
     };
-    for i in range(cell(924)) {
-        let d = get(4130000, i);
-        let old = get(d, 15);
-        put(d, 14, if old != 0 { compare_chains(old, d) } else { 0 })
+    if cell(929) != 0 { cell(929) } else {
+        put(d, 5, i);
+        put(d, 6, suffix);
+        put(d, 7, cell(slot));
+        set(slot, d);
+        d
+    }
+}
+
+fn pair_snapshots() -> unit needs { native } {
+    let shared = pair_exports();
+    for j in range(effect_width()) {
+        let bit = argument_bit(j);
+        if (shared & bit) != 0 {
+            // Reuse the declaration buckets after the last name lookup.
+            for k in range(65536) { put(3400000, k, 0) };
+            for i in range(cell(924)) {
+                let d = get(4130000, i);
+                if d != 0 && get(d, 12) == 2 && (get(d, 11) & bit) != 0 {
+                    put(d, 4, chain_id(d, witness(d, bit)))
+                }
+            };
+            for i in range(cell(923)) {
+                let old = get(4110000, i);
+                let d = get(old, 15);
+                if d != 0 && (get(old, 11) & get(d, 11) & bit) != 0 && get(old, 4) != get(d, 4) {
+                    put(d, 14, get(d, 14) | bit)
+                }
+            }
+        }
     }
 }
 
@@ -186,14 +227,12 @@ fn diff_report() -> unit needs { native, stdout, args } {
     for i in range(cell(8)) {
         let d = decl(i);
         if get(d, 10) == 0 && get(d, 8) != 0 {
-            let old = get(d, 15);
-            export_change(if old != 0 && get(old, 8) != 0 { old } else { 0 }, d)
+            export_change(get(d, 15), d)
         }
     };
     for j in range(cell(923)) {
         let old = get(4110000, j);
-        let d = get(old, 15);
-        if get(old, 8) != 0 && (d == 0 || get(d, 8) == 0) { export_change(old, 0) }
+        if get(old, 8) != 0 && get(old, 15) == 0 { export_change(old, 0) }
     };
     out("],\"total\":"); number(cell(925));
     out(",\"unchanged\":"); number(cell(926));

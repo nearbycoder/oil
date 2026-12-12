@@ -1,14 +1,26 @@
 // Workspace beyond oindex/olint metadata: 900 counts changes, 901..902
-// hold selection options, 903..907 track output rows and paths. Inference
-// uses 910..911 for a plan, 912 for DFS and 913..914 for builtin handlers.
+// hold selection options, 903..907 track output rows and paths, and 908
+// holds an optional file index plus one. Inference uses 910..911 for a
+// plan, 912 for DFS and 913..914 for builtin handlers.
 fn effects_usage(success: bool) -> unit needs { native, stdout } {
     write(if cell(920) == 0 { "{\"schema\":\"oil.effects.v1\",\"ok\":" } else {
         "{\"schema\":\"oil.effects.diff.v1\",\"ok\":"
     });
     write(if success { "true" } else { "false,\"error\":{\"code\":\"usage\"}" });
-    write(",\"usage\":\"oeffects [--json] [--all | --explain NAME] [--] [FILE ...]");
+    write(",\"usage\":\"oeffects [--json] [--all | --explain NAME [--file N]] [--] [FILE ...]");
     print(" | oeffects [--json] --diff [--before-files N] [--] BEFORE... AFTER...\"}");
     process_exit(if success { 0 } else { 2 })
+}
+
+fn file_number() -> u64 needs { native, stdout, args } {
+    let text = arg(cell(6));
+    if len(text) == 0 || len(text) > 5 { effects_usage(false) };
+    inc(6);
+    fold i in range(len(text)) with n = 0 {
+        let c = byte_or(text, i, 0);
+        if !digit(c) { effects_usage(false) };
+        wrap_add(wrap_mul(n, 10), wrap_sub(c, 48))
+    }
 }
 
 fn effects_options() -> unit needs { native, stdout, args } {
@@ -25,7 +37,8 @@ fn effects_options() -> unit needs { native, stdout, args } {
             if !alpha(c) && !digit(c) { effects_usage(false) }
         };
         set(902, cell(6));
-        inc(6)
+        inc(6);
+        if take_option("--file") { set(908, after(file_number())) }
     };
     if !take_option("--") && cell(6) < argc() && byte_or(arg(cell(6)), 0, 0) == 45 { effects_usage(false) }
 }
@@ -110,7 +123,9 @@ fn choose_rows() -> unit needs { native, stdout, args } {
                 cell(901) != 0 || get(d, 11) != get(d, 13)
             };
             if root { include_row(d) };
-            if cell(902) != 0 && is_name(cell(d), arg(cell(902))) {
+            if cell(902) != 0 && is_name(cell(d), arg(cell(902))) &&
+                (cell(908) == 0 || cell(908) == after(file_id(cell(d)))) {
+                if cell(905) != 0 { reject(cell(d), "ambiguous_name") };
                 set(905, d);
                 include_row(d)
             }
@@ -139,8 +154,12 @@ fn evidence_rows(d: u64) -> unit needs { native, stdout } {
             if any { out(",") };
             out("{\"effects\":"); effect_list(mask, true);
             out(",\"byte\":"); number(offset(i));
-            out(if target(i) == 0 { ",\"builtin\":" } else { ",\"call\":" });
+            let to = target(i);
+            out(if to == 0 { ",\"builtin\":" } else { ",\"call\":" });
             name(i);
+            if to != 0 && private_function(to) {
+                out(",\"callFile\":"); number(file_id(cell(to)))
+            };
             if role(i) != 1 {
                 if cell(920) != 0 {
                     out(",\"handler\":");
@@ -189,6 +208,7 @@ fn chains(d: u64) -> unit needs { native, stdout } {
 
 fn function_row(d: u64) -> unit needs { native, stdout } {
     out("{\"name\":"); name(cell(d));
+    if private_function(d) { out(",\"private\":true") };
     out(",\"file\":"); number(file_id(cell(d)));
     out(",\"byte\":"); number(offset(cell(d)));
     out(",\"declared\":"); effect_list(get(d, 13), true);

@@ -375,7 +375,7 @@ fn infer(d: u64) -> unit needs { native, stdout } {
     put(d, 11, inferred);
     put(d, 12, 1);
     put(d, 13, declared);
-    if cell(920) == 2 {
+    if cell(920) != 0 {
         put(4130000, cell(924), d);
         inc(924)
     };

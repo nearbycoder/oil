@@ -46,7 +46,7 @@ edits. The chain ends at the builtin that requires permission.
 ## Reading an edit proposal
 
 ```text
-oeffects [--json] [--all | --explain NAME] [--] [FILE ...]
+oeffects [--json] [--all | --explain NAME [--file N]] [--] [FILE ...]
 oeffects --help
 ```
 
@@ -68,11 +68,22 @@ explain their inferred sets. A clean bundle gives an empty array.
 `--explain NAME` adds the named function, its supporting rows and a
 `chains` object on that row. Both options retain the entire edit plan.
 
-* Each row has a unique `name`, a `file` index into `files`, a file-local
+Two files can each declare a `private fn helper`. In that case,
+`--explain helper` exits 2 with `ambiguous_name` at the second declaration.
+Use `oeffects --explain helper --file 1 left.oil right.oil` to select
+the helper in `right.oil`. The file index starts at zero. A missing name
+or a name absent from the selected file gives `unknown_function`.
+
+* Each row has a `name`, a `file` index into `files`, a file-local
   `byte` at the name, and `declared` and `inferred` arrays in compiler bit
-  order. An empty set means pure. Rows follow source order.
+  order. An empty set means pure. Rows follow source order. Only file-local
+  functions carry `"private":true`. Key them by `(file, name)` and shared
+  functions by name.
 * Each inferred capability has one witness in `via`. Follow the same
   capability through the row named by `call` until reaching `builtin`.
+  Calls and handlers targeting a file-local function also give `callFile`.
+  Use `(callFile, call)` for that step, even when a name occurs twice
+  in one `chains` path. The paths themselves remain arrays of names.
   Multiple capabilities can share one site. `byte` points to the call or
   handler name in the row's file. A handler also has `runByte` at the
   first `run` that activates it. The first contributing site in source
@@ -110,10 +121,11 @@ an empty snapshot. Keep inputs stable. Each path occurrence is read once.
 
 The public functions are Oil's `export fn` and functions named in
 [`// ovis export NAME` headers](../ovis/#declare-a-surface). The shared
-header parser checks the exact name and owning file. Types and constants
-have no effect rows. An ordinary `main` or helper is private. Supply
-closed bundles without `use`. Run `ovis` separately for project lock,
-import and visibility checks.
+header parser checks the exact name and owning file. A header naming
+a `private fn` gives `unknown_export`. Types and constants have no
+effect rows. An ordinary `main` or helper is outside the public surface.
+Supply closed bundles without `use`. Run `ovis` separately for project
+lock, import and visibility checks.
 
 Try this with the executable and temporary directory from above.
 
@@ -141,7 +153,7 @@ first row of `exports`.
 }
 ```
 
-To verify `stdin`, index the `after` array by name. Follow the `via` entry
+To verify `stdin` in this example, follow the `via` entry in `after`
 containing `stdin` from `render` (file 2, byte 67) to `service` (file 3,
 byte 69), then `leaf` (file 3, byte 139 at `read_byte`). The same sites
 explain `native`. Compare `stdout` on both sides. The path through
@@ -182,7 +194,9 @@ status **and** `regressions` when deciding whether to accept an edit.
   requirements absent from the declaration. `impureExport` flags a current
   Oil `export fn` with declared or inferred effects.
 * `chainsChanged` lists retained capabilities whose first witness path
-  changed in any function name, builtin or handler role. File moves,
+  changed in any function name, builtin or handler role. The comparison
+  follows each resolved call in its own snapshot, so a change to one
+  private helper affects only paths through that helper. File moves,
   offsets and other possible paths do not count. `unchanged` counts
   matches with equal export kind, declarations, requirements and
   witness paths. It makes no claim about runtime behavior or types.
@@ -200,10 +214,10 @@ status **and** `regressions` when deciding whether to accept an edit.
   retain `oil.index.v1` and the path. No partial comparison is returned.
 
 The two snapshots have separate namespaces and declaration limits.
-Together they share the source, token and file limits below. The analyzer
-compares witnesses once per matched function and capability, visiting
-callees first. Shared suffixes stay compact even when every caller is
-public.
+Together they share the source, token and file limits below. For each
+retained capability the analyzer visits callees first and assigns the
+same ID to identical witness paths. Shared suffixes stay compact even
+when every caller is public.
 
 ## How inference works
 
@@ -283,7 +297,8 @@ single-permission omissions, shared call graphs, malformed inputs and
 the maximum declaration depth. It also checks edits inside nested guards
 and option arms, generic record updates and forwarded callbacks, including
 refusal of indirect dependencies and impure targets. Comparison tests
-check two compiler-accepted bundles with the same public grants, every
+check reordered files, paths through two private helpers with the same
+name, two compiler-accepted bundles with the same public grants, every
 single-permission omission in the builtin inventory, header and analysis
 errors, deferred handlers and two 16,384-export graphs with a changed
 shared suffix. No primitive probe is executed.

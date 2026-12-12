@@ -61,16 +61,26 @@ def inspect(report, sources):
     return rows
 
 
+def row_key(row, base=0):
+    return (row["file"] + base, row["name"]) if row.get("private") else row["name"]
+
+
+def call_key(step):
+    return (step["callFile"], step["call"]) if "callFile" in step else step["call"]
+
+
 def inspect_rows(functions, sources, diff=False):
-    rows = {r["name"]: r for r in functions}
+    rows = {row_key(r): r for r in functions}
     assert len(rows) == len(functions)
     previous = (-1, -1)
-    for name, r in rows.items():
+    for key, r in rows.items():
         current = r["file"], r["byte"]
         assert previous < current
         previous = current
         src = sources[r["file"]]
-        assert src.startswith(name.encode(), r["byte"])
+        assert src.startswith(r["name"].encode(), r["byte"])
+        if "private" in r:
+            assert r["private"] is True and r.get("export") is None
         declared, inferred = r["declared"], r["inferred"]
         for names in (declared, inferred):
             assert names == [c for c in CAPS if c in names]
@@ -80,18 +90,17 @@ def inspect_rows(functions, sources, diff=False):
             assert src.startswith(to.encode(), via["byte"])
             if "runByte" in via:
                 assert src.startswith(b"run", via["runByte"])
-            required = BUILTINS[to] if "builtin" in via else rows[to]["inferred"]
+            if "callFile" in via:
+                assert via["callFile"] == r["file"] and "call" in via
+            required = BUILTINS[to] if "builtin" in via else rows[call_key(via)]["inferred"]
             assert via["effects"] and set(via["effects"]) <= set(required)
             assert not covered.intersection(via["effects"])
             covered.update(via["effects"])
         assert covered == set(inferred)
         if "chains" in r:
             assert list(r["chains"]) == inferred
-            for cap, chain in r["chains"].items():
-                assert chain[0] == name and cap in BUILTINS[chain[-1]]
-                for caller, callee in zip(chain, chain[1:]):
-                    step, = [v for v in rows[caller]["via"] if cap in v["effects"]]
-                    assert step.get("call", step.get("builtin")) == callee
+            for cap, path in r["chains"].items():
+                assert path == chain(rows, key, cap)
         if diff or declared != inferred:
             assert r["missing"] == [c for c in inferred if c not in declared]
             assert r["excess"] == [c for c in declared if c not in inferred]
@@ -463,7 +472,8 @@ def compare(before, after, regressions, *, compiles=None):
     assert all(r["file"] < split for r in old.values())
     assert all(r["file"] >= split for r in new.values())
     # Check the shared evidence against the ordinary whole-bundle report
-    # on compiler-accepted snapshots. Ignore only extra handler metadata.
+    # on compiler-accepted snapshots. Rebase file indices and ignore the
+    # extra handler metadata.
     if compiles is not None:
         for (side, rows, files, base), error in zip(
                 [("before", old, paths[:split], 0), ("after", new, paths[split:], split)], compiles):
@@ -472,11 +482,14 @@ def compare(before, after, regressions, *, compiles=None):
             full = analyze("--all", *files)
             assert obj[side + "Omitted"] == full["total"] - len(rows)
             for r in full["functions"]:
-                if r["name"] in rows:
-                    actual = rows[r["name"]]
+                if row_key(r, base) in rows:
+                    actual = rows[row_key(r, base)]
                     assert actual["file"] == r["file"] + base
                     for key in ("byte", "declared", "inferred"):
                         assert actual[key] == r[key]
+                    for step in r["via"]:
+                        if "callFile" in step:
+                            step["callFile"] += base
                     assert [{k: v for k, v in step.items() if k != "handler"}
                             for step in actual["via"]] == r["via"]
     current = [k for k, r in new.items() if r["export"]]
@@ -491,13 +504,80 @@ def compare(before, after, regressions, *, compiles=None):
 
 
 def chain(rows, root, cap):
-    names = [root]
+    row = rows[root]
+    names = [row["name"]]
     while len(names) <= len(rows):
-        step, = [v for v in rows[names[-1]]["via"] if cap in v["effects"]]
+        step, = [v for v in row["via"] if cap in v["effects"]]
         if "builtin" in step:
             return names + [step["builtin"]]
+        row = rows[call_key(step)]
         names.append(step["call"])
     raise AssertionError("cycle in evidence")
+
+
+def private_functions():
+    # One path visits both helpers. Only the second uses a deferred handler.
+    api = b'''// ovis export route
+fn route()->unit needs{stdout,args}{left()}
+fn main()->unit{}'''
+    left = b'''// ovis export left
+fn left()->unit needs{stdout,args}{helper()}
+private fn helper()->unit needs{stdout,args}{print(1);right()}'''
+    right = b'''// ovis export right
+fn right()->unit needs{stdout,args}{helper()}
+private fn helper()->unit needs{stdout,args}{let r=run(defer(emit,0),false);}
+private fn emit(x:u64,on:bool)->result needs{stdout,args}{write("ok");ok(argc())}'''
+    sources = [api, left, right]
+    path = ["route", "left", "helper", "right", "helper", "emit", "argc"]
+    rows = roundtrip([s.replace(b" needs{stdout,args}", b"") for s in sources], "--explain", "route")
+    assert rows["route"]["chains"] == {"stdout": ["route", "left", "helper", "print"], "args": path}
+    assert rows[1, "helper"]["missing"] == rows[2, "helper"]["missing"] == ["stdout", "args"]
+
+    files = [WORK / f"private-{i}.oil" for i in range(3)]
+    for p, src in zip(files, sources):
+        p.write_bytes(src)
+    for order, second in [(files, 2), (files[::-1], 1)]:
+        err = analyze("--explain", "helper", *order, error="ambiguous_name")
+        assert err["name"] == "helper" and err["file"] == second
+    for i, end in [(1, ["print"]), (2, ["emit", "write"])]:
+        rows = inspect(analyze("--explain", "helper", "--file", str(i), *files), sources)
+        assert [key for key, r in rows.items() if "chains" in r] == [(i, "helper")]
+        assert rows[i, "helper"]["chains"]["stdout"] == ["helper", *end]
+    rows = inspect(analyze("--explain", "route", "--file", "0", *files), sources)
+    assert rows["route"]["chains"]["args"] == path
+    analyze("--explain", "helper", "--file", "0", *files, error="unknown_function")
+    analyze("--explain", "helper", "--file", "1x", *files, error="usage")
+    analyze("--explain", "helper", "--file", error="usage")
+    files[0].write_bytes(b"fn main()->unit{helper()}")
+    assert analyze(*files, error="unknown_call")["file"] == 0
+    err = analyze("--diff", "--before-files", "1", files[2], *files, error="unknown_call")
+    assert err["side"] == "after" and err["file"] == 1
+
+    moved = [right, api, left]
+    changes, old, new = compare(sources, moved, 0, compiles=(None, None))
+    assert all(r["status"] == "unchanged" for r in changes.values())
+    assert chain(old, "route", "args") == chain(new, "route", "args") == path
+    assert old[2, "helper"]["via"][0]["handler"] == new[3, "helper"]["via"][0]["handler"] == "defer"
+    edited = left.replace(b"print(1)", b'write("new")')
+    changes, _, _ = compare(sources, [right, api, edited], 0, compiles=(None, None))
+    assert changes["left"]["chainsChanged"] == changes["route"]["chainsChanged"] == ["stdout"]
+    assert changes["right"]["status"] == "unchanged"
+    direct = right.replace(b"run(defer(emit,0),false)", b"emit(0,false)")
+    changes, _, _ = compare(sources, [direct, api, left], 0, compiles=(None, None))
+    assert changes["right"]["chainsChanged"] == ["stdout", "args"]
+    assert changes["left"]["chainsChanged"] == changes["route"]["chainsChanged"] == ["args"]
+
+    # The two local helpers can become a single shared export. A private
+    # witness must never claim that export's match, in either direction.
+    shared = b'''// ovis export helper
+fn helper()->unit needs{stdout,args}{print(argc())}'''
+    merged = [api, left.split(b"private")[0], right.split(b"private")[0], shared]
+    for before, after, status in [(sources, merged, "added"), (merged, sources, "removed")]:
+        changes, _, _ = compare(before, after, 1, compiles=(None, None))
+        assert changes["helper"]["status"] == status
+        assert changes["left"]["chainsChanged"] == changes["route"]["chainsChanged"] == ["args"]
+        assert changes["right"]["chainsChanged"] == ["stdout", "args"]
+    print("Checked file-qualified explanations, private edits, repeated names in chains and reordered diffs")
 
 
 def export_diffs():
@@ -630,6 +710,7 @@ def diff_errors():
             assert e["combinedByte"] == e["byte"] + side * (valid.stat().st_size + 1)
     for src, code in [
         (b"// ovis export old\nfn g()->unit{}", "unknown_export"),
+        (b"// ovis export g\nprivate fn g()->unit{}", "unknown_export"),
         (b"// ovis export g more\nfn g()->unit{}", "invalid_export"),
         (b"// ovis export g\nexport fn g()->u64{1}", "duplicate_export"),
         (b"fn g()->unit{} // ovis export g", "misplaced_export"),
@@ -782,6 +863,7 @@ if __name__ == "__main__":
     primitives()
     graph()
     corpus()
+    private_functions()
     export_diffs()
     diff_errors()
     diff_depth()
