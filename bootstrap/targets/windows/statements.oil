@@ -266,19 +266,40 @@ fn index_body(d: u64) -> unit needs { native, stdout } {
     }
 }
 
+fn check_type_name(name: u64) -> unit needs { native, stdout } {
+    require_at(uppercase(name) && find_constant(name) == 0 && find_nominal(name) == 0,
+        "invalid type parameter", name)
+}
+
+fn type_parameters(d: u64) -> unit needs { native, stdout } {
+    let names = type_scope(d);
+    set(TYPE_SCOPE, names);
+    if eat("<") {
+        while !eat(">") {
+            let name = identifier();
+            check_type_name(name);
+            require_at(variable_type(name) == 0, "duplicate type parameter", name);
+            require_at(cell(names) < 4, "too many type parameters", name);
+            inc(names);
+            set(add(names, cell(names)), name);
+            if !eat(",") { require(peek(0) == 62, "expected >") }
+        };
+        require(cell(names) != 0, "invalid type parameter")
+    }
+}
+
+fn uses_variable(ty: u64, v: u64) -> bool needs { native } {
+    ty == v || ty == add(64, v) ||
+        (is_result(ty) && (payload_type(ty, true) == v || payload_type(ty, false) == v)) ||
+        (ty >= INSTANCE_SCALE && fold i in range(cell(type_scope(declaration(ty)))) with used = false {
+            used || record_argument(ty, add(10, i)) == v
+        })
+}
+
 // A field doubles as the corresponding positional constructor parameter.
 fn parameters(d: u64) -> unit needs { native, stdout } {
     let fields = is_nominal(d);
-    if eat("<") {
-        // Diagnose a shadowed name at its declaration even though generic
-        // functions and records are otherwise outside the PE subset.
-        while !eat(">") {
-            let parameter_name = identifier();
-            require_at(find_constant(parameter_name) == 0, "invalid type parameter", parameter_name);
-            if !eat(",") { require(peek(0) == 62, "expected >") }
-        };
-        require(false, "unsupported type parameters")
-    };
+    type_parameters(d);
     need("(");
     while !eat(")") {
         let i = arity(d);
@@ -291,9 +312,10 @@ fn parameters(d: u64) -> unit needs { native, stdout } {
         let name = identifier();
         if fields { require_at(field_index(d, name) == 8, "duplicate field", name) };
         need(":");
-        let ty = type_reference();
+        let ty = typename(fields);
         if fields {
-            require_at(integer_type(ty) || ty == 2 || is_option(ty), "expected integer, bool or option field", name);
+            require_at(integer_type(ty) || ty == 2 || is_option(ty) || type_variable(ty) || option_variable(ty),
+                "expected integer, bool or option field", name);
             let words = add(width(d), field_width(ty));
             require_at(words <= 8, "too many record words", name);
             set(add(d, 34), words)
@@ -305,6 +327,13 @@ fn parameters(d: u64) -> unit needs { native, stdout } {
         inc(add(d, 1));
         skip();
         if peek(0) != 41 { need(",") }
+    };
+    let names = cell(TYPE_SCOPE);
+    for i in range(cell(names)) {
+        let used = fold j in range(arity(d)) with found = false {
+            found || uses_variable(parameter_type(d, j), add(10, i))
+        };
+        require_at(used, "unused type parameter", cell(add(add(names, 1), i)))
     }
 }
 
@@ -313,7 +342,12 @@ fn parameters(d: u64) -> unit needs { native, stdout } {
 fn variant_type() -> u64 needs { native, stdout } {
     skip();
     let at = cell(0);
-    let ty = if uppercase(at) { typename() } else { scalar_type() };
+    let ty = if uppercase(at) {
+        let d = find_nominal(identifier());
+        require_at(d != 0, "unknown type", at);
+        require_at(cell(type_scope(d)) == 0, "invalid variant payload type", at);
+        d
+    } else { scalar_type() };
     skip();
     require_at(ty != 0 && !is_enum(ty) && width(ty) <= 7 && peek(0) != 91,
         "invalid variant payload type", at);
@@ -371,7 +405,7 @@ fn helper_declaration(owner: u64) -> unit needs { native, stdout } {
     set(add(d, 13), owner);
     parameters(d);
     need("->");
-    set(add(d, 3), if eat("unit") { 4 } else { type_reference() });
+    set(add(d, 3), if eat("unit") { 4 } else { typename(false) });
     save_signature_range(d, 16);
     index_body(d);
     // The cursor is just past the closing brace. Even explicit fragments
@@ -383,23 +417,21 @@ fn helper_declaration(owner: u64) -> unit needs { native, stdout } {
     inc(27)
 }
 
-// Resolve all signatures before checking bodies, including references
-// to a type declared in a later file. Result and option tags use separate bytes.
+// Account for all physical words before checking any bodies.
+// Result and option tags use separate bytes.
 fn resolve_signature(d: u64) -> unit needs { native, stdout } {
     let words = fold i in range(arity(d)) with n = 0 {
-        let p = parameter(d, i);
-        let ty = resolve_type(parameter_type(d, i));
-        set(add(p, 1), ty);
+        let ty = parameter_type(d, i);
         if uses_value_area(ty) || i >= 3 { set(add(d, 11), 1) };
         add(n, width(ty))
     };
     require_at(words <= 16, "too many argument slots", cell(add(d, 2)));
     set(add(d, 10), words);
-    set(add(d, 3), resolve_type(return_type(d)));
     if staged(d) { set(66, 1) }
 }
 
 fn helper_body(d: u64) -> unit needs { native, stdout } {
+    set(TYPE_SCOPE, type_scope(d));
     for i in range(arity(d)) {
         let name = cell(parameter(d, i));
         set(0, name);
@@ -560,6 +592,11 @@ fn parse() -> unit needs { native, stdout } {
     let entry = helper(HELPER_LIMIT);
     let total = cell(1);
     collect_declarations();
+    // Include names introduced later or in another input file.
+    for i in range(cell(65)) {
+        let names = type_scope(nominal_slot(i));
+        for j in range(cell(names)) { check_type_name(cell(add(add(names, 1), j))) }
+    };
     for i in range(cell(79)) {
         let span = function_span(i);
         set(0, cell(span));
@@ -577,6 +614,7 @@ fn parse() -> unit needs { native, stdout } {
     for i in range(cell(27)) { helper_body(helper(i)) };
     check_cycles();
     set(28, cell(3));
+    set(TYPE_SCOPE, type_scope(entry));
     set(0, cell(add(entry, 2)));
     set(2, cell(add(entry, 4)));
     body()

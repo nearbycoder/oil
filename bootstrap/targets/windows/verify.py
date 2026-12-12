@@ -467,11 +467,10 @@ def constant_cases(folder, runners, tests):
            b"let n=match some(N){some(v){let x:u8[N..=" + bound + b"]=v;x}none{0}};"
            b"print(n);process_exit(N)}", b"6\n", 6)
 
-    # Supply the one concrete record type used by the shared field matrix.
     # Turn every decimal operand and range endpoint into a constant read.
     source = folder / "fields.oil"
     expected = runpy.run_path(str(FIELD_GUARDS / "verify.py"))["matrix"](source)
-    program = source.read_bytes().replace(b"Last<T>(v:T)", b"Last(v:u64)")
+    program = source.read_bytes()
     names = sorted(set(re.findall(rb"\b\d+\b", program)))
     prefix = b"".join(b"const N" + n + b":u64=" + n + b";" for n in names)
     yield prefix + re.sub(rb"\b\d+\b", rb"N\g<0>", program), expected, 0
@@ -877,14 +876,9 @@ def wide_result_cases():
 
 def option_cases(folder, runners):
     yield (HERE / "options.oil").read_bytes(), OPTION_OUTPUT, 0
-    for name in ("evaluation", "find", "mixed"):
+    for name in ("evaluation", "find", "mixed", "interleave"):
         src = OPTION_TESTS / "pass" / f"{name}.oil"
         yield src.read_bytes(), src.with_suffix(".out").read_bytes(), 0
-    # Specialize the shared fixture's single Pair instantiation for PE.
-    src = OPTION_TESTS / "pass/interleave.oil"
-    program = src.read_bytes().replace(b"Pair<T, U>(left: T, right: U)", b"Pair(left: bool, right: u64)")
-    program = program.replace(b"Pair<bool, u64>", b"Pair").replace(b"Pair<A, B>", b"Pair")
-    yield program.replace(b"relay<A, B>", b"relay"), src.with_suffix(".out").read_bytes(), 0
 
     # Nested none arms introduce no local. They need distinct match
     # state so the inner exit never patches its parent's branch.
@@ -963,8 +957,8 @@ def option_rejections(source):
     for line in (failures / "expected.tsv").read_bytes().splitlines():
         name, message = line.split(b"\t")
         # Both compilers reject these files. The Windows subset stops at
-        # borrow, export or generic declarations before checking options.
-        if name in (b"borrow.oil", b"export.oil", b"generic.oil", b"type-variable.oil"):
+        # borrow or export declarations before checking options.
+        if name in (b"borrow.oil", b"export.oil"):
             message = None
         yield failures / name.decode(), message
 
@@ -1005,7 +999,7 @@ def nested_option_fields(extra):
 def record_option_cases(tests):
     for name, expected in PORTABLE_OPTIONS.items():
         yield (PORTABLE / f"{name}.oil").read_bytes(), expected, 0
-    # The remaining shared pass case uses generics and borrow declarations.
+    # The remaining shared pass case uses borrow declarations.
     for name in ("effects", "guards", "nested", "updates"):
         path = RECORD_OPTIONS / f"pass/{name}.oil"
         yield path.read_bytes(), path.with_suffix(".out").read_bytes(), 0
@@ -1042,17 +1036,15 @@ def record_option_cases(tests):
 
 
 def record_option_rejections(tests):
-    # PE has no generics or borrowed parameters. Those declarations fail
-    # before the shared suite can exercise the field or alias checks.
+    # Borrowed parameters fail before the field or alias checks on PE.
     for name, source, reason in [*tests["invalid_payloads"](True), *tests["type_errors"](True),
                                  *tests["field_errors"]()]:
-        if name not in ("T", "borrow-escape", "borrow-payload"):
+        if name not in ("borrow-escape", "borrow-payload"):
             yield source.encode(), reason.encode(), b"duplicate field" if name == "duplicate" else reason.encode()
     for reason, source in PORTABLE_TESTS["record_option_rejections"]():
         yield (source + tests["MAIN"]).encode(), reason.encode(), reason.encode()
     yield from match_rejections(RECORD_OPTIONS, {
         "bare-bytes.oil": b"expected integer, bool or option field",
-        "field-alias.oil": b"unsupported type parameters",
     })
 
 
@@ -1350,13 +1342,10 @@ def array_set_rejections():
 def shared_array_rejections(tests):
     for marked, message, code in tests["invalid"]():
         # --must-use is a separate Linux mode. The PE checker also stops
-        # earlier at unsupported generics, exports and borrow statements.
+        # earlier at unsupported exports and borrow statements.
         if code == "discarded-result":
             continue
-        if message == "invalid type argument":
-            marked = marked.replace("@", "").replace("<T>", "<T>@")
-            message = "unsupported type parameters"
-        elif message.startswith("export requires"):
+        if message.startswith("export requires"):
             marked = "@" + marked.replace("@", "")
             message = "fn"
         elif message == "cannot write to slice while borrowed":
@@ -3319,7 +3308,6 @@ def run(folder, host, sources):
             assert json.loads(report.stdout) == check_failure(str(source), message, before), report
     # Some unsupported declarations and missing effects fail earlier in PE.
     earlier = {
-        "invalid type argument": b"unsupported type parameters",
         "expected unrestricted callback scalar": b"unknown type",
         "export requires scalar parameters": b": fn at byte 0",
         "export requires scalar return": b": fn at byte 0",
@@ -3378,8 +3366,6 @@ def run(folder, host, sources):
         name, message = row.split("\t")
         path = FIELD_GUARDS / "fail" / name
         assert message.encode() in check_source([seed], 2, [path])
-        if b"<T>" in path.read_bytes():
-            message = "unsupported type parameters"
         if name == "shadow.oil":
             message = "duplicate or shadowed local"
         assert message.encode() in reject_sources([path]), name
@@ -3514,9 +3500,9 @@ def run(folder, host, sources):
             # literal. An unanchored word before "_cells" rescans its tail.
             storage = re.search(rb"(?:cell|packed_(?!slice)\w+|slice_get|slice_put|"
                                 rb"(?:read|write|bytes_from|bytes_to)_cells|file_read|file_info)\(", program)
-            parameters = re.findall(rb"\bfn\s+\w+\s*\(([^()]*)\)", program)
+            parameters = re.findall(rb"\bfn\s+\w+\s*(?:<[^>]+>\s*)?\(([^()]*)\)", program)
             extended = ((program in array_names and b"[" in program)
-                        or bool(re.search(rb"\b(?:record|enum)\s+\w+\s*[(\{]", program))
+                        or bool(re.search(rb"\b(?:record|enum)\s+\w+\s*[(\{<]", program))
                         or any(params.count(b":") > 3 for params in parameters))
             helpers = program.count(b"fn ") - 1
             if array_names.get(program) == "array-with-private":

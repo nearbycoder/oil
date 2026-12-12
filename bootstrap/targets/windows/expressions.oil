@@ -2,7 +2,7 @@
 // current type (0 requests another operand), 23 and 24 hold ordered bounds.
 // A nonzero binding power marks an infix operator. Zero denotes a call
 // or a parenthesized subexpression. Each frame gets two temporary slots.
-fn expression_frame(depth: u64) -> u64 { add(537000, mul(depth, 18)) }
+fn expression_frame(depth: u64) -> u64 { add(537000, mul(depth, 20)) }
 fn frame() -> u64 needs { native } { expression_frame(cell(19)) }
 fn field(i: u64) -> u64 needs { native } { cell(add(frame(), i)) }
 fn save(i: u64, x: u64) -> unit needs { native } { set(add(frame(), i), x) }
@@ -11,13 +11,30 @@ fn temporary() -> u64 needs { native } { add(63, cell(19)) }
 // Only a record update can select the index past the last parameter.
 fn at_update_base() -> bool needs { native } { field(3) == arity(field(2)) }
 
+// Field 18 holds this call's inferred arguments. Field 19 supplies an
+// enclosing instance of the same record, used only to type absence.
+fn argument_context() -> u64 needs { native } {
+    if at_update_base() {
+        if field(19) != 0 { field(19) } else { instance(field(2), field(18)) }
+    } else {
+        let ty = parameter_type(field(2), field(3));
+        if option_variable(ty) {
+            let v = sub(ty, 64);
+            let known = type_binding(field(18), v);
+            add(64, if known != 0 { known } else { record_argument(field(19), v) })
+        } else {
+            if is_result(ty) { substituted_result(ty, field(18)) } else { ty }
+        }
+    }
+}
+
 // Only value positions inherit the enclosing type (field 16).
 // Conditions, match subjects, range limits and constructor payloads start
 // fresh. A helper argument or local initializer has its own annotation.
 fn expected_type() -> u64 needs { native } {
     let op = field(0);
     if op == 50 {
-        if at_update_base() { field(2) } else { parameter_type(field(2), field(3)) }
+        argument_context()
     } else {
         if op == 65 { field(8) } else {
             if op == 18 || (field(1) != 0 && field(2) == I64) { I64 } else {
@@ -425,7 +442,8 @@ fn helper_call(d: u64, slot: u64, name: u64) -> unit needs { native, stdout } {
     let site = cell(3);
     enqueue(50, slot, d);
     set(add(OP_SOURCES, site), name);
-    set(20, return_type(d));
+    let ty = return_type(d);
+    set(20, if cell(type_scope(d)) == 0 { ty } else { call_result(ty, field(18)) });
     load_signature_range(d, 16)
 }
 
@@ -488,7 +506,7 @@ fn option_operand() -> bool needs { native, stdout } {
                 false
             } else {
                 let ty = expected_type();
-                require_at(is_option(ty), "cannot infer option payload", name);
+                require_at(is_option(ty) || ty == PENDING_OPTION, "cannot infer option payload", name);
                 enqueue(4, 0, 0);
                 enqueue(64, 0, 0);
                 set(20, ty);
@@ -538,7 +556,10 @@ fn user_call(name: u64, ty: u64) -> unit needs { native, stdout } {
             need(")");
             helper_call(d, 0, name)
         } else {
+            let expected = if is_nominal(d) { expected_type() } else { 0 };
             push(50, 0);
+            save(18, 0);
+            save(19, if declaration(expected) == d { expected } else { 0 });
             save(2, d); save(4, name); save(5, cell(68));
             start_argument(d, 0)
         }
@@ -817,19 +838,54 @@ fn array_operation(op: u64) -> unit needs { native, stdout } {
     }
 }
 
-fn stage_argument(d: u64, i: u64) -> bool needs { native, stdout } {
-    let expected = parameter_type(d, i);
-    let actual = cell(20);
-    if expected != actual {
+fn infer_argument(v: u64, actual: u64) -> unit needs { native, stdout } {
+    require_at(type_argument(actual), "invalid type argument", field(16));
+    if is_nominal(field(2)) && !option_scalar(actual) {
+        require_at(!option_parameter(field(2), v), "invalid option payload type", field(16))
+    };
+    let prior = type_binding(field(18), v);
+    require_at(prior == 0 || prior == actual, "type argument mismatch", field(16));
+    save(18, field(18) | mul(actual, type_scale(v)))
+}
+
+fn infer_component(expected: u64, actual: u64, message: bytes) -> unit needs { native, stdout } {
+    if type_variable(expected) { infer_argument(expected, actual) } else {
+        require_at(expected == actual, message, field(4))
+    }
+}
+
+fn check_argument(d: u64, expected: u64, actual: u64) -> unit needs { native, stdout } {
+    if type_variable(expected) { infer_argument(expected, actual) } else {
+    if option_variable(expected) {
+        if actual != PENDING_OPTION {
+            require_at(is_option(actual), "record field type mismatch", field(16));
+            infer_argument(sub(expected, 64), sub(actual, 64))
+        }
+    } else { if expected >= INSTANCE_SCALE && declaration(expected) == declaration(actual) {
+        // Even equal variable IDs belong to distinct declarations.
+        for j in range(cell(type_scope(declaration(expected)))) {
+            let v = add(10, j);
+            infer_component(record_argument(expected, v), record_argument(actual, v), "record argument mismatch")
+        }
+    } else { if is_result(expected) && is_result(actual) {
+        infer_component(payload_type(expected, true), payload_type(actual, true), "result argument mismatch");
+        infer_component(payload_type(expected, false), payload_type(actual, false), "result argument mismatch")
+    } else { if expected != actual {
         require_at(!is_nominal(d), "record field type mismatch", field(16));
         require_at(!is_array(expected) && !is_array(actual), "array argument mismatch", field(4));
         require_at(expected != I64, "expected i64 argument", field(16));
         require_at(actual != I64, "invalid arguments", field(4));
         require_at(!is_option(expected) && !is_option(actual), "option argument mismatch", field(4));
+        require_at(expected < INSTANCE_SCALE && actual < INSTANCE_SCALE, "record argument mismatch", field(4));
         require(false, if is_result(expected) || is_result(actual) {
             "result argument mismatch"
         } else { "function argument type mismatch" })
-    };
+    } } } } }
+}
+
+fn stage_argument(d: u64, i: u64) -> bool needs { native, stdout } {
+    let expected = parameter_type(d, i);
+    check_argument(d, expected, cell(20));
     check_signature_range(d, i, field(16));
     let count = if field(6) == 0 { add(i, 1) } else { field(6) };
     if staged(d) {
@@ -854,7 +910,15 @@ fn stage_argument(d: u64, i: u64) -> bool needs { native, stdout } {
 
 fn user_argument() -> bool needs { native, stdout } {
     if at_update_base() {
-        require_at(cell(20) == field(2), "record update base type mismatch", field(16));
+        let base = cell(20);
+        require_at(declaration(base) == field(2), "record update base type mismatch", field(16));
+        for i in range(cell(type_scope(field(2)))) {
+            let v = add(10, i);
+            let known = type_binding(field(18), v);
+            require_at(known == 0 || known == record_argument(base, v),
+                "record update base type mismatch", field(16))
+        };
+        save(18, base / INSTANCE_SCALE);
         let comma = eat(",");
         skip();
         require(peek(0) == 41, "record update base must be last");
@@ -869,6 +933,9 @@ fn finish_call() -> unit needs { native, stdout } {
     set(68, field(5));
     let slot = if staged(d) { add(argument_base(), cell(68)) } else { temporary() };
     if is_nominal(d) {
+        for j in range(cell(type_scope(d))) {
+            require_at(type_binding(field(18), add(10, j)) != 0, "cannot infer option payload", field(4))
+        };
         if field(6) == 0 && !at_update_base() { enqueue(8, slot, d) } else {
             // A final base expression already filled the value area.
             // Copy only supplied fields, leaving inherited values intact.
@@ -881,7 +948,7 @@ fn finish_call() -> unit needs { native, stdout } {
                 }
             }
         };
-        set(20, d);
+        set(20, instance(d, field(18)));
         unknown()
     } else {
         helper_call(d, slot, field(4))
@@ -968,6 +1035,19 @@ fn finish_host(op: u64) -> unit needs { native, stdout } {
     unknown()
 }
 
+fn constructor_result(success: bool) -> u64 needs { native, stdout } {
+    let pair = if is_result(field(16)) { field(16) } else { 5 };
+    let active = payload_type(pair, success);
+    let hidden = payload_type(pair, !success);
+    require_at(hidden != 14, "cannot infer result payload", field(7));
+    if active == 14 || active == 15 {
+        let ty = cell(20);
+        require_at(type_argument(ty), "invalid type argument", field(7));
+        let other = if hidden == 15 { ty } else { hidden };
+        if success { result_type(ty, other) } else { result_type(other, ty) }
+    } else { pair }
+}
+
 fn finish_regular() -> unit needs { native, stdout } {
     let op = field(0);
     if !more_arguments(op) {
@@ -997,7 +1077,7 @@ fn finish_regular() -> unit needs { native, stdout } {
             unknown()
         };
         if op == 63 || op == 64 {
-            let pair = if is_result(field(16)) { field(16) } else { 5 };
+            let pair = constructor_result(op == 63);
             require_at(cell(20) == payload_type(pair, op == 63),
                 if pair == 5 { "result requires a u64 payload" } else { "result payload type mismatch" },
                 field(7));
@@ -1172,7 +1252,7 @@ fn end_try_block(ty: u64) -> unit needs { native, stdout } {
 }
 
 fn binding_type() -> u64 needs { native, stdout } {
-    let declared = if eat(":") { typename() } else { 0 };
+    let declared = if eat(":") { typename(false) } else { 0 };
     need("=");
     if eat("try") {
         require(declared == 0, "try binding cannot have a type annotation");
@@ -1436,6 +1516,10 @@ fn finish_value_arm(matching: bool, repeat: bool, phase: u64, proof: u64) -> uni
     if phase == 2 {
         skip();
         if !matching { infer_signed(field(7)) };
+        // Only an option<T> field can introduce a deferred none. A
+        // concrete arm fixes the payload for all the absent paths.
+        if field(2) == PENDING_OPTION && is_option(cell(20)) { save(2, cell(20)) };
+        if cell(20) == PENDING_OPTION && is_option(field(2)) { set(20, field(2)) };
         require(field(2) == cell(20), if matching {
             "match branches have different types"
         } else { "branches have different types" });
@@ -1496,7 +1580,8 @@ fn fold_value() -> unit needs { native, stdout } {
     } else {
         let base = field(9);
         if phase == 1 {
-            require(integer_type(cell(20)) || cell(20) == 2 || has_tag_byte(cell(20)) ||
+            require(cell(20) != PENDING_OPTION, "cannot infer option payload");
+            require(integer_type(cell(20)) || cell(20) == 2 || type_variable(cell(20)) || has_tag_byte(cell(20)) ||
                 cell(20) == 6 || is_nominal(cell(20)) || is_array(cell(20)), "invalid accumulator");
             need("{");
             save(2, cell(20));
