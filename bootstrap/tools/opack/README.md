@@ -63,7 +63,7 @@ package math
   preserves the bundle.
 - Each package must be reachable and contain at least one source. A cycle,
   unknown package, repeated edge, duplicate declaration or repeated source
-  path is an error. Oil checks a shared namespace and supports calls to
+  path is an error. Ordinary functions share a namespace and can call
   functions defined later.
 - Write one directive per line in printable ASCII. Spaces and tabs separate
   words. Use LF or CRLF. Blank lines and comments starting with `#` at the beginning
@@ -89,6 +89,29 @@ Only leading directives are resolved. In the bundle, spaces replace the
 `use`, name and semicolon tokens. This preserves the size of the import
 header, line breaks, comments and string literals. Lock entries always
 hash the original file bytes.
+
+## File-local functions
+
+A `private fn` is visible only in its original source file. Two files can
+each define their own `private fn helper()`. Combining them would erase
+that boundary, even if only one file declared a private function.
+For a multi-file project containing any such declaration, `bundle` and
+`locked` exit 2 with the source path and leave stdout empty. A single
+source still passes through unchanged.
+
+`list`, `lock`, `graph-locked` and both snapshot commands still work.
+To check and build the example manifest above with a native compiler
+that supports `private fn`, run these commands in the project directory
+with `oil` on PATH. Pass all source paths as separate arguments.
+
+```sh
+oil check vendor/math/integer.oil vendor/math/total.oil src/main.oil
+oil build vendor/math/integer.oil vendor/math/total.oil src/main.oil -o demo
+```
+
+These compiler commands read the files directly and do not check
+`Oil.lock`. For a locked build, the [project driver](../oproject/)
+uses `snapshot-locked` to keep the verified files separate.
 
 ## Record and enum declarations
 

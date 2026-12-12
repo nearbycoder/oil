@@ -83,6 +83,37 @@ fn keyword(at: u64, end: u64, word: bytes) -> bool needs { native } {
         }
 }
 
+// Flattening gives every caller access to file-local functions. Look for
+// both tokens anywhere in the file, using the seed's rules for escaped
+// quotes and line comments. A function named private is still legal.
+fn check_privacy(id: u64, start: u64, end: u64) -> unit needs { native, stderr } {
+    set(19, start);
+    while cell(19) < end {
+        let at = cell(19);
+        let c = packed_get(at);
+        inc(19);
+        if c == 34 {
+            while cell(19) < end && packed_get(cell(19)) != 34 {
+                if packed_get(cell(19)) == 92 && wrap_add(cell(19), 1) < end { inc(19) };
+                inc(19)
+            };
+            if cell(19) < end { inc(19) }
+        };
+        if c == 47 && comment(at, end) { set(19, packed_find(at, wrap_sub(end, at), 10)) };
+        if c == 112 && (at == start || !word_byte(packed_get(wrap_sub(at, 1)))) &&
+            keyword(at, end, "private") {
+            set(19, wrap_add(at, 7));
+            skip(end);
+            if keyword(cell(19), end, "fn") {
+                note("opack: ");
+                note(text(source_token(id)));
+                note(": cannot bundle multiple files with private fn. Pass source paths to oil check or oil build.\n");
+                process_exit(2)
+            }
+        }
+    }
+}
+
 // The seed groups both kinds of leading type declarations. Ignore
 // terminators in comments and stop before the first function.
 fn type_prefix(start: u64, end: u64, cursor: u64) -> unit needs { native } {

@@ -45,6 +45,7 @@ fn bundle(emit: bool) -> unit needs { native, stderr } {
             let split = cell(wrap_add(165000, id));
             let end = cell(wrap_add(163000, id));
             if pass == 0 {
+                if emit && cell(18) > 1 { check_privacy(id, start, end) };
                 if split > start { append_part(id, start, split, emit) }
             } else {
                 if split < end || start == end { append_part(id, split, end, emit) }
@@ -199,13 +200,16 @@ fn assemble(list: bool, lock: bool, verify: bool, manifest_digest: bool, graph: 
     resolve();
     stage(lock || verify);
     resolve_imports(graph);
-    bundle(!list && !lock && cell(22) == 0 && !graph);
+    // Check the lock before reporting any restriction specific to flattening.
+    let flatten = !list && !lock && cell(22) == 0 && !graph;
+    if !flatten { bundle(false) };
     if lock || verify { metadata("Oil.pack", 0, true, verify) };
     for i in range(cell(18)) {
         let id = cell(wrap_add(171000, i));
         if list || lock || verify { metadata(text(source_token(id)), id, !list, verify) }
     };
     if verify && cell(11) != cell(15) { fail("unexpected data after final Oil.lock entry", "") };
+    if flatten { bundle(true) };
     if graph { graph_report() } else {
         if manifest_digest { metadata("Oil.pack", 0, true, false) };
         if cell(22) != 0 { snapshot() };

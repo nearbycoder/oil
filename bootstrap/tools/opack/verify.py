@@ -281,6 +281,50 @@ def enums(project):
     assert subprocess.check_output([*COMMAND[:-1], image], timeout=20) == b"1\n"
 
 
+def private_functions(project):
+    manifest = project / "Oil.pack"
+    lock = project / "Oil.lock"
+    main = project / "main.oil"
+    lib = project / "lib.oil"
+    single = "root a\npackage a\nsource main.oil\n"
+    manifest.write_text(single + "source lib.oil\n")
+    public = (b'// private fn fake() "\r\n'
+              b'fn private(private:u64)->u64{private}\n'
+              b'fn private_fn()->bytes{"\\"private fn fake() // \\\\"}')
+    body = b'fn main()->unit needs{stdout}{print(private(1))}'
+    lib.write_bytes(public)
+    main.write_bytes(b"use lib;" + body)
+    lock.write_bytes(run(project, "lock"))
+    expected = public + b"\n        " + body
+    assert run(project, "bundle") == run(project, "locked") == expected
+    # The packager leaves syntax checking to the compiler. Neither a
+    # partial word nor a longer identifier is a declaration marker.
+    lib.write_bytes(b"notprivate fn x() private fn2 private_fn()")
+    assert run(project, "bundle").startswith(lib.read_bytes())
+
+    helper = b"private fn helper()->u64{2}"
+    lib.write_bytes(public + b"private// comment with a quote \"\r\n\tfn helper()->u64{1}")
+    run(project, "locked", error="Oil.lock mismatch: lib.oil")
+    lock.write_bytes(run(project, "lock"))
+    for command in ("bundle", "locked"):
+        run(project, command, error="lib.oil: cannot bundle multiple files with private fn")
+    # Identically named helpers remain separate in file-mode inputs.
+    main.write_bytes(b"use lib;" + helper + body)
+    paths = ["lib.oil", "main.oil"]
+    assert run(project, "list") == b"lib.oil\nmain.oil\n"
+    lock.write_bytes(run(project, "lock"))
+    snapshot(project, paths)
+    inventory(project, [("a", [])], [("lib.oil", "a", []), ("main.oil", "a", ["lib.oil"])])
+    lib.write_bytes(public)
+    run(project, "bundle", error="main.oil")
+
+    # Without a second file, the same declaration can pass through intact.
+    manifest.write_text(single)
+    main.write_bytes(helper + public + body)
+    lock.write_bytes(run(project, "lock"))
+    assert run(project, "bundle") == run(project, "locked") == main.read_bytes()
+
+
 def diagnostics(project):
     pack = project / "Oil.pack"
     run(project, error="usage")
@@ -451,7 +495,7 @@ def limits(project):
 
 
 with tempfile.TemporaryDirectory(prefix="opack test ") as tmp:
-    for test in [graph, module_edges, imports, records, enums, diagnostics, locks, limits]:
+    for test in [graph, module_edges, imports, records, enums, private_functions, diagnostics, locks, limits]:
         directory = Path(tmp) / test.__name__
         directory.mkdir()
         test(directory)
