@@ -1,0 +1,14 @@
+// Decide whether another request fits within the current quota.
+export fn admit(active: u64, limit: u64) -> bool {
+    active < limit
+}
+
+// Reset a per-client counter.
+export fn reset() -> u64 { 0 }
+
+// The old host reports the number of active requests.
+fn report(active: u64) -> unit needs { stdout } { print(active) }
+
+fn main() -> unit needs { stdout } {
+    if admit(0, 3) { report(reset()) }
+}

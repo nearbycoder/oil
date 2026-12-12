@@ -1,0 +1,51 @@
+"""Verify the checked-in examples and compare complete outputs across CPUs."""
+from pathlib import Path
+import json
+import subprocess
+import sys
+
+compiler, program, emulator, other, temp, *project = sys.argv[1:]
+versions = [Path("tools/odoc/examples") / f"v{i}.oil" for i in [1, 2]]
+
+
+def output(*args, status=0):
+    def run(prefix):
+        r = subprocess.run([*prefix, *args], capture_output=True, timeout=15)
+        assert r.returncode == status and not r.stderr, (args, r.returncode, r.stdout[:150])
+        return r.stdout
+    result = run([program])
+    if emulator:
+        assert run([emulator, other]) == result, args
+    return result
+
+
+for path in versions:
+    exe = Path(temp) / path.stem
+    subprocess.run([compiler, "build", path, "-o", exe], check=True, timeout=15)
+    assert subprocess.check_output([exe], timeout=15) == b"0\n"
+    assert json.loads(output("--require-docs", path))["coverage"]["documented"] == 2
+
+args = ["--diff", "--rename", "admit", "allow", *versions]
+changes = json.loads(output(*args, status=1))
+assert [c["kind"] for c in changes["changes"]] == ["renamed", "removed", "added"]
+assert changes["breakingCount"] == 2
+assert b"2 breaking, 1 advisory." in output("--markdown", *args, status=1)
+internal = json.loads(output("--all", *args, status=1))
+assert [c["before"]["name"] for c in internal["changes"] if c.get("addedEffects")] == ["report", "main"]
+assert b"4 breaking, 1 advisory." in output("--markdown", "--all", *args, status=1)
+total = 0
+for bundle in [["oil.oil"], project, ["lib/ascii.oil", "lib/parse.oil", "lib/hex.oil", "smoke.oil"]]:
+    api = json.loads(output("--all", *bundle))
+    oracle = subprocess.check_output([compiler, "check", "--json", *bundle], timeout=15)
+    assert json.loads(oracle)["count"] == len(api["functions"])
+    raw = b"\n".join(Path(p).read_bytes() for p in bundle)
+    for f in api["functions"]:
+        a, b = f["spans"]["returns"]
+        assert raw[a:b].decode() == f["returns"]
+        assert raw[f["bodyStart"]] == ord("{") and raw[f["end"] - 1] == ord("}")
+        if f["doc"] is not None:
+            assert raw[f["docStart"]:f["docEnd"]].startswith(b"//")
+    md = output("--all", "--markdown", *bundle)
+    assert md.count(b"\n```oil\n") == api["matched"]
+    total += api["matched"]
+print(f"Checked {total} functions across three programs and both API release examples")

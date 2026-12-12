@@ -1,0 +1,19 @@
+// Decide whether another request fits within the current quota.
+export fn allow(active: u64, limit: u64) -> bool {
+    active < limit
+}
+
+// Return the available quota. Saturate at zero.
+export fn remaining(active: u64, limit: u64) -> u64 {
+    sat_sub(limit, active)
+}
+
+// The host can include its process argument count in the report.
+fn report(active: u64) -> unit needs { stdout, args } {
+    print(active);
+    if argc() != 0 { print(argc()) }
+}
+
+fn main() -> unit needs { stdout, args } {
+    if allow(0, 3) { report(0) }
+}
