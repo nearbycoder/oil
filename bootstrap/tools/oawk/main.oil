@@ -29,7 +29,9 @@ fn option_kind(word: bytes) -> u64 needs { native } {
         if long_option(word, "--field-separator") { 70 } else {
             if long_option(word, "--assign") { 118 } else {
                 if long_option(word, "--source") { 101 } else {
-                    if long_option(word, "--file") { 102 } else { 0 }
+                    if long_option(word, "--file") { 102 } else {
+                        if long_option(word, "--exec") { 69 } else { 0 }
+                    }
                 }
             }
         }
@@ -50,7 +52,28 @@ fn suffix(word: bytes, offset: u64) -> bytes needs { native } {
     bytes_from_cells(20000, size)
 }
 
-fn add_source(value: bytes, file: bool) -> unit needs { native, fs } {
+// Read the whole source, including short pipe reads. An extra read
+// distinguishes an exactly full script from an over-limit script.
+fn source_stdin() -> u64 needs { native, stdin } {
+    store(342, 0);
+    store(343, 0);
+    while cell(343) == 0 {
+        match read_cells(35000, 4096) {
+            ok(count) {
+                if count == 0 { store(343, 1) };
+                let total = wrap_add(cell(342), count);
+                if total > 4096 { invalid("oawk program exceeds 4096 bytes at argument") };
+                let dest = wrap_add(20000, cell(342));
+                for i in range(count) { store(wrap_add(dest, i), cell(wrap_add(35000, i))) };
+                store(342, total)
+            }
+            err(code) { fail("oawk source input error, errno", code) }
+        }
+    };
+    cell(342)
+}
+
+fn add_source(value: bytes, file: bool) -> unit needs { native, fs, stdin } {
     if cell(322) != 0 {
         if cell(321) >= 4096 { invalid("oawk program exceeds 4096 bytes at argument") };
         store(wrap_add(24576, cell(321)), 10);
@@ -58,12 +81,16 @@ fn add_source(value: bytes, file: bool) -> unit needs { native, fs } {
     };
     store(322, 1);
     let n = if file {
-        match file_read(value, 20000, 4096) {
-            ok(count) { count }
-            err(code) {
-                if code == 27 { invalid("oawk program exceeds 4096 bytes at argument") };
-                fail("oawk cannot load program, errno", code);
-                0
+        if equal(value, "-") {
+            source_stdin()
+        } else {
+            match file_read(value, 20000, 4096) {
+                ok(count) { count }
+                err(code) {
+                    if code == 27 { invalid("oawk program exceeds 4096 bytes at argument") };
+                    fail("oawk cannot load program, errno", code);
+                    0
+                }
             }
         }
     } else { len(value) };
@@ -78,7 +105,7 @@ fn add_source(value: bytes, file: bool) -> unit needs { native, fs } {
     store(321, size)
 }
 
-fn option(word: bytes) -> bool needs { args, native, fs } {
+fn option(word: bytes) -> bool needs { args, native, fs, stdin } {
     if equal(word, "--") {
         advance(10);
         false
@@ -90,7 +117,7 @@ fn option(word: bytes) -> bool needs { args, native, fs } {
             if csv { store(330, 1) };
             if !csv && !equal(word, "-b") && !equal(word, "--characters-as-bytes") {
                 let kind = option_kind(word);
-                if kind != 70 && kind != 118 && kind != 101 && kind != 102 { invalid("oawk unknown option at argument") };
+                if kind != 70 && kind != 118 && kind != 101 && kind != 102 && kind != 69 { invalid("oawk unknown option at argument") };
                 let offset = cell(320);
                 if offset == 0 { advance(10) };
                 if cell(10) >= argc() { invalid("oawk missing option value at argument") };
@@ -99,13 +126,14 @@ fn option(word: bytes) -> bool needs { args, native, fs } {
                     separator(0, value, offset, len(value))
                 } else {
                     if kind == 118 { assignment(value, offset) } else {
-                        add_source(suffix(value, offset), kind == 102)
+                        add_source(suffix(value, offset), kind != 101);
+                        if kind == 69 { store(344, 1) }
                     }
                 }
             };
             advance(10)
         };
-        flag
+        flag && cell(344) == 0
     }
 }
 
@@ -266,7 +294,7 @@ fn script(program: bytes) -> unit needs { native } {
     if look(program) != 0 { syntax_error() }
 }
 
-fn configure() -> unit needs { args, native, fs } {
+fn configure() -> unit needs { args, native, fs, stdin } {
     separator(0, " ", 0, 1);
     separator(1, "\n", 0, 1);
     separator(2, " ", 0, 1);
@@ -922,6 +950,7 @@ fn main() -> unit needs { args, native, fs, stdin, stdout } {
         print("oawk [options] sum FIELD [FIELD ...] [-- FILE ...]");
         print("oawk [options] '{ print $1, $2 }' or '{ s += $1 } END { print s }'");
         print("Use -k or --csv to read quoted CSV records, -v RS= to read paragraphs.");
+        print("Use -f - for source on stdin. -E PATH (--exec) ends option processing.");
         print("Combine -e PROGRAM (--source) and -f PATH (--file) before input paths.");
         print("Use --field-separator for -F and --assign for -v. Fields always count bytes (-b).");
         print("Append filenames directly after a program, or after -- with print or sum.");

@@ -74,8 +74,18 @@ def source_cases():
         reject(args, b"program exceeds")
         path.write_bytes(b"{print}\x00")
         reject(args, b"NUL in program")
+        path.write_bytes(b"{print NR, $1}")
+        for flag in (["-E", str(path)], ["--exec=" + str(path)]):
+            args = [*flag, str(values)]
+            yield args, b"", args
+        for option in (["-f", "-"], ["--file=-"], ["-f-"]):
+            args = [*option, str(values)]
+            yield args, b"{print FILENAME, NR, $1}", args
+            yield args, b"{print}".ljust(4096), args
+        reject(["-f-"], b"program exceeds", b" "*4097)
+        reject(["-f-"], b"NUL in program", b"{print}" + bytes(1))
         path.unlink()
-        reject(args, b"cannot load program, errno 2")
+        reject(["-f", str(path)], b"cannot load program, errno 2")
 
 
 def separator_cases():
