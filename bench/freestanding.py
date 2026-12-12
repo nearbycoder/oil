@@ -34,6 +34,8 @@ SOURCES = {
         "tools/ogrep/options.oil",
         "tools/ogrep/regex.oil",
         "tools/ogrep/search.oil",
+        "tools/ogrep/decode.oil",
+        "tools/ogrep/multiline.oil",
         "tools/ogrep/main.oil",
         "tools/ogrep/paths.oil",
         "tools/ogrep/entry.oil",
