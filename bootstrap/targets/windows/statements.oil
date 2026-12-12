@@ -224,7 +224,7 @@ fn constant_declaration() -> unit needs { native } {
     need(":");
     require(eat("u64"), "expected u64 constant");
     unknown();
-    integer_range();
+    integer_range(1);
     need("=");
     let value = constant_expression(false);
     require_at(cell(23) <= value && value <= cell(24), "constant outside declared range", name);
@@ -280,7 +280,7 @@ fn parameters(d: u64) -> unit needs { native } {
         if fields { require_at(field_index(d, name) == 8, "duplicate field", name) };
         need(":");
         let ty = type_reference();
-        if fields { require_at(ty == 1 || ty == 2, "expected u64 or bool field", name) };
+        if fields { require_at(integer_type(ty) || ty == 2, "expected integer or bool field", name) };
         let p = parameter(d, i);
         set(p, name);
         set(add(p, 1), ty);

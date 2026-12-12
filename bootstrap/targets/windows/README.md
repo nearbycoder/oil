@@ -19,6 +19,7 @@ bootstrap/seeds/oil-linux-x64 build "$p/source.oil" "$p/expressions.oil" "$p/sta
 "$d/oil-pe" check "$p/word-count.oil" "$p/words.oil"
 "$d/oil-pe" build "$p/word-count.oil" "$p/words.oil" -o "$d/count.exe"
 "$d/oil-pe" build "$p/ranges.oil" -o "$d/ranges.exe"
+"$d/oil-pe" build bootstrap/tests/signed-native/temperature.oil -o "$d/temperature.exe"
 "$d/oil-pe" build bootstrap/tests/const/protocol/main.oil -o "$d/protocol.exe"
 "$d/oil-pe" build "$p/narrow.oil" -o "$d/narrow.exe"
 "$d/oil-pe" build "$p/enums.oil" -o "$d/enums.exe"
@@ -86,8 +87,8 @@ linker, C runtime or helper process.
 ## Supported input
 
 The [example](hello.oil) uses a parameterless `fn main() -> unit`.
-Declare `stdout` to use `write` and `print` with unsigned decimal u64
-expressions and NUL-free strings. Supported escapes are newline, carriage
+Declare `stdout` to use `write` and `print` with decimal integers
+(`u64` or `i64`) and NUL-free strings. Supported escapes are newline, carriage
 return, tab, quote and backslash. With the `args` effect, both operations
 also accept `argc()` and `arg(n)` for a u64 index. The program name
 is excluded. Missing arguments yield an empty string. Use `len(s)`,
@@ -105,7 +106,7 @@ Parameters use Win64 registers and stack slots. Each call gets its own frame.
 A helper may declare effects. The caller must declare all of them as well.
 A helper returning `unit` accepts statements and is called as a statement.
 
-Immutable `let` bindings accept unsigned integers, `bool`, `bytes`, `slice`,
+Immutable `let` bindings accept integers, `bool`, `bytes`, `slice`,
 `result`, `option`, records and enums, either inferred or declared. A function
 has 64 local slots, including parameters. Each option counts as two live
 slots. Other values use one slot per word. Binding a name
@@ -113,7 +114,7 @@ twice, using an undeclared name or printing a boolean is a compile-time
 error.
 
 The [expression checker](expressions.oil) accepts nested parentheses and
-the integer operators `+`, `-`, `*`, `/`, `%`, `&`, `^` and `|`. It tracks
+the unsigned operators `+`, `-`, `*`, `/`, `%`, `&`, `^` and `|`. It tracks
 unsigned bounds through immutable locals, rejects possible overflow or a
 zero divisor, and offers explicit `wrap_add`, `wrap_sub`, `wrap_mul`,
 `sat_add` and `sat_sub` calls. Use a direct comparison with zero to prove
@@ -121,7 +122,7 @@ a variable divisor safe, e.g. `if step > 0 { n / step } else { 0 }`.
 The proof applies only to the relevant arm. Compound conditions do not
 establish a proof. Expressions use at most 64 parser frames.
 
-An inclusive range such as `u64[1..=255]` restricts a parameter, a
+An inclusive unsigned range such as `u64[1..=255]` restricts a parameter, a
 helper's return value or a local binding. Both endpoints accept checked
 constant expressions. The checker proves the range at each call, return and
 initializer. A local retains a tighter inferred bound when available.
@@ -145,6 +146,45 @@ and the highest possible bit of OR and XOR. The pure `count_ones`,
 `leading_zeros` and `trailing_zeros` functions use baseline x64 instructions.
 For zero they return 0, 64 and 64 respectively.
 
+### Signed integers
+
+An `i64` occupies one word and spans `-9223372036854775808` through
+`9223372036854775807`. Parameters, helper returns, locals and record fields
+can specify an inclusive interval with decimal endpoints, each optionally
+preceded by a minus sign. The [temperature example](../../tests/signed-native/temperature.oil)
+uses bounded corrections and signed record updates.
+
+```oil
+fn add_offset(x: i64[-500..=500], offset: i64[-20..=20]) -> i64[-520..=520] {
+    x + offset
+}
+
+fn toward_zero(x: i64) -> i64 {
+    if x < 0 { x + 1 } else { if x > 0 { x - 1 } else { 0 } }
+}
+```
+
+A negative decimal, including `-0`, has type `i64`. A positive decimal or
+zero defaults to `u64`. An annotation, a parameter, a field, a return type
+or a signed operand can supply signed context. For example, `let n: i64 = 1 - 2;`
+produces `-1`. A bare decimal on the left of `2 * x` or `0 > x` can take its
+type from `x`, as can a bare decimal ending the first arm of an `if` with
+a signed second arm. A signed first arm supplies context to the second.
+Unsigned constants, locals and computed values never convert implicitly.
+
+The checker proves that every intermediate result fits, including unary
+negation, `+`, `-`, `*`, `/` and `%`. Division truncates toward zero and a nonzero remainder
+has the dividend's sign. Both operations reject a possible zero divisor
+or the operand pair `-9223372036854775808`, `-1`. Compare an immutable local or field directly
+with a decimal to refine either `if` branch, a `while` body or a guarded
+enum arm. A single interval cannot exclude an interior zero with `d != 0`.
+Use separate positive and negative branches. A signed fold accumulator
+has the full range at the start of each iteration.
+
+Bitwise operations, wrapping and saturating calls and module constants
+require unsigned integers. Results, options and enums cannot carry `i64`
+directly. An enum can carry a record with signed fields.
+
 ### Checked constants
 
 Declare a `u64` constant after any imports and before functions. Constants
@@ -162,7 +202,7 @@ fn payload(n: u8[HEADER..=LIMIT]) -> u8[0..=LIMIT - HEADER] {
 }
 ```
 
-Initializers and range endpoints accept decimal literals, earlier
+Initializers and unsigned range endpoints accept decimal literals, earlier
 constants, parentheses and binary operators. Precedence increases from
 `|` to `^`, `&`, `+ -`, then `* / %`. Equal precedence associates left.
 Division truncates. Every intermediate must fit in `u64`. The checker
@@ -176,7 +216,7 @@ dependency order. A self-reference or forward reference fails at the name.
 
 ### Conditions and value blocks
 
-Compare unsigned integers with the six relational operators. Booleans
+Compare two integers of the same type with the six relational operators. Booleans
 support `==`, `!=`, prefix `!` and short-circuit `&&` and `||`. Use
 a boolean `if` condition with optional `else` to select a statement
 block. Locals belong to the block that declares them. Up to 64 blocks
@@ -230,7 +270,7 @@ fn swap(s: Sample) -> Sample {
 }
 ```
 
-Use one to eight distinct field names. Each field is a `bool` or an unsigned
+Use one to eight distinct field names. Each field is a `bool` or an
 integer with an optional range. Supply each field exactly once when constructing a record
 from scratch. Use either positional arguments or labels throughout.
 
@@ -460,7 +500,7 @@ A `for i in range(n)` loop evaluates its exclusive upper bound once and
 uses two local slots. The checked index can access arguments by number.
 The [checksum example](checksum.oil) uses a `fold` expression. A fold
 uses two slots for the range limit and index. Its accumulator needs one
-additional slot for a `u64`, `slice`, `result` or `bool`, two for an
+additional slot for a `u64`, `i64`, `slice`, `result` or `bool`, two for an
 option, or one per word of a record or enum.
 The accumulator starts at the initializer and takes the body value after
 each step. An empty range returns the initializer.
@@ -725,6 +765,13 @@ patterns. Windows reports a missing stdout effect by name and rejects
 `result<E, bytes>` at the unsupported enum payload. The verifier also
 checks wildcard rejection with a supported `result<u64, bytes>`.
 
+The [signed integer suite](../../tests/signed-native/) supplies arithmetic
+and comparison cases, guard proofs, the 8,192-parameter test and rejection
+locations. The verifier splits the arithmetic matrix at helper boundaries
+to fit the PE limits. Windows lacks the capture API, so the flow case sends
+the same signed output directly to stdout. Additional cases exercise signed
+fields alongside narrow unsigned fields, calls with effects and grouped guards.
+
 The [constant suite](../../tests/const/) covers every pair of operators,
 full-width arithmetic, exact error locations and literal-equivalent PE
 images. A second test loads a chain of 2,048 files with one constant per
@@ -749,7 +796,8 @@ With `wine` on PATH or `WINE` set to the executable, the verifier runs
 the images in a temporary prefix and checks output and status. It compares
 two successive Windows self-builds against the Linux-generated PE, then
 uses the last Windows stage to compile the packet example and to compile
-and run the rate and label examples, [guard trace](../../tests/match-guards/pass/order.oil),
+and run the temperature, rate and label examples,
+[guard trace](../../tests/match-guards/pass/order.oil),
 [wildcard trace](../../tests/wildcards/pass/order.oil), imported protocol,
 constant chain, word counter and host I/O test. It checks
 exclusive creation, Unicode paths, missing inputs,
@@ -764,15 +812,15 @@ bootstrap/targets/windows/verify.sh --bundle oil-windows-tests
 
 Copy that directory to a writable location on Windows. In Command Prompt,
 run `verify.cmd`. The script rebuilds the bundled `oil-pe.exe` twice,
-compiles the rate and label examples, guard and wildcard traces, imported
-protocol and word counter, and checks exclusive output.
+compiles the temperature, rate and label examples, guard and wildcard traces,
+imported protocol and word counter, and checks exclusive output.
 It checks each exit code and uses `fc.exe` to compare executables and stdout against expected
 bytes. It exits with status 0 on success. On a mismatch it exits with
 status 1 and leaves the `actual` directory for inspection. Remove that
 directory before retrying.
 
-The bundle includes `records.exe`, `narrow.exe`, `enums.exe`, `guards.exe`, `wildcards.exe`,
-`options.exe`, `wide-results.exe` and `typed-results.exe`,
+The bundle includes `records.exe`, `narrow.exe`, `temperature.exe`, `enums.exe`,
+`guards.exe`, `wildcards.exe`, `options.exe`, `wide-results.exe` and `typed-results.exe`,
 their sources and their expected output in the corresponding `.bin` files.
 The other bundled cases cover the no-argument programs and
 `quoted-args.exe "" "two words"`. The latter must preserve

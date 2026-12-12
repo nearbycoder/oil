@@ -139,12 +139,21 @@ fn arguments() -> unit needs { native } {
     resolve(done)
 }
 
-fn write_number() -> unit needs { native } {
+fn write_number(signed: bool) -> unit needs { native } {
+    if signed {
+        // Retain the sign in RCX. NEG produces the unsigned magnitude
+        // even for MIN, whose digits fit in the same 24-byte scratch area.
+        code("4889c14885c0790348f7d8")
+    };
     // Divide the full 64-bit accumulator by ten, prepending one digit per iteration.
     code("41ba0a0000004c8d5c2470");
     let loop = pc();
     code("31d249f7f280c23049ffcb4188134885c0");
     code("0f85"); relative(loop);
+    if signed {
+        // Prepend '-' before computing the length and sending one buffer.
+        code("4885c9790749ffcb41c6032d")
+    };
     code("4c8d4424704d29d84c89da");
     send()
 }
@@ -220,7 +229,7 @@ fn local(slot: u64, store: bool, ty: u64) -> unit needs { native } {
 }
 
 // The left operand is in a temporary slot. The right is in RAX.
-fn arithmetic(op: u64, slot: u64) -> unit needs { native } {
+fn arithmetic(op: u64, slot: u64, signed: bool) -> unit needs { native } {
     code("488b8c24"); word(add(120, mul(slot, 8)));
     if op == 20 || op == 28 {
         code("4801c8");
@@ -232,7 +241,10 @@ fn arithmetic(op: u64, slot: u64) -> unit needs { native } {
     };
     if op == 22 { code("480fafc1") };
     if op == 23 || op == 24 {
-        code("4989c24889c831d249f7f2");
+        // R10 holds the divisor. Sign-extend RAX with CQO for IDIV,
+        // or zero RDX for unsigned DIV.
+        code("4989c24889c8");
+        code(if signed { "489949f7fa" } else { "31d249f7f2" });
         if op == 24 { code("4889d0") }
     };
     if op == 25 { code("4821c8") };
@@ -240,16 +252,16 @@ fn arithmetic(op: u64, slot: u64) -> unit needs { native } {
     if op == 27 { code("4831c8") }
 }
 
-fn comparison(op: u64, slot: u64) -> unit needs { native } {
+fn comparison(op: u64, slot: u64, signed: bool) -> unit needs { native } {
     code("488b8c24"); word(add(120, mul(slot, 8)));
-    // cmp left, right then use unsigned condition codes.
+    // CMP left, right. Equality and inequality use the same flags for both.
     code("4839c10f");
     if op == 30 { emit(148) };
     if op == 31 { emit(149) };
-    if op == 32 { emit(146) };
-    if op == 33 { emit(150) };
-    if op == 34 { emit(151) };
-    if op == 35 { emit(147) };
+    if op == 32 { emit(if signed { 156 } else { 146 }) };
+    if op == 33 { emit(if signed { 158 } else { 150 }) };
+    if op == 34 { emit(if signed { 159 } else { 151 }) };
+    if op == 35 { emit(if signed { 157 } else { 147 }) };
     code("c00fb6c0")
 }
 
@@ -693,7 +705,7 @@ fn diagnostic(slot: u64) -> unit needs { native } {
     code("488b8424"); word(payload_offset(slot));
     write_string();
     code("c644245820488d54245841b801000000"); send();
-    code("488b442438"); write_number();
+    code("488b442438"); write_number(false);
     code("488d15"); relative(rva(1));
     code("41b801000000"); send();
     exit_code(2)
@@ -852,7 +864,7 @@ fn lower(i: u64) -> unit needs { native } {
         code("41b8"); word(cell(add(d, 2)));
         send()
     };
-    if op == 2 { write_number() };
+    if op == 2 { write_number(cell(add(d, 2)) == I64) };
     if op == 3 { write_string() };
     if op == 4 { code("48b8"); quad(value) };
     if op == 5 { code("488d05"); relative(add(rva(1), value)) };
@@ -875,8 +887,9 @@ fn lower(i: u64) -> unit needs { native } {
         if op == 17 { code("4883f8"); emit(cell(add(d, 2))); code("0f85") }; // cmp rax,tag; jne
         relative(cell(add(400000, value)))
     };
-    if op >= 20 && op <= 29 { arithmetic(op, value) };
-    if op >= 30 && op <= 35 { comparison(op, value) };
+    if op == 18 { code("48f7d8") };
+    if op >= 20 && op <= 29 { arithmetic(op, value, cell(add(d, 2)) == I64) };
+    if op >= 30 && op <= 35 { comparison(op, value, cell(add(d, 2)) == I64) };
     if op == 36 { code("4883f001") };
     if op == 39 {
         // Keep the low byte in scratch, including NUL. Return zero to Oil.

@@ -1,5 +1,5 @@
 // The parser is iterative. Cell 19 counts expression frames, 20 is the
-// current type (0 requests another operand), 23 and 24 hold u64 bounds.
+// current type (0 requests another operand), 23 and 24 hold ordered bounds.
 // A nonzero binding power marks an infix operator. Zero denotes a call
 // or a parenthesized subexpression. Each frame gets two temporary slots.
 fn expression_frame(depth: u64) -> u64 { add(271000, mul(depth, 18)) }
@@ -11,7 +11,7 @@ fn temporary() -> u64 needs { native } { add(63, cell(19)) }
 // Only a record update can select the index past the last parameter.
 fn at_update_base() -> bool needs { native } { field(3) == arity(field(2)) }
 
-// Only value positions inherit the enclosing result or option type (field 16).
+// Only value positions inherit the enclosing type (field 16).
 // Conditions, match subjects, range limits and constructor payloads start
 // fresh. A helper argument or local initializer has its own annotation.
 fn expected_type() -> u64 needs { native } {
@@ -20,9 +20,11 @@ fn expected_type() -> u64 needs { native } {
         if at_update_base() { field(2) } else { parameter_type(field(2), field(3)) }
     } else {
         if op == 65 { field(8) } else {
-            if cell(19) == 0 || op == 1 || field(15) != 0 || (op == 61 && field(6) == 1) {
-                field(16)
-            } else { 0 }
+            if op == 18 || (field(1) != 0 && field(2) == I64) { I64 } else {
+                if cell(19) == 0 || op == 1 || field(15) != 0 || (op == 61 && field(6) == 1) {
+                    field(16)
+                } else { 0 }
+            }
         }
     }
 }
@@ -109,13 +111,23 @@ fn precedence(op: u64) -> u64 {
     }
 }
 
+// Infix expressions and if arms both save the first value in fields
+// 2..4. Only an unannotated decimal can take its type from the second
+// value. Its emitted positive bits already agree with the signed value.
+fn infer_signed(decimal_at: u64) -> unit needs { native } {
+    if decimal_at != 0 && cell(20) == I64 {
+        let key = signed_literal(field(3), false, decimal_at);
+        save(2, I64);
+        save(3, key); save(4, key)
+    }
+}
+
 fn compare(op: u64) -> unit needs { native } {
     let ty = cell(20);
-    require(field(2) == ty, "comparison type mismatch");
-    require(ty == 1 || (ty == 2 && op < 32), "unsupported comparison");
+    require(integer_type(ty) || (ty == 2 && op < 32), "unsupported comparison");
     set(20, 2);
     unknown();
-    enqueue(op, temporary(), 0)
+    enqueue(op, temporary(), ty)
 }
 
 // A bitwise combination can fill every bit up to the highest input bit.
@@ -164,6 +176,94 @@ fn numeric(op: u64) -> unit needs { native } {
         }
     };
     enqueue(op, temporary(), 0)
+}
+
+fn signed_magnitude(key: u64) -> u64 {
+    if key < SIGN_BIT { sub(SIGN_BIT, key) } else { sub(key, SIGN_BIT) }
+}
+
+// Work in ordered keys for addition and subtraction, moving the left
+// endpoint by the right magnitude. A negative product may have one more
+// unit of magnitude than a positive one. Division truncates toward zero.
+fn signed_corner(op: u64, x: u64, y: u64) -> u64 needs { native } {
+    let b = signed_magnitude(y);
+    if op == 20 || op == 21 {
+        if (op == 20) == (y < SIGN_BIT) {
+            require_at(x >= b, "possible i64 overflow", field(7));
+            sub(x, b)
+        } else {
+            require_at(add(x, b) >= x, "possible i64 overflow", field(7));
+            add(x, b)
+        }
+    } else {
+        let a = signed_magnitude(x);
+        let negative = (x < SIGN_BIT) != (y < SIGN_BIT);
+        let limit = if negative { SIGN_BIT } else { sub(SIGN_BIT, 1) };
+        if b == 0 { SIGN_BIT } else {
+            require_at(op != 22 || a <= limit / b, "possible i64 overflow", field(7));
+            let n = if op == 22 { mul(a, b) } else { a / b };
+            if negative { sub(SIGN_BIT, n) } else { add(SIGN_BIT, n) }
+        }
+    }
+}
+
+// Remainder has the dividend's sign. Its magnitude is bounded by both
+// the dividend and the largest divisor magnitude minus one.
+fn signed_remainder(a: u64, b: u64, lo: u64, hi: u64) -> unit needs { native } {
+    let divisor = signed_magnitude(if lo < SIGN_BIT { lo } else { hi });
+    if a == b && lo == hi {
+        if divisor != 0 {
+            let r = signed_magnitude(a) % divisor;
+            let key = if a < SIGN_BIT { sub(SIGN_BIT, r) } else { add(SIGN_BIT, r) };
+            bounds(key, key)
+        }
+    } else {
+        let limit = sub(divisor, 1);
+        let lower = sub(SIGN_BIT, limit);
+        let upper = add(SIGN_BIT, limit);
+        bounds(if a >= SIGN_BIT { SIGN_BIT } else { if a < lower { lower } else { a } },
+               if b <= SIGN_BIT { SIGN_BIT } else { if b > upper { upper } else { b } })
+    }
+}
+
+fn signed_numeric(op: u64) -> unit needs { native } {
+    let a = field(3);
+    let b = field(4);
+    let lo = cell(23);
+    let hi = cell(24);
+    require_at(op <= 24, "unsupported i64 operator", field(7));
+    if op == 23 || op == 24 {
+        require_at(hi < SIGN_BIT || lo > SIGN_BIT, "possible division by zero", field(7));
+        // IDIV traps for MIN / -1 even when only the remainder is used.
+        require_at(a != 0 || hi != sub(SIGN_BIT, 1), "possible i64 overflow", field(7))
+    };
+    if op == 24 {
+        signed_remainder(a, b, lo, hi)
+    } else {
+        // With zero excluded from the divisor interval, the four corners
+        // contain both extrema for all remaining operations.
+        bounds(18446744073709551615, 0);
+        for i in range(4) {
+            let key = signed_corner(op, if i < 2 { a } else { b }, if i % 2 == 0 { lo } else { hi });
+            if key < cell(23) { set(23, key) };
+            if key > cell(24) { set(24, key) }
+        }
+    };
+    enqueue(op, temporary(), I64)
+}
+
+fn binary(op: u64) -> unit needs { native } {
+    if field(1) == 0 {
+        // Explicit wrapping and saturating calls are unsigned only.
+        require_at(field(2) != I64 && cell(20) != I64, "invalid arguments", field(7));
+        numeric(op)
+    } else {
+        infer_signed(field(8));
+        require(field(2) == cell(20), "operator type mismatch");
+        if op >= 30 { compare(op) } else {
+            if cell(20) == I64 { signed_numeric(op) } else { numeric(op) }
+        }
+    }
 }
 
 fn numeric_operation() -> u64 needs { native } {
@@ -403,10 +503,12 @@ fn user_call(name: u64, ty: u64) -> bool needs { native } {
 fn primary() -> unit needs { native } {
     if eat("(") { push(1, 0) } else {
         if eat("arg") { args_begin(); push(7, 0) } else {
+            let at = cell(0);
             let op = named_operation();
             if op != 0 {
                 need("(");
                 push(op, 0);
+                if op >= 20 && op <= 29 { save(7, at) };
                 if op == 63 || op == 64 { skip(); save(7, cell(0)) }
             } else {
                 if !option_operand() && !user_operand() { set(20, leaf()) }
@@ -445,7 +547,7 @@ fn input_or_primary() -> unit needs { native } {
     }
 }
 
-fn operand() -> unit needs { native } {
+fn non_numeric_operand() -> unit needs { native } {
     let repeat = eat("while");
     if repeat || eat("if") {
         push(if repeat { 68 } else { 60 }, 0);
@@ -459,6 +561,35 @@ fn operand() -> unit needs { native } {
         } else {
             if eat("match") { push(62, 0) } else { input_or_primary() }
         }
+    }
+}
+
+// Return a source offset only for a bare nonnegative decimal. Reducing
+// parentheses, a call or any other expression clears that opportunity.
+fn operand() -> u64 needs { native } {
+    skip();
+    let at = cell(0);
+    let negative = eat("-");
+    skip();
+    if decimal(peek(0)) {
+        let start = cell(0);
+        let n = number();
+        if negative || expected_type() == I64 {
+            let key = signed_literal(n, negative, start);
+            bounds(key, key);
+            enqueue(4, key ^ SIGN_BIT, 0);
+            set(20, I64);
+            0
+        } else {
+            set(20, integer_literal(n));
+            start
+        }
+    } else {
+        if negative {
+            push(18, 10);
+            save(7, at)
+        } else { non_numeric_operand() };
+        0
     }
 }
 
@@ -515,6 +646,10 @@ fn builtin_argument(op: u64) -> bool needs { native } {
 // record or stack parameters. Nested calls use only the unfilled suffix.
 fn stage_argument(d: u64, i: u64) -> bool needs { native } {
     let expected = parameter_type(d, i);
+    if !is_nominal(d) && expected != cell(20) {
+        require_at(expected != I64, "expected i64 argument", field(16));
+        require_at(cell(20) != I64, "invalid arguments", field(4))
+    };
     if is_option(expected) || is_option(cell(20)) {
         require_at(cell(20) == expected, "option argument mismatch", field(4))
     } else {
@@ -660,6 +795,9 @@ fn finish_regular() -> unit needs { native } {
         if op >= 41 && op <= 43 { string_operation(op) };
         if op == 69 { let comma = eat(","); };
         if field(1) == 0 { need(")") };
+        // Grouping emits no operation. Remember its end so a parenthesized
+        // expression cannot look like a direct signed guard.
+        if op == 1 { set(5, cell(3)) };
         if op == 50 { finish_call() };
         if op == 52 {
             // some infers its type and preserves the checked payload bounds.
@@ -689,8 +827,8 @@ fn finish_regular() -> unit needs { native } {
             set(20, pair)
         };
         if op == 66 || op == 67 {
-            require(cell(20) == 1 || cell(20) == 3, "output requires u64 or bytes");
-            enqueue(if cell(20) == 1 { 2 } else { 3 }, 0, 0);
+            require(integer_type(cell(20)) || cell(20) == 3, "output requires u64, i64 or bytes");
+            enqueue(if cell(20) == 3 { 3 } else { 2 }, 0, cell(20));
             if op == 67 { enqueue(1, 0, 1) };
             set(20, 4)
         };
@@ -707,8 +845,14 @@ fn finish_regular() -> unit needs { native } {
             set(20, 3);
             unknown()
         };
-        if op >= 20 && op <= 29 { numeric(op) };
-        if op >= 30 && op <= 35 { compare(op) };
+        if op == 18 {
+            require_at(cell(20) == I64, "negation expects i64", field(7));
+            require_at(cell(23) != 0, "possible i64 overflow", field(7));
+            // Reflect the ordered interval about SIGN_BIT, reversing its ends.
+            bounds(sub(0, cell(24)), sub(0, cell(23)));
+            enqueue(18, 0, 0)
+        };
+        if op >= 20 && op <= 35 { binary(op) };
         if op == 36 {
             require(cell(20) == 2, "! requires bool");
             enqueue(36, 0, 0)
@@ -766,10 +910,12 @@ fn comparison_guard(start: u64, proof: u64) -> unit needs { native } {
         let reversed = cell(lhs) == 4;
         let local = if reversed { rhs } else { lhs };
         let literal_op = if reversed { lhs } else { rhs };
-        if cell(local) == 8 && cell(add(local, 1)) < cell(16) && cell(add(local, 2)) == 1 &&
-                cell(literal_op) == 4 && op >= 30 && op <= 35 {
+        let ty = cell(add(local, 2));
+        if cell(local) == 8 && cell(add(local, 1)) < cell(16) && integer_type(ty) &&
+                (ty != I64 || cell(5) <= start) && cell(literal_op) == 4 && op >= 30 && op <= 35 {
             let v = variable(cell(add(local, 1)));
-            split_guard(proof, v, op, cell(add(literal_op, 1)), reversed)
+            let bits = cell(add(literal_op, 1));
+            split_guard(proof, v, op, if ty == I64 { bits ^ SIGN_BIT } else { bits }, reversed)
         }
     }
 }
@@ -832,7 +978,7 @@ fn finish_binding(name: u64, declared: u64, start: u64, actual: u64, lo: u64, hi
     } else {
         require(actual != 4, "expected a value");
         require(declared == 0 || declared == actual, "binding type mismatch");
-        require_at(declared != 1 || fits_bounds(lo, hi), "binding outside declared range", name);
+        require_at(!integer_type(declared) || fits_bounds(lo, hi), "binding outside declared range", name);
         bind(name, actual)
     };
     need(";")
@@ -1066,6 +1212,7 @@ fn finish_value_arm(matching: bool, repeat: bool, phase: u64, proof: u64) -> uni
     // next one. A middle arm may be the only one that includes zero.
     if phase == 2 {
         skip();
+        if !matching { infer_signed(field(7)) };
         require(field(2) == cell(20), if matching {
             "match branches have different types"
         } else { "branches have different types" });
@@ -1079,6 +1226,7 @@ fn finish_value_arm(matching: bool, repeat: bool, phase: u64, proof: u64) -> uni
     if alternative {
         save(2, cell(20)); save(3, cell(23)); save(4, cell(24));
         if !matching {
+            if cell(20) == I64 { save(16, I64) };
             let skip_else = forward_jump(11);
             finish_jump(field(5));
             save(5, skip_else)
@@ -1126,7 +1274,7 @@ fn fold_value() -> unit needs { native } {
     } else {
         let base = field(9);
         if phase == 1 {
-            require(cell(20) == 1 || cell(20) == 2 || has_tag_byte(cell(20)) ||
+            require(integer_type(cell(20)) || cell(20) == 2 || has_tag_byte(cell(20)) ||
                 cell(20) == 6 || is_nominal(cell(20)), "invalid accumulator");
             need("{");
             save(2, cell(20));
@@ -1187,9 +1335,8 @@ fn parse_expression(block: bool, expected: u64) -> u64 needs { native } {
     set(21, 1);
     if block { start_try_block(); value_body() };
     while cell(21) == 1 {
-        if cell(20) == 0 {
-            operand()
-        } else {
+        let decimal_at = if cell(20) == 0 { operand() } else { 0 };
+        if cell(20) != 0 {
             if eat(".") { set(20, project(cell(20), value_area())) };
             let op = infix();
             let priority = precedence(op);
@@ -1198,7 +1345,7 @@ fn parse_expression(block: bool, expected: u64) -> u64 needs { native } {
                 advance(if op == 30 || op == 31 || op == 33 || op == 35 || op >= 37 { 2 } else { 1 });
                 push(op, priority);
                 // Bounds failures point at the operator even after a nested RHS.
-                if op >= 20 && op <= 24 { save(7, at) };
+                save(7, at); save(8, decimal_at);
                 if op == 37 || op == 38 {
                     // Skip the RHS at runtime. The same checker still visits
                     // it so neither effects nor type errors can be hidden.
@@ -1209,6 +1356,8 @@ fn parse_expression(block: bool, expected: u64) -> u64 needs { native } {
                     left_operand()
                 }
             } else {
+                // An if can infer a bare then-arm decimal from its else arm.
+                if field(0) == 60 && field(6) == 1 { save(7, decimal_at) };
                 // Only a complete unit expression at block level can precede
                 // another statement. Keep the same pending try branches.
                 if field(15) != 0 && cell(20) == 4 && eat(";") {
