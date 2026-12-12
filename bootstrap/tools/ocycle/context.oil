@@ -72,10 +72,14 @@ fn coordinates(t: u64) -> unit needs { native, stdout } {
 }
 
 fn edge(t: u64) -> unit needs { native, stdout } {
-    put(caller(t), 15, 1);
-    put(target(t), 15, 1);
-    out("{\"caller\":"); name(cell(caller(t)));
+    let from = caller(t);
+    let to = target(t);
+    put(from, 15, 1);
+    put(to, 15, 1);
+    out("{\"caller\":"); name(cell(from));
     out(",\"callee\":"); name(t);
+    out(",\"callerId\":"); number(symbol_id(from));
+    out(",\"calleeId\":"); number(symbol_id(to));
     out(",\"kind\":\""); out(edge_kind(t)); out("\"");
     coordinates(t);
     out("}")
@@ -117,7 +121,9 @@ fn definitions() -> unit needs { native, args, stdout } {
         let d = decl(i);
         if get(d, 15) == 0 { n } else {
             comma(n);
-            out("{\"name\":"); name(cell(d));
+            out("{\"id\":"); number(i);
+            out(",\"name\":"); name(cell(d));
+            if private_function(d) { out(",\"private\":true") };
             coordinates(cell(d));
             out("}");
             wrap_add(n, 1)

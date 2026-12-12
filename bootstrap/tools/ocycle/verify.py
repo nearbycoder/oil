@@ -87,10 +87,10 @@ def inspect(paths, raw, sha, offset=0, limit=12):
     sources = [p.read_bytes() for p in paths]
     starts = [sum(len(s) + 1 for s in sources[:i]) for i in range(len(paths))]
     files = {row["id"]: row for row in result["files"]}
-    functions = {row["name"]: row for row in result["functions"]}
+    functions = {row["id"]: row for row in result["functions"]}
     assert list(files) == sorted(files) and len(files) == len(result["files"])
-    assert len(functions) == len(result["functions"])
-    names, used = set(), set()
+    assert list(functions) == sorted(functions) and len(functions) == len(result["functions"])
+    endpoints, used = set(), set()
 
     def span(row, name):
         f = row["file"]
@@ -104,24 +104,33 @@ def inspect(paths, raw, sha, offset=0, limit=12):
         return dict(file=str(paths[f]), byte=b, endByte=row["endByte"], line=row["line"],
                     column=row["column"], combinedByte=starts[f] + b)
 
-    def expand(edge):
+    def expand(edge, index=None):
         a, b = edge["caller"], edge["callee"]
-        names.update((a, b))
+        caller = functions[edge["callerId"]]
+        callee = functions[edge["calleeId"]]
+        assert (caller["name"], callee["name"]) == (a, b)
+        for row in (caller, callee):
+            endpoints.add(row["id"])
+            if "private" in row:
+                assert row["private"] is True and row["file"] == edge["file"]
+        if index is not None:
+            # Also check the caller against the incoming edge, even off page.
+            assert span(caller, a) == trace[index - 1]["declaration"]
         return dict(span(edge, b), caller=a, callee=b, kind=edge["kind"],
-                    declaration=span(functions[b], b))
+                    declaration=span(callee, b))
 
     back = result["backEdge"]
-    assert expand(back) == trace[-1]
+    assert expand(back, len(trace) - 1) == trace[-1]
     assert result["cycleLength"] == len(trace) and result["offset"] == offset
-    assert [expand(e) for e in result["path"]] == trace[:-1][offset:offset + limit]
+    assert [expand(e, i) for i, e in enumerate(result["path"], offset)] == trace[:-1][offset:offset + limit]
     assert result["nextOffset"] == (offset + limit if offset + limit < len(trace) - 1 else None)
     for e in result["otherSites"] + result["fromMain"]:
         expand(e)
     assert len(result["otherSites"]) == min(4, result["otherSiteCount"])
     assert len(result["fromMain"]) == min(4, result["mainDistance"] or 0)
-    for name, row in functions.items():
-        span(row, name)
-    assert names == functions.keys() and used == files.keys()
+    for row in functions.values():
+        span(row, row["name"])
+    assert endpoints == functions.keys() and used == files.keys()
     if result["excerpt"] is not None:
         at = result["excerpt"]["byte"]
         text = result["excerpt"]["text"].encode()
@@ -150,8 +159,8 @@ def example(name, filenames, replacement, expected):
         tool("context", sha, *paths[::-1], data=raw, error="stale_snapshot")
     else:
         assert result["path"] == [] and result["cycleLength"] == 1
-        assert back == dict(caller="quadruple", callee="quadruple", kind="callback", file=0,
-                            byte=129, endByte=138, line=7, column=11)
+        assert back == dict(caller="quadruple", callee="quadruple", callerId=1, calleeId=1,
+                            kind="callback", file=0, byte=129, endByte=138, line=7, column=11)
         assert result["excerpt"]["text"] == "    twice(quadruple, n)"
         tool("context", snapshot(paths[:1]), paths[0], data=raw, error="unresolved_site")
 
@@ -231,6 +240,76 @@ def cases():
             assert result["mainDistance"] is None
         else:
             assert result["excerpt"] is not None
+
+
+def private_functions():
+    def pairs(edges):
+        return [(e["callerId"], e["calleeId"]) for e in edges]
+
+    # Three helpers share a name. Only two belong to the cycle, and the
+    # callback positions in the two private apply signatures differ.
+    paths = fixture([
+        "use part1; use part2; fn main()->unit{let a=step(0);}\n"
+        "private fn step(x:u64)->u64{left(x)}",
+        "private fn step(x:u64)->u64{right(x);left(x)}\n"
+        "fn left(x:u64)->u64{apply(step,x);step(x)}\n"
+        "private fn apply(f:fn(u64)->u64,x:u64)->u64{f(x)}",
+        "private fn step(x:u64)->u64{left(x);left(x)}\n"
+        "fn right(x:u64)->u64{apply(x,step);step(x)}\n"
+        "private fn apply(x:u64,f:fn(u64)->u64)->u64{f(x)}",
+    ])
+    sha = snapshot(paths)
+    raw = check(paths[:1])
+    result = inspect(paths, raw, sha)
+    trace = result["path"] + [result["backEdge"]]
+    assert pairs(trace) == [(2, 6), (6, 5), (5, 3), (3, 2)]
+    assert [e["kind"] for e in trace] == ["call", "callback"] * 2
+    assert result["componentSize"] == 4 and result["samePairSites"] == 2
+    assert pairs(result["otherSites"]) == [(2, 3), (3, 2), (5, 3), (6, 5)]
+    assert pairs(result["fromMain"]) == [(0, 1), (1, 3)]
+    assert [(r["id"], r["file"]) for r in result["functions"] if r.get("private")] == [
+        (1, 0), (2, 1), (5, 2)]
+
+    # Both declarations have identical names and file-local coordinates.
+    # Substituting one for the other must fail even outside the page.
+    report = json.loads(raw)
+    issue = report["diagnostics"][0]
+    edges = issue["cycle"]
+    edges[1]["declaration"] = issue["declaration"]
+    tool("context", sha, "--limit", "1", *paths, data=report, error="location_mismatch")
+    # Each remaining site is real. The shorter chain closes by spelling
+    # alone, from part2's step through left to part1's step.
+    issue["cycle"] = edges[2:]
+    tool("context", sha, *paths, data=report, error="invalid_cycle")
+    paths[2].write_bytes(paths[2].read_bytes().replace(b"fn step", b"fn copy"))
+    tool("context", sha, *paths, data=raw, error="stale_snapshot")
+    tool("context", snapshot(paths), *paths, data=raw, error="unresolved_site")
+
+    # A shared body straddles files. Two calls by the very same caller
+    # resolve to different private functions at their respective sites.
+    paths = fixture(["fn main()->unit{dispatch()} private fn step()->unit{dispatch()} "
+                     "fn dispatch()->unit{step();", "step()} private fn step()->unit{dispatch()}"])
+    sha = snapshot(paths)
+    result = inspect(paths, check(paths), sha)
+    assert pairs(result["path"]) == [(2, 1)] and pairs(result["otherSites"]) == [(2, 3), (3, 2)]
+    assert result["componentSize"] == 3 and result["samePairSites"] == 1
+
+    # IDs stay tied to the complete index when pages omit declarations.
+    texts = ["record Item(n:u64); fn main()->unit{} fn base(n:u64,s:bool)->result{ok(n)}"]
+    for src, dest, plan in [("a", "b", "defer(step,n)"), ("b", "c", "and_then(defer(base,n),step)"),
+                            ("c", "a", "recover(defer(base,n),step)")]:
+        texts.append(f"private fn step(n:u64,s:bool)->result{{{dest}(n,s)}}\n"
+                     f"fn {src}(n:u64,s:bool)->result{{let p={plan};ok(n)}}")
+    paths = fixture(texts)
+    sha = snapshot(paths)
+    raw = check(paths)
+    result = inspect(paths, raw, sha)
+    assert pairs(result["path"]) == [(3, 6), (6, 5), (5, 8), (8, 7), (7, 4)]
+    assert result["backEdge"]["kind"] == "defer"
+    for i, kind in [(1, "and_then"), (3, "recover")]:
+        page = inspect(paths, raw, sha, i, 1)
+        assert page["path"] == [result["path"][i]] and page["path"][0]["kind"] == kind
+        assert page["backEdge"] == result["backEdge"] and len(page["functions"]) == 4
 
 
 def graph_checks():
@@ -365,8 +444,14 @@ def rejections():
     assert not (WORK / "unlisted.oil").exists()
     for texts, error in [(["fn main()->unit{"], "unclosed_body"), (["a\0b"], "nul"),
                          (["use part1; fn main()->unit{}"], "missing_import"),
-                         (["use", "part1;"], "split_import")]:
+                         (["use", "part1;"], "split_import"),
+                         (["private fn main()->unit{}"], "private_main"),
+                         (["private fn a()->unit{", "}"], "split_private_function"),
+                         (["private fn a()->unit{}" * 2], "duplicate_declaration"),
+                         (["private fn a()->unit{}", "fn a()->unit{}"], "duplicate_declaration")]:
         tool("snapshot", *fixture(texts), error=error)
+    paths = fixture(["fn main()->unit{hidden()}", "private fn hidden()->unit{main()}"])
+    tool("context", snapshot(paths), *paths, data=check(paths), error="not_cycle")
     for text in ["use part0; fn main()->unit{}", "fn main()->unit{unknown()}"]:
         paths = fixture([text])
         tool("context", snapshot(paths), *paths, data=check(paths), error="not_cycle")
@@ -432,6 +517,7 @@ if __name__ == "__main__":
     example("invoice", ["main.oil", "totals.oil", "fees.oil"], b"subtotal", b"106\n100\n105\n")
     example("callback", ["app.oil", "steps.oil"], b"double", b"28\n0\n")
     cases()
+    private_functions()
     graph_checks()
     rejections()
     limits()

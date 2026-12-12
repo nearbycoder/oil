@@ -51,9 +51,9 @@ These fields from the response show the two edges in the cycle.
 ```json
 {
   "cycleLength": 2,
-  "backEdge": {"caller":"shipping","callee":"invoice","kind":"call","file":2,"byte":119,"endByte":126,"line":3,"column":8},
+  "backEdge": {"caller":"shipping","callee":"invoice","callerId":3,"calleeId":2,"kind":"call","file":2,"byte":119,"endByte":126,"line":3,"column":8},
   "excerpt": {"byte":112,"text":"    if invoice(count, price) >= 100 { 0 } else { 7 }"},
-  "path": [{"caller":"invoice","callee":"shipping","kind":"call","file":1,"byte":156,"endByte":164,"line":6,"column":38}]
+  "path": [{"caller":"invoice","callee":"shipping","callerId":2,"calleeId":3,"kind":"call","file":1,"byte":156,"endByte":164,"line":6,"column":38}]
 }
 ```
 
@@ -145,7 +145,20 @@ A successful context is one `oil.cycle.v1` JSON line with the snapshot.
 | `componentSize` | Number of mutually reachable functions in the trace's strongly connected component. It can exceed the trace length. |
 | `otherSiteCount`, `otherSites` | Count and first four sites in source order inside that component outside the **entire** trace. Includes repeated calls and overlapping cycles. |
 | `mainDistance`, `fromMain` | Shortest dependency distance from `main` to any trace member and up to the final four steps in traversal order. Distance is zero if `main` belongs to the trace and null if there is no such path. |
-| `functions`, `files` | Definitions of displayed endpoints and the files needed for this page. Match functions by name and files by `id`. IDs index the original input list and can have gaps. |
+| `functions`, `files` | Definitions of displayed endpoints and the files needed for this page. Match each edge's `callerId` and `calleeId` to `functions[].id`. Match each `file` to `files[].id`. |
+
+Use `caller` and `callee` as display names. Two files can each define a
+`private fn step`. Each definition has its own `id` and includes
+`"private":true`. A reference to a private function resolves in the
+file containing that reference, even if a shared caller starts in a
+different file. The verifier checks the callee's exact declaration
+against the report and requires that declaration to own the next edge.
+
+Function IDs are zero-based [oindex](../oindex/) declaration numbers
+across all inputs, including non-function declarations. File IDs index
+the original input list. Both stay stable across pages of a snapshot
+and can have gaps. In the invoice example, function 1 (`subtotal`) is
+absent because no displayed edge uses it.
 
 Positions use zero-based file-local `byte` and exclusive `endByte` around
 an identifier. Add the file's `start` for its combined offset, including
@@ -191,6 +204,7 @@ Run [verify.sh](verify.sh) with Bash and Python 3 on Linux. Set
 The suite builds local stages and validates both ELF images. With an
 emulator it compares builds across compilers and checks output bytes
 across CPUs. It tests the examples on private copies, all five edge
-kinds, nested imports, split declarations, invalid and stale reports,
+kinds, same-named private helpers, swapped definitions, nested imports,
+split declarations, invalid and stale reports,
 byte positions, independently computed reachability, the full source
 limits and an 8,192-edge trace.

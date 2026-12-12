@@ -127,6 +127,8 @@ fn checked_site(id: u64) -> u64 needs { native, stdout, args } {
     check_span(id, t);
     let definition = member(id, "declaration");
     exact_object(definition, 6);
+    // The index resolves a private helper in the reference token's file.
+    // A shared caller's own name can be in a different input.
     check_span(definition, cell(to));
     t
 }
@@ -170,6 +172,8 @@ fn check_trace() -> unit needs { native, args, stdin, stdout } {
         let edge = cell(808);
         exact_object(edge, 10);
         let t = checked_site(edge);
+        // The previous callee's verified declaration identifies this
+        // caller, even when several callers share its spelling.
         if target(previous) != caller(t) || get(caller(t), 13) != 0 { reject("invalid_cycle") };
         put(caller(t), 13, t);
         put(4025000, i, t);
