@@ -1085,16 +1085,21 @@ fn product_fits(a: u64, b: u64) -> bool {
     if b > 0 { a <= max_u64() / b } else { true }
 }
 
-// An active conditional can prove that one immutable binding exceeds
-// another. Its proof is attached to the precise then/else continuation;
-// once that frame changes phase the relation is no longer visible.
-fn above(larger: u64, smaller: u64) -> bool needs { native } {
+// A guard stores x > y for its strict arm. The opposite arm proves
+// y >= x, which permits a direct difference but no extra decrement.
+// Only active bodies contribute facts, never a condition or a join.
+fn ordered(larger: u64, smaller: u64, strict: bool) -> bool needs { native } {
     fold i in range(cell(6)) with proven = false {
         let base = parser_frame(add(i, 1));
-        // A guarded variant body (29) has the same proof as a then arm.
-        let state = if cell(base) == 29 { 8 } else { cell(base) };
-        proven || ((state == 8 || state == 9) && get(base, 10) == state &&
-            get(base, 8) == larger && (smaller == 0 || get(base, 9) == smaller))
+        // While (24) and guarded variant (29) bodies take the true arm.
+        let state = cell(base);
+        let arm = if state == 24 || state == 29 { 8 } else { state };
+        let strict_arm = get(base, 10);
+        proven || ((arm == 8 || arm == 9) && strict_arm != 0 && if arm == strict_arm {
+            get(base, 8) == larger && (smaller == 0 || get(base, 9) == smaller)
+        } else {
+            !strict && get(base, 9) == larger && get(base, 8) == smaller
+        })
     }
 }
 
@@ -1103,8 +1108,8 @@ fn above(larger: u64, smaller: u64) -> bool needs { native } {
 // apply this proof after another arithmetic operation or a branch join.
 fn subtraction_safe(low: u64, high: u64) -> bool needs { native } {
     low >= high || (field(8) != 0 && (
-        (field(9) == 0 && high <= 1 && above(field(8), 0)) ||
-        (cell(19) != 0 && cell(20) == 0 && above(field(8), cell(19)))))
+        (field(9) == 0 && high <= 1 && ordered(field(8), 0, true)) ||
+        (cell(19) != 0 && cell(20) == 0 && ordered(field(8), cell(19), field(9) != 0))))
 }
 
 fn difference(ll: u64, lh: u64, rl: u64, rh: u64) -> unit needs { native } {
@@ -2035,7 +2040,9 @@ fn reference(name: u64) -> unit needs { native } {
             project(b)
         } else {
             load_binding(b);
-            if get(b, 1) == 126 { set(19, b) }
+            // The declaration token stays unique even when sibling scopes
+            // reuse both the binding row and the physical Wasm local.
+            if get(b, 1) == 126 { set(19, cell(b)) }
         }
     } }
 }
@@ -2260,8 +2267,8 @@ fn split_guard(bounds: u64, op: u64, n: u64, reversed: bool) -> unit needs { nat
 
 // Only a whole comparison proves a bound. The checked operator separates
 // the exact spans, so a subtraction cannot be mistaken for a minus sign.
-// For two unsigned bindings, slots 8..9 instead name the ordered pair
-// and slot 10 selects the proving arm.
+// For two unsigned bindings, slots 8..9 hold their declaration tokens
+// in descending order on the strict arm (slot 10, zero for no order).
 fn guard(start: u64) -> unit needs { native } {
     save(2, 0);
     save(10, 0);
@@ -2290,8 +2297,8 @@ fn guard(start: u64) -> unit needs { native } {
             let b = lookup(add(start, 2));
             if a != 0 && b != 0 && a != b && get(a, 1) == 126 && get(b, 1) == 126 {
                 let left = is_at(op, ">") || is_at(op, "<=");
-                save(8, if left { a } else { b });
-                save(9, if left { b } else { a });
+                save(8, if left { cell(a) } else { cell(b) });
+                save(9, if left { cell(b) } else { cell(a) });
                 if is_at(op, ">") || is_at(op, "<") { save(10, 8) };
                 if is_at(op, ">=") || is_at(op, "<=") { save(10, 9) }
             }

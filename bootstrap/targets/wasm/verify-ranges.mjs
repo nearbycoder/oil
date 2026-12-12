@@ -130,6 +130,58 @@ function guards(compile, reject, args) {
   }
 }
 
+// Each spelling computes max(b - a, 0). Check both arms of every order
+// comparison, including equality, and reject the reverse subtraction.
+function differences(compile, args, rejectAt) {
+  const forms = [
+    "if b>a {b-a} else {0}", "if a<b {b-a} else {0}",
+    "if b>=a {b-a} else {0}", "if a<=b {b-a} else {0}",
+    "if b<a {0} else {b-a}", "if a>b {0} else {b-a}",
+    "if b<=a {0} else {b-a}", "if a>=b {0} else {b-a}",
+  ];
+  const source = `enum N{V(u64)}
+    ${forms.map((body, i) => `export fn width${i || ""}(a:u64,b:u64)->u64{${body}}`).join("\n")}
+    export fn locals(x:u64,y:u64)->u64{
+      let a=x; let b=y;
+      if a<=b {if a==0 {b-a} else {b-a}} else {0}
+    }
+    export fn guarded(a:u64,x:u64)->u64{
+      match N.V(x) {N.V(b) if b>=a {b-a} N.V(b) {0}}
+    }`;
+  const { api, bytes } = compile(source, undefined, args);
+  assert.deepEqual(bytes, compile(source.replaceAll("b-a", "wrap_sub(b,a)"), undefined, args).bytes);
+  const values = [0n, 1n, (1n << 63n) - 1n, 1n << 63n, max - 1n, max];
+  for (const a of values) for (const b of values) {
+    for (const [name, width] of Object.entries(api)) {
+      assert.equal(BigInt.asUintN(64, width(a, b)), b > a ? b - a : 0n, name);
+    }
+  }
+
+  const underflow = "possible subtraction underflow";
+  for (const body of [
+    ...forms.map(body => body.replace("b-a", "a@-b")),
+    // Equality permits neither an initial nor a subsequent decrement.
+    "if b>=a {b@-1} else {0}",
+    "if b>0 {if b<a {0} else {b-1@-a}} else {0}",
+    "if b>=a {b-a@-1} else {0}",
+    "if b!=a {b@-a} else {0}",
+    "if b>=a || true {b@-a} else {0}",
+    "if b>=a {b@-c} else {0}",
+    "if b>=a {let n=b; n@-a} else {0}",
+    "if b>=a {(if true {c} else {b})@-a} else {0}",
+    "if b>=a {b@-wrap_add(a,1)} else {0}",
+    "let d=if b>=a {b-a} else {0}; b@-a",
+    // A later block can reuse both the name and the released local slot.
+    "if true {let n=b; if n>=a {let d=n-a;};}; let n=c; n@-a",
+  ]) rejectAt(`export fn f(a:u64,b:u64,c:u64)->u64{${body}}`, underflow);
+  rejectAt(source.replace("N.V(b) {0}", "N.V(b) {b@-a}"), underflow);
+  if (args.includes("--runtime")) {
+    const loop = "export fn f(a:u64,b:u64)->unit{while a<=b {let d=b-a; break};";
+    compile(loop + "}", undefined, args).api.f(1n, 1n);
+    rejectAt(loop + "let d=b@-a;}", underflow);
+  }
+}
+
 // Fill all 16 parameter slots and the return slot of the last descriptor.
 // Annotations must leave the normal function and parameter limits intact.
 function capacity(compile, reject, args, count) {
@@ -216,6 +268,7 @@ ${take}`, undefined, args);
       args,
     );
     narrow(compile, reject, args, rejectAt);
+    differences(compile, args, rejectAt);
     for (const [source, message] of [
       ["fn f(n:u64[9..=@8])->unit{}", "empty integer range"],
       [`fn f()->u64[0..=@${max + 1n}]{0}`, "integer overflow"],

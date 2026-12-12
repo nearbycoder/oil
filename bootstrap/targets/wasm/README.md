@@ -92,9 +92,8 @@ fn group_size() -> u64 { 4 }
   the largest possible product and division requires a nonzero lower bound.
   Use `wrap_add`, `wrap_sub` or
   `wrap_mul` for modular arithmetic. Use `sat_add` to clamp at the unsigned
-  maximum and `sat_sub` to clamp at zero. A direct `x > y` comparison
-  between unsigned bindings can prove `x - y` and `x - 1 - y` in the true branch.
-  The false branch of `x <= y` provides the same proof.
+  maximum and `sat_sub` to clamp at zero. A direct comparison between
+  unsigned bindings can also [prove a subtraction](#checked-ranges-and-fallible-bindings).
 - For a plain `result`, `ok(n)` and `err(code)` accept every u64 through
   18,446,744,073,709,551,615. Use `match r { ok(v) { v } err(e) { 0 } }`
   to handle a result in Oil.
@@ -605,6 +604,21 @@ the selected body of a guarded enum arm and the body of a runtime `while`.
 The checker understands `<`, `<=`, `>`, `>=`, `==` and `!=`. It restores
 the outer bounds on exit. Compound conditions and exclusions of an
 interior value leave the enclosing interval unchanged.
+
+For two unsigned bindings, `b > a` or `b >= a` proves that `b - a` fits
+in the true arm. The false arm of `b <= a` or `b < a` gives the same
+guarantee. Reversing the operands and the comparison sign also works.
+
+```oil
+fn width(a:u64,b:u64) -> u64 {
+    if b > a { b - a } else { 0 }
+}
+```
+
+Only strict order also proves `b - 1 - a`. The proof applies to the
+same bindings inside the selected arm, including nested blocks. It ends
+when the arm ends. A copy or a later binding with the same name gets
+no such proof.
 
 An annotated local keeps any tighter bounds from its initializer. Calls
 to a function with a restricted return type use its declared interval.
