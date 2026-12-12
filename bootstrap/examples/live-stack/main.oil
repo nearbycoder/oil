@@ -1,0 +1,11 @@
+use invoice;
+
+fn checkout() -> unit needs { native, stdout } {
+    let total = subtotal(7, 6);
+    print(total)
+}
+
+fn main() -> unit needs { native, stdout } {
+    checkout();
+    print("paid")
+}

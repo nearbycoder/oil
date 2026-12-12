@@ -1,0 +1,5 @@
+// A syscall catchpoint lets us observe the call and its continuation.
+fn subtotal(count: u64[1..=10], price: u64[1..=12]) -> u64 needs { native } {
+    yield_cpu();
+    count * price
+}
