@@ -391,6 +391,14 @@ End the loan before reusing storage or use
 [`snapshot_take_packed`](../bootstrap/lib/snapshot/) with disjoint
 scratch. The snapshot checks the full reservation before copying.
 
+The [interval suite](../bootstrap/tests/loan-intervals/) at `396d00cb`
+varied the loan, destination and write width in 6,770 cases per Linux
+target. On x64 and emulated ARM64, [oloan](../bootstrap/tools/oloan/)
+flagged all 2,588 observed mutations and cleared all 4,182 controls.
+`--strict-borrows` accepted every mutation. This test covers seven
+operations at known offsets. It leaves hidden writes, partial I/O
+and arena lifetimes open.
+
 [oproject](../bootstrap/tools/oproject/) carries both choices through
 its caches. In the [result-use matrix](../bootstrap/tests/obligations/),
 846 functions passed and 1,678 failed as expected with either borrow

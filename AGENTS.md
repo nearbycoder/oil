@@ -142,7 +142,10 @@ The workflow below assumes the Linux checkout unless a tool lists another host.
   The first two arguments are bytes. The last two are cells. Reserve at
   least two scratch cells per source byte in a disjoint range, handle
   the result and [budget the arena](bootstrap/lib/snapshot/README.md).
-  Use [oloan](bootstrap/tools/oloan/README.md) to check byte ranges.
+  Run [oloan](bootstrap/tools/oloan/README.md) after the compiler to check
+  for overlapping writes. Review unknown ranges. For example, a write to
+  cell 2 changes bytes 16 and 17 of a loan covering bytes 14 through 17
+  even when [strict checking passes](bootstrap/tests/loan-intervals/README.md).
 - On Linux, use `if end > start { 42 / (end - start) } else { 0 }` with
   the same unsigned locals. A weak `>=` guard admits zero. Choose signed
   types explicitly and handle out-of-range input.
