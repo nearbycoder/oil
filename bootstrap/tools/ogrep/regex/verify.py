@@ -116,6 +116,17 @@ CASES = [
     ("a{0,8191}", "", "error 2", ""),
     ("[a-\\", "a", "error 2", ""),
     ("(a|b)+", "abba", "0 4", ""),
+    (r"\boil\b", "soil oil!", "5 3", ""),
+    (r"\Boil\B", "soils oil", "1 3", ""),
+    (r"\<abc\>", "!abc+", "1 3", ""),
+    (r"\b{start}ab\b{end}", "x abc ab-", "6 2", ""),
+    (r"\b{start-half}\+\b{end-half}", "a+b +", "4 1", ""),
+    (r"\b", "!", "error 1", ""),
+    (r"\B", "!", "0 0", ""),
+    (r"\A\d+\z", "123", "0 3", ""),
+    (r"\Aabc", "abcabc", "error 1", "03"),
+    (r"\bfoo", "foobar", "0 3", ""),
+    (r"\b{unknown}", "x", "error 2", ""),
 ]
 
 

@@ -149,8 +149,16 @@ fn regex_accepts(op: u64, value: u64, c: u64) -> bool needs { native } {
     }
 }
 
-fn regex_assert(op: u64, base: u64, size: u64, pos: u64) -> bool needs { native } {
-    op == 6 || (op == 3 && pos == 0) || (op == 4 && pos == size)
+fn regex_assert(op: u64, value: u64, base: u64, size: u64, pos: u64) -> bool needs { native } {
+    if op == 9 {
+        let left = pos != 0 && regex_word(packed_get(wrap_sub(wrap_add(base, pos), 1)));
+        let right = pos < size && regex_word(packed_get(wrap_add(base, pos)));
+        (value == 0 && left != right) || (value == 1 && left == right) ||
+        (value == 2 && !left && right) || (value == 3 && left && !right) ||
+        (value == 4 && !left) || (value == 5 && !right)
+    } else {
+        op == 6 || (op == 3 && pos == 0) || (op == 4 && pos == size)
+    }
 }
 
 // Visit a state at most once per input position, retaining the first
@@ -172,7 +180,7 @@ fn regex_visit(base: u64, size: u64, pos: u64, c: u64, origin: u64, id: u64) -> 
             regex_push(cell(wrap_add(ins, 3)));
             regex_push(next)
         } else {
-            if regex_assert(op, base, size, pos) {
+            if regex_assert(op, value, base, size, pos) {
                 regex_push(next)
             } else {
                 if pos < size && regex_accepts(op, value, c) {
@@ -304,12 +312,47 @@ fn regex_class() -> u64 needs { native } {
     regex_emit(if negative { 8 } else { 7 }, ranges, 0, 0)
 }
 
+fn regex_at(offset: u64, word: bytes) -> bool needs { native } {
+    fold i in range(len(word)) with same = true {
+        same && regex_raw(wrap_add(offset, i)) == byte_or(word, i, 256)
+    }
+}
+
+fn regex_consume(word: bytes) -> bool needs { native } {
+    let found = regex_at(cell(105), word);
+    if found { regex_set(105, wrap_add(cell(105), len(word))) };
+    found
+}
+
+fn regex_boundary_code(c: u64) -> u64 needs { native } {
+    if c == 66 { 1 } else {
+        if c == 60 || regex_consume("{start}") { 2 } else {
+            if c == 62 || regex_consume("{end}") { 3 } else {
+                if regex_consume("{start-half}") { 4 } else {
+                    if regex_consume("{end-half}") { 5 } else { 0 }
+                }
+            }
+        }
+    }
+}
+
+fn regex_escaped_atom() -> u64 needs { native } {
+    let c = regex_take();
+    if c == 65 { regex_emit(3, 0, 0, 0) } else {
+        if c == 122 { regex_emit(4, 0, 0, 0) } else {
+            if c == 98 || c == 66 || c == 60 || c == 62 {
+                regex_emit(9, regex_boundary_code(c), 0, 0)
+            } else { regex_literal(regex_escape(c)) }
+        }
+    }
+}
+
 fn regex_atom(c: u64) -> u64 needs { native } {
     if c == 46 { regex_emit(2, 0, 0, 0) } else {
         if c == 94 { regex_emit(3, 0, 0, 0) } else {
             if c == 36 { regex_emit(4, 0, 0, 0) } else {
                 if c == 92 {
-                    regex_literal(regex_escape(regex_take()))
+                    regex_escaped_atom()
                 } else {
                     if c == 42 || c == 43 || c == 63 || c == 40 || c == 41 ||
                        c == 123 || c == 91 || c == 124 {
