@@ -149,7 +149,17 @@ fn path_type(full: bytes, kind: u64) -> u64 needs { native, fs } {
 
 fn path_list(n: u64) -> unit needs { native, stdout } {
     if cell(9) == 0 {
-        let written = write_cells(2601000, n);
+        // Format a copy so the next child still sees the filesystem path.
+        if cell(187) == 0 {
+            let written = write_cells(2601000, n);
+        } else {
+            let sep = wrap_sub(cell(187), 1);
+            for i in range(n) {
+                let c = cell(wrap_add(2601000, i));
+                path_set(wrap_add(2611000, i), if c == 47 { sep } else { c })
+            };
+            let written = write_cells(2611000, n);
+        };
         let end = emit_byte(if cell(12) == 1 { 0 } else { 10 });
     };
     path_status(0)
@@ -550,7 +560,7 @@ fn path_filter(name: u64, count: u64, directory: bool) -> bool needs { native } 
         let size = cell(base);
         let mode = cell(wrap_add(base, 1));
         let pattern = wrap_add(base, 2);
-        if mode != 0 && path_rule(pattern, size, 2601000, name, count, directory, (mode & 4) != 0) {
+        if mode != 0 && path_rule(pattern, size, 2601000, name, count, directory, cell(185) == 1 || (mode & 4) != 0) {
             path_set(2600014, mode & 3)
         };
         path_set(2600013, wrap_add(pattern, size))

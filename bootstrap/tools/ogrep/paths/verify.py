@@ -82,6 +82,8 @@ def verify(tmp):
     check("--files", "-L", "data", files=tree, links={"data/link": "a"})
     check("--files", "data", files={"data/none": b"", "data/zero": b"\0"})
     check("--files", "data", dirs=["data"])
+    check("--files", "--path-separator", "|", "data", files=tree)
+    check("--files", "-0", "--path-separator", ":", "./data", files=tree)
     for depth in ("0", "1", "2", "4"):
         check("--max-depth", depth, "data", files=tree)
     check("--files", "--max-depth", "1", "data", "other", files={**tree, "other/f": b"X"})
@@ -96,6 +98,10 @@ def verify(tmp):
                   ("-g", r"\?.c"), ("-g", "no-match"), ("-g", "!dir"),
                   ("-g", "*", "-g", "!*.rs", "-g", "x.rs"), ("-g", ".d", "-g", "*.rs")]:
         check("--files", *flags, "src", files=globs)
+    check("--files", "--glob-case-insensitive", "-g", "*.Rs", "-g", "!F*", "src", files=globs)
+    check("--files", "-g", "*.RS", "--glob-case-insensitive", "src", files=globs)
+    check("--files", "--glob-case-insensitive", "-g", "*.RS", "--no-glob-case-insensitive", "src", files=globs)
+    check("--files", "--iglob", "*.RS", "--no-glob-case-insensitive", "src", files=globs)
     globs["src/sub/dir/t.rs"] = b"X"
     globs["src/dir/deep/file.rs"] = b"X"
     for pattern in ("src/*.rs", "/src/*.rs", "src/**/x.rs", "src/**/f.rs", "src/**/dir/**",
