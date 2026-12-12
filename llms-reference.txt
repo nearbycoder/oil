@@ -7,6 +7,11 @@ Start with a single UTF-8 .oil file. Use ASCII identifiers and // comments.
 Files may import siblings with use name; at the top. No implicit casts, mutation,
 recursion, pointers, exceptions, arrays, macros or implicit I/O.
 
+Declare constants before functions. For example, const WORD:u64=4; and
+const SIZE:u64=2*WORD; allow u8[0..=SIZE]. Keep each intermediate within
+u64. Forward constant references fail. Functions may use named bounds.
+For a record field, guard the same immutable receiver and field you use.
+
     fn cost(n: u64[0..=100]) -> u64 {
         n * 7
     }

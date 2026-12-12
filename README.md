@@ -198,9 +198,18 @@ Oil supports numeric results, scoped file reads and a native loopback HTTP liste
 The Linux and Apple silicon seeds support [inferred generic functions](bootstrap/tests/generics/),
 [generic results](bootstrap/tests/parametric/), [enums carrying records](bootstrap/tests/variants/)
 and [read-only slice borrows](bootstrap/tests/borrows/).
-Try the [binary key map](bootstrap/lib/keymap/), [checked signed arithmetic](bootstrap/lib/int/)
-or the [16-client Linux service](bootstrap/examples/kv/).
-Use [strict borrowing](bootstrap/tests/exclusive/) and [result-use checks](bootstrap/tests/must-use/) to catch alias writes and discarded results before execution. Resource lifetimes still need runtime checks. Signed integers are still library operations. Rendering, browser APIs and Wasm networking belong to the host.
+The native compiler checks [signed 64-bit arithmetic](bootstrap/tests/signed-native/)
+on parameters, returns, local bindings and concrete record fields. For
+example, `let n: i64 = 1 - 2;` gives `-1`. Without the annotation both
+literals default to unsigned and the compiler rejects the subtraction.
+Use [strict borrowing](bootstrap/tests/exclusive/) and [result-use checks](bootstrap/tests/must-use/)
+to catch conflicting writes through tracked aliases and unread results.
+Resource lifetimes still need runtime checks.
+
+Try the [checked edit workflow](bootstrap/examples/agent-cycle/),
+[binary key map](bootstrap/lib/keymap/), [software binary32 arithmetic](bootstrap/lib/float32/)
+or [16-client Linux service](bootstrap/examples/kv/). Rendering, browser
+APIs and Wasm networking belong to the host.
 
 ## Development
 
