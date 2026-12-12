@@ -121,3 +121,40 @@ fn inflate_raw(src: u64, n: u64, dst: u64, cap: u64, work: u64) -> result needs 
         inf_finish(b)
     }
 }
+
+// A zlib stream carries a two-byte header, a single DEFLATE stream and
+// the big-endian Adler-32. No preset dictionary is available to this API.
+fn inf_zlib_header(b: u64) -> unit needs { native } {
+    let cmf = inf_take(b, 8);
+    let flags = inf_take(b, 8);
+    let header = wrap_mul(cmf, 256) | flags;
+    if cmf % 16 != 8 || cmf / 16 > 7 || header % 31 != 0 { inf_fail(b, 4) };
+    if (flags & 32) != 0 { inf_fail(b, 6) };
+    if inf_at(b, 7) == 0 {
+        inf_set(b, 8, inf_at(b, wrap_add(40, cmf / 16)))
+    }
+}
+
+fn inf_zlib_trailer(b: u64) -> unit needs { native } {
+    let checksum = fold i in range(4) with value = 0 {
+        wrap_mul(value, 256) | inf_take(b, 8)
+    };
+    if inf_at(b, 7) == 0 {
+        match codec_adler32(inf_at(b, 4), inf_at(b, 6), 1) {
+            ok(actual) { if actual != checksum { inf_fail(b, 5) } }
+            err(code) { inf_fail(b, code) }
+        }
+    }
+}
+
+fn inflate_zlib(src: u64, n: u64, dst: u64, cap: u64, work: u64) -> result needs { native } {
+    let status = inf_buffers(src, n, dst, cap, work);
+    if status != 0 { err(status & 7) } else {
+        let b = work / 8;
+        inf_init(b, src, n, dst, cap, 32768);
+        inf_zlib_header(b);
+        inf_blocks(b);
+        if inf_at(b, 7) == 0 { inf_zlib_trailer(b) };
+        inf_finish(b)
+    }
+}

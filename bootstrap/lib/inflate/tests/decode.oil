@@ -16,7 +16,8 @@ fn main() -> unit needs { native, stdin, stdout, args } {
     let work = 26000000;
     let cap = if equal(arg(1), "small") { 3 } else { 16777216 };
     let guard = packed_set(wrap_add(dst, cap), 187);
-    let state = inflate_raw(0, n, dst, cap, work);
+    let state = if equal(arg(0), "zlib") { inflate_zlib(0, n, dst, cap, work) }
+        else { inflate_raw(0, n, dst, cap, work) };
     if packed_get(wrap_add(dst, cap)) != guard { let ignored = fault("overrun", 1); };
     match state {
         ok(size) {

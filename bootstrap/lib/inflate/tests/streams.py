@@ -35,3 +35,20 @@ def stored_cases():
     yield error(stored(b"abc") + b"\0", 8)
     yield error(b"\x07", 4)
     yield error(b"\x01\x01\x00\xff\xffx", 4)
+
+
+def zlib_cases():
+    for n in (0, 1, 256, 1024):
+        data = bytes(range(256)) * n
+        yield success(zlib.compress(data, 0), data, "zlib")
+    data = zlib.compress(b"abc", 0)
+    for cut in range(len(data)):
+        yield error(data[:cut], 7, "zlib")
+    yield success(data, b"abc", "zlib", "small")
+    yield error(data + b"\0", 8, "zlib")
+    yield error(data[:-1] + bytes([data[-1] ^ 1]), 5, "zlib")
+    yield error(b"\x78\x00" + data[2:], 4, "zlib")
+    yield error(b"\x78\x20" + data[2:], 6, "zlib")
+    for cmf in (0x79, 0x88):
+        header = bytes([cmf, -(cmf * 256) % 31])
+        yield error(header + data[2:], 4, "zlib")

@@ -1,0 +1,30 @@
+# Freestanding DEFLATE and zlib
+
+Compile `../codec/common.oil`, `../codec/checksum.oil`, then
+[inflate.oil](inflate.oil). All positions and sizes are `u64` byte counts
+in the same 32 MiB packed workspace. Use a source slice `(src, n)`,
+a destination slice `(dst, cap)` and an eight-byte-aligned scratch region
+starting at `work`. The three declared ranges must be disjoint.
+`inflate_work_size()` returns 32,768 scratch bytes.
+
+* `inflate_raw(src, n, dst, cap, work)` decodes one DEFLATE stream.
+* `inflate_zlib(src, n, dst, cap, work)` additionally validates the window
+  header, rejects preset dictionaries and verifies the Adler-32 trailer.
+
+Both operations return `result` and need `native`. Success gives
+`ok(bytes_written)`. Discard the destination on error because a valid
+prefix may have been produced. The input is never modified.
+
+| Error | Meaning |
+| --- | --- |
+| 1 | Invalid span or scratch alignment |
+| 2 | Output capacity exceeded |
+| 3 | Overlapping buffers |
+| 4 | Invalid stream or unsupported block type |
+| 5 | Checksum mismatch |
+| 6 | Preset dictionary required |
+| 7 | Truncated input |
+| 8 | Unexpected trailing bytes |
+
+This first stage supports stored blocks. Run `./verify.sh` and set
+`QEMU_AARCH64` on x64 to compare the two seeds and execute both targets.

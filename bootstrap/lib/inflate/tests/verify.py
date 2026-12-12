@@ -39,7 +39,7 @@ def run_test(folder, name, cases):
 def main():
     with tempfile.TemporaryDirectory() as folder:
         run_test(Path(folder), "tests/bits.oil", [([], b"", b"", 0, b"")])
-        run_test(Path(folder), "tests/decode.oil", list(streams.stored_cases()))
+        run_test(Path(folder), "tests/decode.oil", [*streams.stored_cases(), *streams.zlib_cases()])
 
 
 if __name__ == "__main__":
