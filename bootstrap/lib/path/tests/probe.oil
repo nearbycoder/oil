@@ -40,6 +40,21 @@ fn main() -> unit needs { args, stdout, native } {
             probe_show(path_rooted(text, windows));
             probe_show(path_absolute(text, windows))
         };
+        if equal(mode, "index") {
+            let start = 4192256;
+            let sentinel = put_cell(start, 999);
+            match path_index(text, windows, start, probe_number(extra)) {
+                ok(count) {
+                    print(count);
+                    for j in range(count) { print(cell(wrap_add(start, j))) }
+                }
+                err(code) {
+                    if cell(start) != 999 { let unused = fault("partial index", code); };
+                    write("e");
+                    print(code)
+                }
+            }
+        };
         if equal(mode, "extension") {
             probe_extract(text, path_stem(text, windows));
             probe_extract(text, path_extension(text, windows))

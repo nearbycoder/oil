@@ -64,6 +64,13 @@ the basename at its final dot, including the dot in the extension.
 Leading dots remain part of the stem. Thus `.config` has no extension,
 `a.tar.gz` has `.gz` and `a.` has `.`.
 
+For iteration, `path_index(text, windows, start, capacity)` writes one
+span per nonempty component after the anchor. The result is the number
+of spans. Read each with `cell(start + i)` and pass it to `path_copy`
+or inspect its endpoints. The index preserves `.` and `..` as names.
+It needs `native` and leaves the output untouched on error. A capacity
+of 2048 components is enough for any supported input.
+
 ## Tests
 
 Run `./verify.sh` for differential tests. Use `QEMU_AARCH64` on x64

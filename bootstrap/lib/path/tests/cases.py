@@ -86,3 +86,30 @@ def extensions():
         stem, ext = posixpath.splitext(item)
         yield ('p', 'dir.v1/' + item, ''), ('v' + stem, 'v' + ext)
     yield ('w', '//host', ''), ('e2', 'e2')
+
+
+def indices():
+    anchors = [('p', ''), ('p', '/'), ('p', '//'), ('w', 'c:'),
+               ('w', 'c:\\'), ('w', '\\'), ('w', '//s/π/')]
+    for mode, prefix in anchors:
+        for raw in ('', '.', '..', 'file', 'one/two/', '文/子/../x', r'one\two///a/./b',
+                    'a b///.///b.h', 'x/y//z/../../../'):
+            text = prefix + raw
+            data = text.encode()
+            pos = len(prefix.encode())
+            spans = []
+            separators = b'/\\' if mode == 'w' else b'/'
+            while pos < len(data):
+                end = pos
+                while end < len(data) and data[end] not in separators:
+                    end += 1
+                if end > pos:
+                    spans.append(pos * 8192 + end)
+                pos = end + 1
+            for cap in sorted({len(spans), 2048}):
+                yield (mode, text, cap), (len(spans), *spans)
+            if spans:
+                yield (mode, text, len(spans) - 1), ('e4',)
+    yield ('p', 'x', 2049), ('e4',)
+    yield ('w', '//bad', 1), ('e2',)
+    yield ('p', 'a/' * 2048, 2048), (2048, *(i * 8192 + i + 1 for i in range(0, 4096, 2)))

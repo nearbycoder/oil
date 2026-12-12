@@ -128,3 +128,35 @@ export fn path_stem(text: bytes, windows: bool) -> result {
 export fn path_extension(text: bytes, windows: bool) -> result {
     path_split_leaf(text, windows, true)
 }
+
+// Keep component count and start position together in the fold.
+// At the end a virtual separator closes the last component.
+fn path_scan(text: bytes, windows: bool, anchor: u64, start: u64, emit: bool) -> u64 needs { native } {
+    let size = len(text);
+    let span = wrap_add(wrap_sub(size, anchor), 1);
+    let final = fold i in range(span) with state = anchor {
+        let pos = wrap_add(anchor, i);
+        let count = state / 8192;
+        let first = state & 8191;
+        if pos == size || path_is_separator(byte_or(text, pos, 0), windows) {
+            let item = first < pos;
+            if emit && item { path_store(wrap_add(start, count), path_pack(first, pos)) };
+            let next = if item { wrap_add(count, 1) } else { count };
+            path_pack(next, wrap_add(pos, 1))
+        } else { state }
+    };
+    final / 8192
+}
+
+fn path_index(text: bytes, windows: bool, start: u64, capacity: u64) -> result needs { native } {
+    match path_anchor_end(text, windows) {
+        ok(anchor) {
+            let count = path_scan(text, windows, anchor, 0, false);
+            if path_fits(start, capacity, count) {
+                let written = path_scan(text, windows, anchor, start, true);
+                ok(written & 8191)
+            } else { err(4) }
+        }
+        err(code) { err(code) }
+    }
+}
