@@ -350,7 +350,7 @@ fn j_mod_tail(path: u64) -> u64 needs { native } {
     tail
 }
 
-fn j_mod_try(root: u64, path: u64, tail: u64, nested: bool) -> bool needs { native, fs } {
+fn j_mod_try(root: u64, path: u64, tail: u64, nested: bool, data: bool) -> bool needs { native, fs } {
     let mark = cell(4);
     if root != 0 && cell(root) != 0 {
         j_mod_copy(root, 0);
@@ -363,9 +363,13 @@ fn j_mod_try(root: u64, path: u64, tail: u64, nested: bool) -> bool needs { nati
     };
     j_append(46);
     j_append(106);
-    j_append(115);
-    j_append(111);
-    j_append(110);
+    if data {
+        j_append(115);
+        j_append(111);
+        j_append(110)
+    } else {
+        j_append(113)
+    };
     let name = bytes_from_cells(mark, wrap_sub(cell(4), mark));
     j_set(4, mark);
     match redirect_input(name) {
@@ -374,11 +378,21 @@ fn j_mod_try(root: u64, path: u64, tail: u64, nested: bool) -> bool needs { nati
     }
 }
 
-fn j_mod_find(root: u64, path: u64, tail: u64) -> bool needs { native, fs } {
-    j_mod_try(root, path, tail, false) || j_mod_try(root, path, tail, true)
+fn j_mod_find(root: u64, path: u64, tail: u64, data: bool) -> bool needs { native, fs } {
+    j_mod_try(root, path, tail, false, data) || j_mod_try(root, path, tail, true, data)
 }
 
-fn j_mod_load(path: u64) -> u64 needs { native, fs, stdin } {
+fn j_mod_source() -> u64 needs { native, stdin } {
+    let text = j_alloc(1);
+    while j_peek() != 256 {
+        j_mod_check(j_peek() != 0 && wrap_sub(cell(4), text) <= 4096);
+        j_append(j_peek());
+        j_inc(0)
+    };
+    j_end_text(text)
+}
+
+fn j_mod_load(path: u64, data: bool) -> u64 needs { native, fs, stdin } {
     let tail = j_mod_tail(path);
     match stdin_save() {
         ok(unused) {}
@@ -386,16 +400,21 @@ fn j_mod_load(path: u64) -> u64 needs { native, fs, stdin } {
     };
     let roots = cell(12088);
     j_set(12091, if roots == 0 { 0 } else { j_get(roots, 1) });
-    j_set(12092, if j_mod_find(0, path, tail) { 1 } else { 0 });
+    j_set(12092, if j_mod_find(0, path, tail, data) { 1 } else { 0 });
     while cell(12092) == 0 && cell(12091) != 0 {
         let entry = cell(12091);
-        if j_mod_find(j_get(entry, 1), path, tail) { j_set(12092, 1) };
+        if j_mod_find(j_get(entry, 1), path, tail, data) { j_set(12092, 1) };
         j_set(12091, cell(entry))
     };
     j_require(cell(12092) != 0, "J612 module not found at byte");
-    let docs = j_empty(5);
     j_input(true, 0);
-    j_collect_docs(docs);
+    let docs = if data {
+        let values = j_empty(5);
+        j_collect_docs(values);
+        values
+    } else {
+        j_mod_source()
+    };
     match stdin_restore() {
         ok(unused) {}
         err(code) { let failed = fault("J603 restore stdin failed, errno", code); }
@@ -411,22 +430,18 @@ fn j_mod_space() -> u64 needs { native, stdin } {
 }
 
 fn j_mod_prefix() -> bool needs { native, stdin } {
-    let i = j_mod_space();
-    let start = cell(0);
-    let matched = i == 105 && j_eat(105) && j_eat(109) && j_eat(112) && j_eat(111) && j_eat(114) && j_eat(116)
-        && !ascii_is_alnum(j_peek()) && j_peek() != 95;
-    if !matched { j_set(0, start) };
-    matched
-}
-
-fn j_mod_ident() -> u64 needs { native, stdin } {
-    j_mod_check(ascii_is_alpha(j_peek()) || j_peek() == 95);
-    let name = j_alloc(1);
-    while ascii_is_alnum(j_peek()) || j_peek() == 95 {
-        j_append(j_peek());
-        j_inc(0)
-    };
-    j_end_text(name)
+    if j_mod_space() != 105 {
+        false
+    } else {
+        let start = cell(0);
+        let word = j_bare();
+        let include = j_is(word, "include");
+        let matched = include || j_is(word, "import");
+        j_set(4, word);
+        if !matched { j_set(0, start) };
+        j_set(12093, if include { 1 } else { 0 });
+        matched
+    }
 }
 
 fn j_mod_bind(name: u64, value: u64) -> unit needs { native } {
@@ -464,37 +479,60 @@ fn j_mod_imports(filter: bytes) -> bytes needs { native, stdin, fs } {
         j_mod_scan(filter, 0);
         while j_mod_prefix() {
             let path = j_read_string(j_mod_space());
-            j_mod_check(j_mod_space() == 97 && j_eat(97) && j_eat(115));
-            j_mod_check(j_mod_space() == 36 && j_eat(36));
-            let name = j_mod_ident();
+            let include = cell(12093) != 0;
+            let name = if include {
+                0
+            } else {
+                j_mod_check(j_mod_space() == 97 && j_eat(97) && j_eat(115));
+                j_mod_check(j_mod_space() == 36 && j_eat(36));
+                j_bare()
+            };
             j_mod_check(j_mod_space() == 59 && j_eat(59));
             let start = cell(0);
-            let value = j_mod_load(path);
-            j_mod_bind(name, value);
-            let alias = j_alloc(1);
-            j_mod_copy(name, 0);
-            j_append(58);
-            j_append(58);
-            j_mod_copy(name, 0);
-            j_mod_bind(j_end_text(alias), value);
+            let value = j_mod_load(path, !include);
+            if include {
+                if cell(12095) == 0 { j_set(12095, j_empty(5)) };
+                j_attach(cell(12095), 0, value)
+            } else {
+                j_mod_bind(name, value);
+                let alias = j_alloc(1);
+                j_mod_copy(name, 0);
+                j_append(58);
+                j_append(58);
+                j_mod_copy(name, 0);
+                j_mod_bind(j_end_text(alias), value)
+            };
             j_mod_scan(filter, start)
         };
         let start = cell(0);
-        if cell(12090) != 0 { j_mod_check(start < len(filter)) };
+        let loaded = cell(12090) != 0 || cell(12095) != 0;
+        if loaded { j_mod_check(start < len(filter)) };
         j_input(false, 0);
         j_set(12082, 0);
-        j_set(12222, status);
-        if cell(12090) == 0 {
+        let result_filter = if !loaded {
             filter
         } else {
             let mark = cell(4);
+            if cell(12095) != 0 {
+                j_set(12096, j_get(cell(12095), 1));
+                while cell(12096) != 0 {
+                    let source = j_get(cell(12096), 1);
+                    j_mod_copy(source, 0);
+                    // A final line comment must not consume the next module.
+                    j_append(10);
+                    j_mod_check(wrap_add(wrap_sub(cell(4), mark), wrap_sub(len(filter), start)) <= 4096);
+                    j_set(12096, cell(cell(12096)))
+                }
+            };
             for i in range(wrap_sub(len(filter), start)) {
                 j_append(byte_or(filter, wrap_add(start, i), 0))
             };
             let result_text = bytes_from_cells(mark, wrap_sub(cell(4), mark));
             j_set(4, mark);
             result_text
-        }
+        };
+        j_set(12222, status);
+        result_filter
     } else {
         filter
     }
