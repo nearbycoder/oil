@@ -3,18 +3,18 @@
 // (final count during assembly), exports, active bindings, parser depth,
 // output cursor. 8..10 expression type and bounds.
 // In --runtime mode source uses 10000..272143 plus one lookahead.
-// Nominal descriptors use 275000..287287. Wasm signatures use 290000..297784
-// (2087 functions/imports plus up to 508 block types, three cells each).
-// Block descriptors use 297800..299835, including one candidate for lookup.
-// Field order and code start or saved payload slots use 300000..304616
-// (nine per frame).
-// Constant lookup uses 305000..309095, name/value pairs 309096..313191
-// and the independent expression stack 313192..314727 (512 triples).
+// Nominal descriptors use 275000..289335. Wasm signatures use 290000..308860
+// (2087 functions/imports plus up to 4200 block types, three cells each).
 // Record field bounds use 315000..315127 (one pair per physical slot).
 // Helper keys in order of first use occupy 315128..315165.
-// Plans start at 350000, code at 400000..924287.
+// Block descriptors use 315200..332003, including one candidate for lookup.
+// Field order and code start or saved payload slots use 335000..343207
+// (sixteen per frame). Bindings use 344000..345279.
+// Plans start at 350000. Constant lookup uses 390000..394095, name/value
+// pairs 394096..398191 and the expression stack 398192..399727 (512 triples).
+// Code uses 400000..924287.
 // Scratch locals use 925000, call graph and return bounds 935000, free local lists
-// 939200..939265 (two heads and 64 links), bindings 940000..940767, frames
+// 939200..939265 (two heads and 64 links), frames
 // 941000..947668, type indices 950100..952186 and local runs 954300.
 // Function and constructor lookup uses 955000..957047. Signature bounds
 // use 958000..992815 (17 pairs per source function). Function descriptors
@@ -33,24 +33,26 @@
 // snapshot arena and its private cursor. 30 tracks the innermost open
 // delimiter during indexing. 31 is the name lookup cursor.
 // 32 counts interned Wasm signatures. 33 selects wide host results.
-// 34 counts nominal declarations. 35..42 hold temporary slot indices
-// while reordering a completed constructor or widening its payload.
+// 34 counts nominal declarations.
 // 43 counts open Wasm labels enclosing source expressions.
 // 44 counts published constants. 45..46 hold the constant expression
 // depth and current value. 47..48 hold a constant's declared bounds.
 // 49 tracks the latest opening bracket during lexing. 52 counts input
 // boundaries, including those around empty files. 78..81 hold the
-// current record's type names.
+// current record's type names. 82..97 hold temporary slot indices
+// while reordering a completed constructor or widening its payload.
 // 100 enables --locations, 101 identifies a path being opened. Diagnostics
 // use 102..106 for coordinates and formatting, 128..456 for the message.
 
-const NOMINAL_SIZE: u64 = 48;
+const RECORD_WORDS: u64 = 16;
+const NOMINAL_SIZE: u64 = 8 + RECORD_WORDS + 8 * 4;
+const FIELD_TEMPS: u64 = 82;
 const INSTANCE: u64 = 2097152;
 // Option flag without a payload ID, only while inferring an option field.
 const ABSENT: u64 = 128;
 const CONSTANT_LIMIT: u64 = 2048;
 const CONSTANT_MASK: u64 = 2 * CONSTANT_LIMIT - 1;
-const CONSTANT_SLOTS: u64 = 305000;
+const CONSTANT_SLOTS: u64 = 390000;
 const CONSTANT_ROWS: u64 = CONSTANT_SLOTS + CONSTANT_MASK + 1;
 const CONSTANT_STACK: u64 = CONSTANT_ROWS + 2 * CONSTANT_LIMIT;
 
@@ -60,6 +62,8 @@ const SIGNED: u64 = 8;
 const DECIMAL: u64 = 20;
 // IDs 21..28 hold u64 arrays. IDs 29..40 hold four lengths each of
 // option<u64>, option<bool> and option<bytes>, in that order.
+// IDs 41..56 hold four option parameter groups in record declarations.
+// IDs 57..60 keep the length of an all-none field during inference.
 const ARRAY_BASE: u64 = 20;
 const ARRAY_LIMIT: u64 = 8;
 const OPTION_ARRAY_BASE: u64 = ARRAY_BASE + ARRAY_LIMIT;

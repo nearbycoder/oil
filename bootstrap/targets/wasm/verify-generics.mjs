@@ -42,8 +42,11 @@ function shared(compile, reject, compiler, tmp) {
   for (const { path, message, offset } of failures) {
     const source = readFileSync(path, "utf8");
     const name = basename(path);
-    if (name === "unread.oil") {
-      // Wasm has no --must-use check on the result parameter.
+    // Older native fixtures reject concrete instantiations in a result.
+    // Wasm also has no --must-use check on the result parameter.
+    const concrete = message === "invalid result payload type" &&
+      /result<Box<(?:u64|bool)>,\s*(?:u64|bool)>/.test(source);
+    if (name === "unread.oil" || concrete) {
       const image = Buffer.from(rebuild(compiler, Buffer.from(source)));
       for (const args of modes) assert.deepEqual(compile(source, undefined, args).bytes, image);
       continue;

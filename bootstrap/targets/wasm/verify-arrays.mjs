@@ -396,7 +396,7 @@ function diagnostics(compile, reject, args, tmp) {
     ["fn f(a:[u64@,1])->unit{}", "expected ; before array length"],
     ["fn f(a:[u64;1@)->unit{}", "expected ] after array length"],
     ["fn f()->u64{[0][0@}", "expected ] after array index"],
-    ["record R(x:@[u64;1]);", "expected scalar field"],
+    ["record R(x:[u64;@0]);", "array length must be 1..8"],
     ["fn f()->unit{let a=some(@[1]);}", "invalid option payload type"],
     ["fn f()->result{@ok([1])}", "argument type mismatch: result requires a u64 payload"],
     ["fn f()->unit{for i in range(2){let a=[0,if true{@continue;1}else{2}];}}",
