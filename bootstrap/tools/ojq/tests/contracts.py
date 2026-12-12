@@ -205,6 +205,21 @@ def verify(executable, runner):
         compare(["-nc", 'include "empty"; .'])
         compare(["-nc", 'include "missing"; .'])
         compare(["-nc", 'include "plain"; .'])
+        (folder / "primary/functions.jq").write_text(
+            '# def fake: .;\ndef double: . * 2;\n'
+            'def quad: double | double;\ndef apply(f): f | double;\n'
+            'def describe($double): {double: .double, label: "double", arg: $double};\n'
+        )
+        (folder / "alternate/functions.jq").write_text('def double: . + 2;')
+        (folder / "partial.jq").write_text('def inc: . + 1; . |')
+        compare(["-ncLprimary", 'import "functions" as f; 5 | f::quad'])
+        compare(["-cLprimary", 'import "functions" as f; f::apply(. + 1)'], b'2\n8')
+        compare(["-ncLprimary", 'import "functions" as f; {"double":5} | f::describe(7)'])
+        compare(["-nc", 'import "primary/functions" as a; import "alternate/functions" as b; '
+                 '5 | [a::double,b::double]'])
+        compare(["-ncLprimary", 'import "rows" as $r; import "functions" as f; $r::r[1] | f::double'])
+        compare(["-nc", 'include "partial"; .'])
+        compare(["-nc", 'import "missing" as x; x::foo'])
         compare(["--bad-option", "."], b"0")
         compare(["-rsz", "."], b"true")
 
