@@ -171,3 +171,63 @@ fn raster_round_rect(s: u64, x: u64, y: u64, w: u64, h: u64, radius: u64, ink: u
         }
     }
 }
+
+// floor(hypot(x,y) * 65536), with x*x + y*y <= 32767^2. The Manhattan
+// norm starts within a factor of sqrt(2). Four Newton steps reduce that
+// relative excess below 2e-12, less than one unit even at 31 bits.
+// Integer steps cannot undershoot floor(sqrt(n)). Test the final square
+// to resolve the one-unit oscillation below a perfect square.
+fn raster_fixed_distance(x: u64, y: u64) -> u64 {
+    let square = wrap_add(wrap_mul(x, x), wrap_mul(y, y));
+    let n = wrap_mul(square, 4294967296);
+    let estimate = wrap_mul(wrap_add(x, y), 65536);
+    let root = fold i in range(4) with q = estimate {
+        if q > 0 { wrap_add(q, n / q) / 2 } else { 0 }
+    };
+    if wrap_mul(root, root) > n { wrap_sub(root, 1) } else { root }
+}
+
+// Alpha-weight the two stops before mixing RGB. In particular a fade
+// to transparent black retains the hue of the visible stop throughout.
+fn raster_radial_color(start: u64, end: u64, distance: u64, radius: u64) -> u64 {
+    if radius > 0 {
+        let a = wrap_mul(wrap_sub(radius, distance), start / 16777216);
+        let b = wrap_mul(distance, end / 16777216);
+        let sum = wrap_add(a, b);
+        let alpha = wrap_add(sum, radius / 2) / radius;
+        if alpha == 0 { 0 } else {
+            wrap_add(wrap_mul(alpha, 16777216), raster_mix_rgb(start, end, a, b, sum))
+        }
+    } else { start }
+}
+
+fn raster_radial(s: u64, x: u64, y: u64, radius: u64, start: u64, end: u64) -> result needs { native } {
+    let code = raster_box_error(s, x, y, radius, 0, raster_max(start, end));
+    if code != 0 || radius > 32767 {
+        if code != 0 { err(code & 7) } else { err(2) }
+    } else {
+        let cx = wrap_add(x, 32768);
+        let cy = wrap_add(y, 32768);
+        let top = raster_max(32768, sat_sub(cy, radius));
+        let bottom = raster_min(wrap_add(32768, raster_height(s)), wrap_add(wrap_add(cy, radius), 1));
+        let scale = wrap_mul(radius, 65536);
+        let total = fold j in range(sat_sub(bottom, top)) with count = 0 {
+            let row = wrap_add(top, j);
+            let dy = wrap_sub(raster_max(row, cy), raster_min(row, cy));
+            let half = raster_root15(wrap_sub(wrap_mul(radius, radius), wrap_mul(dy, dy)));
+            let left = raster_max(32768, sat_sub(cx, half));
+            let right = raster_min(wrap_add(32768, raster_width(s)), wrap_add(wrap_add(cx, half), 1));
+            let n = sat_sub(right, left);
+            let first = raster_at(s, wrap_sub(left, 32768), wrap_sub(row, 32768));
+            for i in range(n) {
+                let col = wrap_add(left, i);
+                let dx = wrap_sub(raster_max(col, cx), raster_min(col, cx));
+                let distance = raster_fixed_distance(dx, dy);
+                let ink = raster_radial_color(start, end, distance, scale);
+                raster_blend_at(wrap_add(first, i), ink)
+            };
+            wrap_add(count, n)
+        };
+        ok(total & 33554431)
+    }
+}

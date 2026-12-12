@@ -27,6 +27,7 @@ build limits tests/limits.oil
 build batch tests/batch.oil
 build export tests/export.oil
 build dusk dusk.oil
+build solstice solstice.oil
 verify_output() {
     local arch=$1
     shift
@@ -37,11 +38,14 @@ verify_output() {
     python3 -B tests/export.py "$@" "$d/export-$arch"
     "$@" "$d/dusk-$arch" >"$d/dusk-$arch.ppm"
     echo "a22fda9811c7a135fd323eb6e39a64ac82ae13cbd43191580b5e2e95282d6e13  $d/dusk-$arch.ppm" | sha256sum -c -
+    "$@" "$d/solstice-$arch" >"$d/solstice-$arch.ppm"
+    echo "b665dc5d152bca6f7d765a757a29906e8ce48aacfa6c05e9f1f15d81ab1473ba  $d/solstice-$arch.ppm" | sha256sum -c -
 }
 verify_output "$host"
 if [[ -n "$emulator" ]]; then
     verify_output "$guest" "$emulator"
     cmp "$d/dusk-$host.ppm" "$d/dusk-$guest.ppm"
+    cmp "$d/solstice-$host.ppm" "$d/solstice-$guest.ppm"
 else
     echo "Compiled linux-$guest. Set the guest QEMU path to run and compare both seeds."
 fi

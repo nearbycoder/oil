@@ -29,6 +29,26 @@ Both Linux targets produce the same frame. To use your own program,
 replace `dusk.oil` and keep the other sources in this order. You may omit
 `sprites.oil` or `ppm.oil` if you do not call their functions.
 
+## Render Solstice
+
+[Solstice](solstice.oil) draws a 640 × 360 spaceflight HUD. It clips a
+shaded planet to a circular alpha mask, draws antialiased orbital rings,
+scales a ship sprite, screen-blends its exhaust and stretches a 24 × 24
+panel skin to two different sizes. Run these commands in the same shell
+and directory as the Dusk Relay example.
+
+```sh
+"$seed" build surface.oil shapes.oil paint.oil sprites.oil layers.oil \
+    smooth.oil sampling.oil ppm.oil solstice.oil -o "$d/solstice"
+"$d/solstice" >"$d/solstice.ppm"
+echo "$d/solstice.ppm"
+```
+
+The example uses 294,713 pixels, including the screen and all temporary
+surfaces, plus 1,920 packed bytes for PPM output. The three optional
+modules `layers.oil`, `smooth.oil` and `sampling.oil` can each follow
+`sprites.oil` independently. None allocates scratch space.
+
 ## Surfaces and clipping
 
 All numeric arguments are `u64`. Use `raster_surface(base, width, height, pitch)`
@@ -76,7 +96,7 @@ by the library assume those checks have run. Use the entry points below.
 | `raster_triangle(s, x0, y0, x1, y1, x2, y2, color)` | Integer grid vertices, sample at pixel centers offset by ½, top and left inclusive. Accept either winding. |
 | `raster_gradient(s, x, y, w, h, axis, start, end)` | Linear channel interpolation from first to last pixel, 0 horizontal or 1 vertical. A single sample uses start. |
 
-Shapes and gradients replace all four channels. Pixels use straight
+The shapes and gradient above replace all four channels. Pixels use straight
 alpha in **AARRGGBB** order from the high byte to the low byte.
 `raster_argb(a, r, g, b)` checks four 0–255 components and returns
 `ok(color)`. `raster_over(src, dst)` calculates source-over, returning
@@ -160,6 +180,17 @@ an even square can produce a disk. Coverage samples the centers of an
 partially covered pixels need the full grid calculation. For example,
 `raster_round_rect(hud, 8, 6, 96, 14, 7, ink)` draws a pill-shaped meter.
 
+## Radial lighting
+
+Also in `smooth.oil`, `raster_radial(s, x, y, radius, start, end)` draws a
+source-over gradient inside the same closed disk as `raster_disk`. Radius
+is 0–32767. A zero radius draws one sample using `start`. For each covered
+integer pixel center, Euclidean distance is truncated to 16 fractional
+bits. The two stops interpolate linearly with distance in premultiplied
+alpha, then round to straight ARGB before compositing. The boundary uses
+`end` and has no extra edge smoothing. Use a transparent end stop for a
+glow, for example `raster_radial(scene, 60, 80, 24, orange, 0)`.
+
 ## Compositing layers
 
 Add `layers.oil` after `sprites.oil`. Use `raster_blend(src, dst, mode, opacity)`
@@ -190,8 +221,8 @@ outside this range. An I/O failure can leave a partial file.
 | Error | Cause |
 | --- | --- |
 | `err(1)` | Invalid surface or layout |
-| `err(2)` | Invalid coordinate, extent, view, read, orientation, mode, axis or threshold |
-| `err(3)` | Color or channel outside its range |
+| `err(2)` | Invalid coordinate, extent, inset, view, read, orientation, mode, axis or threshold |
+| `err(3)` | Color, channel or opacity outside its range |
 | `err(4)` | Unsupported overlap |
 | `err(5)` | PPM scratch range exceeds the byte workspace |
 | `err(65536 + errno)` | Linux output failure reported by `packed_write` |
@@ -202,16 +233,19 @@ Run [verify.sh](verify.sh) in this directory. The test harness uses
 Python 3 and standard shell utilities. On Linux x64, set `QEMU_AARCH64`
 to the absolute path of a user-mode emulator to run ARM64 as well.
 On ARM64 use `QEMU_X86_64` for the reverse direction. With the emulator,
-both seeds build all five test programs for both targets and compare
+both seeds build all six test programs for both targets and compare
 the executables byte for byte.
 
 [Independent pixel checks](tests/oracle.py) include row padding and
 unchanged neighbors, both triangle windings, clipping at extreme
 coordinates, simultaneous-copy semantics and all sprite transforms.
+The oracle also evaluates layer modes and filter weights with rational
+arithmetic, samples rounded corners on a grid, assembles nine-slice strips
+and compares radial distances with Python's integer square root.
 [Full-capacity checks](tests/limits.oil) tile every pixel with two
 triangles and scroll the entire screen. [Export tests](tests/export.py)
-compare exact output bytes and exercise write failures. The final
-test pins the rendered scene's SHA-256 digest.
+compare exact output bytes and exercise write failures. Both rendered
+scenes have pinned SHA-256 digests.
 
 To time the unscaled sprite path, compile [batch.oil](tests/batch.oil)
 in place of `dusk.oil`. The program builds a transparent sprite, composites

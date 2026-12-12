@@ -4,6 +4,7 @@ import struct
 import subprocess
 import sys
 from fractions import Fraction
+from math import isqrt
 from pathlib import Path
 
 ARG = struct.Struct("<16Q256I")
@@ -542,6 +543,44 @@ def nine_slices():
     case((23, DST, W, 0, DST, W, H, 1, 1, 1, 1, 0), 0)
 
 
+def radial():
+    pairs = [(0, 0), (32767, 0), (0, 32767), (1, 32766), (23169, 23169)]
+    pairs.extend((i, j) for i in range(16) for j in range(16))
+    pairs.extend((v, v) for v in range(1, 23170, 113))
+    for _ in range(256):
+        x = rng.randrange(32768)
+        pairs.append((x, rng.randint(0, isqrt(32767**2 - x**2))))
+    for dx, dy in pairs:
+        case((25, dx, dy), isqrt((dx * dx + dy * dy) << 32))
+    circles = [(0, 0, 0), (0, -32768, 32767), (0, 32767, 32767),
+               (23169, 23169, 32767), (-32767, 0, 32767), (6, 4, 4)]
+    circles.extend((rng.randint(-W, 2 * W), rng.randint(-H, 2 * H), r) for r in range(28))
+    for x, y, radius in circles:
+        for start, end in [(INK, 0), (0x00FF0000, 0xFF00FFFF), (0, 0),
+                           (0xFF33AABB, 0xFFAABB11), (rng.getrandbits(32), rng.getrandbits(32))]:
+            pixels = IMAGE.copy()
+            count = 0
+            for i in range(W):
+                for j in range(H):
+                    square = (i - x)**2 + (j - y)**2
+                    if square > radius**2:
+                        continue
+                    count += 1
+                    t = Fraction(isqrt(square << 32), radius << 16) if radius else Fraction(0)
+                    a, b = (start >> 24) * (1 - t), (end >> 24) * t
+                    color = rounded(a + b) << 24
+                    if color:
+                        for shift in (0, 8, 16):
+                            channel = a * ((start >> shift) & 255) + b * ((end >> shift) & 255)
+                            color |= rounded(channel / (a + b)) << shift
+                        pixels[at(i, j)] = over(color, IMAGE[at(i, j)])
+            case((24, DST, x, y, radius, start, end), count, pixels)
+    case((24, SIGN, 0, 0, 0, INK, 0), SIGN + 1)
+    case((24, DST, -32769, 0, 4, INK, 0), SIGN + 2)
+    case((24, DST, 0, 0, 32768, INK, 0), SIGN + 2)
+    case((24, DST, 0, 0, 4, INK, MASK), SIGN + 3)
+
+
 def verify():
     surfaces()
     views()
@@ -563,6 +602,7 @@ def verify():
     rounded_rects()
     bilinear()
     nine_slices()
+    radial()
     command = sys.argv[1:]
     got = subprocess.check_output(command, input=bytes(payload), timeout=30)
     assert len(got) == len(expected) * OUT.size, (len(got), len(expected))
