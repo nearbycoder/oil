@@ -65,6 +65,34 @@ def program():
                      (1, MASK), (1 << 63, 1 << 63)] + [
                          (rng.getrandbits(64), rng.getrandbits(64)) for _ in range(64)]:
             check(f"do_{op}({a},{b})", oracle(a, b))
+    # Single-token right operands use immediates or direct frame accesses.
+    # Exercise high bits and long displacements in both instruction sets.
+    for i, n in enumerate(sorted({0, 3, 4095, 4096, 0x87654321abfedcba, MASK} |
+                                 {2**bit + delta for bit in (1, 7, 16, 31, 32, 48, 63)
+                                  for delta in (-1, 0, 1)})):
+        x = rng.getrandbits(64)
+        lines = []
+        for expr, number in [
+            (f"wrap_add(x,{n})", (x+n)&MASK), (f"wrap_sub(x,{n})", (x-n)&MASK),
+            (f"wrap_mul(x,{n})", (x*n)&MASK), (f"x & {n}", x&n),
+            (f"x | {n}", x|n), (f"x ^ {n}", x^n),
+        ]:
+            lines.append(f"print({expr});")
+            expected.append(f"{number}\n")
+        functions.append(f"fn bits{i}(x:u64)->unit needs{{stdout}}{{" + "".join(lines) + "}")
+        actions.append(f"bits{i}({x});")
+    for count in (2, 16, 17, 61):
+        pad = "".join(f"let v{i}=wrap_add(a,{i});" for i in range(count))
+        rhs = f"v{count-1}"
+        functions.append(f"fn slot{count}(a:u64)->unit needs{{stdout}}{{{pad}"
+                         f"print(wrap_mul(a,{rhs}));print(wrap_sub(a,{rhs}));"
+                         f"print(a|{rhs});print(a&{rhs});print(a^{rhs})}}")
+        a = 0x8123456789abcdef
+        b = a+count-1
+        actions.append(f"slot{count}({a});")
+        expected.extend(f"{n}\n" for n in ((a*b)&MASK, (a-b)&MASK, a|b, a&b, a^b))
+    check("wrap_mul(put_cell(5,8),if true{let v=put_cell(5,7);2}else{2})", 16)
+    check("cell(5)", 7)
     # Every power, adjacent nonpowers and all register-width boundaries.
     for shift in range(64):
         divisor = 1 << shift

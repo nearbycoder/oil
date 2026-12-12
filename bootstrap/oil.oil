@@ -295,18 +295,22 @@ fn condition(on_true: bool) -> u64 needs { native, args, stdout } {
     branch(false)
 }
 
+fn arm_immediate(x: u64, reg: u64) -> unit needs { native, args, stdout } {
+    word(reg | 3531603968 | mul(x & 65535, 32));
+    if x >= 65536 {
+        word(reg | 4070572032 | mul((x / 65536) & 65535, 32))
+    };
+    if x >= 4294967296 {
+        word(reg | 4072669184 | mul((x / 4294967296) & 65535, 32));
+        if x >= 281474976710656 {
+            word(reg | 4074766336 | mul(x / 281474976710656, 32))
+        }
+    }
+}
+
 fn immediate(x: u64) -> unit needs { native, args, stdout } {
     if arm() {
-        word(3531603968 | mul(x & 65535, 32));
-        if x >= 65536 {
-            word(4070572032 | mul((x / 65536) & 65535, 32))
-        };
-        if x >= 4294967296 {
-            word(4072669184 | mul((x / 4294967296) & 65535, 32));
-            if x >= 281474976710656 {
-                word(4074766336 | mul(x / 281474976710656, 32))
-            }
-        }
+        arm_immediate(x, 0)
     } else {
         if x < 4294967296 {
             // mov eax, imm32 zero-extends through bit 63.
@@ -1621,6 +1625,96 @@ fn literal_division(op: u64, value: u64) -> bool needs { native, args, stdout } 
     }
 }
 
+// The expression machine normally pushes the left operand before compiling
+// the right one. Reuse the register only when exactly one token supplied
+// the right value. A block or call with a known range can still have effects.
+fn combine_reg(op: u64) -> unit needs { native, args, stdout } {
+    if op == 43 { ins("4801c8", "0000018b") };
+    if op == 45 { ins("4829c8", "000001cb") };
+    if op == 42 { ins("480fafc1", "007c019b") };
+    if op == 38 { ins("4821c8", "0000018a") };
+    if op == 124 { ins("4809c8", "000001aa") };
+    if op == 94 { ins("4831c8", "000001ca") }
+}
+
+fn combine_slot(op: u64, slot: u64) -> unit needs { native, args, stdout } {
+    if arm() {
+        arm_slot(slot, false, 1);
+        combine_reg(op)
+    } else {
+        if op == 43 { x64_slot(slot, "480345", "480385") };
+        if op == 45 { x64_slot(slot, "482b45", "482b85") };
+        if op == 42 { x64_slot(slot, "480faf45", "480faf85") };
+        if op == 38 { x64_slot(slot, "482345", "482385") };
+        if op == 124 { x64_slot(slot, "480b45", "480b85") };
+        if op == 94 { x64_slot(slot, "483345", "483385") }
+    }
+}
+
+fn combine_literal(op: u64, n: u64) -> unit needs { native, args, stdout } {
+    if op == 42 && n != 0 && (n & sub(n, 1)) == 0 {
+        let k = bit_index(n);
+        if k != 0 {
+            if arm() {
+                // LSL is UBFM with immr=64-k and imms=63-k.
+                word(3544186880 | mul(sub(64, k), 65536) | mul(sub(63, k), 1024))
+            } else {
+                code("48c1e0");
+                emit(k)
+            }
+        }
+    } else {
+        if arm() {
+            if (op == 43 || op == 45) && n < 4096 {
+                word((if op == 43 { 2432696320 } else { 3506438144 }) | mul(n, 1024))
+            } else {
+                if op == 38 && n != 0 && n != 18446744073709551615 && (n & add(n, 1)) == 0 {
+                    word(3544186880 | mul(sub(bit_index(add(n, 1)), 1), 1024))
+                } else {
+                    arm_immediate(n, 1);
+                    combine_reg(op)
+                }
+            }
+        } else {
+            if op == 38 && n < 4294967296 {
+                // AND eax, imm32 clears the high half of rax.
+                emit(37);
+                word(n)
+            } else {
+                if n < 2147483648 {
+                    if op == 43 { code("4805") };
+                    if op == 45 { code("482d") };
+                    if op == 42 { code("4869c0") };
+                    if op == 124 { code("480d") };
+                    if op == 94 { code("4835") };
+                    word(n)
+                } else {
+                    code("48b9");
+                    quad(n);
+                    combine_reg(op)
+                }
+            }
+        }
+    }
+}
+
+fn compact_operand(op: u64, token_index: u64, value: u64, site: u64) -> bool needs { native, args, stdout } {
+    if kind(token_index) == 2 {
+        set(1, site);
+        combine_literal(op, value);
+        true
+    } else {
+        if cell(48) == token_index {
+            set(1, site);
+            combine_slot(op, cell(49));
+            true
+        } else {
+            false
+        }
+    }
+}
+
+
 fn apply_operator() -> unit needs { native, args, stdout } {
     let op = f(2);
     let priority = f(4);
@@ -1685,7 +1779,13 @@ fn apply_operator() -> unit needs { native, args, stdout } {
                 set(17, if f(5) > lo { f(5) } else { lo })
             }
         };
-        if !(priority == 9 && cursor() == add(op, 2) && kind(add(op, 1)) == 2 && literal_division(op, lo)) {
+        let one = priority >= 5 && cursor() == add(op, 2);
+        let divide = priority == 9 && (is_at(op, "/") || is_at(op, "%"));
+        if !(one && (if divide {
+            kind(add(op, 1)) == 2 && literal_division(op, lo)
+        } else {
+            compact_operand(token_byte(op, 0), add(op, 1), lo, f(7))
+        })) {
             binary(op)
         }
     };
@@ -1778,21 +1878,25 @@ fn scalar_call(name: u64) -> bool needs { native, args, stdout } {
             let times = is_at(name, "wrap_mul");
             let satplus = is_at(name, "sat_add");
             let satminus = is_at(name, "sat_sub");
-            if plus || minus || times || satplus || satminus {
-                pop_left();
-                if plus { ins("4801c8", "2000008b") };
-                if minus { ins("4829c14889c8", "200000cb") };
-                if times { ins("480fafc1", "207c009b") };
-                if satplus { ins("4801c8730748c7c0ffffffff", "000001ab00309fda") };
-                if satminus { ins("4829c14889c8730231c0", "200000eb00209f9a") };
+            if (plus || minus || times) && cursor() == add(f(6), 2) &&
+                compact_operand(if plus { 43 } else { if minus { 45 } else { 42 } }, f(6), cell(17), f(7)) {
                 true
             } else {
-                false
+                if plus || minus || times || satplus || satminus {
+                    pop_left();
+                    if plus { ins("4801c8", "2000008b") };
+                    if minus { ins("4829c14889c8", "200000cb") };
+                    if times { ins("480fafc1", "207c009b") };
+                    if satplus { ins("4801c8730748c7c0ffffffff", "000001ab00309fda") };
+                    if satminus { ins("4829c14889c8730231c0", "200000eb00209f9a") };
+                    true
+                } else {
+                    false
+                }
             }
         }
     }
 }
-
 
 fn packed_call(name: u64) -> bool needs { native, args, stdout } {
     if is_at(name, "packed_put_word") {
@@ -1887,6 +1991,8 @@ fn argument() -> unit needs { native, args, stdout } {
     save(3, add(mul(f(3), 10), cell(9)));
     save(4, add(f(4), 1));
     if eat(",") {
+        save(6, cursor());
+        save(7, pc());
         push_value();
         expr(1)
     } else {
@@ -1934,7 +2040,10 @@ fn simple(t: u64) -> unit needs { native, args, stdout } {
                     } else {
                         let v = lookup(t);
                         require(v != 0, "unknown binding", sub(pos(t), 10000));
-                        local(getn(v, 2), false);
+                        // Cache the verified slot for a one-token right operand.
+                        set(48, t);
+                        set(49, getn(v, 2));
+                        local(cell(49), false);
                         result_type(getn(v, 1));
                         set(17, getn(v, 3));
                         set(18, getn(v, 4))
