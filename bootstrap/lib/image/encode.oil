@@ -65,7 +65,7 @@ fn png_pack_pixel(p: u64, color: u64, mode: u64) -> bool needs { native } {
     let g = (color / 256) & 255;
     let b = color & 255;
     let gray = mode == 0 || mode == 4;
-    let alpha = mode == 4 || mode == 6;
+    let alpha = mode == 4;
     if (gray && (r != g || r != b)) || (!alpha && a != 255) {
         false
     } else {
@@ -74,11 +74,21 @@ fn png_pack_pixel(p: u64, color: u64, mode: u64) -> bool needs { native } {
             let green = packed_set(wrap_add(p, 1), g);
             let blue = packed_set(wrap_add(p, 2), b);
         };
-        if alpha {
-            let offset = if gray { 1 } else { 3 };
-            let coverage = packed_set(wrap_add(p, offset), a);
-        };
+        if alpha { let coverage = packed_set(wrap_add(p, 1), a); };
         true
+    }
+}
+
+// Every ARGB word is exactly representable in RGBA8. Skip per-pixel
+// checks for implicit alpha and grayscale only in this layout.
+fn png_pack_rgba8(source: u64, dst: u64, width: u64) -> unit needs { native } {
+    for x in range(width) {
+        let color = pixel_load(wrap_add(source, x));
+        let p = wrap_add(dst, wrap_mul(x, 4));
+        let r = packed_set(p, (color / 65536) & 255);
+        let g = packed_set(wrap_add(p, 1), (color / 256) & 255);
+        let b = packed_set(wrap_add(p, 2), color & 255);
+        let a = packed_set(wrap_add(p, 3), color / 16777216);
     }
 }
 
@@ -91,10 +101,15 @@ fn png_pack_rows(s: u64, mode: u64, raw: u64) -> bool needs { native } {
             let source = raster_at(s, 0, y);
             let row = wrap_add(raw, wrap_mul(y, stride));
             let filter = packed_set(row, 0);
-            fold x in range(width) with ready = true {
-                let color = pixel_load(wrap_add(source, x));
-                let p = wrap_add(wrap_add(row, 1), wrap_mul(x, step));
-                ready && png_pack_pixel(p, color, mode)
+            if mode == 6 {
+                png_pack_rgba8(source, wrap_add(row, 1), width);
+                true
+            } else {
+                fold x in range(width) with ready = true {
+                    let color = pixel_load(wrap_add(source, x));
+                    let p = wrap_add(wrap_add(row, 1), wrap_mul(x, step));
+                    ready && png_pack_pixel(p, color, mode)
+                }
             }
         }
     }

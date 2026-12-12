@@ -104,6 +104,19 @@ fn png_indexed(frame: u64, index: u64) -> u64 needs { native } {
     png_argb(alpha, packed_get(p), packed_get(wrap_add(p, 1)), packed_get(wrap_add(p, 2)))
 }
 
+// Native RGBA8 requires no sample rescaling, key lookup or palette.
+// Consume exactly four bytes per pixel, even at the end of a short row.
+fn png_draw_rgba8(row: u64, start: u64, cols: u64, dx: u64) -> unit needs { native } {
+    for i in range(cols) {
+        let p = wrap_add(row, wrap_mul(i, 4));
+        let r = wrap_mul(packed_get(p), 65536);
+        let g = wrap_mul(packed_get(wrap_add(p, 1)), 256);
+        let b = packed_get(wrap_add(p, 2));
+        let a = wrap_mul(packed_get(wrap_add(p, 3)), 16777216);
+        let saved = pixel_store(wrap_add(start, wrap_mul(i, dx)), a | r | g | b);
+    }
+}
+
 fn png_draw_pass(frame: u64, raw: u64, dst: u64, pass: u64) -> unit needs { native } {
     let mode = png_meta(frame, 9);
     let depth = png_meta(frame, 8);
@@ -120,16 +133,20 @@ fn png_draw_pass(frame: u64, raw: u64, dst: u64, pass: u64) -> unit needs { nati
         for j in range(rows) {
             let row = wrap_add(wrap_add(raw, 1), wrap_mul(stride, j));
             let start = raster_at(dst, x, wrap_add(y, wrap_mul(j, dy)));
-            for i in range(cols) {
-                let p = wrap_add(row, wrap_mul(i, bits) / 8);
-                let color = if mode == 0 || mode == 4 {
-                    png_gray(p, i, mode, depth, key)
-                } else {
-                    if mode == 3 { png_indexed(frame, png_sample(p, i, depth)) } else {
-                        png_truecolor(p, mode, depth, key)
-                    }
-                };
-                let saved = pixel_store(wrap_add(start, wrap_mul(i, dx)), color);
+            if mode == 6 && depth == 8 {
+                png_draw_rgba8(row, start, cols, dx)
+            } else {
+                for i in range(cols) {
+                    let p = wrap_add(row, wrap_mul(i, bits) / 8);
+                    let color = if mode == 0 || mode == 4 {
+                        png_gray(p, i, mode, depth, key)
+                    } else {
+                        if mode == 3 { png_indexed(frame, png_sample(p, i, depth)) } else {
+                            png_truecolor(p, mode, depth, key)
+                        }
+                    };
+                    let saved = pixel_store(wrap_add(start, wrap_mul(i, dx)), color);
+                }
             }
         }
     }
