@@ -2,14 +2,35 @@
 
 `oarray` is an opt-in, freestanding Oil-to-Oil prototype for short,
 fixed-size value arrays. It reads one program on stdin, checks it, and
-writes ordinary Oil to stdout. The [native compiler](../../tests/native-arrays/)
-can already build `[u64; N]` literals and constant reads for lengths 1–8.
-Use this tool for additional element types, dynamic reads and updates.
-Compile the lowered source with an existing Linux seed.
+writes ordinary Oil to stdout. Compile the lowered source with a Linux
+seed, even if that seed predates native `array_get`.
+
+## When to lower
+
+The Linux compiler built from [source](../../oil.oil) and `oarray` both
+accept [fixed arrays](../../tests/native-arrays/) of type `[u64; N]`
+for lengths 1 through 8.
+
+- Use `a[K]` to read a slot and [`array_with(a, K, x)`](../../tests/array-with/)
+  to replace it on a copy. Use literals or module constant expressions
+  for the length and `K`. An out-of-bounds fixed index fails at compile time.
+- Use `array_get(a, i)` for any `u64` index, including a loop variable.
+  Both paths evaluate the receiver and then the index, each exactly once.
+  The result is `ok(value)` for a valid slot and `err(i)` otherwise, preserving
+  all 64 bits. Even `array_get([42], 1)` returns `err(1)`. Handle the
+  `result<u64, u64>` with `match` or propagate the error with `try`.
+
+Lower the program for `array_set` (checked updates), local constant
+aliases in fixed indices, additional element types or arrays carried
+in results or enums. The [limits below](#array-expressions) apply.
+Native calls can resolve to a user function or callback named `array_get`
+or `array_with`. The tool reserves both names and `array_set`.
 
 ## Run the examples
 
-Run from the repository root with Bash on Linux x64 or ARM64.
+Run from the repository root with Bash on Linux x64 or ARM64. Lower all
+five examples, then build the weather station directly with a fresh
+compiler and compare its output with the lowered version.
 
 ```bash
 set -euo pipefail
@@ -26,8 +47,13 @@ for name in example frame signed options records; do
     "$tmp/oarray" < "$dir/$name.oil" > "$tmp/$name.oil"
     "$oil" check --strict-borrows --must-use "$tmp/$name.oil"
     "$oil" build --strict-borrows --must-use "$tmp/$name.oil" -o "$tmp/$name" --target "$target"
-    "$tmp/$name"
+    "$tmp/$name" | tee "$tmp/$name.txt"
 done
+"$oil" build bootstrap/oil.oil -o "$tmp/current" --target "$target"
+"$tmp/current" check --strict-borrows --must-use "$dir/frame.oil"
+"$tmp/current" build --strict-borrows --must-use "$dir/frame.oil" -o "$tmp/native" --target "$target"
+"$tmp/native" > "$tmp/native.txt"
+cmp "$tmp/frame.txt" "$tmp/native.txt"
 ```
 
 [The channel example](example.oil) folds seven samples into two banks of
@@ -43,7 +69,8 @@ invalid channel 4
 ```
 
 [The weather station](frame.oil) sends two temperature and humidity
-samples after a two-word header. The last word holds an XOR checksum.
+samples after a two-word header. A fold uses `try array_get(frame, i)`
+to compute the XOR checksum. A fixed update puts it in the last word.
 The receiver prints the latest humidity and detects a flipped bit in
 the second packet. The sender still has its original zero checksum.
 
@@ -89,6 +116,9 @@ open 7
 ```
 
 ## Array expressions
+
+This example needs lowering for the local index `last`, `array_set`
+and the array in the result.
 
 ```oil
 const SIZE: u64 = 3;
@@ -206,7 +236,7 @@ only the index error and leaves an option to match.
   `[none, some(0)]` because inference proceeds from left to right.
   Both update operations take the replacement type from the receiver.
 - The Linux seeds support [native option fields](../../tests/record-options/).
-  Array syntax and `result<option<T>, u64>` require **oarray**. For the
+  Arrays of options and `result<option<T>, u64>` require **oarray**. For the
   latter the transform puts the option in a private one-field record
   and projects it on reads of the `ok` or `try` binding. Each payload
   type has a distinct wrapper, separate from a length-one array and any
@@ -368,11 +398,21 @@ layout in sync with the compiler when changing the checker.
 ## Verify
 
 Run `bootstrap/tools/oarray/verify.sh` with Bash and Python 3. It
-builds both Linux targets, compares the tool images from the seed and
-a fresh compiler build, checks ELF layouts, and builds and runs the
-examples. On x64 set `QEMU_AARCH64` to a local user-mode emulator to run
-ARM64 as well. On ARM64 use `QEMU_X86_64`. With an emulator it compares
-both seeds' images for each target and both tools' output and diagnostics.
+builds temporary compilers and tools for both Linux targets, checks
+byte-for-byte compiler rebuilds and validates ELF layouts. On x64 set
+`QEMU_AARCH64` to a local user-mode emulator to run ARM64 as well. On
+ARM64 use `QEMU_X86_64`. With an emulator it compares both seeds' images
+per target and both tools' output and diagnostics. Otherwise only the
+host binaries run.
+
+For the weather station and two generated programs, the fresh compilers
+check, build and run both the original program and the lowered records
+and helpers. The tests compare stdout with the seed-built lowered program
+and independent expected output. They cover all 36 `u64` slots, misses at
+the length, 2³², 2⁶³ and the largest `u64`. A nested `array_get` selects
+an index while an eight-word receiver is live. Its trace checks evaluation
+order, single execution and early exit through `try`. Selected invalid
+reads must give the same diagnostic and byte offset on both paths.
 
 [The tests](verify.py) check all 64 ordered pairs of constant operators
 with both explicit groupings and with ordinary precedence, using module
@@ -395,5 +435,5 @@ The lowered programs pass `--strict-borrows --must-use`. Rejection tests
 check the full diagnostic and byte offset, including changes to the
 signed example, and require empty stdout.
 They also check that the compiler's source passes through byte for byte,
-confirm the raw examples are rejected by the seeds and force a failure
-during the final plain Oil check.
+confirm the native compiler rejects the four examples with non-`u64`
+elements and force a failure during the final plain Oil check.

@@ -1,4 +1,4 @@
-"""Run both lowerers, check the resulting plain Oil, then build and run it."""
+"""Run lowered Oil on the seeds and compare shared programs with native builds."""
 import itertools
 import operator
 import subprocess
@@ -6,6 +6,8 @@ import sys
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
+SEEDS = HERE / "../../seeds"
+FLAGS = ["--strict-borrows", "--must-use"]
 sys.path.insert(0, str(HERE / "../../tests/targets"))
 from check_elf import check_elf
 
@@ -44,24 +46,35 @@ def lower(source, status=0, args=()):
     return outputs[0]
 
 
-def program(name, source, expected):
-    output = lower(source)
+def execute(name, source, compilers):
     file = TMP / (name + ".oil")
-    file.write_bytes(output)
-    images = {}
+    file.write_bytes(source)
+    images, outputs = {}, {}
     for host, runner in RUNNERS.items():
-        compiler = [*runner, f"../../seeds/oil-{host}"]
-        flags = ["--strict-borrows", "--must-use"]
-        assert not run([*compiler, "check", *flags, file])
+        compiler = [*runner, compilers / f"oil-{host}"]
+        assert not run([*compiler, "check", *FLAGS, file])
         for target in (HOST, OTHER):
             exe = TMP / f"{name}-{host}-{target}"
-            assert not run([*compiler, "build", *flags, file, "-o", exe, "--target", target])
+            assert not run([*compiler, "build", *FLAGS, file, "-o", exe, "--target", target])
             data = exe.read_bytes()
             check_elf(data, target)
             assert images.setdefault(target, data) == data, (name, target)
             if host == target:
-                actual = run([*runner, exe])
-                assert actual == expected, (name, host, actual[:300], expected[:300])
+                outputs[host] = run([*runner, exe])
+    return outputs
+
+
+def program(name, source, expected, *, shared=False):
+    output = lower(source)
+    results = execute(name, output, SEEDS)
+    for host, actual in results.items():
+        assert actual == expected, (name, host, actual[:300], expected[:300])
+    if shared:
+        # Keep the record helpers as an independent path even after a seed refresh.
+        assert b"fn OarrayGetU" in output and b"array_get(" not in output
+        native = execute(name + "-native", source, TMP)
+        lowered = execute(name + "-lowered", output, TMP)
+        assert native == lowered == results, (name, native, lowered, results)
     return output
 
 
@@ -139,17 +152,67 @@ def matrix():
     assert b"native" not in output and b"cell(" not in output and b"slice" not in output
 
 
+def shared_reads():
+    # Distinguish the tag even when both a stored word and a bad index are MAX.
+    body, expected = [], []
+    for n in range(1, 9):
+        words = [MAX - i for i in range(n)]
+        body.append(f"let row{n}:[u64;{n}]={words};")
+        body.append(f"for i in range({n + 1}) {{ show(array_get(row{n},i)) }};")
+        expected.extend(f"ok {word}" for word in words)
+        expected.append(f"err {n}")
+        for index in (2**32, 2**63, MAX):
+            body.append(f"show(array_get(row{n},{index}));")
+            expected.append(f"err {index}")
+    show = """
+fn show(value: result<u64, u64>) -> unit needs { stdout } {
+    match value {
+        ok(v) { write("ok "); print(v) }
+        err(k) { write("err "); print(k) }
+    }
+}
+"""
+    source = show + "fn main()->unit needs{stdout}{\n" + "\n".join(body) + "\n}"
+    out = program("reads", source.encode(), ("\n".join(expected) + "\n").encode(), shared=True)
+    assert out.count(b"fn OarrayGetU") == 8
+
+    # Keep eight receiver words live across the inner read. An inner miss
+    # can be a valid outer index (3). Only an outer hit reaches T after try.
+    source = show + """
+fn main() -> unit needs { stdout } {
+    for i in range(4) { show(read(i)) };
+    show(read(18446744073709551615))
+}
+fn read(i: u64) -> result<u64, u64> needs { stdout } {
+    let word = try array_get(
+        array_with([mark("A",10),11,12,13,14,15,16,mark("B",17)], 7, mark("W",77)),
+        match array_get([mark("X",7),mark("Y",8),mark("Z",0)], mark("I",i)) {
+            ok(slot) { mark("H ",slot) }
+            err(index) { mark("M ",index) }
+        }
+    );
+    write("T ");
+    ok(word)
+}
+fn mark(tag: bytes, n: u64) -> u64 needs { stdout } { write(tag); n }
+"""
+    program("nested", source.encode(), b"ABWXYZIH T ok 77\nABWXYZIH err 8\nABWXYZIH T ok 10\n"
+            b"ABWXYZIM T ok 13\nABWXYZIM err 18446744073709551615\n", shared=True)
+
+
 def applications():
-    # Surface syntax is deliberately absent from the checked-in seeds.
+    # Only the weather frame uses the shared u64 subset.
     for host, runner in RUNNERS.items():
-        for name in ("example.oil", "signed.oil", "frame.oil", "options.oil", "records.oil"):
-            run([*runner, f"../../seeds/oil-{host}", "check", name], status=2)
+        for name in ("example.oil", "signed.oil", "options.oil", "records.oil"):
+            error = run([*runner, TMP / f"oil-{host}", "check", *FLAGS, name], status=2)
+            assert error.startswith(b"array element type must be u64 "), (host, name, error)
     out = program("channels", Path("example.oil").read_bytes(),
                   b"11 15 0 2\n11 15 65 2\ninvalid channel 4\n")
     assert out.count(b"record Oarray") == 3
     assert out.count(b"fn Oarray") == 5
     assert b"let masked = OarrayWithB4_2(all, false)" in out
-    out = program("frame", FRAME, b"station 7 latest humidity 55%\nbad checksum\nchecksum 0 -> 49\n")
+    out = program("frame", FRAME, b"station 7 latest humidity 55%\nbad checksum\nchecksum 0 -> 49\n",
+                  shared=True)
     assert b"let packet = OarrayWithU7_6(raw, value)" in out
     assert b"write(frame.OarrayItem5)" in out
     assert out.count(b"record Oarray") == 1
@@ -644,13 +707,20 @@ fn main()->unit needs{stdout}{
         assert out.split(b"const N:")[0].count(field) == 2, field
 
 
-def refused(marked, message):
+def refused(marked, message, *, shared=False):
     """Demand the entire diagnostic at the marked input byte, with no output."""
     source = marked.encode()
     assert source.count(b"@") == 1, marked
     at = source.index(b"@")
-    stderr = lower(source.replace(b"@", b""), 2)
+    source = source.replace(b"@", b"")
+    stderr = lower(source, 2)
     assert stderr == f"{message} {at}\n".encode(), (marked, at, message, stderr)
+    if shared:
+        file = TMP / "bad-read.oil"
+        file.write_bytes(source)
+        for host, runner in RUNNERS.items():
+            native = run([*runner, TMP / f"oil-{host}", "check", *FLAGS, file], status=2)
+            assert native == stderr, (host, marked, native, stderr)
 
 
 def constant_rejections(fixed, immutable):
@@ -935,6 +1005,20 @@ def rejections():
     # An @ marks the exact diagnostic byte, before any text is rewritten.
     constant = "expected constant array index (use array_get or array_set for dynamic access)"
     immutable = "arrays are immutable (use array_with or array_set)"
+    shared = [
+        ("let a=array_get(@);", "expected an array argument"),
+        ("let a=array_get([0]@);", "expected array index argument"),
+        ("let a=array_get(@true,1);", "expected an array"),
+        ("let a=array_get([0],@false);", "array index must be u64"),
+        ("let a=array_get([0],@-1);", "array index must be u64"),
+        ("let a=array_get([0],1,@2);", "expected ) after array operation"),
+        ("let a:u64=array_get([0],0)@;", "binding type mismatch"),
+        ("let a=array_get([0],0)@[0];", "expected an array"),
+        ("let a=array_get([@cell(0)],0);", "missing effect"),
+        ("let a=array_get([0],@cell(0));", "missing effect"),
+        ("for i in range(2){let a=array_get([1],if i==1{@break;0}else{i});}",
+         "loop control with pending operands"),
+    ]
     cases = [
         ("let a:[u64; @0]=[0];", "array length must be 1..8"),
         ("let a:[bool; @9]=[false];", "array length must be 1..8"),
@@ -978,13 +1062,6 @@ def rejections():
         ("let a=array_set(@[1,2,3,4,5,6,7,8],0,9);", "array_set result supports at most 7 elements"),
         ("let a=array_set([1],@true,2);", "array index must be u64"),
         ("let a=array_set([1],0@);", "expected replacement element"),
-        ("let a=array_get(@);", "expected an array argument"),
-        ("let a=array_get([0]@);", "expected array index argument"),
-        ("let a=array_get(@true,1);", "expected an array"),
-        ("let a=array_get([0],@false);", "array index must be u64"),
-        ("let a=array_get([0],1,@2);", "expected ) after array operation"),
-        ("let a:u64=array_get([0],0)@;", "binding type mismatch"),
-        ("let a=array_get([0],0)@[0];", "expected an array"),
         ("let a:result<@[u64;8],u64>=ok([1]);", "invalid result payload type"),
         ("let a=[0];let b=a.@OarrayItem0;", "Oarray prefix is reserved"),
         ("let @OarrayBase=0;", "Oarray prefix is reserved"),
@@ -1075,8 +1152,11 @@ def rejections():
         ("-9223372036854775808", "-@9223372036854775809", "i64 literal out of range"),
         ("9223372036854775807", "@9223372036854775808", "i64 literal out of range"),
     ]
+    prefix = "// UTF-8 π\r\nfn main()->unit{"
+    for snippet, message in shared:
+        refused(prefix + snippet + "}", message, shared=True)
     for snippet, message in cases:
-        refused("// UTF-8 π\r\nfn main()->unit{" + snippet + "}", message)
+        refused(prefix + snippet + "}", message)
     failures.extend(constant_rejections(constant, immutable))
     failures.extend(alias_rejections(constant))
     failures.extend(option_rejections(constant, immutable))
@@ -1086,7 +1166,7 @@ def rejections():
     for old, new, message in mutations:
         assert SIGNED.count(old.encode()) == 1, old
         refused(SIGNED.decode().replace(old, new), message)
-    return len(cases) + len(failures) + len(mutations)
+    return len(shared) + len(cases) + len(failures) + len(mutations)
 
 
 def limits():
@@ -1130,6 +1210,7 @@ def limits():
 
 
 applications()
+shared_reads()
 signed_arrays()
 option_arrays()
 record_arrays()
@@ -1140,7 +1221,8 @@ index_aliases()
 constant_limits()
 count = rejections()
 limits()
-print(f"oarray passed 23 programs, 138 scalar/option and 56 record slots, {pairs} constant expressions, "
+print("Native and lowered frame, 36 u64 slots and nested checked reads matched on " + ", ".join(RUNNERS))
+print(f"oarray passed 25 programs, 138 scalar/option and 56 record slots, {pairs} constant expressions, "
       f"{count} rejections and limit checks")
 if EMULATOR:
     print("Both Linux targets executed. Both seeds produced identical images per target.")
