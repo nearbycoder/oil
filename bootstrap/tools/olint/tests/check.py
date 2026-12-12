@@ -242,6 +242,16 @@ def remainders():
           [("remainder-bound", b">=")])
 
 
+def clock_directory():
+    src = b"fn f()->unit{let t=monotonic_ns();let n=packed_dir_read_at(0,1,2);}"
+    doc = check(src, [("unused-result", b"t"), ("missing-effect", b"monotonic_ns"),
+                      ("unused-result", b"n"), ("missing-effect", b"packed_dir_read_at")])
+    assert doc["diagnostics"][1]["missing"] == ["clock"]
+    assert doc["diagnostics"][3]["missing"] == ["native", "fs"]
+    check(b"fn f()->unit needs{clock,native,fs}{let _t=monotonic_ns();let _n=packed_dir_read_at(0,1,2);}",
+          [], ("--strict",))
+
+
 if __name__ == "__main__":
     folder = Path(sys.argv[1])
     COMMANDS = [[sys.argv[2]]]
@@ -262,5 +272,6 @@ if __name__ == "__main__":
     deficits()
     intentional()
     remainders()
+    clock_directory()
     fixtures(folder)
     print("Verified olint examples and source spans using", "both targets" if len(COMMANDS) == 2 else "the host")

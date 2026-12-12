@@ -25,13 +25,14 @@ fn builtin(i: u64) -> u64 needs { native } {
     if is_name(i, "capture_begin") || is_name(i, "capture_end") || is_name(i, "packed_write") { set(65, 517) };
     if is_name(i, "cwd") || is_name(i, "dir_read") || is_name(i, "dir_read_at") ||
         is_name(i, "file_info") || is_name(i, "file_info_at") || is_name(i, "file_read") ||
-        is_name(i, "file_write_new") || is_name(i, "packed_dir_read") || is_name(i, "read_link") ||
+        is_name(i, "file_write_new") || is_name(i, "packed_dir_read") || is_name(i, "packed_dir_read_at") ||
+        is_name(i, "read_link") ||
         is_name(i, "redirect_input") { set(65, 529) };
     if is_name(i, "stdin_restore") || is_name(i, "stdin_save") { set(65, 531) };
     if is_name(i, "local_accept") || is_name(i, "local_close") || is_name(i, "local_connect") ||
         is_name(i, "local_listen") || is_name(i, "local_wait") { set(65, 544) };
     if is_name(i, "local_read") || is_name(i, "local_write") { set(65, 545) };
-    if is_name(i, "monotonic_ms") || is_name(i, "unix_ms") { set(65, 576) };
+    if is_name(i, "monotonic_ms") || is_name(i, "monotonic_ns") || is_name(i, "unix_ms") { set(65, 576) };
     if is_name(i, "write_error") { set(65, 640) };
     cell(65)
 }
