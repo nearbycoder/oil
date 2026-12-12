@@ -1,0 +1,43 @@
+fn reject_packet(borrow data: slice, want: u64) -> unit needs { native } {
+    match decode_report(data) {
+        ok(r) { let failed = fault("accepted bad packet", want); }
+        err(code) { check(code == want, "wrong packet error") }
+    }
+}
+
+fn main() -> unit needs { native } {
+    let buffer = packed_slice(49, 16);
+    let frame = subslice(buffer, 1, REPORT_SIZE);
+    let sample = Report(-73, -360, 1700000000, -525, 1234567);
+    for i in range(16) { expect(slice_put(buffer, i, 90), 90) };
+    for n in range(REPORT_SIZE) {
+        reject(encode_report(subslice(frame, 0, n), sample), 34);
+        for i in range(16) { expect(slice_get(buffer, i), 90) }
+    };
+    expect(encode_report(frame, sample), REPORT_SIZE);
+    // 01 b7 fe 98 65 53 f1 00 | f3 fd 87 d6 12 00
+    expect(slice_get(buffer, 0), 90);
+    expect(slice_get(frame, 0), 1);
+    expect(slice_get(frame, 1), 183);
+    expect(slice_get(frame, 2), 254);
+    expect(slice_get(frame, 3), 152);
+    expect(slice_get(frame, 4), 101);
+    expect(slice_get(frame, 5), 83);
+    expect(slice_get(frame, 6), 241);
+    expect(slice_get(frame, 7), 0);
+    expect(slice_get(frame, 8), 243);
+    expect(slice_get(frame, 9), 253);
+    expect(slice_get(frame, 10), 135);
+    expect(slice_get(frame, 11), 214);
+    expect(slice_get(frame, 12), 18);
+    expect(slice_get(frame, 13), 0);
+    expect(slice_get(buffer, 15), 90);
+    for n in range(REPORT_SIZE) {
+        reject_packet(subslice(frame, 0, n), 34)
+    };
+    expect(slice_put(frame, 0, 2), 2);
+    reject_packet(frame, 71);
+    let invalid = subslice(frame, 1, REPORT_SIZE);
+    reject_packet(invalid, 22);
+    reject(encode_report(invalid, sample), 22)
+}

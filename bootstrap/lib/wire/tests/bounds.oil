@@ -1,0 +1,88 @@
+// Keep invalid workspace spans dynamic. Constant impossible spans are
+// rejected by the compiler before any wire call.
+fn view(start: u64, size: u64) -> slice { packed_slice(start, size) }
+
+fn short_fields(data: slice, at: u64, available: u64, error: u64) -> unit needs { native } {
+    if available < 1 {
+        check8(wire_read_i8(data, at), 0, error);
+        reject(wire_write_i8(data, at, -1), error)
+    };
+    if available < 2 {
+        check16(wire_read_i16_le(data, at), 0, error);
+        check16(wire_read_i16_be(data, at), 0, error);
+        reject(wire_write_i16_le(data, at, -1), error);
+        reject(wire_write_i16_be(data, at, -1), error)
+    };
+    check32(wire_read_i32_le(data, at), 0, error);
+    check32(wire_read_i32_be(data, at), 0, error);
+    reject(wire_write_i32_le(data, at, -1), error);
+    reject(wire_write_i32_be(data, at, -1), error)
+}
+
+fn truncation() -> unit needs { native } {
+    let data = packed_slice(0, 6);
+    prepare(data, 17, 34, 51, 68);
+    // Keep the missing bytes in the parent. No prefix may be written,
+    // even when the offset is valid and only the last byte is missing.
+    for left in range(4) {
+        short_fields(subslice(data, 0, 1 + left), 1, left, 34);
+        exact(data, 17, 34, 51, 68);
+        short_fields(data, 6 - left, left, 34);
+        exact(data, 17, 34, 51, 68)
+    };
+    let max = 18446744073709551615;
+    short_fields(data, 7, 0, 34);
+    short_fields(data, max, 0, 34);
+    short_fields(subslice(data, 1, 4), max, 0, 34);
+    short_fields(packed_slice(33554432, 0), 0, 0, 34);
+    short_fields(subslice(data, 1, 6), 0, 0, 22);
+    short_fields(view(33554431, 2), 0, 0, 22);
+    short_fields(view(1, max), 0, 0, 22);
+    short_fields(view(max, 4), max, 0, 22);
+    exact(data, 17, 34, 51, 68)
+}
+
+fn edges(data: slice, at: u64[0..=33554428]) -> unit needs { native } {
+    expect(wire_write_i32_le(data, at, -2147483648), 4);
+    check32(wire_read_i32_be(data, at), 128, 0);
+    expect(wire_write_i32_be(data, at, 2147483647), 4);
+    check32(wire_read_i32_le(data, at), -129, 0);
+    expect(wire_write_i16_le(data, at + 2, -32768), 2);
+    check16(wire_read_i16_be(data, at + 2), 128, 0);
+    expect(wire_write_i16_be(data, at + 2, 32767), 2);
+    check16(wire_read_i16_le(data, at + 2), -129, 0);
+    expect(wire_write_i8(data, at + 3, -128), 1);
+    check8(wire_read_i8(data, at + 3), -128, 0);
+    expect(slice_get(data, at + 3), 128)
+}
+
+fn aliases() -> unit needs { native } {
+    let data = packed_slice(62, 6);
+    let field = subslice(data, 1, 4);
+    let middle = subslice(field, 1, 2);
+    let same = packed_slice(64, 2);
+    prepare(data, 1, 35, 69, 103);
+    let saved = wire_read_i32_be(field, 0);
+    expect(wire_write_i16_le(middle, 0, -2), 2);
+    exact(data, 1, 254, 255, 103);
+    check32(saved, 19088743, 0);
+    check16(wire_read_i16_be(same, 0), -257, 0);
+    if slice_valid(field) {
+        borrow loan = field;
+        check16(wire_read_i16_be(loan, 0), 510, 0);
+        check16(wire_read_i16_be(loan, 2), -153, 0)
+    };
+    expect(wire_write_i32_le(field, 0, -1985229329), 4);
+    exact(data, 239, 205, 171, 137);
+    check8(wire_read_i8(middle, 0), -51, 0);
+    check8(wire_read_i8(same, 1), -85, 0)
+}
+
+fn main() -> unit needs { native } {
+    vectors();
+    truncation();
+    let all = packed_slice(0, 33554432);
+    edges(all, 0);
+    edges(all, 33554428);
+    aliases()
+}

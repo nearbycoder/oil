@@ -1,0 +1,33 @@
+// A radio gateway prepends its own network-order header to the
+// little-endian temperature and elevation reported by a weather station.
+const REPORT_SIZE: u64 = 14;
+record Report(signal_dbm: i8, utc_minutes: i16, unix_seconds: i32,
+              temperature_centi_c: i16, elevation_mm: i32);
+
+fn encode_report(data: slice, r: Report) -> result needs { native } {
+    // Check the entire packet before changing even its version byte.
+    if !slice_valid(data) { err(22) } else {
+        if slice_len(data) < REPORT_SIZE { err(34) } else {
+            let version = try slice_put(data, 0, 1);
+            let signal = try wire_write_i8(data, 1, r.signal_dbm);
+            let offset = try wire_write_i16_be(data, 2, r.utc_minutes);
+            let time = try wire_write_i32_be(data, 4, r.unix_seconds);
+            let payload = subslice(data, 8, 6);
+            let temperature = try wire_write_i16_le(payload, 0, r.temperature_centi_c);
+            let elevation = try wire_write_i32_le(payload, 2, r.elevation_mm);
+            ok(REPORT_SIZE)
+        }
+    }
+}
+
+fn decode_report(borrow data: slice) -> result<Report, u64> needs { native } {
+    let version = try slice_get(data, 0);
+    if version != 1 { err(71) } else {
+        let signal = try wire_read_i8(data, 1);
+        let offset = try wire_read_i16_be(data, 2);
+        let time = try wire_read_i32_be(data, 4);
+        let temperature = try wire_read_i16_le(data, 8);
+        let elevation = try wire_read_i32_le(data, 10);
+        ok(Report(signal.value, offset.value, time.value, temperature.value, elevation.value))
+    }
+}

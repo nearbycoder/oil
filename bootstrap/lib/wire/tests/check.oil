@@ -1,0 +1,59 @@
+fn check(pass: bool, reason: bytes) -> unit needs { native } {
+    if !pass { let failed = fault(reason, 1); }
+}
+
+fn expect(actual: result, want: u64) -> unit needs { native } {
+    match actual {
+        ok(n) { if n != want { let failed = fault("wrong byte or count", n); } }
+        err(code) { let failed = fault("unexpected error", code); }
+    }
+}
+
+fn reject(actual: result, want: u64) -> unit needs { native } {
+    match actual {
+        ok(n) { let failed = fault("unexpected write", n); }
+        err(code) { check(code == want, "wrong write error") }
+    }
+}
+
+// A zero expected error requires success with the exact signed value.
+fn check8(actual: result<WireI8, u64>, want: i8, error: u64) -> unit needs { native } {
+    match actual {
+        ok(n) { check(error == 0 && n.value == want, "wrong i8 read") }
+        err(code) { check(error != 0 && code == error, "wrong i8 error") }
+    }
+}
+
+fn check16(actual: result<WireI16, u64>, want: i16, error: u64) -> unit needs { native } {
+    match actual {
+        ok(n) { check(error == 0 && n.value == want, "wrong i16 read") }
+        err(code) { check(error != 0 && code == error, "wrong i16 error") }
+    }
+}
+
+fn check32(actual: result<WireI32, u64>, want: i32, error: u64) -> unit needs { native } {
+    match actual {
+        ok(n) { check(error == 0 && n.value == want, "wrong i32 read") }
+        err(code) { check(error != 0 && code == error, "wrong i32 error") }
+    }
+}
+
+// Byte fixtures bypass the wire codec in both directions. Every field
+// starts at offset 1, with distinct guard bytes outside it.
+fn prepare(data: slice, a: u8, b: u8, c: u8, d: u8) -> unit needs { native } {
+    expect(slice_put(data, 0, 165), 165);
+    expect(slice_put(data, 1, a), a);
+    expect(slice_put(data, 2, b), b);
+    expect(slice_put(data, 3, c), c);
+    expect(slice_put(data, 4, d), d);
+    expect(slice_put(data, 5, 90), 90)
+}
+
+fn exact(borrow data: slice, a: u8, b: u8, c: u8, d: u8) -> unit needs { native } {
+    expect(slice_get(data, 0), 165);
+    expect(slice_get(data, 1), a);
+    expect(slice_get(data, 2), b);
+    expect(slice_get(data, 3), c);
+    expect(slice_get(data, 4), d);
+    expect(slice_get(data, 5), 90)
+}

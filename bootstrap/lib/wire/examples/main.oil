@@ -1,0 +1,21 @@
+fn main() -> unit needs { native, stdout } {
+    let buffer = packed_slice(17, 64);
+    let sample = Report(signal_dbm: -73, utc_minutes: -360, unix_seconds: 1700000000,
+                        temperature_centi_c: -525, elevation_mm: 1234567);
+    match encode_report(buffer, sample) {
+        ok(count) {
+            borrow packet = subslice(buffer, 0, count);
+            match decode_report(packet) {
+                ok(r) {
+                    write("Signal (dBm) "); print(r.signal_dbm);
+                    write("UTC offset (min) "); print(r.utc_minutes);
+                    write("Unix time (s) "); print(r.unix_seconds);
+                    write("Temperature (0.01 C) "); print(r.temperature_centi_c);
+                    write("Elevation (mm) "); print(r.elevation_mm)
+                }
+                err(code) { let failed = fault("decode error", code); }
+            }
+        }
+        err(code) { let failed = fault("encode error", code); }
+    }
+}

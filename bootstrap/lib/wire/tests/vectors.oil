@@ -1,0 +1,75 @@
+// Seed each read from the oracle. Complement every expected field byte
+// before each write so even a skipped zero store is observable.
+fn vector8(data: slice, value: i8, a: u8) -> unit needs { native } {
+    prepare(data, a, 17, 34, 51);
+    check8(wire_read_i8(data, 1), value, 0);
+    prepare(data, a ^ 255, 17, 34, 51);
+    expect(wire_write_i8(data, 1, value), 1);
+    exact(data, a, 17, 34, 51)
+}
+
+fn vector16(data: slice, value: i16, a: u8, b: u8) -> unit needs { native } {
+    prepare(data, a, b, 34, 51);
+    check16(wire_read_i16_be(data, 1), value, 0);
+    prepare(data, a ^ 255, b ^ 255, 34, 51);
+    expect(wire_write_i16_be(data, 1, value), 2);
+    exact(data, a, b, 34, 51);
+
+    prepare(data, b, a, 34, 51);
+    check16(wire_read_i16_le(data, 1), value, 0);
+    prepare(data, b ^ 255, a ^ 255, 34, 51);
+    expect(wire_write_i16_le(data, 1, value), 2);
+    exact(data, b, a, 34, 51)
+}
+
+fn vector32(data: slice, value: i32, a: u8, b: u8, c: u8, d: u8) -> unit needs { native } {
+    prepare(data, a, b, c, d);
+    check32(wire_read_i32_be(data, 1), value, 0);
+    prepare(data, a ^ 255, b ^ 255, c ^ 255, d ^ 255);
+    expect(wire_write_i32_be(data, 1, value), 4);
+    exact(data, a, b, c, d);
+
+    prepare(data, d, c, b, a);
+    check32(wire_read_i32_le(data, 1), value, 0);
+    prepare(data, d ^ 255, c ^ 255, b ^ 255, a ^ 255);
+    expect(wire_write_i32_le(data, 1, value), 4);
+    exact(data, d, c, b, a)
+}
+
+fn vectors() -> unit needs { native } {
+    // The first field byte is the last byte of a workspace word.
+    let data = packed_slice(6, 6);
+    // Count signed values upward from MIN. Flipping the unsigned index's
+    // top bit gives the corresponding two's-complement pattern.
+    let last8 = fold i in range(256) with n = WireI8(-128) {
+        vector8(data, n.value, i ^ 128);
+        if n.value < 127 { WireI8(n.value + 1) } else { n }
+    };
+    check(last8.value == 127, "i8 sweep");
+    let last16 = fold i in range(65536) with n = WireI16(-32768) {
+        let bits = i ^ 32768;
+        vector16(data, n.value, bits / 256, bits % 256);
+        // Every high half and every low half occurs once. The unsigned
+        // low half counts down from 65535 as the signed high half rises.
+        let low = i ^ 65535;
+        vector32(data, n.value * 65536 + (32767 - n.value),
+                 bits / 256, bits % 256, low / 256, low % 256);
+        if n.value < 32767 { WireI16(n.value + 1) } else { n }
+    };
+    check(last16.value == 32767, "i16 sweep");
+
+    vector32(data, -2147483648, 128, 0, 0, 0);
+    vector32(data, -2147483647, 128, 0, 0, 1);
+    vector32(data, -1985229329, 137, 171, 205, 239);
+    vector32(data, -65536, 255, 255, 0, 0);
+    vector32(data, -32769, 255, 255, 127, 255);
+    vector32(data, -256, 255, 255, 255, 0);
+    vector32(data, -1, 255, 255, 255, 255);
+    vector32(data, 0, 0, 0, 0, 0);
+    vector32(data, 1, 0, 0, 0, 1);
+    vector32(data, 32768, 0, 0, 128, 0);
+    vector32(data, 65536, 0, 1, 0, 0);
+    vector32(data, 19088743, 1, 35, 69, 103);
+    vector32(data, 2147483646, 127, 255, 255, 254);
+    vector32(data, 2147483647, 127, 255, 255, 255)
+}

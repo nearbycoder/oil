@@ -1,0 +1,122 @@
+// Concrete records retain signed bounds through a typed result.
+record WireI8(value: i8);
+record WireI16(value: i16);
+record WireI32(value: i32);
+
+// Oil has no cast between the unsigned slice API and signed arithmetic.
+// Move the low bit of the source into bit 7 of the destination on each
+// step. After eight steps the first bit has moved back to position zero.
+record WireOctet(bits: u8, number: i16[0..=255]);
+
+fn _wire_number(byte: u64) -> i16[0..=255] {
+    let moved = fold i in range(8) with p = WireOctet(byte & 255, 0) {
+        let high: i16 = if p.bits % 2 == 0 { 0 } else { 128 };
+        WireOctet(p.bits / 2, p.number / 2 + high)
+    };
+    moved.number
+}
+
+fn _wire_byte(number: i64[0..=4294967295]) -> u8 {
+    let moved = fold i in range(8) with p = WireOctet(0, number % 256) {
+        let high = if p.number % 2 == 0 { 0 } else { 128 };
+        WireOctet(p.bits / 2 + high, p.number / 2)
+    };
+    moved.bits
+}
+
+// The low one, two or four bytes of this nonnegative representative
+// encode the input in two's complement. Division now rounds down.
+fn _wire_bits(value: i32) -> i64[0..=4294967295] {
+    if value < 0 { value + 4294967296 } else { value }
+}
+
+// Preserve slice_get/put's distinction when a whole-field subslice fails.
+fn _wire_range_error(borrow data: slice) -> u64 {
+    if slice_valid(data) { 34 } else { 22 }
+}
+
+fn wire_read_i8(borrow data: slice, at: u64) -> result<WireI8, u64> needs { native } {
+    let byte = try slice_get(data, at);
+    let n = _wire_number(byte);
+    ok(WireI8(if n >= 128 { n - 256 } else { n }))
+}
+
+fn wire_write_i8(data: slice, at: u64, value: i8) -> result needs { native } {
+    let saved = try slice_put(data, at, _wire_byte(_wire_bits(value)));
+    ok(1)
+}
+
+// Only the most significant byte is signed. Keep all indices relative
+// to a checked field, even for an unaligned or very large caller offset.
+fn _wire_read_i16(borrow data: slice, at: u64, big: bool) -> result<WireI16, u64> needs { native } {
+    let field = subslice(data, at, 2);
+    if !slice_valid(field) { err(_wire_range_error(data)) } else {
+        let high = try wire_read_i8(field, if big { 0 } else { 1 });
+        let low = try slice_get(field, if big { 1 } else { 0 });
+        ok(WireI16(high.value * 256 + _wire_number(low)))
+    }
+}
+
+fn _wire_write_i16(data: slice, at: u64, value: i16, big: bool) -> result needs { native } {
+    let field = subslice(data, at, 2);
+    if !slice_valid(field) { err(_wire_range_error(data)) } else {
+        let bits = _wire_bits(value);
+        let high = try slice_put(field, if big { 0 } else { 1 }, _wire_byte(bits / 256));
+        let low = try slice_put(field, if big { 1 } else { 0 }, _wire_byte(bits));
+        ok(2)
+    }
+}
+
+fn _wire_read_i32(borrow data: slice, at: u64, big: bool) -> result<WireI32, u64> needs { native } {
+    let field = subslice(data, at, 4);
+    if !slice_valid(field) { err(_wire_range_error(data)) } else {
+        let high = try _wire_read_i16(field, if big { 0 } else { 2 }, big);
+        let b1 = try slice_get(field, if big { 2 } else { 1 });
+        let b0 = try slice_get(field, if big { 3 } else { 0 });
+        ok(WireI32(high.value * 65536 + _wire_number(b1) * 256 + _wire_number(b0)))
+    }
+}
+
+fn _wire_write_i32(data: slice, at: u64, value: i32, big: bool) -> result needs { native } {
+    let field = subslice(data, at, 4);
+    if !slice_valid(field) { err(_wire_range_error(data)) } else {
+        let bits = _wire_bits(value);
+        let b3 = try slice_put(field, if big { 0 } else { 3 }, _wire_byte(bits / 16777216));
+        let b2 = try slice_put(field, if big { 1 } else { 2 }, _wire_byte(bits / 65536));
+        let b1 = try slice_put(field, if big { 2 } else { 1 }, _wire_byte(bits / 256));
+        let b0 = try slice_put(field, if big { 3 } else { 0 }, _wire_byte(bits));
+        ok(4)
+    }
+}
+
+fn wire_read_i16_le(borrow data: slice, at: u64) -> result<WireI16, u64> needs { native } {
+    _wire_read_i16(data, at, false)
+}
+
+fn wire_read_i16_be(borrow data: slice, at: u64) -> result<WireI16, u64> needs { native } {
+    _wire_read_i16(data, at, true)
+}
+
+fn wire_write_i16_le(data: slice, at: u64, value: i16) -> result needs { native } {
+    _wire_write_i16(data, at, value, false)
+}
+
+fn wire_write_i16_be(data: slice, at: u64, value: i16) -> result needs { native } {
+    _wire_write_i16(data, at, value, true)
+}
+
+fn wire_read_i32_le(borrow data: slice, at: u64) -> result<WireI32, u64> needs { native } {
+    _wire_read_i32(data, at, false)
+}
+
+fn wire_read_i32_be(borrow data: slice, at: u64) -> result<WireI32, u64> needs { native } {
+    _wire_read_i32(data, at, true)
+}
+
+fn wire_write_i32_le(data: slice, at: u64, value: i32) -> result needs { native } {
+    _wire_write_i32(data, at, value, false)
+}
+
+fn wire_write_i32_be(data: slice, at: u64, value: i32) -> result needs { native } {
+    _wire_write_i32(data, at, value, true)
+}
