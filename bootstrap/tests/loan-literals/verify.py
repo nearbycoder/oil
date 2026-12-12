@@ -65,7 +65,10 @@ def cases():
     yield "payload", 'match some(text) { some(b) { bytes_to_cells(b,2,1) } none { ok(0) } }', 0, 65
     yield "loop-copy", ('ok(fold i in range(2) with n=0 { let b=text; '
                         'match bytes_to_cells(b,2,1) { ok(k) { wrap_add(n,k) } err(e) { e } } })'), 0, 65
-    yield "equal-arms", 'bytes_to_cells((if flag { "B" } else { "C" }), 2, 1)', 1, 66
+    yield "equal-arms", '@bytes_to_cells((if flag { "B" } else { "C" }), 2, 1)', 1, 66
+    yield "equal-utf8", '@bytes_to_cells((if flag { "λ" } else { "AB" }), 1, 2)', 2, 187
+    yield "equal-adjacent", 'bytes_to_cells((if flag { "B" } else { "C" }), 1, 2)', 1, 65
+    yield "unequal-arms", 'bytes_to_cells((if flag { "" } else { "B" }), 2, 1)', 0, 65
     yield "dynamic-start", 'bytes_to_cells(("B"), dest, 1)', 1, 66
     yield "dynamic-capacity", 'bytes_to_cells(("B"), 2, cap)', 1, 66
 
