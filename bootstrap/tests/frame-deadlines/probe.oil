@@ -1,0 +1,236 @@
+// One scheduler slot [0,27), scope [27,34), ownership table [34,52).
+// The driver keeps the stream position and buffers across job changes.
+// The job owns the prefix length and its accepted frame count.
+const CHUNK: u64 = 52;
+const CURSOR: u64 = 53;
+const NOW: u64 = 54;
+const INPUT: u64 = 55 * 8;
+const CAPACITY: u64 = 32;
+const BUFFER: u64 = INPUT + CAPACITY;
+const LIMIT: u64 = 8;
+record Progress(table: u64, owner: u64, loan: u64);
+
+private fn number(i: u64) -> u64 needs { native, args } {
+    value(parse_decimal_u64(arg(i)))
+}
+
+// Arguments after mode, timeout and cancellation are (relative tick,
+// hex fragment) pairs. An empty fragment is distinct from "eof".
+private fn position() -> u64 needs { native } {
+    wrap_add(3, wrap_mul(cell(CHUNK), 2))
+}
+
+private fn arrival(start: u64) -> u64 needs { native, args } {
+    budget(deadline_after(start, number(position()))).stop_ms
+}
+
+private fn advance() -> unit needs { native } {
+    let next = put_cell(CHUNK, wrap_add(cell(CHUNK), 1));
+    let reset = put_cell(CURSOR, 0);
+}
+
+private fn load_chunk(text: bytes) -> slice needs { native } {
+    let size = len(text) / 2;
+    if size > CAPACITY || len(text) % 2 != 0 { let bad = fault("bad fragment length", len(text)); };
+    let input = packed_slice(INPUT, size);
+    if cell(CURSOR) == 0 {
+        for i in range(size) {
+            let at = wrap_mul(i, 2);
+            let hi = ascii_hex_value(byte_or(text, at, 0));
+            let lo = ascii_hex_value(byte_or(text, wrap_add(at, 1), 0));
+            if (hi | lo) > 15 { let bad = fault("bad digit", at); };
+            let byte = value(slice_put(input, i, wrap_mul(hi, 16) | lo));
+        }
+    };
+    input
+}
+
+private fn dump(borrow data: slice) -> unit needs { native, stdout } {
+    write(slice_len(data));
+    for i in range(slice_len(data)) {
+        write(" "); write(value(slice_get(data, i)))
+    };
+    print("")
+}
+
+private fn problem(e: FrameError) -> result<bool, u64> needs { native, stdout } {
+    match e {
+        FrameError.Incomplete(n) { write("partial "); print(n); err(61) }
+        FrameError.Malformed(n) { write("malformed "); print(n); err(90) }
+        FrameError.Invalid(n) { err(fault("invalid frame access", n)) }
+        FrameError.Full(n) { err(fault("short buffer", n)) }
+    }
+}
+
+// One feed per turn. Return true at clean EOF. A rejected message has
+// already consumed its frame, including when its successor is in input.
+private fn step(p: Progress) -> result<bool, u64> needs { native, args, stdout } {
+    let buffer = packed_slice(BUFFER, FRAME_HEADER + LIMIT);
+    let used = value(own_get(p.table, p.loan, 0));
+    let text = arg(wrap_add(position(), 1));
+    let at = cell(CURSOR);
+    write(cell(NOW)); write(" "); write(cell(CHUNK)); write(" "); write(at); write(" ");
+    if equal(text, "eof") {
+        advance();
+        match frame_finish(buffer, used, LIMIT) {
+            ok(end) { same_number(end, 0); print("eof"); ok(true) }
+            err(e) { problem(e) }
+        }
+    } else {
+        let input = load_chunk(text);
+        match frame_feed(buffer, used, input, at, LIMIT) {
+            err(e) {
+                // The fixture puts a new stream after a malformed chunk.
+                // Discard its entire unread tail without trying to resync.
+                advance();
+                problem(e)
+            }
+            ok(feed) {
+                match feed {
+                    FrameFeed.Pending(part) {
+                        write("pending "); write(part.missing); write(" "); dump(subslice(buffer, 0, part.used));
+                        expect(own_set(p.table, p.loan, 0, part.used), part.used);
+                        advance();
+                        ok(false)
+                    }
+                    FrameFeed.Ready(frame) {
+                        if frame.next <= at || frame.next > slice_len(input) {
+                            let bad = fault("invalid next cursor", frame.next);
+                        };
+                        expect(own_set(p.table, p.loan, 0, 0), 0);
+                        if frame.next == slice_len(input) { advance() }
+                        else { let saved = put_cell(CURSOR, frame.next); };
+                        let payload = subslice(buffer, FRAME_HEADER, frame.size);
+                        let reject_message = frame.size != 0 && value(slice_get(payload, 0)) == 255;
+                        write(if reject_message { "reject " } else { "accept " });
+                        write(frame.next); write(" "); dump(payload);
+                        if reject_message { err(74) } else {
+                            let count = wrap_add(value(own_get(p.table, p.loan, 1)), 1);
+                            expect(own_set(p.table, p.loan, 1, count), count);
+                            ok(false)
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+private fn progress(s: u64, job: ScheduleRef, table: u64, used: u64) -> Progress needs { native } {
+    let owner = value(schedule_alloc(s, job, 2));
+    expect(own_get(table, owner, 0), 0);
+    expect(own_get(table, owner, 1), 0);
+    let loan = value(schedule_borrow(s, job, owner, true));
+    expect(own_set(table, loan, 0, used), used);
+    reject(schedule_release(s, job), 115);
+    Progress(table: table, owner: owner, loan: loan)
+}
+
+private fn stale(s: u64, job: ScheduleRef, p: Progress) -> unit needs { native } {
+    reject(own_get(p.table, p.loan, 0), 4);
+    reject(own_get(p.table, p.owner, 0), 4);
+    reject(schedule_release(s, job), 116);
+    no_join(s, job, 116)
+}
+
+// Save progress before releasing the exclusive loan. Only a cooperative
+// stop carries an unfinished prefix into the next job.
+private fn drain(s: u64, job: ScheduleRef, p: Progress) -> u64 needs { native, stdout } {
+    let used = value(own_get(p.table, p.loan, 0));
+    let count = value(own_get(p.table, p.loan, 1));
+    reject(own_get(p.table, p.owner, 0), 6);
+    expect(schedule_tag(s, issued(schedule_completed(s))), value(schedule_tag(s, job)));
+    let original = match schedule_outcome(s, job) {
+        ok(o) { o }
+        err(code) { let bad = fault("missing outcome", code); ScheduleOutcome.Failure(code) }
+    };
+    no_join(s, job, 16);
+    expect(schedule_release(s, job), 0);
+    reject(own_get(p.table, p.loan, 0), 4);
+    reject(own_get(p.table, p.owner, 0), 4);
+    expect(schedule_release(s, job), 0);
+    joined(s, job, original);
+    stale(s, job, p);
+    expect(schedule_count(s), 0);
+    no_job(schedule_completed(s), 11);
+    reject(schedule_deadline(s), 11);
+    write("join "); write(cell(NOW)); write(" ");
+    let resume = match original {
+        ScheduleOutcome.Success(n) { write("success "); write(n); 0 }
+        ScheduleOutcome.Failure(n) { write("failure "); write(n); 0 }
+        ScheduleOutcome.Stopped(n) { write("stopped "); write(n); used }
+    };
+    write(" "); write(count); write(" "); dump(packed_slice(BUFFER, used));
+    resume
+}
+
+// Only the live trace waits, once, between the two fragments. Pass the
+// observed tick (including overshoot) to the same scheduler as the replay.
+private fn wait_for(d: Deadline) -> u64 needs { native, clock, stdout } {
+    for i in range(1000000) {
+        if budget(deadline_sample(d)).now_ms >= d.stop_ms { break };
+        yield_cpu()
+    };
+    let after = budget(deadline_sample(d));
+    reject(deadline_check(after), 110);
+    write("clock "); write(d.now_ms); write(" "); write(d.stop_ms); write(" "); print(after.now_ms);
+    after.now_ms
+}
+
+private fn drive(s: u64, job: ScheduleRef, p: Progress, d: Deadline, live: bool)
+    -> u64 needs { native, args, stdout, clock } {
+    for turn in range(128) {
+        let due = value(schedule_deadline(s));
+        let now = if live && due == d.stop_ms { wait_for(d) } else { due };
+        let previous = cell(NOW);
+        let saved = put_cell(NOW, now);
+        expect(schedule_begin(s, now, 2), 2);
+        let current = budget(schedule_limit(s, job));
+        same_number(current.now_ms, now);
+        if now >= current.stop_ms {
+            event(s, ScheduleEvent.Stopped(job));
+            break
+        };
+        if now > previous { event(s, ScheduleEvent.Ready(job)) };
+        event(s, ScheduleEvent.Run(job));
+        match step(p) {
+            err(code) { expect(schedule_finish(s, job, err(code)), 0); break }
+            ok(done) {
+                if done {
+                    expect(schedule_finish(s, job, own_get(p.table, p.loan, 1)), 0);
+                    break
+                };
+                expect(schedule_sleep_until(s, job, arrival(d.now_ms)), 0)
+            }
+        }
+    };
+    drain(s, job, p)
+}
+
+fn main() -> unit needs { native, args, stdout, clock } {
+    let live = equal(arg(0), "live");
+    let d = if live { budget(deadline_start(number(1))) } else { budget(deadline_after(0, number(1))) };
+    let s = value(schedule_new(0, 1));
+    let table = value(own_new(34, value(own_size(2, 2)), 2));
+    let scope = ScheduleScope(start: 27, table: table, capacity: 2);
+    let first_tick = put_cell(NOW, d.now_ms);
+    expect(schedule_begin(s, d.now_ms, 0), 0);
+    let first = issued(schedule_at_scoped(s, 1, arrival(d.now_ms), d, scope));
+    if !equal(arg(2), "-") {
+        let cancel = wrap_add(d.now_ms, number(2));
+        expect(schedule_cancel_at(s, first, cancel), if cancel <= d.stop_ms { 1 } else { 0 });
+        expect(schedule_cancel_at(s, first, cancel), 0)
+    };
+    let a = progress(s, first, table, 0);
+    let kept = drive(s, first, a, d, live);
+
+    // Refill the sole slot, scope, both descriptors and both words.
+    let retry = budget(deadline_after(cell(NOW), 60000));
+    let second = issued(schedule_at_scoped(s, 2, arrival(d.now_ms), retry, scope));
+    let b = progress(s, second, table, kept);
+    stale(s, first, a);
+    let tail = drive(s, second, b, d, false);
+    same_number(tail, 0);
+    same_number(position(), argc());
+    same_number(cell(CURSOR), 0)
+}
