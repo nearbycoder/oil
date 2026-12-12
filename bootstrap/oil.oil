@@ -4747,6 +4747,50 @@ fn pair_scale(i: u64) -> u64 {
     origin_bit(if i < 8 { mul(i, 8) } else { mul(i % 4, 16) })
 }
 
+// Only the low i bits of row i can name earlier parameters. Above them
+// rows 1..7 have 28 spare bits and rows 8..15 have 36. Leave row zero
+// (the store kind) untouched. Append low groups first, read in reverse.
+fn pair_facts(base: u64, append: u64) -> u64 needs { native } {
+    fold k in range(15) with bits = append {
+        let i = if append == 0 { sub(15, k) } else { add(k, 1) };
+        let p = add(base, pair_row(i));
+        let scale = mul(pair_scale(i), origin_bit(i));
+        let radix = origin_bit(sub(if i < 8 { 8 } else { 16 }, i));
+        let mask = sub(radix, 1);
+        if append == 0 {
+            if scale != 0 { mul(bits, radix) | ((cell(p) / scale) & mask) } else { 0 }
+        } else {
+            set(p, cell(p) | mul(bits & mask, scale));
+            if radix != 0 { bits / radix } else { 0 }
+        }
+    }
+}
+
+// Bit zero (bit 9 of the first word) marks a slice_put. Bits 1..30
+// encode a workspace index plus an optional one-based scalar parameter.
+// Keep both direction masks for the first such index. The ordinary
+// pair matrix still decides which endpoints can conflict.
+fn remember_pair(read: u64, write: u64, index: u64) -> unit needs { native } {
+    let readers = read & cell(1721028);
+    let writers = write & cell(1721028);
+    let delta = index & 4294967295;
+    if readers != 0 && writers != 0 && delta < 33554432 {
+        let key = 1 | mul(delta, 2) | mul(index / 4294967296, 67108864);
+        if (cell(1721025) & 512) == 0 || (pair_facts(1721025, 0) & 4294967295) == key {
+            let saved = pair_facts(1721025, key | mul(readers, 4294967296) | mul(writers, 281474976710656));
+        }
+    }
+}
+
+// In a marked call, slot 5 identifies operands containing an exact
+// 57-bit span and a one-based root number. Leave multi-root masks intact.
+fn pair_origin(value: u64, packed: u64, i: u64) -> u64 {
+    if (packed & origin_bit(i)) == 0 { value } else {
+        let root = value / 144115188075855872;
+        if root == 0 { 0 } else { origin_bit(sub(root, 1)) }
+    }
+}
+
 // A comparison under a live loan can impose a requirement on callers
 // (parameter origins, root slot 12), or on future iterations of a fold
 // (changing accumulators, 1718787). Only earlier slots can survive the
@@ -4786,14 +4830,17 @@ fn conflicting_parameters(d: u64) -> bool needs { native } {
         let pairs = loan_pairs(d);
         if (cell(pairs) & 255) != 0 || (cell(pairs) | getn(pairs, 1) | getn(pairs, 2)) == 0 { false } else {
             let args = argument_origins();
+            let packed = if (cell(pairs) & 512) != 0 { f(5) } else { 0 };
             fold i in range(f(4)) with conflict = false {
                 let scale = pair_scale(i);
                 let mask = getn(pairs, pair_row(i)) & mul(sub(origin_bit(i), 1), scale);
                 if mask == 0 || conflict { conflict } else {
                     let earlier = fold j in range(i) with roots = 0 {
-                        if (mask & mul(origin_bit(j), scale)) != 0 { roots | getn(args, j) } else { roots }
+                        if (mask & mul(origin_bit(j), scale)) != 0 {
+                            roots | pair_origin(getn(args, j), packed, j)
+                        } else { roots }
                     };
-                    loan_conflict(getn(args, i), earlier)
+                    loan_conflict(pair_origin(getn(args, i), packed, i), earlier)
                 }
             }
         }
@@ -5095,6 +5142,60 @@ fn store_address(args: u64, dest: u64) -> u64 needs { native } {
     }
 }
 
+// Slots 5 and 8 normally hold bounds for inline primitives. A user
+// function with a paired write uses them for the packed-argument mask
+// and its decoded facts. Save each operand before later arguments run.
+fn pair_argument(row: u64, n: u64, t: u64) -> unit needs { native } {
+    if n == 0 {
+        save(5, 0);
+        save(8, pair_facts(row, 0))
+    };
+    let fact = cell(1718794);
+    let tag = loan_tag(fact) & 3;
+    let roots = cell(1718785);
+    if t == 1 && ((f(8) / 67108864) & 31) == add(n, 1) {
+        // A scalar index is never an endpoint of a parameter pair.
+        put(argument_origins(), n, store_operand(t))
+    } else { if (t == 6 || (is_result(t) && tag != 0 && payload_type(t, tag == 1) == 6)) &&
+            field_span(fact) != 0 && (roots & sub(roots, 1)) == 0 {
+        let root = if roots == 0 { 0 } else { add(bit_index(roots), 1) };
+        put(argument_origins(), n, field_span(fact) | mul(root, 144115188075855872));
+        save(5, f(5) | origin_bit(n))
+    } }
+}
+
+// Substitute each directed edge independently, including in a wrapper
+// that changes argument order. A known write touches just the selected
+// in-bounds byte, even if the rest of its descriptor overlaps the loan.
+fn pair_write(pairs: u64, args: u64) -> bool needs { native } {
+    let facts = f(8);
+    let readers = (facts / 4294967296) & 65535;
+    let writers = facts / 281474976710656;
+    let index = store_address(args, ((facts / 2) & 33554431) | mul((facts / 67108864) & 31, 4294967296));
+    let packed = f(5);
+    fold i in range(f(4)) with found = false {
+        if found || (writers & origin_bit(i)) == 0 { found } else {
+            let out = getn(args, i);
+            fold j in range(f(4)) with hit = false {
+                let hi = if i > j { i } else { j };
+                let lo = if i > j { j } else { i };
+                if hit || i == j || (readers & origin_bit(j)) == 0 ||
+                    (getn(pairs, pair_row(hi)) & mul(pair_scale(hi), origin_bit(lo))) == 0 { hit } else {
+                    let view = getn(args, j);
+                    if (packed & origin_bit(i)) != 0 && (packed & origin_bit(j)) != 0 {
+                        let byte = add(field_span(out) / 4294967296, index);
+                        let base = field_span(view) / 4294967296;
+                        index < (out & 4294967295) && byte >= base && sub(byte, base) < (view & 4294967295)
+                    } else {
+                        remember_pair(pair_origin(view, packed, j), pair_origin(out, packed, i), index);
+                        false
+                    }
+                }
+            }
+        }
+    }
+}
+
 // Lexical loans are already live. Parameter loans begin together here,
 // after all arguments, even when the borrowed argument came first.
 fn store_overlap(d: u64, args: u64, start: u64, count: u64) -> bool needs { native } {
@@ -5116,6 +5217,9 @@ fn store_overlap(d: u64, args: u64, start: u64, count: u64) -> bool needs { nati
 fn helper_write(d: u64) -> bool needs { native } {
     let args = argument_origins();
     if d < fnbase(cell(29)) {
+        if (cell(1718786) & cell(1721028)) != 0 && is_at(f(2), "slice_put") && cell(18) <= 255 {
+            remember_pair(cell(1718786), cell(call_loans()), f(8))
+        };
         if cell(1721029) == 0 {
             let kind = store_kind(f(2));
             if kind == 5 {
@@ -5133,7 +5237,9 @@ fn helper_write(d: u64) -> bool needs { native } {
         false
     } else {
         let row = loan_pairs(d);
-        if cell(1718788) == 0 || d < cell(1718788) || (cell(row) & 255) == 0 { false } else {
+        if cell(1718788) == 0 || d < cell(1718788) { false } else { if (cell(row) & 255) == 0 {
+            (cell(row) & 512) != 0 && pair_write(row, args)
+        } else {
             let kind = cell(row) & 255;
             let dest = store_address(args, getn(row, 1));
             let saved = getn(row, 2);
@@ -5148,6 +5254,9 @@ fn helper_write(d: u64) -> bool needs { native } {
                 let view = if saved != 0 && (saved & 4294967295) == 0 {
                     getn(args, sub(saved / 4294967296, 1))
                 } else { saved };
+                if kind == 4 && (saved & 4294967295) == 0 && value <= 255 {
+                    remember_pair(cell(1718786), f(8), dest)
+                };
                 remember_store(kind, dest, view, value);
                 value <= 255 && dest < 33554432 && (if kind == 4 {
                     dest < (view & 4294967295) && store_overlap(d, args, add(view / 4294967296, dest), 1)
@@ -5155,7 +5264,7 @@ fn helper_write(d: u64) -> bool needs { native } {
                     store_overlap(d, args, if kind == 3 { mul(dest, 8) } else { dest }, if kind == 1 { 1 } else { 8 })
                 })
             }
-        }
+        } }
     }
 }
 
@@ -5736,6 +5845,16 @@ fn argument(p: u64, record_type: u64) -> unit needs { native, args, stdout } {
                 save(8, byte_extent(add(f(2), 2)))
             }
         };
+        if cell(1718788) != 0 && f(14) >= cell(1718788) {
+            let row = loan_pairs(f(14));
+            if (cell(row) & 767) == 512 { pair_argument(row, n, t) } else {
+                if (cell(row) & 255) == 4 && getn(row, 2) == mul(add(n, 1), 4294967296) {
+                    save(8, cell(1718785))
+                }
+            }
+        } else { if n == 1 && (cell(1718786) & cell(1721028)) != 0 && is_at(f(2), "slice_put") {
+            save(8, store_operand(t))
+        } };
         let sig = wrap_add(p, 3);
         let saved = put_cell(sig, wrap_add(wrap_mul(cell(sig), 10), digit));
     };
