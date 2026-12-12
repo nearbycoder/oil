@@ -1,0 +1,36 @@
+record Edit(slot: u64, value: u64);
+
+fn main() -> unit needs { stdout } {
+    let a = [10, 20];
+    for i in range(3) {
+        show(a, Edit(value: 42, slot: i))
+    };
+    print(a[1])
+}
+
+fn show(a: [u64; 2], e: Edit) -> unit needs { stdout } {
+    emit(
+        array_with(
+            a,
+            1,
+            e. // replacement
+                value
+        ),
+        array_get(
+            a,
+            e. // dynamic index
+                slot
+        )
+    )
+}
+
+fn emit(copy: [u64; 2], item: result) -> unit needs { stdout } {
+    match item {
+        ok(v) {
+            print(v)
+        }
+        err(k) {
+            print(copy[1])
+        }
+    }
+}

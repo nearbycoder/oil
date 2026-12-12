@@ -76,6 +76,14 @@ An empty array, a success report, I/O errors, detail fields, mixed file
 paths or any bad row invalidate the whole batch. For imports or multiple
 files, group the file-relative offsets by file and use the numeric command.
 
+For [`oil check --json --detail`](../../tests/call-diagnostics/), use the
+numeric command for each file-local span. Pass `byte` and `endByte - 1`
+for a nonempty span, then add one to the second mapped byte to recover
+the exclusive end. Mapping `endByte` directly can include a comment or
+whitespace before the next token. For an empty span, map `byte` once and
+use it for both ends. Translate the nested `declaration` with its own
+file's map.
+
 The compiler report carries no source hash. A stale report can have
 plausible coordinates for different content at the same path. Keep the
 report with its exact snapshot and the pin saved when compacting.
@@ -167,7 +175,10 @@ or `QEMU_X86_64` on Linux ARM64 to a user-mode emulator path to run both
 suites and compare the two seeds' builds byte for byte.
 
 The suite checks token interiors against an independent lexer and translates
-12 fresh compiler diagnostics including imports. It compares `--all` results
-with both numeric queries and direct compiler reports, checks the 32-error
-limit, and tests malformed reports, invalid files, source pins, gaps, EOF
-and a streamed map larger than 32 MiB.
+12 fresh seed diagnostics including imports. It also rebuilds the compiler
+from [oil.oil](../../oil.oil) to run the original and compact
+[array example](fixtures/arrays.oil), locate field errors inside `array_with`
+and `array_get`, and check argument and parameter spans from `--detail`.
+It compares `--all` results with numeric queries and direct compiler reports
+in dependency order, checks the 32-error limit, and tests malformed reports,
+invalid files, source pins, gaps, EOF and a streamed map larger than 32 MiB.

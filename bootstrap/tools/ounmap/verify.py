@@ -7,9 +7,10 @@ import sys
 from pathlib import Path
 
 BOOT = Path(__file__).resolve().parents[2]
+ARRAYS = Path(__file__).with_name("fixtures") / "arrays.oil"
 sys.path.insert(0, str(BOOT / "tests" / "compact"))
 from fixtures import rejected
-from oracle import code, report, verify
+from oracle import code, coordinates, report, verify
 
 
 def sha(data):
@@ -52,7 +53,12 @@ class Test:
         self.root = root
         self.work = root / target
         self.work.mkdir()
+        self.runner = runner
         self.seed = [*runner, BOOT / f"seeds/oil-{target}"]
+        # Exercise current native array diagnostics even when the seeds lag.
+        compiler = self.work / "oil"
+        run(self.work, self.seed, "build", BOOT / "oil.oil", "-o", compiler, "--target", target)
+        self.compiler = [*runner, compiler]
         self.fmt = [*runner, root / f"ofmt-{target}"]
         self.tool = [*runner, root / f"ounmap-{target}"]
         self.paths = [self.work / name for name in ("original", "compact", "map")]
@@ -198,15 +204,78 @@ class Test:
             count += 1
         print(f"Mapped {count} fresh compiler diagnostics including imports on {self.work.name}")
 
+    def arrays(self):
+        source = ARRAYS.read_bytes()
+        output = self.prepare(source)
+        original, compact, _ = self.paths
+        strict = ["--must-use", "--strict-borrows"]
+        # Each field occurs in the record, a label and a projection split by a comment.
+        fields = [t for t in code(output) if t[0] in (b"slot", b"value")]
+        equal(len(fields), 6)
+        self.check([i for t in fields for i in range(t.start(), t.end())])
+        for path in (original, compact):
+            raw = run(self.work, self.compiler, "check", "--json", "--all", *strict, path)
+            equal(report(raw)["tokens"], len(code(output)))
+            image = path.with_suffix(".elf")
+            run(self.work, self.compiler, "build", *strict, path, "-o", image, "--target", self.work.name)
+            # Two hits on the original, a miss using the updated copy, then the original again.
+            equal(run(self.work, [*self.runner, image]).decode(), "10\n20\n42\n20\n")
+
+        def failure(path, *flags):
+            raw = run(self.work, self.compiler, "check", "--json", *flags, *strict, path, status=2)
+            issue, = report(raw)["diagnostics"]
+            return raw, issue
+
+        # Break only the projection, leaving the declaration and label intact.
+        for field in (b"value", b"slot"):
+            at = source.rindex(field)
+            bad = source[:at] + b"missing" + source[at + len(field):]
+            output = self.prepare(bad)
+            for path, text in ((original, bad), (compact, output)):
+                _, issue = failure(path)
+                location = coordinates({str(path): text}, str(path), text.index(b"missing"))
+                equal(issue, dict(location, code="check", message="unknown field"))
+            row, = self.check([output.index(b"missing")])
+            equal(row["byte"], at)
+
+        def restore(text, span):
+            location = coordinates({str(compact): text}, str(compact), span["byte"])
+            equal({k: span[k] for k in location}, location)
+            # The next compact token may follow whitespace in the original.
+            first, last = self.check([span["byte"], span["endByte"] - 1])
+            return dict(span, file=str(original), byte=first["byte"], combinedByte=first["byte"],
+                        line=first["line"], column=first["column"], endByte=last["byte"] + 1)
+
+        for index, (param, actual, wanted, expression) in enumerate([
+            ("copy", "[u64; 2]", "[u64;3]", "array_with(a,1,e.value)"),
+            ("item", "result", "result<u64,bool>", "array_get(a,e.slot)"),
+        ]):
+            old = f"{param}: {actual}".encode()
+            output = self.prepare(source.replace(old, f"{param}: {wanted}".encode()))
+            _, before = failure(original, "--detail")
+            raw, after = failure(compact, "--detail")
+            equal([after[k] for k in ("code", "callee", "argumentIndex", "parameter", "actualType", "expectedType")],
+                  ["call.type", "emit", index, param, actual.replace(" ", ""), wanted])
+            equal(output[after["byte"]:after["endByte"]].decode(), expression)
+            decl = after["declaration"]
+            equal(output[decl["byte"]:decl["endByte"]].decode(), param)
+            equal(dict(restore(output, after), declaration=restore(output, decl)), before)
+            # Detailed reports carry spans that --all must never silently drop.
+            saved = self.work / "detail.json"
+            saved.write_bytes(raw)
+            rejected = run(self.work, self.tool, "--all", saved, *self.paths, status=2)
+            equal(report(rejected), dict(schema="oil.unmap.v1", ok=False, error=dict(code="report")))
+        print(f"Verified array field offsets, execution and --detail spans on {self.work.name}")
+
     def batches(self):
         original, compact, table = self.paths
         saved = self.work / "issues.json"
 
-        def check_batch(data, count, name="compact", status=0):
+        def check_batch(data, count, name="compact", status=0, compiler=self.seed):
             output = self.prepare(data)
             if name != compact.name:
                 (self.work / name).write_bytes(output)
-            raw = run(self.work, self.seed, "check", "--json", "--all", name, status=2)
+            raw = run(self.work, compiler, "check", "--json", "--all", name, status=2)
             saved.write_bytes(raw)
             issues = report(raw)["diagnostics"]
             equal(len(issues), count)
@@ -219,7 +288,7 @@ class Test:
             rows = report(actual)["results"]
             equal(rows, expected(data, output, list(map(int, offsets))))
             if status == 0:
-                before = run(self.work, self.seed, "check", "--json", "--all", original, status=2)
+                before = run(self.work, compiler, "check", "--json", "--all", original, status=2)
                 translated = [dict(issue, file=str(original), byte=row["byte"], line=row["line"],
                                    column=row["column"], combinedByte=row["byte"])
                               for issue, row in zip(issues, rows, strict=True)]
@@ -236,6 +305,25 @@ class Test:
                            b"fn second()->u64 { missing }\nfn main()->unit{}\n", 2, 'part "\\λ\t.oil')
         equal([row["line"] for row in rows], [4, 3])
         refused("report")  # Same compact content, wrong filename.
+        # The failed forward call suppresses its caller. Recover twice before
+        # the terminal error for a nonconstant update index.
+        data = b"""fn main() -> unit { let n = later([10, 20], 1); }
+fn earlier(a: [u64; 2], i: u64) -> [u64; 2] {
+    array_with(a, 1, i + 1)
+}
+fn later(a: [u64; 2], i: u64) -> result {
+    array_get(array_with(a, 1, 42), i / 0)
+}
+fn last(a: [u64; 2], i: u64) -> result {
+    array_get(array_with(a, i, 42), i)
+}
+"""
+        rows = check_batch(data, 3, compiler=self.compiler)
+        issues = report(saved.read_bytes())["diagnostics"]
+        equal([(i["code"], i["message"], r["byte"]) for i, r in zip(issues, rows, strict=True)],
+              [("range", "possible division by zero", data.index(b"/")),
+               ("range", "possible addition overflow", data.index(b"+")),
+               ("name", "unknown constant", data.index(b"i, 42"))])
         rows = check_batch(b"fn helper()->unit{}\n", 1, status=1)
         equal(rows[0]["reason"], "eof")
         check_batch(b"".join(f"fn f{i}()->u64{{absent}}\n".encode() for i in range(33))
@@ -321,6 +409,7 @@ if __name__ == "__main__":
         tool.offsets()
         tool.corruptions()
         tool.diagnostics()
+        tool.arrays()
         tool.batches()
         tool.large()
         print(f"Verified spans, gaps, source pins, corruptions and streamed maps on {target}")
