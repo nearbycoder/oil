@@ -72,7 +72,7 @@ def invalid(compiler, folder, path, message, flags=(), at=None):
         assert not exe.exists() and not mapping.exists(), (path, target)
 
 
-def fixtures(folder, options):
+def fixtures(folder, options, baseline=False):
     good, bad = {}, {}
     if options:
         programs = HERE / "pass"
@@ -92,6 +92,16 @@ def fixtures(folder, options):
             name, message = line.split("\t")
             bad[rejected / name] = (message, (), None)
         assert set(bad) == set(rejected.glob("*.oil"))
+    # The original field is borrowed, but only the replacement is written.
+    for offset in (0, 8):
+        path = folder / f"{prefix}-replacement-{offset}.oil"
+        source = cases.replaced_field(options, offset)
+        path.write_text(source.replace("@", ""))
+        if offset and not baseline:
+            good[path] = b"7\n1\n"
+        else:
+            reason = "cannot write to slice while borrowed" if baseline else "write overlaps borrowed slice"
+            bad[path] = (reason, (cases.STRICT,), source.encode().index(b"@"))
     for name, source, message in failures:
         path = folder / f"{prefix}-bad-{name}.oil"
         assert path not in bad, path
@@ -120,7 +130,7 @@ def main():
     images = {}
     with tempfile.TemporaryDirectory() as tmp:
         folder = Path(tmp)
-        controls, fields = fixtures(folder, False), fixtures(folder, True)
+        controls, fields = (fixtures(folder, options, args.baseline) for options in (False, True))
         for host, runner in runners.items():
             compiler = [*runner, args.stages.resolve() / f"oil-{host}"]
             for options, (good, bad) in [(False, controls), (True, fields)]:

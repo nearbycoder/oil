@@ -13,6 +13,7 @@ def prepare(folder, seed):
     good, bad = native["fixtures"](folder, True)
     # Generic functions and borrow statements are outside the Wasm grammar.
     del good[TESTS / "record-options/pass/aliases.oil"]
+    del good[folder / "fields-replacement-8.oil"]
     for name in ("record-options", "record-option-limits"):
         good[TESTS / "portable" / (name + ".oil")] = None
     programs, diagnostics = [], []

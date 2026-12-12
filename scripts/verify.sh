@@ -64,7 +64,8 @@ bootstrap/tests/project-cache-replay/verify.sh
 bootstrap/tests/loan-views/verify.sh
 bootstrap/tests/borrow-conflicts/verify.sh
 bootstrap/tests/ownership-probes/verify.sh
-bootstrap/tests/loan-records/verify.sh
+bootstrap/tests/loan-records/verify.sh --exact
+bootstrap/tests/field-spans/verify.sh
 bootstrap/tests/loan-intervals/verify.sh --exact
 bootstrap/tests/strict-spans/verify.sh
 python3 -IB bootstrap/tests/loan-literals/verify.py

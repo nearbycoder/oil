@@ -55,6 +55,16 @@ def type_errors(options):
            "fn f(borrow s:slice)->unit{let alias=s;let box=Box(" + empty + ",alias);}" + MAIN, "invalid type argument")
 
 
+def replaced_field(options, offset):
+    field = "option<u64>" if options else "u64"
+    initial = "none" if options else "0"
+    return (f"record Box<T>(a:{field},data:T);"
+            "fn main()->unit needs{native,stdout}{let _discard_init=packed_set(0,7);"
+            f"let s=packed_slice(0,1);let t=packed_slice({offset},1);"
+            f"let old=Box({initial},s);let alias=Box(data:t,..old);borrow view=s;"
+            "let _discard_write=@slice_put(alias.data,0,1);print(packed_get(0));print(packed_get(8));}")
+
+
 def flag_errors(options):
     field = "option<u64>" if options else "u64"
     replaced = "none" if options else "0"
@@ -62,7 +72,6 @@ def flag_errors(options):
     for name, setup in [
         ("base-loan", f"let alias=Box(a:{replaced},..old);borrow view=s;"),
         ("override-loan", "let alias=Box(data:t,..old);borrow view=t;"),
-        ("retained-loan", "let alias=Box(data:t,..old);borrow view=s;"),
     ]:
         yield (name, record + "fn main()->unit needs{native}{let s=packed_slice(0,1);"
                f"let t=packed_slice(8,1);let old=Box({replaced},s);" + setup +

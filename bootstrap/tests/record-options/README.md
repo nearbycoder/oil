@@ -63,7 +63,10 @@ requires the complete feature and checks each later diagnostic separately.
 * [Guards](pass/guards.oil) and [nested tags](pass/nested.oil) exercise
   enum arms, `try`, success and error payloads and forwarding at the width
   limits. [Generic aliases](pass/aliases.oil) preserve a slice across an
-  update and allow writes after its loan ends.
+  update and allow writes after its loan ends. A separate replacement test
+  borrows the original and writes through the new field. A disjoint write
+  leaves the original byte at 7 and sets the new byte to 1. A replacement
+  covering the same byte fails strict checking in both record layouts.
 * [Rejection cases](cases.py) cover wrong field and projected types, stale
   range proofs, invalid payloads, over-capacity layouts and escaping loans.
   The optional checks also cover borrowed aliases through updates and
