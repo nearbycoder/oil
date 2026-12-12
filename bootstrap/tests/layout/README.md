@@ -95,6 +95,17 @@ storing a fact.
   field consumes at least one slot. An option consumes two slots but
   advances the logical field index by one. Anonymous slots have no name.
 
+Fixed array IDs 21–28 hold one through eight unsigned words. IDs 29–40
+hold one through four options of a single scalar type. An option uses two
+slots even when absent. The local and argument limits count both words.
+A checked update reserves a result tag as well, leaving space for at most
+three options. Only unsigned arrays can use the single-word frame lookup.
+
+Word 6 of a local descriptor can forward a parameter through immutable
+unsigned or slice bindings. Strict binding clears this word before reuse.
+The checker requires eager evaluation below the body block because a
+changing slice accumulator can use the same word for an origin mask.
+
 An origin mask can use all 64 bits. A temporary field's separate span
 word uses its low 57 bits for the span. Its high seven bits identify
 earlier fields that share an expired origin. An update drops links to
@@ -142,13 +153,15 @@ The low byte of the first word selects the interpretation.
   zero length means the entire argument. Otherwise the caller checks
   the relative view against the actual span. Relative spans cannot
   enter the local loan stack.
+- Kind 129 marks a helper committing a caller's capture. Word 1 gives
+  its output length before the first eager end. Word 2 is zero.
 
 Root words 9–11 collect pairs and word 12 masks the formals. Words 13–15
 stage a fixed-width store. A terminating primitive can set word 13 to
 255 to suppress later stores. The first eligible copy has separate
 storage in the root operand row. When the body ends, parameter pairs
 take priority over a fixed-width store, which takes priority over a copy.
-A returned slice can use only an otherwise empty row.
+A capture commit or returned slice can use only an otherwise empty row.
 The compiler publishes only words 9–11 of a successful body.
 
 ## Caller scratch
@@ -190,6 +203,12 @@ plus three. The next two cells hold the destination and capacity in
 cells. Each strict header resets the
 first cell, including after reordering or a rejected body. An eager
 `capture_end` checks the committed length against the loans live then.
+
+The last root operand, 1942015, counts output assuming the caller already
+has a capture open. A strict header starts at three for functions with
+both native and stdout effects and zero otherwise. An eager end freezes
+the length plus 2^32. A relay adds its prefix to the callee's count and
+checks the combined length against the caller's capacity.
 
 In a function descriptor, bits 0–7 of word 5 hold the argument count
 and bits 8–13 hold the extra stack words. Bit 14 marks a possible

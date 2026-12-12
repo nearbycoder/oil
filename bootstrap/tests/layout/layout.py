@@ -134,6 +134,7 @@ class Compiler:
         s.expect("discover_header", f"if cell(6) >= {self.functions} {{")
         self.fn_base = s.number("fnbase", "wrap_add(#, wrap_mul(id, 7))")
         self.root = s.number("header", "let root = #;")
+        self.origins = s.number("argument_origins", f"add(#, sub(cell(8), {self.root}))")
         self.image = s.number("emit", "packed_set(wrap_add(#, p),")
         self.image_size = s.number("emit", "if p >= # {")
         s.expect("code", f"if end > {self.image_size} {{", f"wrap_add({self.image}, begin)")
@@ -231,6 +232,7 @@ class Compiler:
             s.expect("read_outcome", f"getn({address}, slot)")
             m.cells(name, address, slots)
         self.span_tables(m, slots)
+        self.option_arrays()
         s.expect("variable", "wrap_add(1720000, wrap_mul(i, 7))")
         m.cells("locals", 1720000, slots * 7)
         s.expect("variant_branches", f"add(1720448, mul(slot, {fields}))")
@@ -250,7 +252,6 @@ class Compiler:
         index = f"sub(cell(8), {self.root}) / 16"
         calls = s.number("call_loans", f"add(#, mul({index}, 3))")
         m.cells("call loans", calls, frames * 3)
-        self.capture_state(calls)
         arm = s.number("arm_path", f"add(#, {index})")
         m.cells("arm paths", arm, frames)
         s.expect("argument", f"put(arm_path(), {frames}, cell(1718802))")
@@ -275,6 +276,34 @@ class Compiler:
         count = s.number("constant_declaration", "require(cell(119) < #,")
         m.cells("constant rows", s.number("constant_declaration", "add(#, mul(cell(119), 2))"), count * 2)
         self.scratch_tables(m, single, frames)
+
+    def option_arrays(self):
+        s = self.source
+        # IDs 29..40 are three groups of four lengths. Each element
+        # consumes a tag and a payload, even when the value is absent.
+        s.expect("is_fixed_array", "t >= 21 && t <= 28")
+        s.expect("is_option_array", "t >= 29 && t <= 40")
+        s.expect("is_array_value", "is_fixed_array(t) || is_option_array(t)")
+        s.expect("is_product", "is_option(t) || is_array_value(t) || is_record(t)")
+        s.expect("fixed_type", "if item == 1 { add(20, n) } else { add(add(28, mul(sub(item, 17), 4)), n) }")
+        s.expect("fixed_length", "if t <= 28 { sub(t, 20) } else { add(1, sub(t, 29) % 4) }")
+        s.expect("fixed_item", "if t <= 28 { 1 } else { add(17, sub(t, 29) / 4) }")
+        s.expect("fixed_annotation", "require(n >= 1 && n <= 8,", "require(n >= 1 && n <= 4,", "fixed_type(item, n)")
+        s.expect("value_width", "if is_option_array(t) { mul(2, fixed_length(t)) }",
+                 "if is_fixed_array(t) { sub(t, 20) } else { if is_option(t) { 2 }")
+        s.expect("fixed_element", "if is_option(item) { stack_field(1, true) }",
+                 "pop_fields(value_width(ty))", "if is_option(item) { must(n < 4,", "else { must(n < 8,")
+        s.expect("array_register", "let n = fixed_length(cell(9))", "require(i < n,",
+                 "mul(sub(sub(n, 1), i), value_width(fixed_item(cell(9))))")
+        s.expect("fixed_operation", "let n = value_width(ty)", "require(s != 63 || n <= 7,",
+                 "let end = add(dest, value_width(item))", "if src < dest || src >= end { stack_field(src, true) }",
+                 "if item == 1 && cell(48) == f(6)", "for i in range(n) { stack_field(i, true) }",
+                 "save(4, fixed_length(ty)); save(5, ty)", "let ty = f(5)", "let end = add(dest, value_width(item))",
+                 "for i in range(value_width(ty)) { if i < dest || i >= end { stack_field(i, false) } }")
+        s.expect("checked_element", "let n = fixed_length(ty)", "pop_updated(value_width(ty))",
+                 "discard(value_width(ty))")
+        s.expect("payload_annotation", "is_array_value(t) || is_option(t)", "value_width(t) <= 7")
+        s.expect("header", "add(count, type_width(getn(v, 1)))", "if words > n { reserve_slots(sub(words, n)) }")
 
     def span_tables(self, m, slots):
         s = self.source
@@ -501,30 +530,50 @@ class Compiler:
         s = self.source
         # The root never calls a function. Its three call-loan words hold
         # the capture state, destination and capacity across nested calls.
-        s.expect("header", f"if cell(1718784) != 0 {{ set({row}, 0) }}", "set(125, 0)",
-                 "while cell(7) < 16", "set(125, 32768)", "must(words <= add(16, cell(99))")
+        incoming = self.origins + 15
+        capacity = WORKSPACE // CELL
+        s.expect("header", "set(125, 0)", "while cell(7) < 16", "set(125, 32768)",
+                 "must(words <= add(16, cell(99))", f"if cell(1718784) != 0 {{ set({row}, 0);"
+                 f"set({incoming}, if (caps & 5) == 5 {{ 3 }} else {{ 0 }}) }}")
         body = self.root + 16
         s.expect("straight_capture", f"cell({body + 7}) == 0 && fold i in range(sub(cell(8), {body + 16}) / 16)",
                  f"let s = cell(add({body + 16}, mul(i, 16)))", "eager && (s == 5 || s == 6 || s == 52)")
         s.expect("argument", "if n == 0 {", "put_cell(wrap_add(p, 5), cell(18))",
                  "put_cell(wrap_add(p, 8), cell(17))",
-                 f"if t == 3 && cell(1718784) != 0 && cell({row}) >= 3 {{ save(8, byte_extent(add(f(2), 2))) }}")
+                 f"if t == 3 && cell(1718784) != 0 && (cell({row}) >= 3 || incoming_capture())"
+                 "{ save(8, byte_extent(add(f(2), 2))) }")
         s.expect("invoke_known", "if cell(1718784) != 0 && (caps & 4) != 0 && capture_overlap(d)",
                  "note_dependency(d)", "emit_known(d, slots, at)")
         s.expect("emit_known", f"call_summary(d) == 16 && straight_capture() {{ set({row}, 2) }}")
-        s.expect("effects_step", f"(caps & 4) != 0 && cell({row}) != 2 {{ set({row}, 1) }}")
+        s.expect("effects_step", "(caps & 4) != 0 { unknown_capture(true) }")
+        s.expect("incoming_capture", f"cell({incoming}) >= 3 && cell({incoming}) <= {capacity + 3}")
+        s.expect("unknown_capture", f"if cell({row}) != 2 && (cell({row}) != 0 || may_begin) {{ set({row}, 1) }}",
+                 f"if incoming_capture() {{ set({incoming}, 0) }}")
+        s.expect("commit_capture", "let eager = straight_capture()", "if incoming_capture()",
+                 f"let n = add(sub(cell({incoming}), 3), extra)",
+                 f"set({incoming}, if eager && n <= {capacity} {{ add(4294967296, n) }} else {{ 0 }})",
+                 f"let state = cell({row})",
+                 f"set({row}, if eager && (local || (getn(d, 5) & 16384) == 0) {{ 0 }} else {{ 1 }})",
+                 "if eager && state >= 3 { let n = add(sub(state, 3), extra)",
+                 f"n <= cell({row + 2}) && (if local {{ overlaps_cells(cell({row + 1}), n) }} else {{"
+                 f"store_overlap(d, argument_origins(), mul(cell({row + 1}), 8), mul(n, 8))")
         s.expect("capture_overlap", f"let state = cell({row})", "if state == 2 { false } else { if d >= fnbase(cell(29))",
-                 f"if state != 0 || (getn(d, 5) & 16384) != 0 {{ set({row}, 1) }}",
-                 "let eager = straight_capture()", f"set({row}, if eager {{ 0 }} else {{ 1 }})",
-                 f"eager && state > 3 && overlaps_cells(cell({row + 1}), sub(state, 3))",
+                 "if cell(1718788) != 0 && d >= cell(1718788) && cell(loan_pairs(d)) == 129 {"
+                 "commit_capture(d, getn(loan_pairs(d), 1), false)",
+                 "unknown_capture((getn(d, 5) & 16384) != 0)", "commit_capture(d, 0, true)",
                  "if state == 0", "if !straight_capture() || f(8) != f(5) || cell(17) != cell(18)",
                  f"span_fits(f(8), cell(17), {WORKSPACE // CELL}) {{"
                  f"set({row}, 3); set({row + 1}, f(8)); set({row + 2}, cell(17)) }}",
-                 "if state >= 3", "if straight_capture() { capture_output(name) }",
-                 f"if cell({row}) > add(cell({row + 2}), 3) {{ set({row}, 1) }}")
-        s.expect("capture_output", f"inc({row})", f"set({row}, add(cell({row}), n))",
-                 f"if line {{ inc({row}) }}", f"set({row}, add(cell({row}), sub(f(8), 1)))",
-                 f"if negative {{ inc({row}) }}", f"if i == 0 || n != 0 {{ inc({row}) }}")
+                 "if state >= 3 || incoming_capture()", "if straight_capture()",
+                 f"if incoming_capture() {{ capture_output({incoming}, name) }}",
+                 f"if state >= 3 {{ capture_output({row}, name)",
+                 f"if cell({row}) > add(cell({row + 2}), 3) {{ set({row}, 1) }}", "unknown_capture(false)")
+        s.expect("capture_output", "inc(p)", "set(p, add(cell(p), n))",
+                 "if line { inc(p) }", "set(p, add(cell(p), sub(f(8), 1)))",
+                 "if negative { inc(p) }", "if i == 0 || n != 0 { inc(p) }")
+        s.expect("finish_body", "if cell(1718784) != 0 && (f(9) | f(10) | f(11)) == 0 &&"
+                 f"cell({incoming}) >= 4294967296 {{ save(9, 129); save(10, sub(cell({incoming}), 4294967296)) }}",
+                 "request_order()")
         # Bits 14 and 15 are independent of the six extra-word bits.
         # Both direct calls and deferred recovery unpack the same arity.
         s.expect("note_dependency", "let flags = getn(d, 5) & 49152",
@@ -588,7 +637,23 @@ class Compiler:
                  "let ref = mul(add(sub(v, variable(0)) / 7, 1), 4294967296)",
                  "if formal && cursor() == add(first, 1) && cell(48) == first { ref }",
                  "if formal && t == 1 && cursor() == add(first, 6) && cell(48) == add(first, 2)",
-                 f"cell(1718790) == add(first, 4) && cell(1718791) < {WORKSPACE}", "ref | cell(1718791)")
+                 f"cell(1718790) == add(first, 4) && cell(1718791) < {WORKSPACE} && offset_call(first)",
+                 "ref | cell(1718791)", "if formal { value } else { alias_operand(v, t, first, value) }")
+        # Local descriptor word 6 can also hold a fold origin mask. Only
+        # eager, immutable bindings can forward a parameter through it.
+        s.expect("bind", "if cell(1718784) != 0 && (t == 1 || t == 6) { put(q, 6, 0) }")
+        s.expect("statements", "if cell(1718784) != 0 { save(14, cursor()) }", "state(11)",
+                 "bind_value(f(2), cell(9), slot, cell(1718785))",
+                 "if cell(1718784) != 0 && f(6) == 0 && (cell(9) == 1 || cell(9) == 6) {"
+                 "save(4, 1); save(6, f(14)); let operand = store_operand(cell(9));"
+                 "if operand >= 4294967296 && operand != 18446744073709551615 &&"
+                 "(cell(9) == 1 || (operand & 4294967295) == 0) { put(variable(slot), 6, operand) }")
+        s.expect("alias_operand", "if v < variable(0) || v >= variable(cell(7)) || getn(v, 1) != t || getn(v, 6) == 0 ||"
+                 f"(cell(8) >= {body + 16} && !straight_store()) {{ unknown }} else {{ let ref = getn(v, 6)",
+                 "if cursor() == add(first, 1) && cell(48) == first { ref }",
+                 "if t == 1 && cursor() == add(first, 6) && cell(48) == add(first, 2) &&"
+                 f"cell(1718790) == add(first, 4) && cell(1718791) < sub({WORKSPACE}, ref & 4294967295) &&"
+                 "offset_call(first) { add(ref, cell(1718791)) }")
         s.expect("store_address", "let param = dest / 4294967296", "if param == 0 { dest } else {"
                  "let base = getn(args, sub(param, 1))", "let delta = dest & 4294967295",
                  f"if span_fits(base & 4294967295, delta, {WORKSPACE}) {{ add(base, delta) }}")
@@ -606,7 +671,7 @@ class Compiler:
                  "if byte { getn(args, add(index, 1)) } else { 0 })",
                  f"if call_summary(d) == 16 {{ set({candidate}, 255) }}",
                  "false } else { let row = loan_pairs(d);"
-                 "if cell(1718788) == 0 || d < cell(1718788) { false } else { if (cell(row) & 255) == 0 {"
+                 "if cell(1718788) == 0 || d < cell(1718788) || cell(row) == 129 { false } else { if (cell(row) & 255) == 0 {"
                  "(cell(row) & 512) != 0 && pair_write(row, args) } else {"
                  "let kind = cell(row) & 255; let dest = store_address(args, getn(row, 1));"
                  "let saved = getn(row, 2); let operand = cell(row) / 256;"
@@ -736,17 +801,17 @@ class Compiler:
                  "let args = argument_origins()", "let packed = if (cell(pairs) & 512) != 0 { f(5) } else { 0 }",
                  "fold i in range(f(4))", "getn(pairs, pair_row(i)) & mul(sub(origin_bit(i), 1), scale)",
                  "fold j in range(i)", "pair_origin(getn(args, j), packed, j)", "pair_origin(getn(args, i), packed, i)")
-        # Root words 0..2 of the operand table hold a copy candidate.
+        # Root words 0..2 hold a copy candidate and 15 an incoming capture.
         # Other continuations own 16 operands or eight temporary field pairs.
-        origins = s.number("argument_origins", f"add(#, sub(cell(8), {self.root}))")
-        self.store_summaries(origins)
+        self.store_summaries(self.origins)
         self.paired_stores(span)
         self.field_scratch(span)
         s.expect("compile", "sim_hooks()", "sim_bindings(cursor())", "set(1718788, 0)", "declarations(false)")
         pairs = s.number("loan_pairs", "add(#, mul(sub(d, fnbase(0)) / 7, 3))")
         m.cells("strict template decoder", self.scratch, self.strict_capacity, "strict")
-        m.cells("argument origins", origins, frames * 16, "strict")
+        m.cells("argument origins", self.origins, frames * 16, "strict")
         m.cells("loan pairs", pairs, self.functions * 3, "strict")
+        self.capture_state(m.regions["call loans"].start // CELL)
 
     def scratch_tables(self, m, single, frames):
         s = self.source
