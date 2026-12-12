@@ -2,7 +2,7 @@
 
 This command discovers files with the Linux Oil seeds. The entire implementation
 is Oil, including option parsing, matching, the traversal stack, sorting and
-buffered output. It reads directory entries with `dir_read` and asks
+buffered output. It reads packed names with `packed_dir_read` and asks
 `file_info` for metadata only when required. No external program, C runtime
 or regex library is linked into the executable.
 
@@ -84,7 +84,9 @@ has a broader set of options. Timings for that command do not apply here.
 
 The active path uses at most 4095 bytes. The maximum root count is 1024
 and 64 extensions of up to 255 bytes fit. The traversal stack holds up to
-4096 frames. Directory records for active ancestors share 2,694,304 cells.
+4096 frames. Directory records for active ancestors share 21,514,432
+packed bytes. Ordinary file listings copy selected names directly from
+those records into 32 KiB output batches after the ordering cutoff.
 Up to 128 search patterns share 4,096 bytes including one byte of bookkeeping
 per extra pattern. The compiler accepts up to 256 nested groups including
 the outer expression, 8,192 instructions and repeat counts through 4,096.

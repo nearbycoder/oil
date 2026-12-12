@@ -336,6 +336,10 @@ def batches():
     write("files/.hidden.rs")
     write("files/other.md")
     write("files/-dash.md")
+    for i in range(150):
+        write("files/" + "x" * 228 + f"-{i}.rs")
+    write("files/extension.rſ")
+    write("files/extension.K")
     write("special/.ignore", b"*.RS\n")
     write("special/drop.RS")
     write("special/keep.md")
@@ -343,6 +347,7 @@ def batches():
     compare([
         [], ["-Htf"], ["-I0"], ["-I", "-e", "rs"], ["-e", "rs", "-emd"],
         ["--min-depth=2", "-tf"], ["-Ltf", "-e", "rs"], ["-tf", "-0", "", "files"],
+        ["-e", "RS"], ["-e", "rſ"], ["-e", "K"], ["-e", "k"], ["-e", ".RS", "-0"],
         ["--format={/}", "-tf"], ["--path-separator=::", "-tf"],
     ], unordered=True)
 

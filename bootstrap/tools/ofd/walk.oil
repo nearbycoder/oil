@@ -150,16 +150,24 @@ fn child(name: u64, length: u64, prefix: u64) -> u64 needs { native } {
     size
 }
 
+fn pack_text(dest: u64, start: u64, n: u64) -> unit needs { native } {
+    for i in range(n) {
+        let copied = packed_set(wrap_add(dest, i), cell(wrap_add(start, i)));
+    }
+}
+
 fn flush() -> unit needs { native, stdout } {
     if cell(34) != 0 {
-        let sent = write_cells(40000, cell(34));
-        set(34, 0)
+        match packed_write(320000, cell(34)) {
+            ok(sent) { set(34, 0) }
+            err(code) { process_exit(2) }
+        }
     }
 }
 
 fn send_one(c: u64) -> unit needs { native, stdout } {
-    if cell(34) == 4096 { flush() };
-    set(wrap_add(40000, cell(34)), c);
+    if cell(34) == 32768 { flush() };
+    let saved = packed_set(wrap_add(320000, cell(34)), c);
     inc(34)
 }
 
@@ -251,11 +259,11 @@ fn plain_record(start: u64, n: u64, directory: bool) -> unit needs { native, std
     };
     if cell(24) == 0 {
         let count = if directory { wrap_add(n, 1) } else { n };
-        if wrap_add(wrap_add(cell(34), count), 1) > 4096 { flush() };
-        let dest = wrap_add(40000, cell(34));
-        copy(dest, start, n);
-        if directory { set(wrap_add(dest, n), 47) };
-        set(34, wrap_add(cell(34), count));
+        if wrap_add(wrap_add(cell(34), count), 1) > 32768 { flush() };
+        let dest = wrap_add(320000, cell(34));
+        pack_text(dest, start, n);
+        if directory { let slash = packed_set(wrap_add(dest, n), 47); };
+        set(34, wrap_add(cell(34), count))
     } else {
         text_range(start, wrap_add(start, n));
         if directory { separator() };
@@ -403,11 +411,11 @@ fn info(path: bytes, follow: bool) -> bool needs { native, fs } {
 }
 
 fn list(path: bytes, start: u64) -> u64 needs { native, fs } {
-    match dir_read(path, start, wrap_sub(4194304, start)) {
+    match packed_dir_read(path, start, wrap_sub(33554432, start)) {
         ok(n) { n }
         err(code) {
-            require(code != 27, "ofd: directory workspace exhausted at cell", start);
-            4194305
+            require(code != 27, "ofd: directory workspace exhausted at byte", start);
+            33554433
         }
     }
 }
@@ -572,38 +580,12 @@ fn directory(size: u64, path: bytes, selected: bool, start: u64) -> unit needs {
     if (cell(12) == 0 || !seen(cell(46003), cell(46004))) && (cell(66) == 0 || !marked(size)) {
         let descend = cell(30) < cell(4) && (cell(93) == 0 || cell(46003) == cell(wrap_add(frame(1), 3)));
         let need_entries = (descend && !(selected && cell(13) == 1)) || (selected && cell(19) == 1);
-        let n = if need_entries { list(path, start) } else { 4194305 };
+        let n = if need_entries { list(path, start) } else { 33554433 };
         let accepted = selected && (cell(19) == 0 || n == 0);
         if accepted { emit(size, true) };
-        if n > 0 && n <= 4194304 && descend && !(accepted && cell(13) == 1) {
+        if n > 0 && n <= 33554432 && descend && !(accepted && cell(13) == 1) {
             push(size, start, n)
         }
-    }
-}
-
-// A streaming leaf can go straight from the directory record to stdout.
-// The parent prefix stays in the active path. No child snapshot is needed.
-fn send_leaf(name: u64, length: u64, prefix: u64, size: u64) -> unit needs { native, stdout } {
-    let skip = cell(95);
-    let leading = wrap_sub(prefix, skip);
-    let total = wrap_sub(size, skip);
-    if wrap_add(cell(34), total) >= 4096 { flush() };
-    let dest = wrap_add(40000, cell(34));
-    copy(dest, wrap_add(30000, skip), leading);
-    copy(wrap_add(dest, leading), name, length);
-    let end = wrap_add(dest, total);
-    set(end, if cell(7) == 1 { 0 } else { 10 });
-    set(34, wrap_add(wrap_sub(end, 40000), 1));
-    inc(28)
-}
-
-fn record_leaf(name: u64, length: u64, prefix: u64, materialized: bool) -> unit needs { native, stdout } {
-    let size = wrap_add(prefix, length);
-    let protect = cell(29) == 0 && (if prefix == cell(95) { cell(name) == 45 } else { cell(wrap_add(30000, cell(95))) == 45 });
-    if cell(40) != 0 && cell(175) != 0 && !protect && size < 4096 {
-        send_leaf(name, length, prefix, size)
-    } else {
-        emit(if materialized { size } else { child(name, length, prefix) }, false)
     }
 }
 
@@ -651,30 +633,44 @@ fn entry(kind: u64, name: u64, length: u64, prefix: u64, next: u64) -> unit need
             directory(n, path, selected, next)
         } else {
             if selected && (cell(19) == 0 || (actual == 8 && cell(46001) == 0)) && (cell(20) == 0 || actual != 8 || (cell(46000) & 73) != 0) {
-                record_leaf(name, length, prefix, stat || check_rules || cell(101) != 0)
+                let n = if stat || check_rules || cell(101) != 0 { wrap_add(prefix, length) } else {
+                    child(name, length, prefix)
+                };
+                emit(n, false)
             }
         }
     }
 }
 
-// The low byte of each cell holds the name. A 64-byte mask checks
-// eight characters. Only bits 0, 8, ..., 56 are relevant.
-fn name_end(name: u64, limit: u64) -> u64 needs { native } {
-    let wide_end = wrap_sub(limit, 8);
-    let start = put_cell(31, name);
-    while cell(31) <= wide_end && cell(cell(31)) != 0 {
-        let p = cell(31);
-        let zero = packed_mask(wrap_mul(p, 8), 64, 0) & 72340172838076673;
-        let next = put_cell(31, wrap_add(p, trailing_zeros(zero) / 8));
+// Fast path for plain regular-file listings. Directory records stay packed,
+// including names not selected by the extension filter. The candidate is
+// unpacked only for general filtering or before the ordering cutoff.
+fn unpack_name(name: u64, n: u64) -> u64 needs { native } {
+    require(n < 4096, "ofd: basename too long", n);
+    for i in range(n) {
+        let saved = put_cell(wrap_add(1500000, i), packed_get(wrap_add(name, i)));
     };
-    while cell(cell(31)) != 0 {
-        let next = put_cell(31, wrap_add(cell(31), 1));
-    };
-    cell(31)
+    1500000
 }
 
-// Traverse consecutive regular files with the same path prefix and options
-// while no ancestor ignore rules or metadata filters require individual work.
+fn packed_suffix(name: u64, n: u64, end: u64) -> bool needs { native } {
+    let length = cell(2048);
+    let dot = wrap_sub(wrap_sub(end, length), 1);
+    let simple = n > wrap_add(length, 1) && packed_get(dot) == 46;
+    let equal_suffix = if !simple { false } else {
+        fold i in range(length) with hit = true {
+            hit && lower(packed_get(wrap_add(wrap_add(dot, 1), i))) == cell(wrap_add(2049, i))
+        }
+    };
+    if equal_suffix { true } else {
+        // Unicode case equivalence can change the number of bytes.
+        let high = fold i in range(n) with seen = false { seen || packed_get(wrap_add(name, i)) >= 128 };
+        high && suffix(unpack_name(name, n), n, 2048)
+    }
+}
+
+// Keep one packed copy of a directory's displayed prefix. Bytes 320000
+// through 352767 hold pending output, 360000..364095 hold this prefix.
 fn ordinary_run(at: u64, limit: u64, prefix: u64) -> unit needs { native, stdout } {
     let visible = cell(30) >= cell(5);
     let hidden = cell(0) == 1;
@@ -682,15 +678,42 @@ fn ordinary_run(at: u64, limit: u64, prefix: u64) -> unit needs { native, stdout
     let last = if ext == 1 { cell(wrap_add(2048, cell(2048))) } else { 0 };
     let quick = last >= 97 && last <= 122;
     let maximum = cell(18);
-    while cell(at) < limit && cell(cell(at)) == 8 && cell(28) < maximum {
+    let skip = cell(95);
+    let leading = wrap_sub(prefix, skip);
+    pack_text(360000, wrap_add(30000, skip), leading);
+    let protect = cell(29) == 0;
+    let ending = if cell(7) == 1 { 0 } else { 10 };
+    while cell(at) < limit && packed_get(cell(at)) == 8 && cell(28) < maximum {
         let name = wrap_add(cell(at), 1);
-        let end = name_end(name, limit);
+        let end = packed_find(name, wrap_sub(limit, name), 0);
         let advanced = put_cell(at, wrap_add(end, 1));
-        if visible && (hidden || cell(name) != 46) {
+        if visible && (hidden || packed_get(name) != 46) {
             let n = wrap_sub(end, name);
-            let tail = cell(wrap_sub(end, 1));
-            if ext == 0 || ((!quick || tail >= 128 || (tail | 32) == last) && extensions(name, n)) {
-                record_leaf(name, n, prefix, false)
+            let tail = packed_get(wrap_sub(end, 1));
+            let hit = if ext == 0 { true } else {
+                if quick && tail < 128 && (tail | 32) != last { false } else {
+                    if ext == 1 && cell(164) == 0 { packed_suffix(name, n, end) } else {
+                        extensions(unpack_name(name, n), n)
+                    }
+                }
+            };
+            if hit {
+                if cell(40) == 0 {
+                    emit(child(unpack_name(name, n), n, prefix), false)
+                } else {
+                    let count = wrap_add(leading, n);
+                    require(wrap_add(prefix, n) < 4096, "ofd: path too long", count);
+                    if protect && packed_get(if leading == 0 { name } else { 360000 }) == 45 {
+                        send_one(46); send_one(47)
+                    };
+                    if wrap_add(cell(34), count) >= 32768 { flush() };
+                    let dest = wrap_add(320000, cell(34));
+                    let first = packed_copy(dest, 360000, leading);
+                    let second = packed_copy(wrap_add(dest, leading), name, n);
+                    let done = packed_set(wrap_add(dest, count), ending);
+                    let saved = put_cell(34, wrap_add(wrap_add(cell(34), count), 1));
+                    let found = put_cell(28, wrap_add(cell(28), 1));
+                }
             }
         }
     }
@@ -707,14 +730,15 @@ fn step() -> unit needs { native, fs, stdout } {
         set(30, wrap_sub(cell(30), 1))
     } else {
         let prefix = cell(wrap_add(at, 2));
-        if cell(174) != 0 && cell(80) == 1100000 && cell(cursor) == 8 {
+        if cell(174) != 0 && cell(80) == 1100000 && packed_get(cursor) == 8 {
             ordinary_run(at, limit, prefix)
         } else {
             let name = wrap_add(cursor, 1);
-            let end = name_end(name, limit);
+            let end = packed_find(name, wrap_sub(limit, name), 0);
             set(at, wrap_add(end, 1));
-            if cell(0) == 1 || cell(name) != 46 || cell(80) != 1100000 {
-                entry(cell(cursor), name, wrap_sub(end, name), prefix, limit)
+            if cell(0) == 1 || packed_get(name) != 46 || cell(80) != 1100000 {
+                let n = wrap_sub(end, name);
+                entry(packed_get(cursor), unpack_name(name, n), n, prefix, limit)
             }
         }
     }
@@ -726,9 +750,9 @@ fn traverse(path: bytes) -> unit needs { native, fs, stdout, stderr } {
     if size != 0 && info(path, true) && ((cell(46000) / 4096) & 15) == 4 {
         inc(33);
         if cell(4) != 0 {
-            let begin = 1500000;
+            let begin = 12040000;
             let n = list(path, begin);
-            if n > 0 && n <= 4194304 {
+            if n > 0 && n <= 33554432 {
                 load(30000, path, 0, size);
                 if cell(66) == 0 || !marked(size) {
                     push(size, begin, n);
