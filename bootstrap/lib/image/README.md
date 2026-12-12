@@ -1,0 +1,162 @@
+# PNG assets in freestanding Oil
+
+Load a PNG into a [raster surface](../raster/README.md), draw into a view
+or transform a sprite, then encode another PNG. Production code consists
+entirely of Oil, including [DEFLATE](../inflate/README.md), [checksums](../codec/README.md)
+and pixel conversion. There is no image library or external command at runtime.
+
+## Try the asset pipeline
+
+Run in Bash from the repository root on Linux. The first program draws a
+32 × 24 transparent game sprite. The second decodes the PNG from stdin,
+renders all eight rotations and reflections at four times the original
+size on a checkerboard, and emits a 608 × 304 RGB preview.
+
+```bash
+cd bootstrap/lib/image
+case "$(uname -m)" in
+    x86_64) seed=../../seeds/oil-linux-x64 ;;
+    aarch64) seed=../../seeds/oil-linux-arm64 ;;
+esac
+sources=(../raster/{surface,shapes,paint,sprites}.oil
+         ../codec/{common,wire,checksum,zlib}.oil ../inflate/inflate.oil
+         header.oil chunks.oil passes.oil stream.oil filters.oil decode.oil encode.oil)
+d=$(mktemp -d)
+"$seed" build "${sources[@]}" examples/courier.oil -o "$d/courier"
+"$seed" build "${sources[@]}" examples/sheet.oil -o "$d/sheet"
+"$d/courier" >"$d/courier.png"
+"$d/sheet" <"$d/courier.png" >"$d/sheet.png"
+echo "$d/sheet.png"
+```
+
+[The preview program](examples/sheet.oil) accepts other PNGs up to 4 MiB
+and 128 pixels on each side. These are example-specific limits.
+[The sprite generator](examples/courier.oil) demonstrates writing from a
+surface without first reading an image. Replace the example file with
+your program and keep the sources in the order above. Only the examples
+use the shape, paint and sprite drawing modules. The codec itself only
+requires `surface.oil` from the raster library.
+
+## Decode
+
+All arguments are `u64`. Offsets and capacities are **packed bytes** in
+the 33,554,432-byte workspace. The application owns the input slice
+`[src, src + n)` and the scratch slice beginning at `work`. Use an
+eight-byte-aligned scratch offset. The full declared ranges must fit and
+be disjoint. The pixel buffer is separate.
+
+Each call below returns `result` and requires `needs { native }`.
+Only the listed entry points validate untrusted inputs. Other functions
+in these files are internal helpers relying on the validated frame.
+
+| Call | Success |
+| --- | --- |
+| `png_probe(src, n)` | A tightly packed surface layout with base pixel 0. Checks the signature, IHDR and its CRC. Requires no scratch. |
+| `png_validate(src, n, work)` | The same layout after checking chunk framing, order, lengths, names, CRCs, palette and transparency rules. Uses 2,304 scratch bytes and leaves the compressed image unexpanded. |
+| `png_decode_size(src, n, work)` | The exact scratch size for decoding. Includes structural validation with the same 2,304-byte minimum. |
+| `png_decode(src, n, dst, work, cap)` | The pixel count after full validation and conversion into `dst`. The input remains unchanged. On error every destination pixel remains unchanged. |
+
+Use the layout from `png_probe` directly as `dst` when base pixel 0 is
+available. Otherwise pass a valid `raster_surface` or `raster_view` of the
+same dimensions. The destination may have row padding. Use
+`raster_width(layout)` and `raster_height(layout)` to inspect the returned
+dimensions. A successful probe never reserves pixel storage.
+
+Dimensions are 1–8192 per axis with at most 16,777,216 pixels.
+The exact scratch requirement can exceed the workspace even for a legal
+surface. It is 33,024 bytes plus the filtered scanlines, plus the total
+compressed payload when the file has multiple IDAT chunks. A single
+IDAT is read directly. The inflater is bounded by the exact row sizes,
+including all nonempty Adam7 passes. Scratch contents are temporary on
+both success and failure.
+
+### Pixel format
+
+The decoder supports all 15 type and depth combinations in
+[the PNG specification](https://www.w3.org/TR/png-3/#11IHDR).
+It handles noninterlaced and Adam7 images, row filters 0–4, and zlib
+streams with stored, fixed or dynamic Huffman blocks.
+
+| PNG color type | Bits per sample or index |
+| --- | --- |
+| 0, grayscale | 1, 2, 4, 8, 16 |
+| 2, RGB | 8, 16 |
+| 3, indexed | 1, 2, 4, 8 |
+| 4, grayscale with alpha | 8, 16 |
+| 6, RGBA | 8, 16 |
+
+Output is straight-alpha AARRGGBB. A 16-bit sample is rounded to the
+nearest 8-bit value. Color-key transparency compares the original
+sample values first, masking unused upper bits as specified for
+[tRNS](https://www.w3.org/TR/png-3/#11tRNS). Missing alpha entries in a
+palette are opaque. Fully transparent pixels keep their stored RGB.
+
+This is a **single-image** decoder. It rejects APNG controls, unknown
+critical chunks, invalid reserved name bits and data following IEND.
+Other ancillary chunks are CRC-checked and skipped. Their internal
+payloads, ordering and metadata are outside the validation contract.
+Color profiles, gamma correction and orientation metadata are ignored.
+
+## Encode
+
+`png_encode_size(s, mode)` and `png_encode_work(s, mode)` are pure and
+return the exact file and scratch lengths respectively. These queries
+check the surface layout and mode. The caller must still ensure the two
+regions fit together in the workspace.
+
+`png_encode(s, mode, filter, dst, cap, work, space) -> result needs { native }`
+writes into the packed slice beginning at `dst`. Supply the full
+destination capacity in `cap` and scratch capacity in `space`. Scratch
+must be eight-byte aligned and disjoint from the destination. The
+function returns `ok(file_length)`. It checks discarded color and alpha
+channels across the whole image before writing any output.
+
+* Select mode 6 to preserve every 8-bit ARGB value. Mode 2 requires
+  opaque pixels. Mode 4 requires equal RGB components. Mode 0 requires
+  both equal RGB components and full opacity.
+* Filter 0 emits unfiltered rows. Values 1–4 select Sub, Up, Average
+  and Paeth respectively for the entire image.
+* Output uses 8-bit noninterlaced samples and a single IDAT with
+  stored DEFLATE blocks. The encoded length is deterministic. The writer
+  performs no entropy compression, so changing the filter does not
+  reduce the file size. Filters also require no extra scratch rows.
+
+## Errors
+
+| Code | Cause |
+| --- | --- |
+| 1 | Invalid packed span or scratch alignment |
+| 2 | Insufficient output or scratch capacity |
+| 3 | Overlap between declared packed regions |
+| 4 | Unsupported dimensions or invalid or mismatched surface |
+| 5 | PNG signature mismatch |
+| 6 | Truncated header or chunk |
+| 7 | Malformed chunk type, framing, sequence or trailing bytes |
+| 8 | CRC mismatch |
+| 9 | Unsupported color type, depth or image method |
+| 10 | Missing, malformed or misplaced palette |
+| 11 | Invalid or misplaced transparency chunk |
+| 12 | Expanded image length differs from its declared geometry |
+| 13 | Unknown row filter |
+| 14 | Pixel index outside the palette |
+| 15 | Requested encoding would lose color or alpha |
+| 16 | Animation or unknown critical chunk |
+| 100 + code | [Inflater error](../inflate/README.md), including checksum and stream failures |
+
+## Verify
+
+Run [verify.sh](verify.sh) from this directory. The test harness uses
+Python 3 and ordinary shell utilities. Set `QEMU_AARCH64` on Linux x64,
+or `QEMU_X86_64` on Linux ARM64, to the absolute path of the guest
+emulator. Both seeds then build each executable for both architectures,
+compare binaries and run the same tests. Set `PNG_MAGICK` to the path of
+an ImageMagick 7 executable for an optional two-way interoperability test.
+
+[The independent oracle](tests/check.py) constructs scanlines and filters,
+compares decoded pixels, checks encoded files with Python zlib and exercises
+malformed inputs. [Boundary tests](tests/bounds.oil) cover overlapping ranges,
+exact capacities and both workspace endpoints. [The sprite check](tests/sheet.py)
+independently verifies all eight orientations and alpha blending.
+[The round-trip workload](tests/roundtrip.oil) runs six encodes and decodes
+of a 512 × 256 padded surface, checks every final pixel, and prints the
+expected file size and CRC, 524652 and 1518087960.
