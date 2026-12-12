@@ -6,7 +6,6 @@ extern fn read_byte() -> u64 needs { native, stdin };
 extern fn emit_byte(x: u64) -> u64 needs { native, stdout };
 extern fn redirect(path: bytes, dest: u64) -> u64 needs { native, fs };
 extern fn fault(message: bytes, offset: u64) -> u64 needs { native };
-extern fn write_cells(start: u64, count: u64) -> u64 needs { native, stdout };
 extern fn exit_status(status: u64) -> u64 needs { native };
 extern fn try_input(path: bytes) -> u64 needs { native, fs };
 
@@ -57,5 +56,33 @@ fn packed_read(start: u64, count: u64) -> result needs { native, stdin } {
             }
         };
         ok(length)
+    }
+}
+
+// The optional bridge builds the same image using only the old cell and
+// byte interfaces. Its slower path stays independent of the checked seed.
+fn bytes_to_cells(s: bytes, start: u64, capacity: u64) -> result needs { native } {
+    if capacity > 4194304 || start > wrap_sub(4194304, capacity) {
+        err(22)
+    } else {
+        if len(s) > capacity {
+            err(27)
+        } else {
+            for i in range(len(s)) {
+                let saved = put_cell(wrap_add(start, i), byte_or(s, i, 0));
+            };
+            ok(len(s))
+        }
+    }
+}
+
+fn packed_write(start: u64, count: u64) -> result needs { native, stdout } {
+    if count > 33554432 || start > wrap_sub(33554432, count) {
+        err(22)
+    } else {
+        for i in range(count) {
+            let sent = emit_byte(packed_get(wrap_add(start, i)));
+        };
+        ok(count)
     }
 }

@@ -3,7 +3,7 @@
 // Cell addresses: header 0..63, packed text 128..529999 (byte ranges
 // 1024..9999 builtins, 10000..4204303 input, 4210000..4239997 driver),
 // tokens 550001..1598576, functions 1600000..1714687, locals 1720000..1720511,
-// frames 1721000..1729999, plans 1730000..1927199, output 1990000..1994095,
+// frames 1721000..1729999, plans 1730000..1927199, code scratch 1930000..1999999,
 // ELF 2000000..4097151, function name buckets 4180000..4188191.
 fn add(x: u64, y: u64) -> u64 {
     wrap_add(x, y)
@@ -189,19 +189,17 @@ fn pc() -> u64 needs { native } {
     cell(1)
 }
 
-// Eight little-endian bytes per cell. An unaligned x64 displacement can
-// straddle two cells, so patches and appends use the same byte addressing.
+// The image starts at cell 2,000,000. Store directly into its packed
+// byte view so even unaligned instructions and patches need no unpacking.
 fn image_byte(p: u64, b: u64) -> unit needs { native } {
-    let slot = add(2000000, p / 8);
-    let scale = getn(32, p & 7);
-    let keep = sub(18446744073709551615, mul(255, scale));
-    set(slot, (cell(slot) & keep) | mul(b & 255, scale))
+    let saved = packed_set(add(16000000, p), b & 255);
 }
 
 fn emit(b: u64) -> unit needs { native, args, stdout } {
-    require(pc() < 16777216, "output too large", pc());
-    image_byte(pc(), b);
-    inc(1)
+    let p = pc();
+    require(p < 16777216, "output too large", p);
+    image_byte(p, b);
+    set(1, add(p, 1))
 }
 
 fn digit(b: u64) -> u64 {
@@ -213,10 +211,29 @@ fn digit(b: u64) -> u64 {
 }
 
 fn code(s: bytes) -> unit needs { native, args, stdout } {
-    for i in range(len(s) / 2) {
-        let j = mul(i, 2);
-        emit(add(mul(16, digit(byte_or(s, j, 0))), digit(byte_or(s, add(j, 1), 0))))
-    }
+    let n = len(s) / 2;
+    let begin = pc();
+    let end = add(begin, n);
+    require(end <= 16777216, "output too large", 16777216);
+    if n > 16 {
+        // byte_or walks from the beginning of a NUL-terminated string.
+        // Decode large instruction templates from one checked copy.
+        match bytes_to_cells(s, 1930000, 70000) {
+            ok(size) {
+                for i in range(size / 2) {
+                    let j = add(1930000, mul(i, 2));
+                    image_byte(add(begin, i), add(mul(16, digit(cell(j))), digit(cell(add(j, 1)))))
+                }
+            }
+            err(code) { stop("instruction template too large", begin) }
+        }
+    } else {
+        for i in range(n) {
+            let j = mul(i, 2);
+            image_byte(add(begin, i), add(mul(16, digit(byte_or(s, j, 0))), digit(byte_or(s, add(j, 1), 0))))
+        }
+    };
+    set(1, end)
 }
 
 fn ins(x64: bytes, a64: bytes) -> unit needs { native, args, stdout } {
@@ -232,9 +249,18 @@ fn half(x: u64) -> unit needs { native, args, stdout } {
     emit(x / 256)
 }
 
+fn image_word(p: u64, x: u64) -> unit needs { native } {
+    image_byte(p, x);
+    image_byte(add(p, 1), x / 256);
+    image_byte(add(p, 2), x / 65536);
+    image_byte(add(p, 3), x / 16777216)
+}
+
 fn word(x: u64) -> unit needs { native, args, stdout } {
-    half(x);
-    half(x / 65536)
+    let p = pc();
+    require(p <= 16777212, "output too large", 16777216);
+    image_word(p, x);
+    set(1, add(p, 4))
 }
 
 fn quad(x: u64) -> unit needs { native, args, stdout } {
@@ -244,10 +270,7 @@ fn quad(x: u64) -> unit needs { native, args, stdout } {
 
 fn patch(p: u64, x: u64) -> unit needs { native, args, stdout } {
     require(add(p, 4) <= pc(), "invalid patch", p);
-    image_byte(p, x);
-    image_byte(add(p, 1), x / 256);
-    image_byte(add(p, 2), x / 65536);
-    image_byte(add(p, 3), x / 16777216)
+    image_word(p, x)
 }
 
 // x64 relative offsets count bytes from the next instruction. A64 counts
@@ -388,10 +411,6 @@ fn local(slot: u64, store: bool) -> unit needs { native, args, stdout } {
 
 // ELF64 with separate immutable executable and zero-filled workspace segments.
 fn elf() -> unit needs { native, args, stdout } {
-    set(32, 1);
-    for i in range(7) {
-        put(33, i, mul(getn(32, i), 256))
-    };
     code("7f454c46020101000000000000000000");
     half(2);
     half(if arm() {
@@ -2743,26 +2762,12 @@ fn compile() -> unit needs { native, args, stdout } {
     }
 }
 
-// write_cells takes the low byte of each cell. Expand one page at a
-// time after all checks and relocations, including a partial final word.
+// The executable is already contiguous. Do not expose a partial image
+// before validation and relocation have succeeded.
 fn write_image() -> unit needs { native, stdout } {
-    for batch in range(add(pc(), 4095) / 4096) {
-        let begin = mul(batch, 4096);
-        let left = sub(pc(), begin);
-        let count = if left > 4096 { 4096 } else { left };
-        for i in range(add(count, 7) / 8) {
-            let w = getn(2000000, add(begin / 8, i));
-            let base = add(1990000, mul(i, 8));
-            set(base, w);
-            put(base, 1, w / 256);
-            put(base, 2, w / 65536);
-            put(base, 3, w / 16777216);
-            put(base, 4, w / 4294967296);
-            put(base, 5, w / 1099511627776);
-            put(base, 6, w / 281474976710656);
-            put(base, 7, w / 72057594037927936)
-        };
-        let sent = write_cells(1990000, count);
+    match packed_write(16000000, pc()) {
+        ok(n) { if n != pc() { process_exit(2) } }
+        err(e) { process_exit(2) }
     }
 }
 
