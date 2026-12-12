@@ -1,0 +1,142 @@
+// Link with oindex's reader, parser and output buffer. The Bash driver
+// supplies opack's relative paths in order and a private working directory.
+// No name search inside bodies or string literals. Only function signatures
+// qualify. The same declaration order drives generation and reporting.
+fn test_case(d: u64) -> bool needs { native } {
+    let t = cell(d);
+    get(d, 10) == 0 && size(t) >= 5 && fold i in range(5) with yes = true {
+        yes && src(wrap_add(start(t), i)) == byte_or("test_", i, 0)
+    }
+}
+
+fn runnable(d: u64) -> bool needs { native } {
+    get(d, 4) == 0 && get(d, 7) == 0 && is_name(get(d, 5), "bool")
+}
+
+fn file_index(d: u64) -> u64 needs { native } {
+    get(token(cell(d)), 4)
+}
+
+// Print the module to substitute, then write its replacement separately.
+// Preserve everything except main, including imports and trailing functions.
+// A library without main needs just the additional driver module.
+fn plan() -> unit needs { native, args, fs, stdout } {
+    let entry = fold i in range(cell(8)) with found = 0 {
+        let d = decl(i);
+        if get(d, 10) == 0 && is_name(cell(d), "main") { d } else { found }
+    };
+    if entry != 0 {
+        let index = file_index(entry);
+        if get(token(get(entry, 1)), 4) != index || get(token(get(entry, 3)), 4) != index {
+            syntax(cell(entry), "split_main")
+        };
+        print(arg(wrap_add(cell(6), file_index(entry))))
+    } else { print("-") };
+    let created = redirect(".suite.oil", 2);
+    if entry != 0 {
+        let base = cell(file(file_index(entry)));
+        send(wrap_add(8192, base), wrap_sub(start(get(entry, 1)), base))
+    };
+    out("fn main()->unit needs{stdout}{\n");
+    for i in range(cell(8)) {
+        let d = decl(i);
+        if test_case(d) {
+            if runnable(d) {
+                out("if ");
+                for j in range(size(cell(d))) { out_byte(src(wrap_add(start(cell(d)), j))) };
+                out("(){write(\"1\")}else{write(\"0\")};\n")
+            } else { out("write(\"-\");\n") }
+        }
+    };
+    out("}\n");
+    flush();
+    if entry != 0 {
+        let f = file(file_index(entry));
+        let after = wrap_add(start(get(entry, 3)), 1);
+        send(wrap_add(8192, after), wrap_sub(wrap_add(cell(f), get(f, 1)), after))
+    }
+}
+
+// Results use one byte per test in cells 4130000..4146383. Validate the
+// complete stream before printing JSON, including invalid-signature slots.
+fn outcome(i: u64) -> u64 needs { native } { get(4130000, i) }
+fn validate() -> u64 needs { native, fs, stdout, args } {
+    let n = match file_read(".results", 4130000, 16384) {
+        ok(length) { length }
+        err(code) { error("test_output"); 0 }
+    };
+    let count = fold i in range(cell(8)) with j = 0 {
+        let d = decl(i);
+        if test_case(d) {
+            let c = outcome(j);
+            let valid = if runnable(d) { c == 48 || c == 49 } else { c == 45 };
+            if !valid { error("test_output") };
+            wrap_add(j, 1)
+        } else { j }
+    };
+    if count != n { error("test_output") };
+    count
+}
+
+fn row(d: u64, c: u64) -> unit needs { native, args, stdout } {
+    let t = cell(d);
+    let index = file_index(d);
+    out("{\"name\":");
+    name(t);
+    out(",\"file\":");
+    flush();
+    path(index);
+    out(",\"byte\":");
+    number(wrap_sub(start(t), cell(file(index))));
+    out(",\"line\":");
+    number(get(token(t), 2));
+    out(",\"column\":");
+    number(get(token(t), 3));
+    if c == 49 { out(",\"ok\":true}") } else {
+        out(",\"ok\":false,\"diagnostic\":{");
+        if c == 48 {
+            out("\"code\":\"E081\",\"message\":\"test returned false\"")
+        } else {
+            out("\"code\":\"E080\",\"message\":\"expected a pure test with no parameters returning bool\"")
+        };
+        out("}}")
+    }
+}
+
+fn report() -> unit needs { native, fs, args, stdout } {
+    let n = validate();
+    let passed = fold i in range(n) with count = 0 {
+        if outcome(i) == 49 { wrap_add(count, 1) } else { count }
+    };
+    let success = n > 0 && passed == n;
+    out("{\"schema\":\"oil.test.v1\",\"ok\":");
+    out(if success { "true" } else { "false" });
+    out(",\"passed\":");
+    number(passed);
+    out(",\"failed\":");
+    number(wrap_sub(n, passed));
+    out(",\"tests\":[");
+    let total = fold i in range(cell(8)) with j = 0 {
+        let d = decl(i);
+        if test_case(d) {
+            if j > 0 { out(",") };
+            row(d, outcome(j));
+            wrap_add(j, 1)
+        } else { j }
+    };
+    out("],\"diagnostics\":[");
+    if n == 0 { out("{\"code\":\"E082\",\"message\":\"no test_* functions found\"}") };
+    out("]}\n");
+    flush();
+    if !success { process_exit(1) }
+}
+
+fn main() -> unit needs { native, args, fs, stdin, stdout } {
+    set(2, 1);
+    set(3, 1);
+    set(6, 1);
+    if argc() < 2 || !(equal(arg(0), "plan") || equal(arg(0), "report")) { error("usage") };
+    inputs();
+    parse();
+    if equal(arg(0), "plan") { plan() } else { report() }
+}

@@ -1,0 +1,179 @@
+#!/usr/bin/env bash
+# Bash process driver for the freestanding Oil packager, seed and suite tool.
+# Paths are never evaluated as shell source. All compiler inputs, including
+# the module replaced for tests, come from one private opack snapshot.
+set -euo pipefail
+export LC_ALL=C
+unset CDPATH
+
+usage() {
+    cat <<'HELP'
+Usage: oproject check [DIRECTORY] [--json] [--locked|--unlocked]
+       oproject build [DIRECTORY] -o FILE [--target linux-x64|linux-arm64] [--json] [--locked|--unlocked]
+       oproject test  [DIRECTORY] [--json] [--locked|--unlocked]
+       oproject lock  [DIRECTORY]
+Use the current directory by default. Check, build and test verify Oil.lock
+and print one JSON report. Use --unlocked while editing. Build requires a
+new output path. Test runs pure test_*() -> bool functions on the host.
+Lock prints a candidate Oil.lock to stdout and leaves the project unchanged.
+HELP
+}
+
+cmd=${1:-}
+if [[ $cmd == --help && $# == 1 ]]; then usage; exit 0; fi
+case $cmd in check|build|test|lock) shift ;; *) usage >&2; exit 2 ;; esac
+case "$(uname -sm)" in
+    'Linux x86_64') host=linux-x64 ;;
+    'Linux aarch64') host=linux-arm64 ;;
+    *) echo 'Need a Linux x64 or ARM64 host' >&2; exit 2 ;;
+esac
+target=$host
+locked=true
+stage=usage
+tmp=
+publish=
+cleanup() {
+    if [[ -n $tmp ]]; then rm -rf -- "$tmp"; fi
+    if [[ -n $publish ]]; then rm -rf -- "$publish"; fi
+}
+trap cleanup EXIT
+
+# Only fixed strings and opack's printable ASCII diagnostics enter message.
+# All nested JSON comes directly from Oil tools, never the tested program.
+finish() {
+    trap - ERR
+    local status=$1 message=${2:-} field=${3:-} ok=false
+    if [[ $cmd == lock ]]; then echo "oproject: $message" >&2; exit "$status"; fi
+    if [[ $status == 0 ]]; then ok=true; fi
+    printf '{"schema":"oil.project.v1","command":"%s","locked":%s,"target":"%s","ok":%s,"stage":"%s"' \
+        "$cmd" "$locked" "$target" "$ok" "$stage"
+    if [[ -n $message ]]; then
+        message=${message//\\/\\\\}
+        message=${message//\"/\\\"}
+        printf ',"message":"%s"' "$message"
+    fi
+    if [[ -n $field ]]; then
+        if [[ $field == check ]]; then printf ',"checkTarget":"%s"' "$host"; fi
+        printf ',"%s":%s' "$field" "$(<"$4")"
+    fi
+    printf '}\n'
+    exit "$status"
+}
+trap 'finish 2 "project driver failure"' ERR
+
+directory=
+output=
+mode=
+target_seen=
+json=
+while (( $# )); do
+    case $1 in
+        --json) [[ $cmd != lock && -z $json ]] || finish 2 'unexpected --json'; json=yes ;;
+        --locked|--unlocked)
+            [[ $cmd != lock && -z $mode ]] || finish 2 'unexpected lock mode'
+            mode=$1
+            if [[ $mode == --unlocked ]]; then locked=false; fi ;;
+        -o)
+            [[ $cmd == build && -z $output && -n ${2:-} && $2 != -* ]] || finish 2 'expected -o FILE once for build'
+            output=$2
+            shift ;;
+        --target)
+            [[ $cmd == build && -z $target_seen && (${2:-} == linux-x64 || ${2:-} == linux-arm64) ]] ||
+                finish 2 'expected one Linux build target'
+            target=$2
+            target_seen=yes
+            shift ;;
+        -*) finish 2 'unknown option' ;;
+        *) [[ -n $1 && -z $directory ]] || finish 2 'expected one project directory'; directory=$1 ;;
+    esac
+    shift
+done
+directory=${directory:-.}
+if [[ $cmd == build ]]; then
+    [[ -n $output && $output != */ ]] || finish 2 'build requires -o FILE'
+    if [[ $output != /* ]]; then output=$PWD/$output; fi
+fi
+
+stage=bootstrap
+tools=$(cd -- "$(dirname -- "$0")/.." && pwd -P)
+seed=$tools/../seeds/oil-$host
+tmp=$(mktemp -d)
+if [[ $tmp != /* ]]; then tmp=$PWD/$tmp; fi
+"$tools/opack/build.sh" "$tmp/opack" "$host"
+if [[ $cmd == lock ]]; then
+    "$tmp/opack" lock "$directory" || exit 2
+    exit 0
+fi
+
+stage=pack
+action=snapshot-locked
+if [[ $locked == false ]]; then action=snapshot; fi
+if ! "$tmp/opack" "$action" "$directory" > "$tmp/snapshot" 2> "$tmp/error"; then
+    finish 2 "$(<"$tmp/error")"
+fi
+mkdir "$tmp/project"
+cd -- "$tmp/project"
+sources=()
+while :; do
+    IFS= read -r -d '' path || finish 2 'incomplete snapshot'
+    if [[ -z $path ]]; then break; fi
+    IFS= read -r -d '' source || finish 2 'incomplete source'
+    if [[ $path == */* ]]; then mkdir -p -- "${path%/*}"; fi
+    printf '%s' "$source" > "$path"
+    sources+=("$path")
+done < "$tmp/snapshot"
+(( ${#sources[@]} > 0 )) || finish 2 'empty snapshot'
+
+if [[ $cmd == test ]]; then
+    stage=discover
+    "$seed" build "$tools"/oindex/{scan,declarations,buffer}.oil "$tools/oproject/suite.oil" -o "$tmp/suite"
+    if ! "$tmp/suite" plan "${sources[@]}" > "$tmp/entry"; then
+        if [[ $(<"$tmp/entry") == '{"schema":"oil.index.v1",'* ]]; then
+            finish 2 'cannot discover tests' index "$tmp/entry"
+        fi
+        finish 2 'cannot generate test driver'
+    fi
+    entry=$(<"$tmp/entry")
+    # A library has no main until we add the test driver.
+    if [[ $entry == - ]]; then sources+=(.suite.oil); fi
+fi
+
+stage=check
+if ! "$seed" check --json "${sources[@]}" > "$tmp/check"; then
+    [[ -s $tmp/check ]] || finish 2 'compiler check failed'
+    finish 2 'compiler rejected project' check "$tmp/check"
+fi
+if [[ $cmd == check ]]; then finish 0 '' check "$tmp/check"; fi
+
+if [[ $cmd == build ]]; then
+    stage=build
+    # Compile beside the destination, then publish the complete inode
+    # without clobbering an existing path (even a dangling symlink).
+    publish=$(mktemp -d -- "${output%/*}/.oproject.XXXXXXXX")
+    "$seed" build "${sources[@]}" -o "$publish/image" --target "$target" || finish 2 'compiler build failed'
+    ln -T -- "$publish/image" "$output" || finish 2 'cannot create new output file'
+    finish 0 '' check "$tmp/check"
+fi
+
+stage=test-build
+if [[ $entry != - ]]; then
+    mv -- "$entry" .original
+    mv -- .suite.oil "$entry"
+fi
+if ! "$seed" build "${sources[@]}" -o "$tmp/tests"; then
+    if ! "$seed" check --json "${sources[@]}" > "$tmp/check" && [[ -s $tmp/check ]]; then
+        finish 2 'compiler rejected test driver' check "$tmp/check"
+    fi
+    finish 2 'cannot compile test driver'
+fi
+if [[ $entry != - ]]; then
+    mv -- .original "$entry"
+else
+    unset 'sources[-1]'
+fi
+stage=test
+"$tmp/tests" > .results || finish 2 'test executable failed'
+status=0
+"$tmp/suite" report "${sources[@]}" > "$tmp/report" || status=$?
+if (( status > 1 )); then finish 2 'invalid test output'; fi
+finish "$status" '' suite "$tmp/report"

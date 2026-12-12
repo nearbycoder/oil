@@ -6,6 +6,9 @@ SHA-256 lock before emitting the first byte. The tool is freestanding
 Oil. It runs no build scripts, invokes no compiler and needs no network,
 registry or cache.
 
+Use the [oproject Bash driver](../oproject/) for a single command that
+checks a locked project, builds a native executable or runs its pure tests.
+
 ## Run the example
 
 In Bash at the repository root, choose the Linux seed for your machine.

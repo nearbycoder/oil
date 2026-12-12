@@ -1,0 +1,14 @@
+/// A receipt gives the remaining stock on success and shortfall on failure.
+record Receipt(filled: bool, quantity: u64);
+
+fn receipt(result_of_order: Order) -> Receipt {
+    match result_of_order {
+        Order.Filled(left) { Receipt(true, left) }
+        Order.Short(missing) { Receipt(false, missing) }
+    }
+}
+
+fn test_shortfall() -> bool {
+    let bill = receipt(order(2, 7));
+    !bill.filled && bill.quantity == 5
+}

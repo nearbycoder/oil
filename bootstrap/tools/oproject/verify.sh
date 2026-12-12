@@ -1,0 +1,33 @@
+#!/usr/bin/env bash
+set -euo pipefail
+cd -- "$(dirname -- "$0")/../.."
+case "$(uname -sm)" in
+    'Linux x86_64') host=linux-x64; other=linux-arm64; emulator=${QEMU_AARCH64:-} ;;
+    'Linux aarch64') host=linux-arm64; other=linux-x64; emulator=${QEMU_X86_64:-} ;;
+    *) echo 'Need a Linux x64 or ARM64 host' >&2; exit 1 ;;
+esac
+sha256sum -c SHA256SUMS
+(cd examples/project && sha256sum -c Oil.lock)
+tmp=$(mktemp -d)
+trap 'rm -rf -- "$tmp"' EXIT
+seed=seeds/oil-$host
+sources=(tools/oindex/{scan,declarations,buffer}.oil tools/oproject/suite.oil)
+"$seed" check "${sources[@]}"
+for target in "$host" "$other"; do
+    "$seed" build "${sources[@]}" -o "$tmp/$target" --target "$target"
+    python3 tests/targets/check_elf.py "$target" "$tmp/$target"
+    if [[ -n $emulator ]]; then
+        "$emulator" "seeds/oil-$other" build "${sources[@]}" -o "$tmp/cross" --target "$target"
+        cmp "$tmp/$target" "$tmp/cross"
+        rm -- "$tmp/cross"
+    fi
+done
+# Exercise a multi-file variant rename from its documentation coordinates
+# through the updated lock, linter, native compiler and pure test suite.
+index=(tools/oindex/{scan,declarations,links,query,buffer,json}.oil)
+"$seed" build "${index[@]}" tools/olint/builtins.oil tools/oindex/{rename,main}.oil -o "$tmp/oindex"
+"$seed" build lib/utf8/{codec,packed}.oil "${index[@]}" \
+    tools/odoc/{search,options,comments,render,markdown,versions,diff,main}.oil -o "$tmp/odoc"
+"$seed" build tools/oindex/{scan,declarations,links,buffer}.oil \
+    tools/olint/{report,options,expressions,flow,builtins,effects,bindings,analysis,main}.oil -o "$tmp/olint"
+python3 -B tools/oproject/verify.py "$tmp" "$host" "$other" "$emulator"

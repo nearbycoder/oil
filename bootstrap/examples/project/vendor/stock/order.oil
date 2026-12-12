@@ -1,0 +1,21 @@
+/// The quantity left in stock or the number of items still needed.
+enum Order {
+    Filled(u64),
+    Short(u64),
+}
+
+/// Fill an entire order or report the shortfall.
+fn order(stock: u64, requested: u64) -> Order {
+    if requested <= stock {
+        Order.Filled(wrap_sub(stock, requested))
+    } else {
+        Order.Short(wrap_sub(requested, stock))
+    }
+}
+
+fn test_exact_stock() -> bool {
+    match order(9, 9) {
+        Order.Filled(left) { left == 0 }
+        Order.Short(missing) { false }
+    }
+}

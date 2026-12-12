@@ -1,0 +1,12 @@
+use receipt;
+
+fn main() -> unit needs { stdout } {
+    let bill = receipt(order(20, 8));
+    write(if bill.filled { "Remaining stock: " } else { "Short by: " });
+    print(bill.quantity)
+}
+
+fn test_remaining() -> bool {
+    let bill = receipt(order(20, 8));
+    bill.filled && bill.quantity == 12
+}

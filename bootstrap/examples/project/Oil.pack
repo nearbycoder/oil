@@ -1,0 +1,8 @@
+root counter
+package counter
+  dep stock
+  source src/main.oil
+  source src/receipt.oil
+
+package stock
+  source vendor/stock/order.oil
