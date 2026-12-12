@@ -20,13 +20,16 @@ fn main() -> unit needs { native, stdin, stdout } {
     j_init();
     j_input(true, 0);
     j_set(8, 2);
+    j_require(!j_builtin_exists(j_text("unknowable")), "unexpected registration at byte");
     while j_nonspace() != 256 {
         let row = j_read(49152);
         let head = j_get(row, 1);
         let value = cell(head);
         let a = cell(value);
         let b = if a == 0 { 0 } else { cell(a) };
-        let result = j_builtin(j_get(jb_arg(head), 1), jb_arg(value), jb_arg(a), jb_arg(b));
+        let name = j_get(jb_arg(head), 1);
+        j_require(j_builtin_exists(name), "missing builtin registration at byte");
+        let result = j_builtin(name, jb_arg(value), jb_arg(a), jb_arg(b));
         if result == 0 {
             j_fixed("\"!\"\n")
         } else {

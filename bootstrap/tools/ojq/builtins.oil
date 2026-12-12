@@ -17,27 +17,8 @@ fn jb_type(tag: u64) -> bytes {
     }
 }
 
-fn jb_filter(name: u64, input: u64) -> u64 needs { native } {
-    let tag = cell(input);
-    let accepted = (tag == 0 && j_is(name, "nulls"))
-        || (tag > 0 && j_is(name, "values"))
-        || (tag >= 1 && tag <= 2 && j_is(name, "booleans"))
-        || (tag == 3 && (j_is(name, "numbers") || j_is(name, "finites")))
-        || (tag == 4 && j_is(name, "strings"))
-        || (tag == 5 && j_is(name, "arrays"))
-        || (tag == 6 && j_is(name, "objects"))
-        || (tag >= 5 && j_is(name, "iterables"))
-        || (tag < 5 && j_is(name, "scalars"));
-    if accepted { input } else {
-        if j_is(name, "nulls") || j_is(name, "values") || j_is(name, "booleans")
-            || j_is(name, "numbers") || j_is(name, "finites") || j_is(name, "strings")
-            || j_is(name, "arrays") || j_is(name, "objects") || j_is(name, "iterables")
-            || j_is(name, "scalars") || j_is(name, "empty") {
-            1
-        } else {
-            0
-        }
-    }
+fn jb_select(input: u64, accept: bool) -> u64 {
+    if accept { input } else { 1 }
 }
 
 fn jb_at(text: u64, index: u64) -> u64 needs { native } {
@@ -269,16 +250,6 @@ fn jb_split(text: u64, pattern: u64) -> u64 needs { native } {
     array
 }
 
-fn jb_search_mode(name: u64) -> u64 needs { native } {
-    if j_is(name, "index") { 1 } else {
-        if j_is(name, "rindex") { 2 } else {
-            if j_is(name, "indices") { 3 } else { 0 }
-        }
-    }
-}
-
-// Index results are Unicode scalar offsets. Unlike split, indices counts
-// overlapping matches, so resume at the longest proper suffix.
 fn jb_string_index(text: u64, pattern: u64, mode: u64) -> u64 needs { native } {
     let result = if mode == 3 { j_empty(5) } else { 24 };
     let width = cell(pattern);
@@ -1170,145 +1141,193 @@ fn jb_gmtime(input: u64) -> u64 needs { native } {
     }
 }
 
-fn j_builtin(name: u64, input: u64, first: u64, second: u64) -> u64 needs { native, stdin, stdout } {
-    j_set(12120, 0);
-    if first == 0 && second == 0 {
-        if j_is(name, "type") { j_set(12120, j_scalar(4, j_text(jb_type(cell(input))))) };
-        if j_is(name, "not") { j_set(12120, jb_bool(cell(input) <= 1)) };
-        if cell(12120) == 0 { j_set(12120, jb_filter(name, input)) }
-    };
-    if first == 0 && second == 0 {
-        if j_is(name, "length") { j_set(12120, jb_length(input)) };
-        if j_is(name, "utf8bytelength") && cell(input) == 4 { j_set(12120, j_int(cell(j_get(input, 1)))) }
-    };
-    if cell(input) == 4 && second == 0 {
-        if first == 0 {
-            if j_is(name, "ascii_downcase") { j_set(12120, jb_ascii(input, false)) };
-            if j_is(name, "ascii_upcase") { j_set(12120, jb_ascii(input, true)) }
-        } else {
-            if cell(first) == 4 {
-                if j_is(name, "startswith") { j_set(12120, jb_affix(input, first, false, false)) };
-                if j_is(name, "endswith") { j_set(12120, jb_affix(input, first, true, false)) };
-                if j_is(name, "ltrimstr") { j_set(12120, jb_affix(input, first, false, true)) };
-                if j_is(name, "rtrimstr") { j_set(12120, jb_affix(input, first, true, true)) }
-            }
+fn jb_reverse(input: u64) -> u64 needs { native } {
+    let tag = cell(input);
+    if tag == 5 { jb_ordered(input, true, false) } else {
+        if tag == 0 || (tag == 3 && j_cmp(input, j_int(0)) == 1)
+            || (tag == 4 && cell(j_get(input, 1)) == 0) || (tag == 6 && j_get(input, 3) == 0) {
+            j_empty(5)
+        } else { 0 }
+    }
+}
+
+fn jb_toboolean(input: u64) -> u64 needs { native } {
+    let tag = cell(input);
+    if tag == 1 || tag == 2 { input } else {
+        if tag == 4 && j_is(j_get(input, 1), "true") { 26 } else {
+            if tag == 4 && j_is(j_get(input, 1), "false") { 25 } else { 0 }
         }
-    };
-    if first != 0 && second == 0 {
-        if j_is(name, "has") { j_set(12120, jb_has(input, first)) };
-        if j_is(name, "in") { j_set(12120, jb_has(first, input)) }
-    };
-    if first == 0 && second == 0 {
-        if j_is(name, "explode") && cell(input) == 4 { j_set(12120, jb_explode(j_get(input, 1))) };
-        if j_is(name, "implode") && cell(input) == 5 { j_set(12120, jb_implode(input)) }
-    };
-    if first == 0 && second == 0 && cell(input) == 4 {
-        if j_is(name, "trim") || j_is(name, "ltrim") || j_is(name, "rtrim") {
-            j_set(12120, jb_trim(j_get(input, 1), !j_is(name, "rtrim"), !j_is(name, "ltrim")))
-        }
-    };
-    if first != 0 && second == 0 && cell(input) == 4 && cell(first) == 4 && j_is(name, "split") {
-        j_set(12120, jb_split(j_get(input, 1), j_get(first, 1)))
-    };
-    if second == 0 {
-        if first == 0 {
-            if j_is(name, "tostring") { j_set(12120, j_scalar(4, jb_string(input))) };
-            if j_is(name, "tojson") { j_set(12120, j_scalar(4, j_tojson(input))) }
-        } else {
-            if j_is(name, "join") && cell(input) >= 5 { j_set(12120, jb_join(input, first)) }
-        }
-    };
-    if first == 0 && second == 0 {
-        let tag = cell(input);
-        if j_is(name, "tonumber") {
-            if tag == 3 { j_set(12120, input) };
-            if tag == 4 { j_set(12120, jb_number(j_get(input, 1))) }
-        };
-        if j_is(name, "toboolean") {
-            if tag == 1 || tag == 2 { j_set(12120, input) };
-            if tag == 4 {
-                if j_is(j_get(input, 1), "true") { j_set(12120, 26) };
-                if j_is(j_get(input, 1), "false") { j_set(12120, 25) }
-            }
-        }
-    };
-    if first == 0 && second == 0 {
-        if j_is(name, "first") { j_set(12120, jb_endpoint(input, false)) };
-        if j_is(name, "last") { j_set(12120, jb_endpoint(input, true)) };
-        if cell(input) >= 5 {
-            if j_is(name, "any") { j_set(12120, jb_truth(input, true)) };
-            if j_is(name, "all") { j_set(12120, jb_truth(input, false)) }
-        };
-        if cell(input) == 5 {
-            if j_is(name, "min") { j_set(12120, jb_extreme(input, false)) };
-            if j_is(name, "max") { j_set(12120, jb_extreme(input, true)) }
-        }
-    };
-    if first == 0 && second == 0 {
-        if cell(input) == 5 {
-            if j_is(name, "reverse") { j_set(12120, jb_ordered(input, true, false)) };
-            if j_is(name, "sort") { j_set(12120, jb_ordered(input, false, false)) };
-            if j_is(name, "unique") { j_set(12120, jb_ordered(input, false, true)) }
-        } else {
-            if j_is(name, "reverse") {
-                let tag = cell(input);
-                if tag == 0 || (tag == 3 && j_cmp(input, j_int(0)) == 1)
-                    || (tag == 4 && cell(j_get(input, 1)) == 0) || (tag == 6 && j_get(input, 3) == 0) {
-                    j_set(12120, j_empty(5))
-                }
-            }
-        }
-    };
-    if first == 0 && second == 0 && cell(input) >= 5 {
-        if j_is(name, "keys") { j_set(12120, jb_keys(input, true)) };
-        if j_is(name, "keys_unsorted") { j_set(12120, jb_keys(input, false)) }
-    };
-    if first == 0 && second == 0 && cell(input) >= 5 {
-        if j_is(name, "to_entries") { j_set(12120, jb_entries(input)) };
-        if j_is(name, "from_entries") { j_set(12120, jb_from_entries(input)) }
-    };
-    if first != 0 && second == 0 {
-        let mode = jb_search_mode(name);
-        if mode != 0 { j_set(12120, jb_indices(input, first, mode)) }
-    };
-    if first != 0 && second == 0 {
-        if j_is(name, "contains") { j_set(12120, jb_contains(input, first)) };
-        if j_is(name, "inside") { j_set(12120, jb_contains(first, input)) }
-    };
-    if second == 0 && j_is(name, "flatten") { j_set(12120, jb_flatten(input, first)) };
-    if first == 0 && second == 0 && cell(input) >= 5 && j_is(name, "transpose") {
-        j_set(12120, jb_transpose(input))
-    };
-    if first != 0 && second == 0 && cell(input) == 5 && j_is(name, "bsearch") {
-        j_set(12120, jb_bsearch(input, first))
-    };
-    if first == 0 && second == 0 {
-        if j_is(name, "csv") && cell(input) == 5 { j_set(12120, jb_delimited(input, 34)) };
-        if j_is(name, "tsv") && cell(input) == 5 { j_set(12120, jb_delimited(input, 9)) };
+    }
+}
+
+fn jb_tonumber(input: u64) -> u64 needs { native } {
+    if cell(input) == 3 { input } else {
+        if cell(input) == 4 { jb_number(j_get(input, 1)) } else { 0 }
+    }
+}
+
+fn jb_zero(name: u64, input: u64) -> unit needs { native, stdout } {
+    let tag = cell(input);
+    let n = cell(name);
+    if n == 2 {
         if j_is(name, "sh") { j_set(12120, jb_delimited(input, 39)) }
     };
-    if first == 0 && second == 0 {
-        if j_is(name, "text") { j_set(12120, j_scalar(4, jb_string(input))) };
+    if n == 3 {
+        if j_is(name, "all") && tag >= 5 { j_set(12120, jb_truth(input, false)) };
+        if j_is(name, "any") && tag >= 5 { j_set(12120, jb_truth(input, true)) };
+        if j_is(name, "csv") && tag == 5 { j_set(12120, jb_delimited(input, 34)) };
+        if j_is(name, "max") && tag == 5 { j_set(12120, jb_extreme(input, true)) };
+        if j_is(name, "min") && tag == 5 { j_set(12120, jb_extreme(input, false)) };
+        if j_is(name, "not") { j_set(12120, jb_bool(tag <= 1)) };
+        if j_is(name, "tsv") && tag == 5 { j_set(12120, jb_delimited(input, 9)) };
+        if j_is(name, "uri") { j_set(12120, jb_escape(jb_string(input), true)) }
+    };
+    if n == 4 {
+        if j_is(name, "html") { j_set(12120, jb_escape(jb_string(input), false)) };
         if j_is(name, "json") { j_set(12120, j_scalar(4, j_tojson(input))) };
-        if j_is(name, "uri") { j_set(12120, jb_escape(jb_string(input), true)) };
-        if j_is(name, "html") { j_set(12120, jb_escape(jb_string(input), false)) }
+        if j_is(name, "keys") && tag >= 5 { j_set(12120, jb_keys(input, true)) };
+        if j_is(name, "last") { j_set(12120, jb_endpoint(input, true)) };
+        if j_is(name, "sort") && tag == 5 { j_set(12120, jb_ordered(input, false, false)) };
+        if j_is(name, "text") { j_set(12120, j_scalar(4, jb_string(input))) };
+        if j_is(name, "trim") && tag == 4 { j_set(12120, jb_trim(j_get(input, 1), true, true)) };
+        if j_is(name, "type") { j_set(12120, j_scalar(4, j_text(jb_type(tag)))) };
+        if j_is(name, "urid") { j_set(12120, jb_urid(jb_string(input))) }
     };
-    if first == 0 && second == 0 && j_is(name, "urid") {
-        j_set(12120, jb_urid(jb_string(input)))
+    if n == 5 {
+        if j_is(name, "empty") { j_set(12120, 1) };
+        if j_is(name, "first") { j_set(12120, jb_endpoint(input, false)) };
+        if j_is(name, "ltrim") && tag == 4 { j_set(12120, jb_trim(j_get(input, 1), true, false)) };
+        if j_is(name, "nulls") { j_set(12120, jb_select(input, tag == 0)) };
+        if j_is(name, "rtrim") && tag == 4 { j_set(12120, jb_trim(j_get(input, 1), false, true)) }
     };
-    if first == 0 && second == 0 {
+    if n == 6 {
+        if j_is(name, "arrays") { j_set(12120, jb_select(input, tag == 5)) };
         if j_is(name, "base64") { j_set(12120, jb_base64(jb_string(input))) };
-        if j_is(name, "base64d") { j_set(12120, jb_base64d(jb_string(input))) }
+        if j_is(name, "gmtime") { j_set(12120, jb_gmtime(input)) };
+        if j_is(name, "length") { j_set(12120, jb_length(input)) };
+        if j_is(name, "mktime") && tag == 5 && jb_broken_time(input) { j_set(12120, jb_mktime_result()) };
+        if j_is(name, "todate") { j_set(12120, jb_todate(input)) };
+        if j_is(name, "tojson") { j_set(12120, j_scalar(4, j_tojson(input))) };
+        if j_is(name, "unique") && tag == 5 { j_set(12120, jb_ordered(input, false, true)) };
+        if j_is(name, "values") { j_set(12120, jb_select(input, tag > 0)) }
     };
-    if first == 0 && second == 0 && cell(input) == 4 && (j_is(name, "fromdateiso8601") || j_is(name, "fromdate")) {
-        j_set(12120, jb_fromdate(j_get(input, 1)))
+    if n == 7 {
+        if j_is(name, "base64d") { j_set(12120, jb_base64d(jb_string(input))) };
+        if j_is(name, "explode") && tag == 4 { j_set(12120, jb_explode(j_get(input, 1))) };
+        if j_is(name, "finites") { j_set(12120, jb_select(input, tag == 3)) };
+        if j_is(name, "flatten") { j_set(12120, jb_flatten(input, 0)) };
+        if j_is(name, "implode") && tag == 5 { j_set(12120, jb_implode(input)) };
+        if j_is(name, "numbers") { j_set(12120, jb_select(input, tag == 3)) };
+        if j_is(name, "objects") { j_set(12120, jb_select(input, tag == 6)) };
+        if j_is(name, "reverse") { j_set(12120, jb_reverse(input)) };
+        if j_is(name, "scalars") { j_set(12120, jb_select(input, tag < 5)) };
+        if j_is(name, "strings") { j_set(12120, jb_select(input, tag == 4)) }
     };
-    if first == 0 && second == 0 && cell(input) == 5 && j_is(name, "mktime") && jb_broken_time(input) {
-        j_set(12120, jb_mktime_result())
+    if n == 8 {
+        if j_is(name, "booleans") { j_set(12120, jb_select(input, tag == 1 || tag == 2)) };
+        if j_is(name, "fromdate") && tag == 4 { j_set(12120, jb_fromdate(j_get(input, 1))) };
+        if j_is(name, "tonumber") { j_set(12120, jb_tonumber(input)) };
+        if j_is(name, "tostring") { j_set(12120, j_scalar(4, jb_string(input))) }
     };
-    if first == 0 && second == 0 && (j_is(name, "todate") || j_is(name, "todateiso8601")) {
-        j_set(12120, jb_todate(input))
+    if n == 9 {
+        if j_is(name, "iterables") { j_set(12120, jb_select(input, tag >= 5)) };
+        if j_is(name, "toboolean") { j_set(12120, jb_toboolean(input)) };
+        if j_is(name, "transpose") && tag >= 5 { j_set(12120, jb_transpose(input)) }
     };
-    if first == 0 && second == 0 && j_is(name, "gmtime") { j_set(12120, jb_gmtime(input)) };
+    if n == 10 {
+        if j_is(name, "to_entries") && tag >= 5 { j_set(12120, jb_entries(input)) }
+    };
+    if n == 12 {
+        if j_is(name, "ascii_upcase") && tag == 4 { j_set(12120, jb_ascii(input, true)) };
+        if j_is(name, "from_entries") && tag >= 5 { j_set(12120, jb_from_entries(input)) }
+    };
+    if n == 13 {
+        if j_is(name, "keys_unsorted") && tag >= 5 { j_set(12120, jb_keys(input, false)) };
+        if j_is(name, "todateiso8601") { j_set(12120, jb_todate(input)) }
+    };
+    if n == 14 {
+        if j_is(name, "ascii_downcase") && tag == 4 { j_set(12120, jb_ascii(input, false)) };
+        if j_is(name, "utf8bytelength") && tag == 4 { j_set(12120, j_int(cell(j_get(input, 1)))) }
+    };
+    if n == 15 {
+        if j_is(name, "fromdateiso8601") && tag == 4 { j_set(12120, jb_fromdate(j_get(input, 1))) }
+    }
+}
+
+fn jb_one(name: u64, input: u64, first: u64) -> unit needs { native, stdout } {
+    let tag = cell(input);
+    let n = cell(name);
+    if n == 2 {
+        if j_is(name, "in") { j_set(12120, jb_has(first, input)) }
+    };
+    if n == 3 {
+        if j_is(name, "has") { j_set(12120, jb_has(input, first)) }
+    };
+    if n == 4 {
+        if j_is(name, "join") && tag >= 5 { j_set(12120, jb_join(input, first)) }
+    };
+    if n == 5 {
+        if j_is(name, "index") { j_set(12120, jb_indices(input, first, 1)) };
+        if j_is(name, "split") && tag == 4 && cell(first) == 4 { j_set(12120, jb_split(j_get(input, 1), j_get(first, 1))) }
+    };
+    if n == 6 {
+        if j_is(name, "inside") { j_set(12120, jb_contains(first, input)) };
+        if j_is(name, "rindex") { j_set(12120, jb_indices(input, first, 2)) }
+    };
+    if n == 7 {
+        if j_is(name, "bsearch") && tag == 5 { j_set(12120, jb_bsearch(input, first)) };
+        if j_is(name, "flatten") { j_set(12120, jb_flatten(input, first)) };
+        if j_is(name, "indices") { j_set(12120, jb_indices(input, first, 3)) }
+    };
+    if n == 8 {
+        if j_is(name, "contains") { j_set(12120, jb_contains(input, first)) };
+        if j_is(name, "endswith") && tag == 4 && cell(first) == 4 { j_set(12120, jb_affix(input, first, true, false)) };
+        if j_is(name, "ltrimstr") && tag == 4 && cell(first) == 4 { j_set(12120, jb_affix(input, first, false, true)) };
+        if j_is(name, "rtrimstr") && tag == 4 && cell(first) == 4 { j_set(12120, jb_affix(input, first, true, true)) }
+    };
+    if n == 10 {
+        if j_is(name, "startswith") && tag == 4 && cell(first) == 4 { j_set(12120, jb_affix(input, first, false, false)) }
+    }
+}
+
+// An unsupported name is a compile error even if it is never evaluated.
+// The direct tests check each dispatched name against this list.
+fn j_builtin_exists(name: u64) -> bool needs { native } {
+    let n = cell(name);
+    (n == 2 && (j_is(name, "in") || j_is(name, "sh")))
+        || (n == 3 && (j_is(name, "all") || j_is(name, "any") || j_is(name, "csv")
+            || j_is(name, "has") || j_is(name, "max") || j_is(name, "min")
+            || j_is(name, "not") || j_is(name, "tsv") || j_is(name, "uri")))
+        || (n == 4 && (j_is(name, "html") || j_is(name, "join") || j_is(name, "json")
+            || j_is(name, "keys") || j_is(name, "last") || j_is(name, "sort")
+            || j_is(name, "text") || j_is(name, "trim") || j_is(name, "type")
+            || j_is(name, "urid")))
+        || (n == 5 && (j_is(name, "empty") || j_is(name, "first") || j_is(name, "index")
+            || j_is(name, "ltrim") || j_is(name, "nulls") || j_is(name, "rtrim")
+            || j_is(name, "split")))
+        || (n == 6 && (j_is(name, "arrays") || j_is(name, "base64") || j_is(name, "gmtime")
+            || j_is(name, "inside") || j_is(name, "length") || j_is(name, "mktime")
+            || j_is(name, "rindex") || j_is(name, "todate") || j_is(name, "tojson")
+            || j_is(name, "unique") || j_is(name, "values")))
+        || (n == 7 && (j_is(name, "base64d") || j_is(name, "bsearch") || j_is(name, "explode")
+            || j_is(name, "finites") || j_is(name, "flatten") || j_is(name, "implode")
+            || j_is(name, "indices") || j_is(name, "numbers") || j_is(name, "objects")
+            || j_is(name, "reverse") || j_is(name, "scalars") || j_is(name, "strings")))
+        || (n == 8 && (j_is(name, "booleans") || j_is(name, "contains") || j_is(name, "endswith")
+            || j_is(name, "fromdate") || j_is(name, "ltrimstr") || j_is(name, "rtrimstr")
+            || j_is(name, "tonumber") || j_is(name, "tostring")))
+        || (n == 9 && (j_is(name, "iterables") || j_is(name, "toboolean") || j_is(name, "transpose")))
+        || (n == 10 && (j_is(name, "startswith") || j_is(name, "to_entries")))
+        || (n == 12 && (j_is(name, "ascii_upcase") || j_is(name, "from_entries")))
+        || (n == 13 && (j_is(name, "keys_unsorted") || j_is(name, "todateiso8601")))
+        || (n == 14 && (j_is(name, "ascii_downcase") || j_is(name, "utf8bytelength")))
+        || (n == 15 && (j_is(name, "fromdateiso8601")))
+}
+
+fn j_builtin(name: u64, input: u64, first: u64, second: u64) -> u64 needs { native, stdin, stdout } {
+    j_set(12120, 0);
+    if second == 0 {
+        if first == 0 { jb_zero(name, input) } else { jb_one(name, input, first) }
+    };
     cell(12120)
 }
