@@ -213,10 +213,16 @@ def sample_rows(w, h, depth, mode, interlace, samples):
         previous = b""
         for j, y in enumerate(ys):
             row = bytearray()
-            for x in xs:
-                for channel in samples[y * w + x]:
-                    row.extend(channel.to_bytes(depth // 8, "big"))
-            step = CHANNELS[mode] * depth // 8
+            if depth < 8:
+                # Nonzero row padding must neither bleed nor become samples.
+                bits = "".join(f"{samples[y * w + x][0]:0{depth}b}" for x in xs)
+                bits += "1" * (-len(bits) % 8)
+                row.extend(int(bits[i:i + 8], 2) for i in range(0, len(bits), 8))
+            else:
+                for x in xs:
+                    for channel in samples[y * w + x]:
+                        row.extend(channel.to_bytes(depth // 8, "big"))
+            step = (CHANNELS[mode] * depth + 7) // 8
             filtered.extend(filter_row(row, previous, step, (j + 4) % 5))
             previous = row
     return filtered
@@ -260,6 +266,20 @@ def truecolor():
     run(["decode"], header() + chunk(b"IDAT", zlib.compress(invalid)) + END, 13)
 
 
+def grayscale():
+    w, h = 25, 17
+    for mode in (0, 4):
+        for depth in MODES[mode]:
+            samples = [tuple((i * 137 + j * 3571 + i // 17) % (1 << depth)
+                             for j in range(CHANNELS[mode])) for i in range(w * h)]
+            expected = bytearray()
+            for px in samples:
+                gray = scaled(px[0], depth)
+                expected.extend((gray, gray, gray, scaled(px[1], depth) if mode == 4 else 255))
+            for interlace in (0, 1):
+                run(["decode"], asset(w, h, depth, mode, interlace, samples), expected=expected)
+
+
 def main():
     headers()
     chunks()
@@ -268,6 +288,7 @@ def main():
     compressed()
     filters()
     truecolor()
+    grayscale()
     print(f"{Path(sys.argv[-1]).name} passed {COUNT} PNG comparisons")
 
 

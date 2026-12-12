@@ -12,6 +12,32 @@ fn png_channel(p: u64, depth: u64) -> u64 needs { native } {
     if depth == 16 { png_be16(p) } else { packed_get(p) }
 }
 
+// Each row starts at bit seven of its first byte. Padding at the right
+// edge is never sampled, and a new interlace pass starts on a fresh byte.
+fn png_sample(p: u64, x: u64, depth: u64) -> u64 needs { native } {
+    if depth >= 8 { png_channel(p, depth) } else {
+        let value = packed_get(p);
+        let bit = wrap_mul(x, depth) & 7;
+        let a = if (bit & 4) != 0 { wrap_mul(value, 16) } else { value };
+        let b = if (bit & 2) != 0 { wrap_mul(a, 4) } else { a };
+        let c = if (bit & 1) != 0 { wrap_mul(b, 2) } else { b };
+        let high = c & 255;
+        if depth == 1 { high / 128 } else { if depth == 2 { high / 64 } else { high / 16 } }
+    }
+}
+
+fn png_gray(p: u64, x: u64, mode: u64, depth: u64) -> u64 needs { native } {
+    let sample = png_sample(p, x, depth);
+    let gray = if depth >= 8 { png_byte(sample, depth) } else {
+        let factor = if depth == 1 { 255 } else { if depth == 2 { 85 } else { 17 } };
+        wrap_mul(sample, factor)
+    };
+    let alpha = if mode == 4 {
+        png_byte(png_channel(wrap_add(p, depth / 8), depth), depth)
+    } else { 255 };
+    png_argb(alpha, gray, gray, gray)
+}
+
 fn png_truecolor(p: u64, mode: u64, depth: u64) -> u64 needs { native } {
     let step = depth / 8;
     let r = png_channel(p, depth);
@@ -40,7 +66,11 @@ fn png_draw_pass(frame: u64, raw: u64, dst: u64, pass: u64) -> unit needs { nati
             let start = raster_at(dst, x, wrap_add(y, wrap_mul(j, dy)));
             for i in range(cols) {
                 let p = wrap_add(row, wrap_mul(i, bits) / 8);
-                let color = png_truecolor(p, mode, depth);
+                let color = if mode == 0 || mode == 4 {
+                    png_gray(p, i, mode, depth)
+                } else {
+                    png_truecolor(p, mode, depth)
+                };
                 let saved = pixel_store(wrap_add(start, wrap_mul(i, dx)), color);
             }
         }
@@ -49,7 +79,7 @@ fn png_draw_pass(frame: u64, raw: u64, dst: u64, pass: u64) -> unit needs { nati
 
 fn png_draw(frame: u64, raw: u64, dst: u64) -> result needs { native } {
     let mode = png_meta(frame, 9);
-    if (mode != 2 && mode != 6) || png_meta(frame, 6) != 0 {
+    if mode == 3 || png_meta(frame, 6) != 0 {
         err(9)
     } else {
         let bits = png_bits(frame);
