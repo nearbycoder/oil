@@ -1,0 +1,48 @@
+// Reserve 4096 column indices at cell 9000. Parse into the reader at
+// 16384, project into the reader at 262144 and buffer output at 524288.
+fn choose(reader: u64, list: u64) -> unit needs { native, args } {
+    for i in range(argc()) {
+        match csv_column(reader, arg(i)) {
+            ok(column) { let saved = put_cell(wrap_add(list, i), column); }
+            err(code) {
+                if code == 9 {
+                    let stopped = fault("CSV missing header name at argument", wrap_add(i, 1));
+                };
+                if code == 10 {
+                    let stopped = fault("CSV duplicate header name at argument", wrap_add(i, 1));
+                };
+                let stopped = fault("CSV header name too long at argument", wrap_add(i, 1));
+            }
+        }
+    }
+}
+
+fn main() -> unit needs { native, args, stdin, stdout } {
+    if argc() == 0 || argc() > 4096 {
+        let stopped = fault("CSV expected 1 to 4096 header names, got", argc());
+    };
+    let stream = 0;
+    let columns = 9000;
+    let reader = 16384;
+    let projected = 262144;
+    let sink = 524288;
+    let input_cells = output(csv_init(reader, 44, 4096, 1048576));
+    let row_cells = output(csv_init(projected, 44, 4096, 1048576));
+    let page_cells = output(csv_attach(stream, reader, 65536));
+    let output_cells = output(csv_sink_init(sink, 44, false, false, 4194304));
+    while next_row(stream, reader, sink) {
+        if csv_rows(reader) == 1 { choose(reader, columns) };
+        match csv_project(reader, columns, argc(), projected) {
+            ok(n) { let written = output(csv_write(sink, projected)); }
+            err(code) {
+                let flushed = output(csv_flush(sink));
+                if code == 12 {
+                    let stopped = fault("CSV missing selected field in record", csv_rows(reader));
+                };
+                let stopped = fault("CSV projection limit exceeded in record", csv_rows(reader));
+            }
+        }
+    };
+    if csv_rows(reader) == 0 { let stopped = fault("CSV expected header at byte", 0); };
+    let flushed = output(csv_flush(sink));
+}

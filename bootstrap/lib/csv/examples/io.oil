@@ -1,0 +1,39 @@
+fn output(r: result) -> u64 needs { native } {
+    match r {
+        ok(n) { n }
+        err(code) {
+            if code >= 256 {
+                let stopped = fault("CSV output errno", wrap_sub(code, 256));
+            };
+            let stopped = fault("CSV configuration or output error", code);
+            0
+        }
+    }
+}
+
+fn reason(code: u64) -> bytes {
+    if code == 3 { "CSV field count exceeded at byte" } else {
+        if code == 4 { "CSV decoded row limit exceeded at byte" } else {
+            if code == 5 { "CSV quote inside unquoted field at byte" } else {
+                if code == 6 { "CSV unexpected byte after closing quote at byte" } else {
+                    "CSV unclosed quoted field at byte"
+                }
+            }
+        }
+    }
+}
+
+fn next_row(stream: u64, reader: u64, sink: u64) -> bool needs { native, stdin, stdout } {
+    match csv_next(stream) {
+        ok(n) { n == 1 }
+        err(code) {
+            // All complete rows are observable regardless of buffer size.
+            let flushed = output(csv_flush(sink));
+            if code >= 256 {
+                let stopped = fault("CSV input errno", wrap_sub(code, 256));
+            };
+            let stopped = fault(reason(code), csv_offset(reader));
+            false
+        }
+    }
+}

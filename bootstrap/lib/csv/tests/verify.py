@@ -77,7 +77,7 @@ def main():
             run(cmd, output=b'",",x\r\n' * 2)
             with open("/dev/full", "wb") as full:
                 subprocess.run([*cmd, "bad"], stdout=full, check=True, timeout=10)
-        converters = build(folder, "examples/convert.oil", *LIBRARIES)
+        converters = build(folder, "examples/convert.oil", *LIBRARIES, "examples/io")
         for cmd in converters.values():
             run(cmd)
             run(cmd, ["csv", "tsv"], b'name,qty\r\n"green,blue",1\r\n',
@@ -89,6 +89,17 @@ def main():
                 stderr=b"CSV unclosed quoted field at byte 6\n")
             run(cmd, ["bad"], status=2, stderr=b"CSV invalid delimiter at argument 1\n")
             run(cmd, ["csv", "csv", "bad"], status=2, stderr=b"CSV invalid option at argument 3\n")
+        for cmd in build(folder, "examples/select.oil", *LIBRARIES, "columns", "project",
+                         "examples/io").values():
+            run(cmd, ["city", "id", "city"], b'id,city,extra\n1,"a,b",ok\n2,,n/a',
+                b'city,id,city\n"a,b",1,"a,b"\n,2,\n')
+            run(cmd, ["a,b"], b'x,"a,b"\r\n1,"x\ny"\r\n2,\n3,\0',
+                b'"a,b"\n"x\ny"\n""\n\0\n')
+            run(cmd, ["missing"], b"id,name\n", b"", 2, b"CSV missing header name at argument 1\n")
+            run(cmd, ["id"], b"id,id\n", b"", 2, b"CSV duplicate header name at argument 1\n")
+            run(cmd, ["id"], b"", b"", 2, b"CSV expected header at byte 0\n")
+            run(cmd, ["qty"], b"a,qty\n1,9\n2", b"qty\n9\n", 2,
+                b"CSV missing selected field in record 3\n")
         rows = 0
         for args, data, expected, n in cases():
             rows += n
