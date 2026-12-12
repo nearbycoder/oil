@@ -1,0 +1,70 @@
+// Included only in the verifier's instrumented copies. These wrappers
+// check the exact handles passed to every close and join, including
+// failed attempts. A real short send here accepts at most 37 bytes.
+fn probe_listen(path: bytes) -> result needs { native, local } {
+    let h = try local_listen(path);
+    expect(cell(10), 0);
+    let owner = put_cell(10, h);
+    ok(h)
+}
+
+fn probe_accept(h: u64) -> result needs { native, local } {
+    expect(h, cell(10));
+    let peer = try local_try_accept(h);
+    expect(cell(11), 0);
+    let saved = put_cell(11, peer);
+    ok(peer)
+}
+
+fn probe_close(h: u64) -> result needs { native, local } {
+    let peer = cell(11) != 0;
+    let at = if peer { 11 } else { 10 };
+    expect(h, cell(at));
+    if h == 0 { let failed = fault("duplicate close", h); };
+    let released = put_cell(at, 0);
+    let result_of_close = local_close(h);
+    match local_wait(h, 0) {
+        ok(n) { let failed = fault("live after close", h); }
+        err(e) { expect(e, 9) }
+    };
+    let closed = try result_of_close;
+    if peer && cell(12) == 102 { err(5) } else { ok(closed) }
+}
+
+fn probe_write(h: u64, start: u64, n: u64) -> result needs { native, local } {
+    expect(h, cell(11));
+    let turn = cell(13);
+    let inc = put_cell(13, wrap_add(turn, 1));
+    if turn == 0 { err(4) } else {
+        if turn == 1 { err(11) } else { local_write(h, start, if n > 37 { 37 } else { n }) }
+    }
+}
+
+fn probe_join(g: u64, task: u64) -> result needs { native } {
+    expect(cell(14), 0);
+    let state = put_cell(14, value(task_state(g, task)));
+    task_join(g, task)
+}
+
+fn probe_once(path: bytes, limit: u64, d: Deadline, mode: u64)
+    -> result<SessionReceipt, SessionError> needs { native, local, clock } {
+    let plan = put_cell(12, mode);
+    let writes = put_cell(13, 0);
+    let state = put_cell(14, 0);
+    let outcome = session_once(path, BASE, limit, d);
+    expect(cell(10) | cell(11), 0);
+    match outcome {
+        ok(receipt) {
+            expect(cell(14), 4);
+            if cell(13) < 3 { let failed = fault("missing retry", cell(13)); }
+        }
+        err(e) {
+            if e.kind == SESSION_RELEASE { expect(cell(14), 4) } else {
+                if e.kind == SESSION_CANCELLED || e.kind == SESSION_EXPIRED {
+                    expect(cell(14), if mode == 97 { 0 } else { 6 })
+                } else { expect(cell(14), if mode == 120 { 0 } else { 5 }) }
+            }
+        }
+    };
+    outcome
+}

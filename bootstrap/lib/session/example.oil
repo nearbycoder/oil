@@ -1,0 +1,30 @@
+// Convert ASCII lowercase letters in one binary frame. Reject high bytes,
+// preserving the byte and its offset through an early try.
+fn upper(byte: u64, offset: u64) -> result<u64, SessionRejection> {
+    if byte > 127 { err(SessionRejection(byte, offset)) } else {
+        if byte >= 97 && byte <= 122 { ok(wrap_sub(byte, 32)) } else { ok(byte) }
+    }
+}
+
+fn session_handle(frame: SessionFrame) -> result<u64, SessionRejection> needs { native } {
+    let initial: result<u64, SessionRejection> = ok(0);
+    fold i in range(frame.size) with count = initial {
+        let previous = try count;
+        let byte = try session_get(frame, i);
+        let mapped = try upper(byte, i);
+        let _saved = try session_put(frame, i, mapped & 255);
+        ok(wrap_add(previous, 1))
+    }
+}
+
+fn main() -> unit needs { args, native, clock, local, stdout } {
+    if argc() != 1 { let failed = fault("expected one socket path, got", argc()); };
+    let d = match deadline_start(5000) {
+        ok(budget) { budget }
+        err(e) { let failed = fault("clock", e); Deadline(0, 0, false) }
+    };
+    match session_once(arg(0), 0, 65536, d) {
+        ok(receipt) { print(receipt.reply) }
+        err(problem) { let failed = fault("session", problem.code); }
+    }
+}

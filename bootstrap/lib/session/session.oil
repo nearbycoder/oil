@@ -1,0 +1,191 @@
+// The application supplies session_handle(frame) -> result<u64, SessionRejection>.
+// Only session_once acquires a listener. Neither socket is a public argument,
+// a return value, a task tag or part of the application's frame.
+record SessionFrame(group: u64, task: u64, size: u64, limit: u64);
+record SessionRejection(code: u64, detail: u64);
+record SessionReceipt(request: u64, reply: u64);
+
+const SESSION_IO: u64 = 1;
+const SESSION_REJECTED: u64 = 2;
+const SESSION_CANCELLED: u64 = 3;
+const SESSION_EXPIRED: u64 = 4;
+const SESSION_RELEASE: u64 = 5;
+
+// Distinguish a session buffer from unrelated tasks tagged with a small length.
+const SESSION_TAG: u64 = 4611686018427387904;
+const SESSION_TASK: u64 = 1;
+const SESSION_PEER: u64 = 2;
+const SESSION_LISTENER: u64 = 3;
+
+record SessionError(kind: u8[1..=5], code: u64, detail: u64, sent: u64,
+                    task_error: u64, peer_error: u64, listener_error: u64);
+
+// The running task's generation is the buffer lifetime. Appending may
+// extend the initialized prefix by one byte, never leave a gap.
+fn _session_index(frame: SessionFrame, i: u64, write_byte: bool)
+    -> result<u64, SessionRejection> needs { native } {
+    let g = frame.group;
+    let tag = match task_tag(g, frame.task) { ok(n) { n } err(e) { 0 } };
+    let running = match task_state(g, frame.task) { ok(s) { s == 2 } err(e) { false } };
+    let capacity = frame.limit;
+    if !running || tag != (SESSION_TAG | capacity) || capacity > SESSION_MAX ||
+       g > sat_sub(SESSION_MAX, capacity) {
+        err(SessionRejection(116, i))
+    } else {
+        let used = cell(wrap_add(g, SESSION_USED));
+        if i >= capacity || i > used || (!write_byte && i == used) {
+            err(SessionRejection(34, i))
+        } else {
+            if i == used { _session_set(g, SESSION_USED, wrap_add(i, 1)) };
+            ok(wrap_add(wrap_add(g, SESSION_OVERHEAD), i))
+        }
+    }
+}
+
+fn session_get(frame: SessionFrame, i: u64) -> result<u64, SessionRejection> needs { native } {
+    let at = try _session_index(frame, i, false);
+    ok(cell(at))
+}
+
+fn session_put(frame: SessionFrame, i: u64, byte: u8) -> result<u64, SessionRejection> needs { native } {
+    let at = try _session_index(frame, i, true);
+    ok(put_cell(at, byte))
+}
+
+// Deliberately restrict the handler's effects, even inside a server that
+// has clock and local. A handler error never doubles as an errno.
+fn _session_apply(frame: SessionFrame) -> result<u64, SessionRejection> needs { native } {
+    let reply = try session_handle(frame);
+    if reply > cell(wrap_add(frame.group, SESSION_USED)) {
+        err(SessionRejection(90, reply))
+    } else { ok(reply) }
+}
+
+fn _session_error(code: u64, sent: u64) -> SessionError {
+    let kind = if code == 110 { SESSION_EXPIRED } else {
+        if code == 125 || code == 4096 || code == 32 || code == 104 {
+            SESSION_CANCELLED
+        } else { SESSION_IO }
+    };
+    SessionError(kind, if code == 4096 { 125 } else { code }, 0, sent, 0, 0, 0)
+}
+
+fn _session_result(r: result, sent: u64) -> result<u64, SessionError> {
+    match r { ok(n) { ok(n) } err(e) { err(_session_error(e, sent)) } }
+}
+
+fn _session_time(sample: result<Deadline, u64>, sent: u64) -> result<Deadline, SessionError> {
+    match sample {
+        ok(now) { ok(now) }
+        err(e) { err(_session_error(e, sent)) }
+    }
+}
+
+fn _session_send(g: u64, peer: u64, writer: u64, frame: SessionFrame, reply: u64, d: Deadline)
+    -> result<SessionReceipt, SessionError> needs { native, local, clock } {
+    let _queued = try _session_result(reactor_queue(writer, reply, d.stop_ms), 0);
+    let drained = _session_pump(g, peer, SESSION_WRITE, frame.limit, d);
+    let sent = wrap_sub(wrap_add(reply, 4), reactor_remaining(writer));
+    reactor_discard(writer);
+    let _complete = try _session_result(drained, sent);
+    let _end = try _session_time(_session_sample(g, d), sent);
+    ok(SessionReceipt(frame.size, reply))
+}
+
+fn _session_exchange(g: u64, task: u64, peer: u64, limit: u64, d: Deadline)
+    -> result<SessionReceipt, SessionError> needs { native, local, clock } {
+    // Dispatch at the accept poll's tick. The first read resamples before waiting.
+    let accepted = cell(wrap_add(g, SESSION_TICK));
+    let running = try _session_result(task_next(g, accepted), 0);
+    if running != task { err(_session_error(116, 0)) } else {
+        let writer = try _session_result(reactor_writer(wrap_add(g, SESSION_WRITER), limit), 0);
+        _session_set(g, SESSION_USED, 0);
+        let wire = try _session_result(_session_pump(g, peer, SESSION_READ, limit, d), 0);
+        let size = wrap_sub(wire, 4);
+        _session_set(g, SESSION_USED, size);
+        // A queued cancellation can prevent the handler from running at all.
+        let _control = try _session_result(_session_control(peer, wrap_add(g, SESSION_POLL)), 0);
+        let _live = try _session_time(_session_sample(g, d), 0);
+        let frame = SessionFrame(g, task, size, limit);
+        match _session_apply(frame) {
+            err(problem) {
+                err(SessionError(SESSION_REJECTED, problem.code, problem.detail, 0, 0, 0, 0))
+            }
+            ok(reply) { _session_send(g, peer, writer, frame, reply, d) }
+        }
+    }
+}
+
+// Body failure wins. Preserve every release error independently, including
+// a replaced listener path after a failed request.
+fn _session_release(outcome: result<SessionReceipt, SessionError>, resource: u8[1..=3],
+                    release: result) -> result<SessionReceipt, SessionError> {
+    match release {
+        ok(n) { outcome }
+        err(e) {
+            let problem = match outcome {
+                ok(receipt) { SessionError(SESSION_RELEASE, e, 0, wrap_add(receipt.reply, 4), 0, 0, 0) }
+                err(original) { original }
+            };
+            if resource == SESSION_TASK { err(SessionError(task_error: e, ..problem)) } else {
+                if resource == SESSION_PEER { err(SessionError(peer_error: e, ..problem)) } else {
+                    err(SessionError(listener_error: e, ..problem))
+                }
+            }
+        }
+    }
+}
+
+fn _session_settle(g: u64, task: u64, outcome: result<SessionReceipt, SessionError>)
+    -> result needs { native } {
+    let settled = match outcome {
+        ok(receipt) { task_finish(g, task, ok(receipt.reply)) }
+        err(problem) {
+            if problem.kind == SESSION_CANCELLED || problem.kind == SESSION_EXPIRED {
+                task_cancel(g, task, problem.code)
+            } else { task_finish(g, task, err(problem.code)) }
+        }
+    };
+    let failure = match settled {
+        ok(n) { 0 }
+        err(e) {
+            // A failed dispatch can leave a ready task. It cannot finish,
+            // but it can still be cancelled and joined.
+            match task_cancel(g, task, 125) { ok(n) { e } err(code) { code } }
+        }
+    };
+    let joined = try task_join(g, task);
+    if failure == 0 { ok(joined) } else { err(failure) }
+}
+
+fn _session_serve(g: u64, listener: u64, limit: u64, d: Deadline)
+    -> result<SessionReceipt, SessionError> needs { native, local, clock } {
+    _session_set(g, SESSION_TICK, d.now_ms);
+    let peer = try _session_result(_session_pump(g, listener, SESSION_ACCEPT, limit, d), 0);
+    let task_body: result<SessionReceipt, SessionError> = match task_spawn(g, SESSION_TAG | limit) {
+        err(e) { err(_session_error(e, 0)) }
+        ok(task) {
+            let outcome = _session_exchange(g, task, peer, limit, d);
+            let joined = _session_settle(g, task, outcome);
+            _session_release(outcome, SESSION_TASK, joined)
+        }
+    };
+    let closed = local_close(peer);
+    _session_release(task_body, SESSION_PEER, closed)
+}
+
+fn session_once(path: bytes, start: u64, limit: u64, d: Deadline)
+    -> result<SessionReceipt, SessionError> needs { native, local, clock } {
+    let cells = try _session_result(session_cells(limit), 0);
+    if start > wrap_sub(4194304, cells) { err(_session_error(22, 0)) } else {
+        let before = try _session_time(deadline_sample(d), 0);
+        let _live = try _session_result(deadline_check(before), 0);
+        let listener = try _session_result(local_listen(path), 0);
+        let outcome: result<SessionReceipt, SessionError> = match task_group(start, 1) {
+            err(e) { err(_session_error(e, 0)) }
+            ok(g) { _session_serve(g, listener, limit, before) }
+        };
+        let closed = local_close(listener);
+        _session_release(outcome, SESSION_LISTENER, closed)
+    }
+}

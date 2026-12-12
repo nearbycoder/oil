@@ -1,0 +1,158 @@
+// Reuse exactly the same slot at the upper edge. Keep previous copies of
+// the frame in cells 0..2, outside the reservation.
+const TEST_LIMIT: u64 = 2097152;
+const BASE: u64 = SESSION_MAX - TEST_LIMIT;
+const MAX_WORD: u64 = 18446744073709551615;
+
+fn expect(got: u64, wanted: u64) -> unit needs { native } {
+    if got != wanted { let failed = fault("unexpected value", got); }
+}
+
+fn value(r: result) -> u64 needs { native } {
+    match r { ok(n) { n } err(e) { fault("unexpected errno", e) } }
+}
+
+fn rejected(r: result<u64, SessionRejection>, code: u64) -> unit needs { native } {
+    match r {
+        ok(n) { let failed = fault("unexpected buffer access", n); }
+        err(e) { expect(e.code, code) }
+    }
+}
+
+fn stale() -> unit needs { native } {
+    if cell(0) != 0 {
+        let old = SessionFrame(BASE, cell(0), cell(1), cell(2));
+        rejected(session_get(old, 0), 116);
+        rejected(session_put(old, 0, 55), 116)
+    }
+}
+
+fn validate(command: u64) -> result<u64, SessionRejection> {
+    if command == 1 { err(SessionRejection(110, MAX_WORD)) } else {
+        if command == 2 { err(SessionRejection(MAX_WORD, 125)) } else { ok(command) }
+    }
+}
+
+fn session_handle(frame: SessionFrame) -> result<u64, SessionRejection> needs { native } {
+    stale();
+    let task = put_cell(0, frame.task);
+    let size = put_cell(1, frame.size);
+    let limit = put_cell(2, frame.limit);
+    rejected(session_get(frame, frame.size), 34);
+    rejected(session_put(frame, wrap_add(frame.size, 1), 9), 34);
+    rejected(session_put(frame, MAX_WORD, 9), 34);
+    if frame.size == 0 { ok(0) } else {
+        let first = try session_get(frame, 0);
+        let command = try validate(first);
+        if command == 3 { ok(wrap_add(frame.size, 1)) } else {
+            if command == 4 {
+                let _saved = try session_put(frame, frame.size, 255);
+                let last = try session_get(frame, frame.size);
+                expect(last, 255);
+                ok(wrap_add(frame.size, 1))
+            } else { ok(frame.size) }
+        }
+    }
+}
+
+fn failure(r: result<SessionReceipt, SessionError>, kind: u64, code: u64) -> unit needs { native } {
+    match r {
+        ok(receipt) { let failed = fault("unexpected receipt", receipt.reply); }
+        err(e) {
+            expect(e.kind, kind);
+            expect(e.code, code);
+            expect(e.task_error | e.peer_error | e.listener_error, 0)
+        }
+    }
+}
+
+fn budget(ms: u64) -> Deadline needs { native, clock } {
+    match deadline_start(ms) {
+        ok(d) { d }
+        err(e) { let failed = fault("deadline", e); Deadline(0, 0, false) }
+    }
+}
+
+fn preflight(path: bytes, occupied: bytes) -> unit needs { native, local, clock } {
+    let d = budget(5000);
+    expect(value(session_cells(0)), 32);
+    expect(value(session_cells(SESSION_MAX)), 4194304);
+    failure(session_once(path, BASE + 1, TEST_LIMIT, d), SESSION_IO, 22);
+    failure(session_once(path, MAX_WORD, 0, d), SESSION_IO, 22);
+    failure(session_once(path, 0, MAX_WORD, d), SESSION_IO, 22);
+    failure(session_once(path, 0, SESSION_MAX + 1, d), SESSION_IO, 22);
+    failure(session_once(path, 0, SESSION_MAX, Deadline(0, 0, false)), SESSION_EXPIRED, 110);
+    failure(session_once(path, BASE, 1, Deadline(0, 0, true)), SESSION_CANCELLED, 125);
+    failure(session_once(path, 0, 1, Deadline(DEADLINE_MAX_MS, 0, false)), SESSION_IO, 22);
+    failure(session_once("", 0, 1, d), SESSION_IO, 22);
+    failure(session_once(occupied, 0, 1, d), SESSION_IO, 98);
+
+    // A failed nested listen cannot take over or clean up a live listener.
+    let other = value(local_listen(path));
+    failure(session_once(path, BASE, 1, d), SESSION_IO, 16);
+    failure(session_once(occupied, BASE, 1, d), SESSION_IO, 16);
+    let client = value(local_connect(path));
+    let stream = value(local_try_accept(other));
+    expect(value(local_close(other)), 0);
+    // Fail after acquisition. This unrelated task and both unrelated
+    // streams must survive, and a fresh listener must fit immediately.
+    let g = value(task_group(BASE, 1));
+    let task = value(task_spawn(g, 17));
+    failure(session_once(path, BASE, 1, d), SESSION_IO, 16);
+    let next = value(local_listen(path));
+    expect(value(local_close(next)), 0);
+    expect(value(task_tag(g, task)), 17);
+    expect(value(task_next(g, 0)), task);
+    rejected(session_put(SessionFrame(g, task, 0, 17), 0, 1), 116);
+    expect(value(task_cancel(g, task, 125)), 1);
+    expect(value(task_join(g, task)), 125);
+    let byte = put_cell(2, 41);
+    expect(value(local_write(client, 2, 1)), 1);
+    expect(value(local_read(stream, 3, 1)), 1);
+    expect(cell(3), 41);
+    expect(value(local_close(stream)), 0);
+    expect(value(local_close(client)), 0)
+}
+
+fn report(outcome: result<SessionReceipt, SessionError>) -> unit needs { stdout } {
+    match outcome {
+        ok(r) { write("ok "); write(r.request); write(" "); print(r.reply) }
+        err(e) {
+            write("err "); write(e.kind); write(" "); write(e.code); write(" ");
+            write(e.detail); write(" "); write(e.sent); write(" "); write(e.task_error);
+            write(" "); write(e.peer_error); write(" "); print(e.listener_error)
+        }
+    }
+}
+
+fn main() -> unit needs { args, native, local, clock, stdin, stdout } {
+    let path = arg(0);
+    preflight(path, arg(1));
+    let guard = put_cell(BASE - 1, MAX_WORD);
+    print("ready");
+    while true {
+        let mode = read_byte();
+        if mode == 256 { break };
+        // a waits for accept, c schedules cancellation at the deadline,
+        // d expires normally, z tests zero capacity.
+        let d = budget(if mode == 97 || mode == 100 || mode == 99 { 450 } else { 5000 });
+        let stop = if mode == 99 {
+            match deadline_cancel_at(d, d.stop_ms) {
+                ok(c) { c }
+                err(e) { let failed = fault("cancellation", e); d }
+            }
+        } else { d };
+        // x injects an exhausted 41-bit group serial for the last turn.
+        // The accept succeeds but the task cannot be spawned.
+        if mode == 120 { let full = put_cell(BASE + 2, 2199023255551); };
+        let limit = if mode == 122 { 0 } else { TEST_LIMIT };
+        let outcome = session_once(path, BASE, limit, stop);
+        expect(value(task_count(BASE)), 0);
+        expect(value(task_completed(BASE)), 0);
+        expect(cell(BASE - 1), MAX_WORD);
+        expect(cell(BASE + SESSION_POLL), 0);
+        if reactor_pending(BASE + SESSION_WRITER) { let failed = fault("pending reply", 0); };
+        stale();
+        report(outcome)
+    }
+}

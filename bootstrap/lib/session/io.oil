@@ -1,0 +1,115 @@
+// Private workspace in cells. One task group, one poll triple, a count
+// (received wire bytes, then initialized payload bytes), last tick, then
+// the reactor writer. Its four header bytes double as the input header.
+const SESSION_POLL: u64 = 19;
+const SESSION_USED: u64 = SESSION_POLL + 3;
+const SESSION_TICK: u64 = SESSION_USED + 1;
+const SESSION_WRITER: u64 = SESSION_TICK + 1;
+const SESSION_OVERHEAD: u64 = SESSION_WRITER + 8;
+const SESSION_MAX: u64 = 4194304 - SESSION_OVERHEAD;
+
+const SESSION_ACCEPT: u64 = 1;
+const SESSION_READ: u64 = 2;
+const SESSION_WRITE: u64 = 3;
+
+fn session_cells(limit: u64) -> result {
+    if limit > SESSION_MAX { err(22) } else { ok(limit + SESSION_OVERHEAD) }
+}
+
+fn _session_set(g: u64, field: u64, value: u64) -> unit needs { native } {
+    let saved = put_cell(wrap_add(g, field), value);
+}
+
+// Keep the original exclusive cutoff across all phases, even when
+// interrupted or woken without progress.
+fn _session_sample(g: u64, d: Deadline) -> result<Deadline, u64> needs { native, clock } {
+    let previous = try deadline_advance(d, cell(wrap_add(g, SESSION_TICK)));
+    let now = try deadline_sample(previous);
+    _session_set(g, SESSION_TICK, now.now_ms);
+    let _left = try deadline_check(now);
+    ok(now)
+}
+
+// After the request a client may send CAN (0x18), including when output
+// is blocked. A write-half close still permits a reply. Drop interest in
+// input on EOF so a half-closed slow reader cannot spin the poll loop.
+fn _session_control(stream: u64, poll: u64) -> result needs { native, local } {
+    let input = wrap_add(poll, 2);
+    match local_read(stream, input, 1) {
+        ok(n) {
+            if n == 0 {
+                _session_set(poll, 1, 4);
+                ok(0)
+            } else {
+                if cell(input) == 24 { err(125) } else { err(74) }
+            }
+        }
+        err(e) { if e == 4 || e == 11 { ok(1) } else { err(e) } }
+    }
+}
+
+// Positive success ends this phase. Zero retries with a fresh sample.
+// A successful accept returns directly, without a fallible clock check
+// between acquisition and the caller taking ownership.
+fn _session_step(g: u64, handle: u64, phase: u64, limit: u64, d: Deadline)
+    -> result needs { native, local, clock } {
+    let before = try _session_sample(g, d);
+    let timeout = try deadline_timeout(before, none, 60000);
+    let poll = wrap_add(g, SESSION_POLL);
+    _session_set(poll, 0, handle);
+    let poll_error = match local_poll(poll, 1, timeout) {
+        ok(ready) { 0 }
+        err(e) { e }
+    };
+    _session_set(poll, 0, 0);
+    let after = try _session_sample(g, d);
+    let mask = cell(wrap_add(poll, 2));
+    if poll_error != 0 || mask == 0 {
+        if poll_error == 0 { ok(0) } else { err(poll_error) }
+    } else {
+        if phase == SESSION_ACCEPT { local_try_accept(handle) } else {
+            let writer = wrap_add(g, SESSION_WRITER);
+            if phase == SESSION_READ {
+                let header = wrap_add(writer, 4);
+                let used = cell(wrap_add(g, SESSION_USED));
+                let n = try reactor_read(handle, header, limit, used, after.now_ms, d.stop_ms);
+                _session_set(g, SESSION_USED, n);
+                if reactor_complete(header, n) { ok(n) } else { ok(0) }
+            } else {
+                // Read control first. On POLLOUT, POLLERR or POLLHUP let
+                // the nonblocking send distinguish progress from failure.
+                let retry = try if (mask & 1) != 0 { _session_control(handle, poll) } else { ok(0) };
+                if retry != 0 || (mask & 28) == 0 { ok(0) } else {
+                    reactor_write(writer, handle, after.now_ms)
+                }
+            }
+        }
+    }
+}
+
+// The poll triple is scratch between turns. Reuse the first and last
+// cells to carry a tagged outcome out of the loop, then clear the handle.
+fn _session_pump(g: u64, handle: u64, phase: u64, limit: u64, d: Deadline)
+    -> result needs { native, local, clock } {
+    let poll = wrap_add(g, SESSION_POLL);
+    _session_set(poll, 1, if phase == SESSION_WRITE { 5 } else { 1 });
+    while true {
+        match _session_step(g, handle, phase, limit, d) {
+            ok(value) {
+                if value == 0 { continue };
+                _session_set(poll, 0, value);
+                _session_set(poll, 2, 0);
+                break
+            }
+            err(e) {
+                if e == 4 || e == 11 || (phase == SESSION_ACCEPT && e == 103) { continue };
+                _session_set(poll, 0, e);
+                _session_set(poll, 2, 1);
+                break
+            }
+        }
+    };
+    let value = cell(poll);
+    _session_set(poll, 0, 0);
+    if cell(wrap_add(poll, 2)) == 0 { ok(value) } else { err(value) }
+}
