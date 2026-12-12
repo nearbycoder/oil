@@ -153,7 +153,7 @@ fn main() -> unit needs { native, fs, args, stdin, stdout, stderr } {
             let base = wrap_add(40000, wrap_mul(i, 3));
             let value = glob_value(arg(cell(base)), cell(wrap_add(base, 1)));
             let key = cell(wrap_add(base, 2));
-            if key == 103 || key == 256 { path_glob(value, key == 256 || cell(185) == 1) };
+            if key == 103 || key == 256 { path_glob(value, key == 256) };
             if key == 265 { path_type_add(value) };
             if key == 266 { path_type_clear(value) };
             if key == 116 || key == 84 { path_select_type(value, key == 84) };
