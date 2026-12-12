@@ -36,6 +36,8 @@ fn inf_init(b: u64, src: u64, n: u64, dst: u64, cap: u64, window: u64) -> unit n
     inf_set(b, 8, window);
     inf_set(b, 9, 0);
     inf_set(b, 14, 0);
+    inf_set(b, 18, 0);
+    inf_set(b, 19, 0);
     let powers = fold i in range(17) with p = 1 {
         inf_set(b, i + 32, p);
         wrap_mul(p, 2)
@@ -168,7 +170,7 @@ fn inf_symbol(b: u64, root: u64) -> u64 needs { native } {
 
 // A match can extend beyond its initial history. Each copy takes only
 // already-produced bytes, then makes the new prefix available for reuse.
-fn inf_copy(b: u64, distance: u64, length: u64) -> unit needs { native } {
+fn inf_history_copy(b: u64, distance: u64, length: u64) -> unit needs { native } {
     let written = inf_at(b, 6);
     if distance == 0 || distance > written || distance > inf_at(b, 8) { inf_fail(b, 10) };
     if length > wrap_sub(inf_at(b, 5), written) { inf_fail(b, 2) };
@@ -189,6 +191,25 @@ fn inf_copy(b: u64, distance: u64, length: u64) -> unit needs { native } {
             }
         };
         inf_set(b, 6, wrap_add(written, length))
+    }
+}
+
+// Positions before the first output byte may refer to the tail of an
+// explicitly supplied dictionary. Do not count dictionary bytes as output.
+fn inf_copy(b: u64, distance: u64, length: u64) -> unit needs { native } {
+    let written = inf_at(b, 6);
+    if distance <= written { inf_history_copy(b, distance, length) } else {
+        let before = wrap_sub(distance, written);
+        if before > inf_at(b, 19) || distance > inf_at(b, 8) { inf_fail(b, 10) };
+        if length > wrap_sub(inf_at(b, 5), written) { inf_fail(b, 2) };
+        if inf_at(b, 7) == 0 {
+            let count = if before < length { before } else { length };
+            let src = wrap_sub(inf_at(b, 18), before);
+            let dst = wrap_add(inf_at(b, 4), written);
+            let moved = packed_copy(dst, src, count);
+            inf_set(b, 6, wrap_add(written, moved));
+            if moved < length { inf_history_copy(b, distance, wrap_sub(length, moved)) }
+        }
     }
 }
 
@@ -426,24 +447,25 @@ fn inflate_raw(src: u64, n: u64, dst: u64, cap: u64, work: u64) -> result needs 
 }
 
 // A zlib stream carries a two-byte header, a single DEFLATE stream and
-// the big-endian Adler-32. No preset dictionary is available to this API.
-fn inf_zlib_header(b: u64) -> unit needs { native } {
+// the big-endian Adler-32. Preset dictionaries must be explicitly enabled.
+fn inf_zlib_header(b: u64, allow_dict: bool) -> unit needs { native } {
     let cmf = inf_take(b, 8);
     let flags = inf_take(b, 8);
     let header = wrap_mul(cmf, 256) | flags;
     if cmf % 16 != 8 || cmf / 16 > 7 || header % 31 != 0 { inf_fail(b, 4) };
-    if (flags & 32) != 0 { inf_fail(b, 6) };
+    inf_set(b, 20, flags & 32);
+    if (flags & 32) != 0 && !allow_dict { inf_fail(b, 6) };
     if inf_at(b, 7) == 0 {
         inf_set(b, 8, inf_at(b, wrap_add(40, cmf / 16)))
     }
 }
 
-fn inf_zlib_trailer(b: u64) -> unit needs { native } {
+fn inf_check_adler(b: u64, src: u64, n: u64) -> unit needs { native } {
     let checksum = fold i in range(4) with value = 0 {
         wrap_mul(value, 256) | inf_take(b, 8)
     };
     if inf_at(b, 7) == 0 {
-        match codec_adler32(inf_at(b, 4), inf_at(b, 6), 1) {
+        match codec_adler32(src, n, 1) {
             ok(actual) { if actual != checksum { inf_fail(b, 5) } }
             err(code) { inf_fail(b, code) }
         }
@@ -455,9 +477,9 @@ fn inflate_zlib(src: u64, n: u64, dst: u64, cap: u64, work: u64) -> result needs
     if status != 0 { err(status & 7) } else {
         let b = work / 8;
         inf_init(b, src, n, dst, cap, 32768);
-        inf_zlib_header(b);
+        inf_zlib_header(b, false);
         inf_blocks(b);
-        if inf_at(b, 7) == 0 { inf_zlib_trailer(b) };
+        if inf_at(b, 7) == 0 { inf_check_adler(b, dst, inf_at(b, 6)) };
         inf_finish(b)
     }
 }

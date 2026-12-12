@@ -1,5 +1,24 @@
 // Separate input, output and scratch arenas. A small-cap option forces
 // rejection before an overrun, and the destination guard is always checked.
+fn decode(args: bytes, n: u64, dst: u64, cap: u64, work: u64) -> result needs { native } {
+    if equal(args, "zlib") { inflate_zlib(0, n, dst, cap, work) } else {
+        if equal(args, "gzip") { inflate_gzip(0, n, dst, cap, work) } else {
+            if equal(args, "members") { inflate_gzip_all(0, n, dst, cap, work) } else {
+                if equal(args, "zlib-dict") || equal(args, "raw-dict") {
+                    let size = packed_word(0);
+                    let start = wrap_add(8, size);
+                    if start > n || start < 8 { err(1) } else {
+                        let count = wrap_sub(n, start);
+                        if equal(args, "zlib-dict") {
+                            inflate_zlib_dict(start, count, dst, cap, work, 8, size)
+                        } else { inflate_raw_dict(start, count, dst, cap, work, 8, size) }
+                    }
+                } else { inflate_raw(0, n, dst, cap, work) }
+            }
+        }
+    }
+}
+
 fn main() -> unit needs { native, stdin, stdout, args } {
     while cell(4194303) == 0 {
         let pos = cell(4194302);
@@ -16,10 +35,7 @@ fn main() -> unit needs { native, stdin, stdout, args } {
     let work = 26000000;
     let cap = if equal(arg(1), "small") { 3 } else { 16777216 };
     let guard = packed_set(wrap_add(dst, cap), 187);
-    let state = if equal(arg(0), "zlib") { inflate_zlib(0, n, dst, cap, work) }
-        else { if equal(arg(0), "gzip") { inflate_gzip(0, n, dst, cap, work) }
-            else { if equal(arg(0), "members") { inflate_gzip_all(0, n, dst, cap, work) }
-                else { inflate_raw(0, n, dst, cap, work) } } };
+    let state = decode(arg(0), n, dst, cap, work);
     if packed_get(wrap_add(dst, cap)) != guard { let ignored = fault("overrun", 1); };
     match state {
         ok(size) {

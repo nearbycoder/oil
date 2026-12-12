@@ -1,0 +1,29 @@
+// Dictionary bytes are read-only. The complete dictionary contributes
+// to DICTID. The active window alone limits how far a match can reach.
+fn inf_with_dictionary(src: u64, n: u64, dst: u64, cap: u64, work: u64, dict: u64, size: u64, zlib: bool) -> result needs { native } {
+    let status = inf_buffers(src, n, dst, cap, work);
+    let ranges = inf_buffers(dict, size, dst, cap, work);
+    if status != 0 { err(status & 7) } else {
+        if ranges != 0 { err(ranges & 7) } else {
+            let b = work / 8;
+            inf_init(b, src, n, dst, cap, 32768);
+            if zlib { inf_zlib_header(b, true) };
+            if inf_at(b, 7) == 0 && (!zlib || inf_at(b, 20) != 0) {
+                if zlib { inf_check_adler(b, dict, size) };
+                inf_set(b, 18, wrap_add(dict, size));
+                inf_set(b, 19, size)
+            };
+            inf_blocks(b);
+            if zlib && inf_at(b, 7) == 0 { inf_check_adler(b, dst, inf_at(b, 6)) };
+            inf_finish(b)
+        }
+    }
+}
+
+fn inflate_raw_dict(src: u64, n: u64, dst: u64, cap: u64, work: u64, dict: u64, size: u64) -> result needs { native } {
+    inf_with_dictionary(src, n, dst, cap, work, dict, size, false)
+}
+
+fn inflate_zlib_dict(src: u64, n: u64, dst: u64, cap: u64, work: u64, dict: u64, size: u64) -> result needs { native } {
+    inf_with_dictionary(src, n, dst, cap, work, dict, size, true)
+}

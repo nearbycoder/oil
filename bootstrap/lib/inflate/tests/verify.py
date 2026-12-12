@@ -9,7 +9,7 @@ import differential
 import bitstreams
 
 HERE = Path(__file__).resolve().parents[1]
-SOURCES = ["../codec/common.oil", "../codec/checksum.oil", "inflate.oil", "gzip.oil"]
+SOURCES = ["../codec/common.oil", "../codec/checksum.oil", "inflate.oil", "gzip.oil", "dictionary.oil"]
 HOST = {"x86_64": "x64", "aarch64": "arm64"}[platform.machine()]
 RUNNERS = {HOST: []}
 for arch, key in [("arm64", "QEMU_AARCH64"), ("x64", "QEMU_X86_64")]:
@@ -46,7 +46,7 @@ def main():
         run_test(Path(folder), "tests/prefix.oil", list(streams.prefix_cases()))
         cases = [*streams.stored_cases(), *streams.zlib_cases(), *streams.fixed_cases(),
                  *streams.dynamic_cases(), *streams.gzip_cases(), *streams.member_cases(), *streams.multiblock_cases(),
-                 *bitstreams.malformed_trees(), *bitstreams.window_cases()]
+                 *bitstreams.malformed_trees(), *bitstreams.window_cases(), *streams.dictionary_cases()]
         run_test(Path(folder), "tests/decode.oil", cases)
         run_test(Path(folder), "examples/unpack.oil", list(streams.command_cases()))
         run_test(Path(folder), "tests/batch.oil", list(differential.batches(differential.mutations())))

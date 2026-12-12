@@ -174,3 +174,24 @@ def command_cases():
     yield ["raw"], raw(text) + b"x", b"", 2, b"trailing data 8\n"
     yield ["raw"], b"\x03\x02\0", b"", 2, b"invalid match distance 10\n"
     yield ["zlib"], zlib.compress(text)[:-1] + b"\0", b"", 2, b"checksum or size mismatch 5\n"
+
+
+def dictionary_cases():
+    rng = random.Random(1950)
+    for dictionary in [b"repeated prefix " * 128, rng.randbytes(80000), b"a" * 4096]:
+        framed = struct.pack("<Q", len(dictionary)) + dictionary
+        plain = dictionary[-512:] * 8
+        for mode, wbits in (("raw-dict", -15), ("zlib-dict", 15)):
+            obj = zlib.compressobj(9, zlib.DEFLATED, wbits, zdict=dictionary)
+            compressed = obj.compress(plain) + obj.flush()
+            ref = zlib.decompressobj(wbits, zdict=dictionary)
+            assert ref.decompress(compressed) == plain and ref.eof
+            yield success(framed + compressed, plain, mode)
+            yield error(framed + compressed, 2, mode, "small")
+            yield error(framed + compressed[:-1], 7, mode)
+            if wbits == 15:
+                yield error(compressed, 6, "zlib")
+                wrong = bytearray(framed)
+                wrong[8] ^= 1
+                yield error(wrong + compressed, 5, mode)
+                yield success(framed + zlib.compress(b"unrelated"), b"unrelated", mode)

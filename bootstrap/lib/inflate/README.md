@@ -79,3 +79,15 @@ Other supported modes are `raw` and `zlib`. The command returns 2 with
 a diagnostic on malformed input or a capacity failure. It treats every
 gzip member as part of the same output. Decompression and integrity
 checks run entirely in the Oil executable.
+
+## Preset dictionaries
+
+Compile [dictionary.oil](dictionary.oil) after [inflate.oil](inflate.oil)
+for `inflate_zlib_dict(src, n, dst, cap, work, dict, size)` and
+`inflate_raw_dict(src, n, dst, cap, work, dict, size)`. The dictionary is
+a packed read-only range that must be separate from scratch and output.
+The zlib variant validates DICTID over the complete dictionary if the
+stream requests one, and ignores dictionary bytes otherwise. A mismatched
+ID returns code 5. Raw DEFLATE has no dictionary identifier. Both modes
+limit history to the active window and exclude the dictionary from the
+returned byte count.
