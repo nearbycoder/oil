@@ -49,13 +49,40 @@ private fn serve_board(port: u64) -> result needs { native, local, network, cloc
     err(cell(3) & 65535)
 }
 
+// Use an exact browser authority such as relay.example.org or
+// relay.example.org:8443. Browsers drop the default HTTPS port.
+private fn configure_site(site: u64) -> result needs { native } {
+    let start = http_start(site);
+    let size = http_size(site);
+    let lower = fold i in range(size) with valid = true {
+        let c = http_byte(start, i);
+        valid && c == http_lower(c)
+    };
+    if !lower || !http_host(site) { err(22) } else {
+        let colon = packed_find(start, size, 58);
+        let end = wrap_add(start, size);
+        let valid_port = if colon == end { true } else {
+            let p = wrap_add(colon, 1);
+            http_byte(p, 0) != 48 && !http_matches(p, wrap_sub(end, p), "443", false)
+        };
+        if !valid_port { err(22) } else {
+            http_put(HTTPS_SITE, 0, site);
+            ok(0)
+        }
+    }
+}
+
 private fn start() -> result needs { native, local, network, clock, fs, stdout, args } {
-    if argc() < 1 || argc() > 2 { err(22) } else {
-        let port = try if argc() == 2 {
+    if argc() < 1 || argc() > 3 { err(22) } else {
+        let port = try if argc() >= 2 {
             let digits = try http_text(256, 5, arg(1));
             http_number(digits, false)
         } else { ok(0) };
         if port > 65535 { err(22) } else {
+            let configured = try if argc() == 3 {
+                let site = try http_text(3000, 260, arg(2));
+                configure_site(site)
+            } else { ok(0) };
             let ready = try prepare(arg(0));
             match serve_board(port) {
                 ok(done) { store_close() }

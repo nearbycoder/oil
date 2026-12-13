@@ -351,7 +351,8 @@ def editing_window(args, env, key, peer, state):
         require(app.wait(timeout=5) == 0, "Edited window could not exit")
 
 
-def interactive(xvfb, work, port, preview, args, prefix):
+@contextlib.contextmanager
+def private_display(xvfb, work, prefix):
     # Never touch the user's existing display. This one has a single window.
     cookie = secrets.token_bytes(16)
     auth = work / "display.auth"
@@ -370,6 +371,16 @@ def interactive(xvfb, work, port, preview, args, prefix):
                 require(task.returncode == 0, f"Peer failed at {action}: {task.stderr!r}")
             return task.stdout
 
+        yield env, key, peer
+
+
+def revision_area(data):
+    return b"".join(data[(y * 1200 + 1000) * 3:(y + 1) * 1200 * 3]
+                    for y in range(710, 760))
+
+
+def interactive(xvfb, work, port, preview, args, prefix):
+    with private_display(xvfb, work, prefix) as (env, key, peer):
         def state(payload=None, method="POST"):
             token = (work / "data" / "sam.key").read_text().strip()
             headers = {"Authorization": f"Bearer {token}", "Content-Type": "application/json"}
@@ -410,11 +421,8 @@ def interactive(xvfb, work, port, preview, args, prefix):
 
             # Match only the revision footer while the inspector contains a draft.
             def wait_revision():
-                def footer(data):
-                    return b"".join(data[(y * 1200 + 1000) * 3:(y + 1) * 1200 * 3]
-                                    for y in range(710, 760))
-                expected = footer(rgb(command([*args, "--preview"])))
-                until(app, lambda: footer(peer("pixels")) == expected,
+                expected = revision_area(rgb(command([*args, "--preview"])))
+                until(app, lambda: revision_area(peer("pixels")) == expected,
                       "Missed revision while composing")
 
             def draft():

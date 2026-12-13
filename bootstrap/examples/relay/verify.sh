@@ -31,3 +31,6 @@ if [[ -n ${PLAYWRIGHT_MODULE:-} ]]; then
     export RELAY_ELLIS="$(<"$work/live/ellis.key")"
     node "$here/web/check.mjs" "http://127.0.0.1:$(<"$work/port")"
 fi
+if [[ -n ${CADDY:-} ]]; then
+    python3 -IB "$here/deploy/check.py" "$work/build"
+fi

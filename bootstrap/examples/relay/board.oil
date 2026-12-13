@@ -14,6 +14,9 @@ const MAX_CARDS: u64 = 32;
 const MAX_COMMENTS: u64 = 64;
 const MAX_ID: u64 = 4294967295;
 const BOARD_FORMAT: u64 = 1;
+// Cells 8 and 9 hold per-team warnings for this running writer. A write
+// can become visible before the directory acknowledges the replacement.
+const BOARD_SYNC_ERROR: u64 = 7;
 
 // IDs, account membership and display names are stable across restarts.
 // Never accept the team or author from an incoming mutation.
@@ -181,13 +184,22 @@ private fn seed_boards() -> result needs { native } {
     board_save(2)
 }
 
-private fn publish(changed: result) -> result needs { native, fs } {
-    let saved = match changed {
-        ok(n) { store_commit() }
-        err(code) { changed }
+private fn publish(team: u64, changed: result) -> result needs { native, fs } {
+    let saved: result<StoreCommit, u64> = match changed {
+        ok(n) { store_commit_durable() }
+        err(code) { err(code) }
     };
     match saved {
-        ok(done) { ok(done) }
+        ok(commit) {
+            // A failed directory sync is past the point of rollback. Keep
+            // the new revision, tell the caller and push it to subscribers.
+            for i in range(2) {
+                if team == 0 || team == i + 1 {
+                    http_put(BOARD_SYNC_ERROR, i + 1, commit.directory_error)
+                }
+            };
+            ok(0)
+        }
         err(code) {
             let undone = try store_rollback();
             err(code)
@@ -197,7 +209,7 @@ private fn publish(changed: result) -> result needs { native, fs } {
 
 fn board_commit(team: u64) -> result needs { native, fs } {
     let begin = try store_begin();
-    publish(board_save(team))
+    publish(team, board_save(team))
 }
 
 fn boards_open() -> result needs { native, fs } {
@@ -205,7 +217,7 @@ fn boards_open() -> result needs { native, fs } {
     let count = try store_count();
     if count == 0 {
         let begin = try store_begin();
-        publish(seed_boards())
+        publish(0, seed_boards())
     } else {
         if count != 12 { err(74) } else {
             let studio = try check_board(1);

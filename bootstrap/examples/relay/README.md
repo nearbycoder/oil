@@ -1,12 +1,16 @@
 # Relay
 
-Relay is a shared project board for one Linux machine. Move a card in
+Relay is a shared project board for small teams. Move a card in
 the [Crude desktop app](desktop/), then leave a comment in the
 [browser](web/index.html). Both clients receive live board changes over
 WebSockets and submit edits to the same Oil HTTP service.
 The service owns the team assignments, board rules and persistent data.
 The desktop client is Oil. The browser uses HTML, CSS and JavaScript with
-an embedded font and no external requests.
+an embedded font and no third-party requests.
+
+[Run on one machine](#run-it-locally) or [connect two machines over
+HTTPS and secure WebSockets](deploy/). The second setup puts Caddy
+between the browser, desktop and the loopback Oil service.
 
 ## Run it locally
 
@@ -42,8 +46,8 @@ Omit `8787` to let Linux choose one. Use the printed directory as
    Fieldwork board. Stop the server with Ctrl+C and repeat only the
    server command to resume both boards.
 
-Use this demo with trusted local users. There is no public signup,
-remote access or TLS. The three accounts are fixed. Each key is a
+Use this demo with trusted local users. The three accounts are fixed.
+The local launch command serves plain HTTP on loopback. Each key is a
 random 128-bit bearer credential. Keep the data directory private.
 The browser uses tab session storage when available. Sign out to clear
 the key. To rotate one key, stop the server, generate a fresh directory
@@ -68,8 +72,9 @@ Success returns the complete board with `revision`, `team`, `me`,
 `members`, `cards` and `comments`. The server derives membership and
 comment authorship from the key. Lanes 0, 1 and 2 mean Backlog, In
 progress and Done. Assignee 0 means unassigned. Titles and comments
-allow up to 80 and 240 UTF-8 bytes. Use the browser for Unicode entry,
-renaming, reassignment and deletion. The desktop editor accepts ASCII.
+allow up to 80 and 240 UTF-8 bytes. Both editors support Unicode input,
+renaming, reassignment and deletion. The [desktop guide](desktop/#edit-utf-8-text)
+also covers clipboard, undo and keyboard controls.
 
 If two people edit the same revision, one write succeeds and the other
 gets HTTP 409. Review the new board before resubmitting a draft. After
@@ -110,8 +115,18 @@ all pages and the revision in one [Oil store](../../lib/store/)
 transaction. The working directory holds `relay.oilkv`. Reserve
 `.oil.init` and `.oil.tmp` for recovery. The advisory directory lock
 excludes cooperating writers. Back up the directory with the server
-stopped. Atomic replacement protects against process interruption.
-There is no power-loss guarantee.
+stopped. The Linux [durable commit](../../tests/durable/) syncs the candidate
+before replacing the file and then syncs its directory. A failure before
+replacement returns HTTP 503 and leaves the old revision in place.
+
+If the directory sync fails **after** replacement, the new revision is
+already visible. The edit succeeds, the server pushes the new revision
+and snapshots include `"syncPending":true`. Both clients show a warning.
+Do not repeat that edit. Check the filesystem and back up the board
+before restarting. The warning is in memory for that team until another
+confirmed commit or a restart. A restart alone gives no proof that the
+old directory sync succeeded. Tests cover process interruptions and
+reported I/O failures. Physical power loss remains untested.
 
 The [server](main.oil) has eight slots. At most six may be WebSockets,
 leaving two available for HTTP. Further upgrades get HTTP 503.
@@ -125,4 +140,4 @@ window readback. Set `PLAYWRIGHT_MODULE` to Playwright's module path
 and `CHROMIUM` to a browser executable for two-client tests at desktop
 and phone widths. Set `RELAY_TEST_HEARTBEAT=1` to wait for real idle
 deadlines and verify that active clients stay connected while silent
-ones are released.
+ones are released. Set `CADDY` for the [HTTPS and WSS test](deploy/#verify-locally).

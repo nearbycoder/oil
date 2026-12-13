@@ -1,0 +1,17 @@
+{
+	admin off
+	auto_https off
+	persist_config off
+}
+
+http://127.0.0.1:{$RELAY_LOCAL_PORT} {
+	bind 127.0.0.1
+	route {
+		@browser header Origin *
+		respond @browser 403
+		reverse_proxy /api/* https://{$RELAY_SITE} {
+			header_up Host {$RELAY_SITE}
+		}
+		respond 404
+	}
+}

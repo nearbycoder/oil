@@ -54,6 +54,9 @@ private fn header() -> unit needs { native } {
     let tone = if state == 1 { GREEN } else { if state == 4 { IRIS } else { WARN } };
     hd_circle(181, 36, 4, tone);
     hd_text(194, 28, label, 14, true, tone);
+    if cell(BOARD) != 0 && cell(plus(board(), 19)) != 0 {
+        hd_text(340, 28, "Changes visible. Disk sync unconfirmed.", 14, true, WARN)
+    };
     if me() > 0 {
         avatar(870, 36, me(), 17);
         paragraph(896, 28, member_name(me()), 136, 1, 15, true, INK)

@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { createRequire } from "node:module";
 
 const origin = process.argv[2];
-assert.match(origin, /^http:\/\/127\.0\.0\.1:\d+$/, "Expected a loopback Relay origin");
+assert.match(origin, /^https?:\/\/127\.0\.0\.1:\d+$/, "Expected a loopback Relay origin");
 const { RELAY_AVERY, RELAY_SAM, RELAY_ELLIS, PLAYWRIGHT_MODULE, CHROMIUM } = process.env;
 for (const key of [RELAY_AVERY, RELAY_SAM, RELAY_ELLIS])
   assert.ok(/^[a-f0-9]{32}$/.test(key), "Set RELAY_AVERY, RELAY_SAM and RELAY_ELLIS from the test server");
@@ -47,7 +47,7 @@ async function client(width) {
     };
   });
   page.on("websocket", ws => {
-    if (ws.url() !== origin.replace("http:", "ws:") + "/api/live") errors.push("Unexpected socket URL");
+    if (ws.url() !== origin.replace(/^http/, "ws") + "/api/live") errors.push("Unexpected socket URL");
   });
   page.on("pageerror", error => errors.push(error.message));
   await page.route("**/*", route => {
@@ -81,7 +81,40 @@ async function remove(page) {
   await page.waitForSelector("#detail", { state: "hidden" });
 }
 
-try {
+// Paired with the native Crude window in deploy/check.py. The parent
+// uses each line as a checkpoint before acting on the desktop or server.
+async function pair() {
+  const page = await client(390);
+  await signIn(page, RELAY_SAM);
+  await page.waitForSelector("#connection:not(.offline)");
+  const gets = [];
+  page.on("request", r => {
+    if (r.url() === origin + "/api/board") gets.push(r.url());
+  });
+  console.log("connected");
+  const moved = page.locator('.lane[data-lane="2"]').getByText("Draft launch announcement");
+  await moved.tap();
+  const post = async text => {
+    await page.fill("#comment", text);
+    await page.tap("#post");
+    await page.getByText(text, { exact: true }).waitFor();
+  };
+  await post("Saw the desktop move");
+  console.log("commented");
+  await page.waitForSelector("#connection.offline", { timeout: 25000 });
+  console.log("offline");
+  await page.waitForSelector("#connection:not(.offline)", { timeout: 25000 });
+  await page.getByText("Saw the desktop move", { exact: true }).waitFor();
+  await post("Back after restart");
+  await page.keyboard.press("Escape");
+  console.log("recovered");
+  await card(page, "Hi").waitFor();
+  assert.deepEqual(gets, [], "Updates and recovery should use WSS");
+  assert.deepEqual(errors, []);
+  console.log("received");
+}
+
+async function clients() {
   const a = await client(1440);
   await a.fill("#key", "short");
   await a.click("#reveal");
@@ -263,6 +296,11 @@ try {
   assert.deepEqual(errors, []);
   console.log("Relay in Chromium " + browser.version() +
     " passed at 1440, 390 and 320px with live updates, concurrent edits and team isolation");
+}
+
+try {
+  if (process.env.RELAY_PAIR === "1") await pair();
+  else await clients();
 } finally {
   await browser.close();
 }

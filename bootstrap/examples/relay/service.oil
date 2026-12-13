@@ -9,6 +9,9 @@ const BODY_LIMIT: u64 = 65536;
 const PAGE: u64 = 200000;
 const PAGE_SIZE: u64 = 1;
 const BOUND_PORT: u64 = 2;
+// Zero for local HTTP. Otherwise a span in bytes 3000..3259 supplied
+// at launch, never inferred from a proxy or a client request.
+const HTTPS_SITE: u64 = 10;
 // Cells 5 and 6 cache the last committed revision per team. Zero until
 // the first subscriber loads the team, or the first successful edit.
 const PUBLISHED: u64 = 4;
@@ -48,7 +51,7 @@ private fn write_rows(notes: bool) -> result needs { native } {
     json_end(WRITER)
 }
 
-private fn snapshot(user: u64) -> result needs { native } {
+private fn snapshot(user: u64, pending: bool) -> result needs { native } {
     let team = team_of(user);
     let init = try json_writer_init(WRITER, 3, OUTPUT, BODY_LIMIT);
     let obj = try json_open_object(WRITER);
@@ -64,6 +67,10 @@ private fn snapshot(user: u64) -> result needs { native } {
     };
     let checked = try members;
     let end = try json_end(WRITER);
+    let warned = try if pending {
+        let warning = try json_write_key(WRITER, "syncPending");
+        json_write_bool(WRITER, true)
+    } else { ok(0) };
     let cards = try write_rows(false);
     let notes = try write_rows(true);
     let done = try json_end(WRITER);
@@ -122,7 +129,7 @@ private fn apply_edit(op: u64, user: u64, body: u64) -> result needs { native } 
 // uncommitted row is visible to another handler, even on the same poll.
 private fn dispatch(req: u64, user: u64, op: u64) -> result needs { native, fs } {
     let loaded = try board_load(team_of(user));
-    if op == 1 { snapshot(user) } else {
+    if op == 1 { snapshot(user, http_get(BOARD_SYNC_ERROR, team_of(user)) != 0) } else {
         let media = try http_header(req, "Content-Type");
         if !http_ci(media, "application/json") { err(400) } else {
             let body = try http_body(req);
@@ -130,10 +137,18 @@ private fn dispatch(req: u64, user: u64, op: u64) -> result needs { native, fs }
                 err(code) { err(if code == 404 || code == 409 || code == 413 { code } else { 400 }) }
                 ok(changed) {
                     http_put(REV, 0, wrap_add(cell(REV), 1));
-                    let reply = try snapshot(user);
-                    match board_commit(team_of(user)) {
-                        ok(done) { http_put(PUBLISHED, team_of(user), cell(REV)); ok(reply) }
-                        err(code) { err(503) }
+                    // Reserve room for the optional syncPending field
+                    // before committing. This handler owns the JSON buffer.
+                    let reply = try snapshot(user, false);
+                    let team = team_of(user);
+                    if http_size(reply) > BODY_LIMIT - 32 { err(413) } else {
+                        match board_commit(team) {
+                            ok(done) {
+                                http_put(PUBLISHED, team, cell(REV));
+                                if http_get(BOARD_SYNC_ERROR, team) != 0 { snapshot(user, true) } else { ok(reply) }
+                            }
+                            err(code) { err(503) }
+                        }
                     }
                 }
             }
@@ -152,21 +167,33 @@ private fn route_for(req: u64) -> result<WebRoute, u64> needs { native } {
     web_route(notes, "GET", "/", 7)
 }
 
+private fn same_host(a: u64, b: u64) -> bool needs { native } {
+    http_size(a) == http_size(b) && (fold i in range(http_size(a)) with same = true {
+        same && http_byte(http_start(a), i) == http_byte(http_start(b), i)
+    })
+}
+
 private fn host_matches(req: u64) -> bool needs { native } {
     match http_header(req, "Host") {
         err(code) { false }
         ok(host) {
-            if http_is(host, "127.0.0.1") { cell(BOUND_PORT) == 80 } else {
-                let n = http_size(host);
-                if n < 11 || n > 15 || !http_matches(http_start(host), 10, "127.0.0.1:", false) {
-                    false
-                } else {
-                    let port = http_pack(wrap_add(http_start(host), 10), sat_sub(n, 10));
-                    match http_number(port, false) {
-                        ok(value) { value == cell(BOUND_PORT) }
-                        err(code) { false }
-                    }
-                }
+            if cell(HTTPS_SITE) != 0 { same_host(host, cell(HTTPS_SITE)) } else {
+                local_host(host)
+            }
+        }
+    }
+}
+
+private fn local_host(host: u64) -> bool needs { native } {
+    if http_is(host, "127.0.0.1") { cell(BOUND_PORT) == 80 } else {
+        let n = http_size(host);
+        if n < 11 || n > 15 || !http_matches(http_start(host), 10, "127.0.0.1:", false) {
+            false
+        } else {
+            let port = http_pack(wrap_add(http_start(host), 10), sat_sub(n, 10));
+            match http_number(port, false) {
+                ok(value) { value == cell(BOUND_PORT) }
+                err(code) { false }
             }
         }
     }
@@ -195,7 +222,7 @@ private fn problem(status: u64, head: bool, allow: u64) -> result needs { native
 }
 
 private fn handle_request(req: u64) -> result needs { native, fs } {
-    if !host_matches(req) { problem(400, false, 0) } else {
+    if !host_matches(req) || !relay_origin(req) { problem(400, false, 0) } else {
         let route = try route_for(req);
         let head = route.method == 2;
         if route.id == 0 {
@@ -230,11 +257,11 @@ private fn relay_origin(req: u64) -> bool needs { native } {
                 err(code) { false }
                 ok(host) {
                     let start = http_start(origin);
-                    http_size(origin) == wrap_add(7, http_size(host)) &&
-                    http_matches(start, 7, "http://", false) &&
-                    (fold i in range(http_size(host)) with same = true {
-                        same && http_byte(start, wrap_add(7, i)) == http_byte(http_start(host), i)
-                    })
+                    let secure = cell(HTTPS_SITE) != 0;
+                    let n = if secure { 8 } else { 7 };
+                    http_size(origin) == wrap_add(n, http_size(host)) &&
+                    http_matches(start, n, if secure { "https://" } else { "http://" }, false) &&
+                    same_host(http_pack(wrap_add(start, n), http_size(host)), host)
                 }
             }
         }
@@ -284,7 +311,7 @@ fn relay_push(e: LiveEvent) -> result needs { native } {
     let last = e.id / 4;
     if user == 0 || (last != 0 && last == http_get(PUBLISHED, team)) { ok(0) } else {
         let loaded = try board_load(team);
-        let data = try snapshot(user);
+        let data = try snapshot(user, http_get(BOARD_SYNC_ERROR, team) != 0);
         http_put(PUBLISHED, team, cell(REV));
         let marked = try live_tag(e, wrap_add(wrap_mul(cell(REV), 4), user));
         live_send(e, 1, data)

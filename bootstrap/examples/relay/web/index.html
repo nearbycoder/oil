@@ -496,6 +496,7 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
       <button id="reset" hidden>Clear filters</button>
       <button class="push primary" id="create" title="New card (N)" aria-keyshortcuts="N"><svg aria-hidden="true"><use href="#plus"/></svg>New card</button>
     </div>
+    <div class="warning" id="syncWarning" role="alert" hidden>Changes are visible. The server could not confirm the disk sync. Contact the operator before restarting.</div>
     <div class="error" id="boardError" role="alert" hidden></div>
     <div id="lanes"></div>
     <div id="toast" role="status" hidden></div>
@@ -728,7 +729,8 @@ function stopStream() {
 function subscribe() {
   stopStream();
   connection(true);
-  const ws = new WebSocket("ws://" + location.host + "/api/live");
+  const scheme = location.protocol === "https:" ? "wss://" : "ws://";
+  const ws = new WebSocket(scheme + location.host + "/api/live");
   stream = ws;
   openTimer = setTimeout(() => ws.close(), 7000);
   ws.onopen = () => {
@@ -890,6 +892,7 @@ function focusCard(id) {
   return Boolean(card);
 }
 function render() {
+  $("syncWarning").hidden = !board.syncPending;
   const focused = document.activeElement.dataset.id;
   const search = $("search").value.trim().toLowerCase();
   const filter = $("filter").value;

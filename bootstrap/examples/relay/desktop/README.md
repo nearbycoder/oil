@@ -6,7 +6,8 @@ The desktop client uses Crude's HD painter and X11 driver, Oil's
 and HTTP clients](../../../lib/web/client/README.md). Drag a card to another
 column, edit its title and assignee together, or paste a comment. The server
 checks each edit's revision and pushes the resulting board to both clients.
-The desktop connects to the local port on 127.0.0.1.
+The desktop connects to the local port on 127.0.0.1. It can also
+reach a remote Relay server through the [local TLS proxy](../deploy/).
 
 ## Build and run
 

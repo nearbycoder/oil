@@ -24,7 +24,7 @@ mkdir -p "$project"/{src,vendor}
                 "$lib"/json/{strings,parse,navigation,values,quote,builder}.oil \
                 "$lib"/codec/{common,wire,base64}.oil "$lib"/utf8/{codec,validate,packed,packed_scan}.oil \
                 "$lib"/websocket/frame.oil "$lib"/web/live/{upgrade,events,server}.oil \
-                "$lib"/web/{router,identity}.oil "$lib/store/store.oil"; do
+                "$lib"/web/{router,identity}.oil "$lib"/store/{store,durable}.oil; do
         test ! -e "$project/vendor/${file##*/}"
         cp -- "$file" "$project/vendor/"
         echo "  source vendor/${file##*/}"

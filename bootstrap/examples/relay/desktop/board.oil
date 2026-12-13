@@ -80,6 +80,11 @@ fn read_board(span: u64) -> result needs { native } {
     let people = try json_member(DOC, 1, "members");
     let tasks = try json_member(DOC, 1, "cards");
     let notes = try json_member(DOC, 1, "comments");
+    let pending = try match json_member(DOC, 1, "syncPending") {
+        ok(flag) { json_bool(DOC, flag) }
+        err(code) { if code == 15 { ok(0) } else { err(code) } }
+    };
+    set_cell(plus(base, 19), pending);
     let users = try list_size(people, 2);
     let total = try list_size(tasks, 32);
     let replies = try list_size(notes, 64);
@@ -200,5 +205,6 @@ fn accept_board(base: u64) -> unit needs { native } {
 }
 
 fn version_changed(base: u64) -> bool needs { native } {
-    cell(BOARD) == 0 || cell(base) != revision() || cell(plus(base, 1)) != me()
+    cell(BOARD) == 0 || cell(base) != revision() || cell(plus(base, 1)) != me() ||
+    cell(plus(base, 19)) != cell(plus(board(), 19))
 }

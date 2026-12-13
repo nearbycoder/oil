@@ -9,6 +9,7 @@ import json
 import os
 from pathlib import Path
 import platform
+import runpy
 import select
 import socket
 import struct
@@ -296,6 +297,48 @@ def subscriptions(command, data):
                 assert message(resumed) == dict(saved, me=1)
 
 
+def durability(command, work, target):
+    # Reuse the Linux store test's two sync errors in private test binaries.
+    # The first leaves the original file in place. The second follows rename.
+    suite = runpy.run_path(str(ROOT / "bootstrap/tests/durable/verify.py"))
+    relay = work / "relay"
+    relay.write_bytes(command[-2].read_bytes())
+    blob = suite["syscall_templates"](work, False)[target]
+    assert relay.read_bytes().count(blob) == 1
+    early, late = suite["faults"](target, relay, blob)
+    data = work / "data"
+    subprocess.run([HERE / "init.sh", data], check=True)
+    a, b = [(data / (name + ".key")).read_text().strip() for name in USERS[:2]]
+    with serving(command, data) as port:
+        original = api(port, a)
+    db = data / "relay.oilkv"
+    before = db.read_bytes()
+    edit = dict(revision=1, card=3, text="Stored once")
+    for image in (early, late):
+        with serving([*command[:-2], image, command[-1]], data) as port, subscribe(port, b) as peer:
+            assert message(peer) == dict(original, me=2)
+            if image == early:
+                api(port, a, "POST", "/api/comments", edit, status=503)
+                assert api(port, a) == original and db.read_bytes() == before
+                quiet(peer)
+            else:
+                reply = api(port, a, "POST", "/api/comments", edit)
+                assert reply["syncPending"] is True and reply["revision"] == 2
+                assert reply["comments"][-1]["text"] == edit["text"]
+                assert message(peer) == dict(reply, me=2)
+                assert api(port, a) == reply and db.read_bytes() != before
+                api(port, a, "POST", "/api/comments", edit, status=409)
+                quiet(peer)
+    with serving(command, data) as port:
+        # The process-local warning is gone. Recovery uses the visible file.
+        del reply["syncPending"]
+        assert api(port, a) == reply
+        assert len(reply["comments"]) == len(original["comments"]) + 1
+        saved = api(port, a, "POST", "/api/comments", dict(edit, revision=2, text="Confirmed"))
+        assert saved["revision"] == 3 and "syncPending" not in saved
+    print(f"Relay linux-{target} --checked rolled back file sync failure and pushed a visible directory sync warning")
+
+
 def main(build):
     host = {"x86_64": "x64", "aarch64": "arm64"}[platform.machine()]
     other = "arm64" if host == "x64" else "x64"
@@ -312,6 +355,9 @@ def main(build):
                     print(f"Skipped execution of linux-{other} without QEMU")
                     continue
             command = ([emulator] if target == other else []) + [exe, page]
+            faults = work / ("sync-" + target)
+            faults.mkdir()
+            durability(command, faults, target)
             exercise(command, work / target, page.read_bytes())
             subscriptions(command, work / ("live-" + target))
             print(f"Relay linux-{target} --checked passed WebSocket pushes, isolation and reconnects")
