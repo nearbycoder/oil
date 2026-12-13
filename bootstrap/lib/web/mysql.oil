@@ -83,12 +83,25 @@ private fn my_column(stream: u64) -> result needs { native, local } {
         let tag = sql_get(wrap_add(at, 7));
         let unsigned = (sql_get(wrap_add(at, 8)) & 32) != 0;
         let kind = if unsigned { tag | 256 } else { tag };
-        let eof = try my_read(stream);
-        if eof == 5 && sql_get(0) == 254 { ok(kind) } else { err(71) }
+        ok(kind)
     }
 }
 
-private fn my_prepare(stream: u64, text: bytes, param: option<u64>) -> result needs { native, local } {
+private fn my_columns(stream: u64, count: u64) -> result needs { native, local } {
+    if count == 0 { ok(0) } else {
+        let metadata = fold i in range(count) with state = ok(0) {
+            let prior = try state;
+            let kind = try my_column(stream);
+            http_put(990020, i, kind);
+            ok(0)
+        };
+        let parsed = try metadata;
+        let eof = try my_read(stream);
+        if eof == 5 && sql_get(0) == 254 { ok(count) } else { err(71) }
+    }
+}
+
+private fn my_prepare(stream: u64, text: bytes, expected: u64) -> result needs { native, local } {
     sql_put(4, 22);
     let end = sql_string(5, text);
     let sent = try my_send(stream, wrap_sub(end, 1), 0);
@@ -97,112 +110,170 @@ private fn my_prepare(stream: u64, text: bytes, param: option<u64>) -> result ne
         let id = sql_uint(1, 4, true);
         let columns = sql_uint(5, 2, true);
         let params = sql_uint(7, 2, true);
-        let expected = match param { some(span) { 1 } none { 0 } };
-        if params != expected || columns > 1 { err(7) } else {
-            let p = if params == 1 { my_column(stream) } else { ok(0) };
-            let pk = try p;
-            let c = if columns == 1 { my_column(stream) } else { ok(0) };
-            let ck = try c;
+        if params != expected || columns > SQL_MAX_COLUMNS { err(7) } else {
+            let pk = try my_columns(stream, params);
+            let ck = try my_columns(stream, columns);
             ok(id)
         }
     }
 }
 
-private fn my_execute(stream: u64, id: u64, param: option<u64>) -> result needs { native, local } {
+private fn my_bit(index: u64) -> u64 {
+    fold i in range(index) with bit = 1 { wrap_mul(bit, 2) }
+}
+
+private fn my_execute(stream: u64, id: u64, params: SqlParams) -> result needs { native, local } {
     sql_put(4, 23);
     sql_number(5, id, 4, true);
     sql_put(9, 0);
     sql_number(10, 1, 4, true);
-    let size = match param {
-        none { 14 }
-        some(span) {
-            sql_put(14, 0);
-            sql_put(15, 1);
-            sql_number(16, 253, 2, true);
-            let n = http_size(span);
-            let start = if n < 251 { sql_put(18, n); 19 } else {
-                sql_put(18, 252);
-                sql_number(19, n, 2, true);
-                21
-            };
-            sql_copy_in(start, span)
-        }
-    };
-    my_send(stream, size, 0)
+    if params.count == 0 { my_send(stream, 14, 0) } else {
+        // Seven parameters fit one NULL bitmap. Send new type codes each time.
+        sql_put(14, 0);
+        sql_put(15, 1);
+        let base = wrap_add(16, wrap_mul(params.count, 2));
+        let data = fold i in range(params.count) with state = ok(base) {
+            let pos = try state;
+            let span = try sql_parameter(params, i);
+            sql_number(wrap_add(16, wrap_mul(i, 2)), 253, 2, true);
+            if span == SQL_NULL {
+                sql_put(14, sql_get(14) | my_bit(i));
+                ok(pos)
+            } else {
+                let n = http_size(span);
+                let start = if n < 251 { sql_put(pos, n); wrap_add(pos, 1) } else {
+                    sql_put(pos, 252);
+                    sql_number(wrap_add(pos, 1), n, 2, true);
+                    wrap_add(pos, 3)
+                };
+                ok(sql_copy_in(start, span))
+            }
+        };
+        let size = try data;
+        my_send(stream, size, 0)
+    }
 }
 
 // Convert binary integer columns to the same decimal span as PostgreSQL.
 // Build the digits backwards. Unsigned magnitude also covers INT64_MIN.
-private fn my_integer(width: u64, unsigned: bool, n: u64) -> result<SqlReply, u64> needs { native } {
-    if n != wrap_add(width, 2) { err(71) } else {
-        let raw = sql_uint(2, width, true);
-        let negative = !unsigned && sql_get(wrap_sub(n, 1)) >= 128;
+private fn my_integer(at: u64, width: u64, unsigned: bool, n: u64) -> result needs { native } {
+    let end = wrap_add(at, width);
+    if end > n { err(71) } else {
+        let raw = sql_uint(at, width, true);
+        let negative = !unsigned && sql_get(wrap_sub(end, 1)) >= 128;
         let modulus = if width == 8 { 0 } else {
             if width == 4 { 4294967296 } else { if width == 2 { 65536 } else { 256 } }
         };
         let magnitude = if negative { wrap_sub(modulus, raw) } else { raw };
         let digits = fold i in range(20) with state = [magnitude, 0] {
             if i > 0 && state[0] == 0 { state } else {
-                let put = packed_set(wrap_sub(8600020, i), wrap_add(48, state[0] % 10));
+                let put = packed_set(wrap_sub(8599920, i), wrap_add(48, state[0] % 10));
                 [state[0] / 10, wrap_add(i, 1)]
             }
         };
         let size = if negative { wrap_add(digits[1], 1) } else { digits[1] };
-        let start = wrap_sub(8600021, size);
+        let start = wrap_sub(8599921, size);
         if negative { let minus = packed_set(start, 45); };
-        ok(SqlReply(3, http_pack(start, size)))
+        let added = try sql_append(http_pack(start, size));
+        ok(end)
     }
 }
 
-private fn my_data(column: u64, n: u64) -> result<SqlReply, u64> needs { native } {
-    if n < 2 || sql_get(0) != 0 { err(71) } else {
-        if (sql_get(1) & 4) != 0 {
-            if n == 2 { ok(SqlReply(2, 0)) } else { err(71) }
-        } else {
-            let kind = column & 255;
-            let width = if kind == 1 { 1 } else { if kind == 2 || kind == 13 { 2 } else {
-                if kind == 3 || kind == 9 { 4 } else { if kind == 8 { 8 } else { 0 } }
-            } };
-            if width != 0 { my_integer(width, column >= 256, n) } else {
-                if kind != 15 && (kind < 245 || kind > 254) { err(95) } else {
-                    let field = try my_field(2, n);
-                    if wrap_add(http_start(field), http_size(field)) != n { err(71) } else {
-                        sql_value(http_start(field), http_size(field))
+private fn my_value(column: u64, pos: u64, n: u64) -> result needs { native } {
+    let kind = column & 255;
+    let width = if kind == 1 { 1 } else { if kind == 2 || kind == 13 { 2 } else {
+        if kind == 3 || kind == 9 { 4 } else { if kind == 8 { 8 } else { 0 } }
+    } };
+    if width != 0 { my_integer(pos, width, column >= 256, n) } else {
+        if kind != 15 && (kind < 245 || kind > 254) { err(95) } else {
+            let field = try my_field(pos, n);
+            let added = try sql_packet_field(http_start(field), http_size(field));
+            ok(wrap_add(http_start(field), http_size(field)))
+        }
+    }
+}
+
+private fn my_data(count: u64, n: u64) -> result needs { native } {
+    // Binary result rows reserve the first two bits of the NULL bitmap.
+    let width = wrap_add(count, 9) / 8;
+    if n <= width || sql_get(0) != 0 { err(71) } else {
+        let nulls = sql_uint(1, width, true);
+        let end = fold i in range(count) with state = ok(wrap_add(width, 1)) {
+            let pos = try state;
+            if (nulls & my_bit(wrap_add(i, 2))) != 0 {
+                let added = try sql_append(SQL_NULL);
+                ok(pos)
+            } else { my_value(http_get(990020, i), pos, n) }
+        };
+        let bytes_read = try end;
+        if bytes_read == n { ok(0) } else { err(71) }
+    }
+}
+
+private fn my_response(stream: u64) -> result needs { native, local } {
+    let header = try my_read(stream);
+    if sql_get(0) == 0 && header >= 7 { ok(0) } else {
+        if header != 1 { err(71) } else {
+            let count = try sql_columns(sql_get(0));
+            let metadata = try my_columns(stream, count);
+            let complete = fold i in range(wrap_add(SQL_MAX_ROWS, 1)) with state = ok(0) {
+                let done = try state;
+                if done == 1 { ok(1) } else {
+                    let n = try my_read(stream);
+                    if sql_get(0) == 254 && n == 5 { ok(1) } else {
+                        let row = try my_data(count, n);
+                        ok(0)
                     }
                 }
-            }
+            };
+            let finished = try complete;
+            if finished == 1 { ok(0) } else { err(7) }
         }
     }
 }
 
-private fn my_response(stream: u64) -> result<SqlReply, u64> needs { native, local } {
-    let header = try my_read(stream);
-    if sql_get(0) == 0 && header >= 7 { ok(SqlReply(0, 0)) } else {
-        if header != 1 || sql_get(0) != 1 { err(71) } else {
-            let kind = try my_column(stream);
-            let n = try my_read(stream);
-            if sql_get(0) == 254 && n == 5 { ok(SqlReply(1, 0)) } else {
-                let row = try my_data(kind, n);
-                let last = try my_read(stream);
-                if sql_get(0) == 254 && last == 5 { ok(row) } else { err(7) }
-            }
-        }
+private fn my_exchange(stream: u64, query: bytes, params: SqlParams, reuse: bool) -> result needs { native, local } {
+    let id = try my_prepare(stream, query, params.count);
+    let sent = try my_execute(stream, id, params);
+    let done = try my_response(stream);
+    if !reuse { ok(0) } else {
+        // COM_STMT_CLOSE does not produce a response.
+        sql_put(4, 25);
+        sql_number(5, id, 4, true);
+        my_send(stream, 9, 0)
     }
 }
 
-private fn my_request(stream: u64, user: bytes, db: bytes, query: bytes, param: option<u64>) -> result<SqlReply, u64> needs { native, local } {
-    let logged_in = try my_login(stream, user, db);
-    let id = try my_prepare(stream, query, param);
-    let sent = try my_execute(stream, id, param);
-    let row = try my_response(stream);
-    sql_put(4, 1);
-    let quit = try my_send(stream, 5, 0);
-    ok(row)
+// MySQL 8.4 refuses to prepare START TRANSACTION. Only these three
+// fixed controls may use COM_QUERY. Bindings always use COM_STMT_EXECUTE.
+private fn my_control(stream: u64, query: bytes) -> result needs { native, local } {
+    sql_put(4, 3);
+    let end = sql_string(5, query);
+    let sent = try my_send(stream, wrap_sub(end, 1), 0);
+    let n = try my_read(stream);
+    if n >= 7 && sql_get(0) == 0 { ok(0) } else { err(71) }
+}
+
+fn mysql_open(path: bytes, user: bytes, database: bytes) -> result<SqlSession, u64> needs { native, local } {
+    let checked = try sql_identity(user, database);
+    let stream = try local_connect(path);
+    sql_opened(stream, 2, my_login(stream, user, database))
+}
+
+fn mysql_execute(session: SqlSession, query: bytes, params: SqlParams) -> result<SqlRows, u64> needs { native, local } {
+    let stream = try sql_begin_result(session, 2, query, params);
+    let control = equal(query, "START TRANSACTION") || equal(query, "COMMIT") || equal(query, "ROLLBACK");
+    let reply = if control && params.count == 0 {
+        my_control(stream, query)
+    } else { my_exchange(stream, query, params, true) };
+    sql_finish(session, reply)
 }
 
 fn mysql_query(path: bytes, user: bytes, database: bytes, query: bytes, param: option<u64>) -> result<SqlReply, u64> needs { native, local } {
-    let checked = try sql_inputs(user, database, query, param);
-    let stream = try local_connect(path);
-    let response = my_request(stream, user, database, query, param);
-    sql_closed(response, local_close(stream))
+    let params = try sql_single(param);
+    let checked = try sql_validate(query, params);
+    let session = try mysql_open(path, user, database);
+    let stream = try sql_begin_result(session, 2, query, params);
+    let response = sql_scalar(sql_finish(session, my_exchange(stream, query, params, false)));
+    sql_closed(response, sql_close(session))
 }

@@ -1,0 +1,169 @@
+// One HTTP request per nonblocking stream. Reserve cells [130000, 152184).
+// Header = listener, limit, accepted, active, timeout, poll count, timestamp.
+// Nine poll triples and their slot addresses precede a shared I/O page.
+// Per slot = handle, deadline, reply length, progress, request, reply bytes.
+record WebEvent(slot: u64, stream: u64, request: u64, error: u64);
+const WEB_PEERS: u64 = 8;
+const WEB_PAGE: u64 = 130100;
+const WEB_TABLE: u64 = 130010;
+
+private fn web_slot(i: u64) -> u64 { wrap_add(135000, wrap_mul(i, 2148)) }
+private fn web_output(s: u64) -> u64 { wrap_mul(wrap_add(s, 1124), 8) }
+
+fn web_pool(listener: u64, limit: u64, timeout: u64) -> result needs { native } {
+    if listener == 0 || timeout == 0 || timeout > 60000 { err(22) } else {
+        http_put(130000, 0, listener);
+        http_put(130000, 1, limit);
+        http_put(130000, 2, 0);
+        http_put(130000, 3, 0);
+        http_put(130000, 4, timeout);
+        http_put(130000, 5, 0);
+        for i in range(WEB_PEERS) { http_put(web_slot(i), 0, 0) };
+        ok(0)
+    }
+}
+
+private fn web_release(s: u64) -> unit needs { local, native } {
+    if cell(s) != 0 {
+        let _discard_close = local_close(cell(s));
+        http_put(s, 0, 0);
+        http_put(130000, 3, sat_sub(cell(130003), 1))
+    }
+}
+
+fn web_stop() -> result needs { local, native } {
+    for i in range(WEB_PEERS) { web_release(web_slot(i)) };
+    let listener = cell(130000);
+    http_put(130000, 0, 0);
+    http_put(130000, 5, 0);
+    local_close(listener)
+}
+
+private fn web_watch(i: u64, s: u64, stream: u64, mask: u64) -> unit needs { native } {
+    let entry = wrap_add(WEB_TABLE, wrap_mul(i, 3));
+    http_put(entry, 0, stream);
+    http_put(entry, 1, mask);
+    http_put(entry, 2, 0);
+    http_put(130040, i, s)
+}
+
+// Only watch the listener when a slot and connection budget remain.
+// A zero count signals that every accepted response finished or timed out.
+fn web_poll() -> result needs { native, local, clock } {
+    let now = try monotonic_ms();
+    let accepting = cell(130001) == 0 || cell(130002) < cell(130001);
+    let watch = accepting && cell(130003) < WEB_PEERS;
+    if watch { web_watch(0, 0, cell(130000), 1) };
+    let initial = if watch { 1 } else { 0 };
+    let entries = fold i in range(WEB_PEERS) with n = initial {
+        let s = web_slot(i);
+        if cell(s) == 0 { n } else {
+            web_watch(n, s, cell(s), if http_get(s, 2) == 0 { 1 } else { 4 });
+            wrap_add(n, 1)
+        }
+    };
+    http_put(130000, 5, entries);
+    if entries == 0 { ok(0) } else {
+        let wait = fold i in range(WEB_PEERS) with ms = 60000 {
+            let s = web_slot(i);
+            let remaining = sat_sub(http_get(s, 1), now);
+            if cell(s) != 0 && remaining < ms { remaining } else { ms }
+        };
+        let ready = match local_poll(WEB_TABLE, entries, wait) {
+            ok(n) { ok(n) }
+            err(code) { if code == 4 { ok(0) } else { err(code) } }
+        };
+        let count = try ready;
+        let stamp = try monotonic_ms();
+        http_put(130000, 6, stamp);
+        ok(entries)
+    }
+}
+
+private fn web_accept(now: u64) -> result needs { local, native } {
+    let slot = fold i in range(WEB_PEERS) with free = 0 {
+        if free == 0 && cell(web_slot(i)) == 0 { web_slot(i) } else { free }
+    };
+    if slot == 0 { ok(0) } else {
+        let initialized = try http_request_init(wrap_add(slot, 4), 32, 4096, 4096);
+        match local_try_accept(cell(130000)) {
+            ok(stream) {
+                http_put(slot, 0, stream);
+                http_put(slot, 1, wrap_add(now, cell(130004)));
+                http_put(slot, 2, 0);
+                http_put(slot, 3, 0);
+                http_put(130000, 2, wrap_add(cell(130002), 1));
+                http_put(130000, 3, wrap_add(cell(130003), 1));
+                ok(0)
+            }
+            err(code) { if code == 4 || code == 11 || code == 103 { ok(0) } else { err(code) } }
+        }
+    }
+}
+
+// Copy before returning to the poll loop. Later requests may reuse the
+// handler's response buffer and may replace cached data.
+fn web_respond(event: WebEvent, span: u64) -> result needs { native } {
+    let s = event.slot;
+    if s < 135000 || s >= 152184 || sat_sub(s, 135000) % 2148 != 0 ||
+        cell(s) == 0 || cell(s) != event.stream || event.request != wrap_add(s, 4) || http_get(s, 2) != 0 ||
+        !http_valid_span(span) || http_size(span) == 0 || http_size(span) > 8192 { err(22) } else {
+        let copied = packed_copy(web_output(s), http_start(span), http_size(span));
+        http_put(s, 2, http_size(span));
+        ok(0)
+    }
+}
+
+private fn web_send(s: u64) -> unit needs { native, local } {
+    let sent = http_get(s, 3);
+    let left = sat_sub(http_get(s, 2), sent);
+    let n = if left > 4096 { 4096 } else { left };
+    let pos = wrap_add(web_output(s), sent);
+    for i in range(n) { http_put(WEB_PAGE, i, http_byte(pos, i)) };
+    match local_write(cell(s), WEB_PAGE, n) {
+        ok(size) {
+            if size == 0 || size == left { web_release(s) } else { http_put(s, 3, wrap_add(sent, size)) }
+        }
+        err(code) { if code != 4 && code != 11 { web_release(s) } }
+    }
+}
+
+private fn web_receive(s: u64) -> WebEvent needs { native, local } {
+    let idle = WebEvent(0, 0, 0, 0);
+    let req = wrap_add(s, 4);
+    match local_read(cell(s), WEB_PAGE, 4096) {
+        err(code) { if code != 4 && code != 11 { web_release(s) }; idle }
+        ok(n) {
+            if n == 0 && http_offset(req) == 0 { web_release(s); idle } else {
+                let page = WEB_PAGE * 8;
+                for i in range(n) { let stored = packed_set(wrap_add(page, i), http_get(WEB_PAGE, i)); };
+                match http_feed(req, page, n, n == 0) {
+                    ok(used) { if http_ready(req) { WebEvent(s, cell(s), req, 0) } else { idle } }
+                    err(code) { WebEvent(s, cell(s), req, code) }
+                }
+            }
+        }
+    }
+}
+
+// Call exactly once per entry in order. Give each ready socket at most
+// one page per poll, including stalled and half-closed peers.
+fn web_event(i: u64) -> result<WebEvent, u64> needs { native, local } {
+    if i >= cell(130005) { err(22) } else {
+        let entry = wrap_add(WEB_TABLE, wrap_mul(i, 3));
+        let s = http_get(130040, i);
+        let now = cell(130006);
+        let ready = http_get(entry, 2) != 0;
+        let idle = WebEvent(0, 0, 0, 0);
+        if s == 0 {
+            let accepted = try if ready { web_accept(now) } else { ok(0) };
+            ok(idle)
+        } else {
+            if now >= http_get(s, 1) { web_release(s); ok(idle) } else {
+                if !ready { ok(idle) } else {
+                    if http_get(s, 2) != 0 { web_send(s); ok(idle) } else { ok(web_receive(s)) }
+                }
+            }
+        }
+    }
+}

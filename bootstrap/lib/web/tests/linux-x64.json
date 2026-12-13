@@ -1,0 +1,121 @@
+{
+  "schema": "oil.web.local.v1",
+  "machine": "x86_64",
+  "kernel": "7.2.10-1-cachyos",
+  "affinity": [
+    12,
+    14
+  ],
+  "python": "3.14.8",
+  "seed": "9d170bb3cf6ca7c0ce54491c93477d49f28b9bd3886fb7f5c93c371fd31a3362",
+  "flags": [
+    "--checked"
+  ],
+  "images": {
+    "http": "7553d2b7910e3f5a84fcb986a52aef907dbf9570c9b4c5c1e5a07d81e9f1875a",
+    "resp": "717986d44df7052e65ff092ea5a28abba1a963254bc8d8647de1505c91750eb5",
+    "sql": "215135fa982294977053996f26e01a6f1fe8be285bb792b5dcf739be81119974"
+  },
+  "samples": {
+    "http-get": {
+      "operations": 128,
+      "batchNs": [
+        7082103,
+        7101173,
+        7068733,
+        7049274,
+        7090682,
+        6964897,
+        7022305,
+        7418531,
+        7210538,
+        6978146
+      ],
+      "medianUsPerOp": 55.277
+    },
+    "resp-get-pipeline-16": {
+      "operations": 1024,
+      "batchNs": [
+        2582750,
+        2582300,
+        2589219,
+        2600369,
+        2611199,
+        2581380,
+        2568590,
+        2582630,
+        2569860,
+        2569651
+      ],
+      "medianUsPerOp": 2.522
+    },
+    "postgres-fresh": {
+      "operations": 64,
+      "batchNs": [
+        56043833,
+        58294795,
+        57092186,
+        54370961,
+        48794237,
+        43665526,
+        42479777,
+        41352816,
+        40712280,
+        41836081
+      ],
+      "medianUsPerOp": 722.342
+    },
+    "postgres-reuse": {
+      "operations": 64,
+      "batchNs": [
+        2087117,
+        1926893,
+        1817887,
+        1839236,
+        1510517,
+        1454419,
+        1358983,
+        1262796,
+        1317544,
+        1467949
+      ],
+      "medianUsPerOp": 23.269
+    },
+    "mysql-fresh": {
+      "operations": 64,
+      "batchNs": [
+        4975286,
+        4821471,
+        5263616,
+        4452984,
+        4911519,
+        4498213,
+        4720765,
+        5298066,
+        4787033,
+        4740055
+      ],
+      "medianUsPerOp": 75.066
+    },
+    "mysql-reuse": {
+      "operations": 64,
+      "batchNs": [
+        1556015,
+        1594245,
+        1523387,
+        1533317,
+        2386487,
+        1562165,
+        1535916,
+        1557786,
+        1642532,
+        1547736
+      ],
+      "medianUsPerOp": 24.327
+    }
+  },
+  "engines": {
+    "postgres": "postgres (PostgreSQL) 18.6",
+    "mysql": "ENGINE/sbin/mysqld  Ver 8.4.13 for Linux on x86_64 (MySQL Community Server - GPL)"
+  }
+}

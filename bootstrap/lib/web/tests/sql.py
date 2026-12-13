@@ -1,8 +1,6 @@
 """Protocol fixtures always run. Optional engines use temporary socket-only clusters."""
-from contextlib import contextmanager
 import http.client
 import os
-from pathlib import Path
 import pwd
 import re
 import socket
@@ -11,10 +9,10 @@ import subprocess
 import sys
 import tempfile
 import time
+from contextlib import contextmanager
+from pathlib import Path
 from urllib.parse import quote
 
-PROGRAM, LOOKUP, *PREFIX = sys.argv[1:]
-CLI = [*PREFIX, PROGRAM]
 USER = pwd.getpwuid(os.getuid()).pw_name
 
 
@@ -37,6 +35,33 @@ def pg_read(peer, tag=b""):
     return recv(peer, int.from_bytes(recv(peer, 4), "big") - 4)
 
 
+VALUES = [b"Oil's row", None, b"", b"Oil's row", b"", b"Oil's row", None]
+
+
+def pg_rows(peer):
+    for query, params, rows in [(b"grid", VALUES, [[*VALUES, b"-19"], [*VALUES, b"42"]]),
+                                (b"SELECT 42", [], [[b"42"]])]:
+        assert pg_read(peer, b"P") == b"\0" + query + bytes(3)
+
+        def encode(values):
+            return struct.pack(">H", len(values)) + b"".join(
+                struct.pack(">I", len(x)) + x if x is not None else b"\xff" * 4 for x in values)
+
+        assert pg_read(peer, b"B") == bytes(4) + encode(params) + bytes(2)
+        assert pg_read(peer, b"D") == b"P\0"
+        assert pg_read(peer, b"E") == bytes(5)
+        assert pg_read(peer, b"S") == b""
+        pg_message(peer, b"1")
+        pg_message(peer, b"2")
+        count = len(rows[0])
+        pg_message(peer, b"T", struct.pack(">H", count) + (b"x\0" + bytes(18)) * count)
+        for row in rows:
+            pg_message(peer, b"D", encode(row))
+        pg_message(peer, b"C", b"SELECT 1\0")
+        pg_message(peer, b"Z", b"T" if params else b"I")
+    assert pg_read(peer, b"X") == b""
+
+
 def pg_peer(peer, mode):
     startup = pg_read(peer)
     assert startup == b"\0\x03\0\0user\0test\0database\0db\0client_encoding\0UTF8\0\0"
@@ -44,6 +69,8 @@ def pg_peer(peer, mode):
         return pg_message(peer, b"R", struct.pack(">I", 10))
     pg_message(peer, b"R", b"\0" * 4)
     pg_message(peer, b"Z", b"I")
+    if mode == "rows":
+        return pg_rows(peer)
     assert pg_read(peer, b"P") == b"\0SELECT $1\0\0\0"
     data = b"oil' ? $1"
     assert pg_read(peer, b"B") == b"\0" * 5 + b"\1" + struct.pack(">I", len(data)) + data + b"\0\0"
@@ -56,7 +83,11 @@ def pg_peer(peer, mode):
         return peer.sendall(b"1" + struct.pack(">I", 65541))
     pg_message(peer, b"1")
     pg_message(peer, b"2")
+    if mode == "metadata":
+        return pg_message(peer, b"T", b"\0\1x\0" + bytes(17))
     pg_message(peer, b"T", b"\0\1x\0" + bytes(18))
+    if mode == "short-row":
+        return pg_message(peer, b"D", b"\0\1" + struct.pack(">I", 8) + b"a")
     pg_message(peer, b"D", b"\0\1" + struct.pack(">I", len(data)) + data)
     pg_message(peer, b"C", b"SELECT 1\0")
     pg_message(peer, b"Z", b"I")
@@ -74,6 +105,31 @@ def my_read(peer, seq):
     return recv(peer, n)
 
 
+def my_rows(peer):
+    text = bytes(6) + b"\x0c" + bytes(6) + b"\xfd" + bytes(5)
+    integer = text[:13] + b"\x03" + bytes(5)
+    eof = b"\xfe" + bytes(4)
+    for query, params in [(b"grid", VALUES), (b"SELECT 42", [])]:
+        assert my_read(peer, 0) == b"\x16" + query
+        columns = [text] * len(params) + [integer]
+        packets = [struct.pack("<BIHHBH", 0, 42, len(columns), len(params), 0, 0)]
+        if params:
+            packets += [text] * len(params) + [eof]
+        for seq, packet in enumerate([*packets, *columns, eof], 1):
+            my_message(peer, seq, packet)
+        data = b"".join(bytes([len(x)]) + x for x in params if x is not None)
+        args = b"\x42\x01" + b"\xfd\0" * 7 + data if params else b""
+        assert my_read(peer, 0) == struct.pack("<BIBI", 23, 42, 0, 1) + args
+        packets = [bytes([len(columns)]), *columns, eof]
+        for n in ([-19, 42] if params else [42]):
+            bitmap = b"\x08\x01" if params else b"\0"
+            packets.append(b"\0" + bitmap + data + struct.pack("<i", n))
+        for seq, packet in enumerate([*packets, eof], 1):
+            my_message(peer, seq, packet)
+        assert my_read(peer, 0) == struct.pack("<BI", 25, 42)
+    assert my_read(peer, 0) == b"\x01"
+
+
 def my_peer(peer, mode):
     hello = (b"\x0a8.4\0" + bytes(13) + b"\xff\xff" + bytes(3) + b"\xff\xff" +
              bytes(24) + b"caching_sha2_password\0")
@@ -83,6 +139,8 @@ def my_peer(peer, mode):
     if mode == "unsupported":
         return my_message(peer, 2, b"\xfeother\0")
     my_message(peer, 2, bytes(7))
+    if mode == "rows":
+        return my_rows(peer)
     assert my_read(peer, 0) == b"\x16SELECT ?"
     if mode == "sequence":
         return my_message(peer, 5, b"\0")
@@ -95,6 +153,10 @@ def my_peer(peer, mode):
     data = b"oil' ? $1"
     assert my_read(peer, 0) == (struct.pack("<BIBI", 23, 42, 0, 1) +
                                 b"\0\1\xfd\0" + bytes([len(data)]) + data)
+    if mode == "short-row":
+        for seq, packet in enumerate([b"\1", column, eof, b"\0\0\x04a"], 1):
+            my_message(peer, seq, packet)
+        return
     packets = [b"\1", column, eof, b"\0\0" + bytes([len(data)]) + data, eof]
     for seq, packet in enumerate(packets, 1):
         my_message(peer, seq, packet)
@@ -108,15 +170,19 @@ def fixture(engine, mode, expected):
         listener.listen(1)
         listener.settimeout(10)
         statement = "SELECT $1" if engine == "pg" else "SELECT ?"
-        proc = subprocess.Popen([*CLI, engine, path, "test", "db", statement, "oil' ? $1"],
-                                stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+        args = [*CLI, engine, path, "test", "db", statement, "oil' ? $1"]
+        if mode == "rows":
+            args = [*PREFIX, ROWS, engine, path, "test", "db", "grid"]
+        proc = subprocess.Popen(args, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
         try:
             peer, _ = listener.accept()
             with peer:
                 peer.settimeout(10)
                 (pg_peer if engine == "pg" else my_peer)(peer, mode)
             output, _ = proc.communicate(timeout=10)
-            if expected:
+            if mode == "rows":
+                assert proc.returncode == 0 and output == b"rows passed\n", output
+            elif expected:
                 assert proc.returncode and output.strip() == f"query failed {expected}".encode(), output
             else:
                 assert proc.returncode == 0 and output == b"oil' ? $1", output
@@ -178,7 +244,7 @@ def live(database, tmp):
     select = "SELECT $1::text" if pg else "SELECT CAST(? AS CHAR)"
 
     def run(query, *args, expected=b"command\n"):
-        result = subprocess.run([*CLI, *database, query, *args], timeout=15, capture_output=True)
+        result = subprocess.run([*CLI, *database, query, *args], timeout=15, capture_output=True, check=False)
         if expected is None:
             assert result.returncode and b"query failed" in result.stdout + result.stderr, result
         else:
@@ -226,21 +292,49 @@ def live(database, tmp):
                 proc.kill()
             proc.wait()
     run(f"DELETE FROM oil_notes WHERE title = {param}", title)
+    for action in ("rollback", "commit"):
+        result = subprocess.run([*PREFIX, SESSION, *database, action, "session", title],
+                                timeout=15, capture_output=True, check=False)
+        assert result.returncode == 0 and result.stdout == b"session\n", result
+        run("SELECT body FROM oil_notes WHERE title = 'session'",
+            expected=title.encode() if action == "commit" else b"no row\n")
+
+    def grid(query, *options, error=None):
+        result = subprocess.run([*PREFIX, ROWS, *database, query, *options],
+                                timeout=15, capture_output=True, check=False)
+        if error is None:
+            assert result.returncode == 0 and result.stdout == b"rows passed\n", result
+        else:
+            assert result.returncode and (result.stdout + result.stderr).strip() == f"rows failed {error}".encode(), result
+
+    fields = ", ".join(f"${i}::text" if pg else "CAST(? AS CHAR)" for i in range(1, 8))
+    grid(f"SELECT {fields}, n FROM (SELECT -19 AS n UNION ALL SELECT 42) AS nums ORDER BY n")
+    for limit in (128, 129):
+        grid(f"WITH RECURSIVE nums(n) AS (SELECT 1 UNION ALL SELECT n+1 FROM nums WHERE n<{limit}) "
+             "SELECT n FROM nums", "limit", error=7 if limit == 129 else None)
+    grid("SELECT 1,2,3,4,5,6,7,8,9", "limit", error=7)
+    grid("SELECT repeat('a',33000) UNION ALL SELECT repeat('b',33000)", "limit", error=90)
     run("DROP TABLE oil_notes")
-    print(database[0], "prepared statements and HTTP lookup passed")
+    print(database[0], "bounded result sets, transactions and HTTP lookup passed")
 
 
-for dialect in ("pg", "mysql"):
-    fixture(dialect, "value", 0)
-    fixture(dialect, "unsupported", 95)
-    fixture(dialect, "truncated", 32)
-fixture("mysql", "sequence", 71)
-fixture("pg", "large", 90)
-print("SQL protocol fixtures passed")
-for var, engine in (("OIL_TEST_POSTGRES", postgres), ("OIL_TEST_MYSQL", mysql)):
-    if os.environ.get(var):
-        with tempfile.TemporaryDirectory(dir="/tmp") as directory:
-            with engine(Path(os.environ[var]).resolve(), Path(directory)) as connection:
+if __name__ == "__main__":
+    PROGRAM, LOOKUP, SESSION, ROWS, *PREFIX = sys.argv[1:]
+    CLI = [*PREFIX, PROGRAM]
+    for dialect in ("pg", "mysql"):
+        fixture(dialect, "value", 0)
+        fixture(dialect, "rows", 0)
+        fixture(dialect, "unsupported", 95)
+        fixture(dialect, "truncated", 32)
+        fixture(dialect, "short-row", 71)
+    fixture("mysql", "sequence", 71)
+    fixture("pg", "large", 90)
+    fixture("pg", "metadata", 71)
+    print("SQL protocol fixtures passed")
+    for var, engine in (("OIL_TEST_POSTGRES", postgres), ("OIL_TEST_MYSQL", mysql)):
+        if os.environ.get(var):
+            base = Path(os.environ[var]).resolve()
+            with tempfile.TemporaryDirectory(dir="/tmp") as directory, engine(base, Path(directory)) as connection:
                 live(connection, Path(directory))
-    else:
-        print(f"{var} unset, live {engine.__name__} test skipped")
+        else:
+            print(f"{var} unset, live {engine.__name__} test skipped")

@@ -1,0 +1,64 @@
+use handlers;
+
+// loopback PORT CONNECTIONS TIMEOUT_MS. Print the selected port once ready.
+fn web_number(text: bytes) -> result needs { native } {
+    let span = try http_text(0, 10, text);
+    http_number(span, false)
+}
+
+fn web_turn(m: WebCache) -> result needs { native, local, clock } {
+    let count = try web_poll();
+    let served = fold i in range(count) with state = ok(0) {
+        let prior = try state;
+        let event = try web_event(i);
+        if event.slot == 0 { ok(0) } else {
+            let output = if event.error == 0 { handle(m, event.request) } else {
+                reply(if event.error == 9 { 413 } else { 400 }, false, 0, 0)
+            };
+            let span = try output;
+            web_respond(event, span)
+        }
+    };
+    let done = try served;
+    ok(count)
+}
+
+fn web_run(m: WebCache, listener: u64) -> result needs { native, local, clock, network, stdout } {
+    let port = try loopback_port(listener);
+    print(port);
+    http_put(20000, 0, 1);
+    http_put(20000, 1, 0);
+    while cell(20000) != 0 {
+        match web_turn(m) {
+            ok(entries) { http_put(20000, 0, entries) }
+            err(code) { http_put(20000, 0, 0); http_put(20000, 1, code) }
+        }
+    };
+    if cell(20001) == 0 { ok(0) } else { err(cell(20001)) }
+}
+
+fn web_main() -> result needs { args, native, local, clock, network, stdout } {
+    if argc() != 3 { err(22) } else {
+        let port = try web_number(arg(0));
+        let limit = try web_number(arg(1));
+        let timeout = try web_number(arg(2));
+        let m = try cache_init(50000, 128);
+        let listener = try loopback_listen(port);
+        match web_pool(listener, limit, timeout) {
+            err(code) { let _discard_close = local_close(listener); err(code) }
+            ok(init) {
+                match web_run(m, listener) {
+                    err(code) { let _discard_close = web_stop(); err(code) }
+                    ok(done) { web_stop() }
+                }
+            }
+        }
+    }
+}
+
+fn main() -> unit needs { args, native, local, clock, network, stdout } {
+    match web_main() {
+        ok(done) {}
+        err(code) { let failed = fault("loopback failed", code); }
+    }
+}

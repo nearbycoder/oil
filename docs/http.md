@@ -1,5 +1,15 @@
 # Serve HTTP with Oil
 
+## Freestanding compiler
+
+On Linux, use the [web library guide](../bootstrap/lib/web/) to build the
+router and cache with the 0.3.0 seed and the sources on `main` after the
+release. Start with the [loopback example](../bootstrap/lib/web/#serve-eight-loopback-clients)
+for concurrent HTTP requests or the [notes lookup](../bootstrap/lib/web/examples/lookup.oil)
+for a bound SQL query on a local PostgreSQL or MySQL socket.
+
+## Reference compiler
+
 From the Oil checkout, build the compiler and start the [example](../examples/http.oil). Linux and Clang are the tested native environment. The application is written in Oil. Its executable includes Oil’s [HTTP implementation](../runtime/http.h) and calls the operating system’s socket API through libc.
 
 ```sh

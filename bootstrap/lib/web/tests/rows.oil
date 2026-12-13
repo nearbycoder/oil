@@ -1,0 +1,76 @@
+// Exercise both client implementations through identical row and lifetime checks.
+fn run_query(s: SqlSession, text: bytes, params: SqlParams) -> result<SqlRows, u64> needs { native, local } {
+    if s.engine == 1 { pg_execute(s, text, params) } else { mysql_execute(s, text, params) }
+}
+
+fn check_params() -> result<SqlParams, u64> needs { native } {
+    let text = try http_text(0, 128, "Oil's row");
+    let empty = try http_text(128, 128, "");
+    let a = try sql_bind(sql_params(), some(text));
+    let b = try sql_bind(a, none);
+    let c = try sql_bind(b, some(empty));
+    let d = try sql_bind(c, some(text));
+    let e = try sql_bind(d, some(empty));
+    let f = try sql_bind(e, some(text));
+    sql_bind(f, none)
+}
+
+fn verify_fields(data: SqlRows) -> result needs { native } {
+    if data.rows != 2 || data.columns != 8 { err(202) } else {
+        fold i in range(16) with state = ok(0) {
+            let prior = try state;
+            let col = i % 8;
+            let item = try sql_field(data, i / 8, col);
+            let valid = if col == 1 || col == 6 { item.kind == 2 } else {
+                item.kind == 3 && (if col == 2 || col == 4 { http_size(item.data) == 0 } else {
+                    if col == 7 { http_is(item.data, if i == 7 { "-19" } else { "42" }) } else {
+                        http_is(item.data, "Oil's row")
+                    }
+                })
+            };
+            if valid { ok(0) } else { err(wrap_add(210, i)) }
+        }
+    }
+}
+
+fn rows_test(s: SqlSession, query: bytes) -> result needs { native, local } {
+    let params = try check_params();
+    let rejected = match sql_bind(params, none) { ok(too_many) { false } err(code) { code == 22 } };
+    let first = try run_query(s, query, params);
+    let valid = try verify_fields(first);
+    let bounds = match sql_field(first, 0, 8) { ok(item) { false } err(code) { code == 22 } };
+    let second = try run_query(s, "SELECT 42", sql_params());
+    let stale = match sql_field(first, 0, 1) { ok(item) { false } err(code) { code == 9 } };
+    let answer = try sql_field(second, 0, 0);
+    let closed = try sql_close(s);
+    let after = match run_query(s, "SELECT 42", sql_params()) {
+        ok(row) { false }
+        err(code) { code == 9 }
+    };
+    let repeated = match sql_close(s) { ok(n) { false } err(code) { code == 9 } };
+    if rejected && bounds && stale && repeated && after && http_is(answer.data, "42") { ok(0) } else { err(203) }
+}
+
+fn rows_cli() -> result needs { native, local, args } {
+    let opened = if equal(arg(0), "pg") { pg_open(arg(1), arg(2), arg(3)) } else {
+        mysql_open(arg(1), arg(2), arg(3))
+    };
+    let s = try opened;
+    if argc() == 5 { rows_test(s, arg(4)) } else {
+        let outcome = run_query(s, arg(4), sql_params());
+        match outcome {
+            ok(data) {
+                let closed = try sql_close(s);
+                if data.rows == 128 && data.columns == 1 { ok(0) } else { err(204) }
+            }
+            err(code) { if sql_active(s) { err(205) } else { err(code) } }
+        }
+    }
+}
+
+fn main() -> unit needs { native, local, args, stdout } {
+    match rows_cli() {
+        ok(done) { print("rows passed") }
+        err(code) { let failed = fault("rows failed", code); }
+    }
+}

@@ -1,4 +1,4 @@
-// PostgreSQL v3.0, one unnamed statement and one portal per connection.
+// PostgreSQL v3.0, one unnamed statement and one portal per execution.
 private fn pg_start(stream: u64, user: bytes, db: bytes) -> result needs { native, local } {
     sql_number(4, 196608, 4, false);
     let a = sql_string(8, "user");
@@ -13,7 +13,7 @@ private fn pg_start(stream: u64, user: bytes, db: bytes) -> result needs { nativ
     sql_send(stream, size)
 }
 
-private fn pg_statement(stream: u64, text: bytes, param: option<u64>) -> result needs { native, local } {
+private fn pg_statement(stream: u64, text: bytes, params: SqlParams) -> result needs { native, local } {
     // Parse, inferred parameter types.
     sql_put(0, 80);
     sql_put(5, 0);
@@ -24,14 +24,20 @@ private fn pg_statement(stream: u64, text: bytes, param: option<u64>) -> result 
     // Bind in text format. Data is never spliced into SQL.
     sql_put(0, 66);
     sql_number(5, 0, 4, false);
-    let formats = match param {
-        none { sql_number(9, 0, 2, false); 11 }
-        some(span) {
-            sql_number(9, 1, 2, false);
-            sql_number(11, http_size(span), 4, false);
-            sql_copy_in(15, span)
+    sql_number(9, params.count, 2, false);
+    let written = fold i in range(params.count) with state = ok(11) {
+        let pos = try state;
+        let span = try sql_parameter(params, i);
+        let start = wrap_add(pos, 4);
+        if span == SQL_NULL {
+            sql_number(pos, 4294967295, 4, false);
+            ok(start)
+        } else {
+            sql_number(pos, http_size(span), 4, false);
+            ok(sql_copy_in(start, span))
         }
     };
+    let formats = try written;
     sql_number(formats, 0, 2, false);
     sql_number(1, wrap_add(formats, 1), 4, false);
     let bound = try sql_send(stream, wrap_add(formats, 2));
@@ -49,22 +55,52 @@ private fn pg_statement(stream: u64, text: bytes, param: option<u64>) -> result 
 }
 
 private fn pg_row(n: u64) -> result needs { native } {
-    if n < 6 || sql_uint(0, 2, false) != 1 || cell(990004) != 1 { err(7) } else {
-        let size = sql_uint(2, 4, false);
-        if size == 4294967295 && n == 6 { http_put(990000, 4, 2); ok(0) } else {
-            if size != wrap_sub(n, 6) { err(71) } else {
-                let row = try sql_value(6, size);
-                http_put(990000, 4, row.kind);
-                http_put(990000, 5, row.data);
-                ok(0)
+    let count = cell(990004);
+    if count == 0 || n < 2 || sql_uint(0, 2, false) != count { err(71) } else {
+        let end = fold i in range(count) with state = ok(2) {
+            let pos = try state;
+            let start = wrap_add(pos, 4);
+            if start > n { err(71) } else {
+                let size = sql_uint(pos, 4, false);
+                if size == 4294967295 {
+                    let added = try sql_append(SQL_NULL);
+                    ok(start)
+                } else {
+                    if size > wrap_sub(n, start) { err(71) } else {
+                        let added = try sql_packet_field(start, size);
+                        ok(wrap_add(start, size))
+                    }
+                }
             }
-        }
+        };
+        let bytes_read = try end;
+        if bytes_read == n { ok(0) } else { err(71) }
     }
+}
+
+// A column name ends in NUL, then 18 fixed bytes including the text
+// format code. Do not trust a count without its matching descriptors.
+private fn pg_columns(n: u64) -> result needs { native } {
+    let count = try sql_columns(sql_uint(0, 2, false));
+    http_put(990000, 9, 2);
+    let end = fold i in range(count) with state = ok(2) {
+        let prior = try state;
+        while cell(990009) < n && sql_get(cell(990009)) != 0 {
+            http_put(990000, 9, wrap_add(cell(990009), 1))
+        };
+        let next = wrap_add(cell(990009), 19);
+        if next > n || sql_uint(wrap_sub(next, 2), 2, false) != 0 { err(71) } else {
+            http_put(990000, 9, next);
+            ok(next)
+        }
+    };
+    let used = try end;
+    if used == n { ok(3) } else { err(71) }
 }
 
 // Phase 0 expects AuthenticationOk or ParseComplete, phase 1 BindComplete,
 // phase 2 metadata, phase 3 rows or CommandComplete, phase 4 ReadyForQuery.
-private fn pg_step(stream: u64, startup: bool) -> result needs { native, local } {
+private fn pg_step(stream: u64, startup: bool, transaction: bool) -> result needs { native, local } {
     let header = try sql_receive(stream, 0, 5);
     let tag = sql_get(0);
     let size = sql_uint(1, 4, false);
@@ -73,7 +109,7 @@ private fn pg_step(stream: u64, startup: bool) -> result needs { native, local }
         let phase = cell(990003);
         if tag == 69 { err(74) } else {
         if tag == 78 || tag == 83 || (startup && tag == 75) { ok(phase) } else {
-        if tag == 90 && phase == 4 && n == 1 && sql_get(0) == 73 { ok(5) } else {
+        if tag == 90 && phase == 4 && n == 1 && (sql_get(0) == 73 || (transaction && sql_get(0) == 84)) { ok(5) } else {
         if startup {
             if tag == 82 && n >= 4 && phase == 0 {
                 if sql_uint(0, 4, false) == 0 { ok(4) } else { err(95) }
@@ -83,24 +119,22 @@ private fn pg_step(stream: u64, startup: bool) -> result needs { native, local }
         if phase == 1 && tag == 50 && n == 0 { ok(2) } else {
         if phase == 2 && tag == 110 && n == 0 { ok(3) } else {
         if phase == 2 && tag == 84 && n >= 2 {
-            if sql_uint(0, 2, false) != 1 { err(7) } else { http_put(990000, 4, 1); ok(3) }
+            pg_columns(n)
         } else {
         if phase == 3 && tag == 68 { let row = try pg_row(n); ok(3) } else {
-        if phase == 3 && tag == 67 && n > 0 { ok(4) } else { err(71) }
+        if phase == 3 && tag == 67 && n > 0 && sql_get(wrap_sub(n, 1)) == 0 { ok(4) } else { err(71) }
         } } } } } } } } }
     }
 }
 
-private fn pg_drain(stream: u64, startup: bool) -> result needs { native, local } {
+private fn pg_drain(stream: u64, startup: bool, transaction: bool) -> result needs { native, local } {
     http_put(990000, 3, 0);
-    http_put(990000, 4, 0);
-    http_put(990000, 5, 0);
     let outcome = fold i in range(256) with state = ok(0) {
         match state {
             ok(phase) {
                 if phase == 5 { state } else {
                     http_put(990000, 3, phase);
-                    pg_step(stream, startup)
+                    pg_step(stream, startup, transaction)
                 }
             }
             err(code) { state }
@@ -110,20 +144,32 @@ private fn pg_drain(stream: u64, startup: bool) -> result needs { native, local 
     if phase == 5 { ok(0) } else { err(7) }
 }
 
-private fn pg_request(stream: u64, user: bytes, database: bytes, query: bytes, param: option<u64>) -> result<SqlReply, u64> needs { native, local } {
+private fn pg_login(stream: u64, user: bytes, database: bytes) -> result needs { native, local } {
     let init = try pg_start(stream, user, database);
-    let ready = try pg_drain(stream, true);
-    let sent = try pg_statement(stream, query, param);
-    let completed = try pg_drain(stream, false);
-    sql_put(0, 88);
-    sql_number(1, 4, 4, false);
-    let closed = try sql_send(stream, 5);
-    ok(SqlReply(cell(990004), cell(990005)))
+    pg_drain(stream, true, false)
+}
+
+fn pg_open(path: bytes, user: bytes, database: bytes) -> result<SqlSession, u64> needs { native, local } {
+    let checked = try sql_identity(user, database);
+    let stream = try local_connect(path);
+    sql_opened(stream, 1, pg_login(stream, user, database))
+}
+
+private fn pg_exchange(stream: u64, query: bytes, params: SqlParams, transaction: bool) -> result needs { native, local } {
+    let sent = try pg_statement(stream, query, params);
+    pg_drain(stream, false, transaction)
+}
+
+fn pg_execute(session: SqlSession, query: bytes, params: SqlParams) -> result<SqlRows, u64> needs { native, local } {
+    let stream = try sql_begin_result(session, 1, query, params);
+    sql_finish(session, pg_exchange(stream, query, params, true))
 }
 
 fn pg_query(path: bytes, user: bytes, database: bytes, query: bytes, param: option<u64>) -> result<SqlReply, u64> needs { native, local } {
-    let checked = try sql_inputs(user, database, query, param);
-    let stream = try local_connect(path);
-    let response = pg_request(stream, user, database, query, param);
-    sql_closed(response, local_close(stream))
+    let params = try sql_single(param);
+    let checked = try sql_validate(query, params);
+    let session = try pg_open(path, user, database);
+    let stream = try sql_begin_result(session, 1, query, params);
+    let response = sql_scalar(sql_finish(session, pg_exchange(stream, query, params, false)));
+    sql_closed(response, sql_close(session))
 }

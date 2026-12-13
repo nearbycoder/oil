@@ -1,6 +1,6 @@
 // RESP2 arrays of bulk strings. Reserve bytes [262144, 327680) while
 // serving. The first eight cells hold argc, six spans and pending size.
-// The input starts at 262208, reply at 278528 and I/O scratch at 294912.
+// The input starts at 262208, reply at 270400 and I/O scratch at 294912.
 private fn resp_count(at: u64, end: u64, marker: u64) -> result needs { native } {
     if at == end { ok(0) } else {
         let n = wrap_sub(end, at);
@@ -57,22 +57,27 @@ private fn resp_is(i: u64, name: bytes) -> bool needs { native } {
 }
 
 private fn resp_text(text: bytes) -> result needs { native } {
-    http_text(278528, 4112, text)
+    http_text(270400, 4112, text)
 }
 
-private fn resp_bulk(span: u64) -> result needs { native } {
-    let n = http_size(span);
+private fn resp_number(at: u64, marker: u64, n: u64) -> result needs { native } {
     let width = http_digits(n, false);
-    let prefix = packed_set(278528, 36);
+    let prefix = packed_set(at, marker);
     let rest = fold i in range(width) with number = n {
-        let digit = packed_set(wrap_add(278528, wrap_sub(width, i)), wrap_add(48, number % 10));
+        let digit = packed_set(wrap_add(at, wrap_sub(width, i)), wrap_add(48, number % 10));
         number / 10
     };
-    let start = wrap_add(278531, width);
-    let header = try http_text(wrap_sub(start, 2), 2, "\r\n");
+    let tail = try http_text(wrap_add(wrap_add(at, 1), width), 2, "\r\n");
+    http_span(at, wrap_add(width, 3))
+}
+
+private fn resp_bulk(at: u64, span: u64) -> result needs { native } {
+    let n = http_size(span);
+    let header = try resp_number(at, 36, n);
+    let start = wrap_add(at, http_size(header));
     let data = packed_copy(start, http_start(span), n);
     let tail = try http_text(wrap_add(start, n), 2, "\r\n");
-    http_span(278528, wrap_add(wrap_add(n, width), 5))
+    http_span(at, wrap_add(wrap_add(n, http_size(header)), 2))
 }
 
 private fn resp_store(m: WebCache, now: u64) -> result needs { native } {
@@ -87,7 +92,7 @@ private fn resp_store(m: WebCache, now: u64) -> result needs { native } {
         let parsed = if expires { http_number(http_get(32770, ttl_at), false) } else { ok(0) };
         let ttl = try parsed;
         let seconds = resp_is(ttl_at, "ex");
-        if (expires && ttl == 0) || (seconds && ttl > 18446744073709551) { err(22) } else {
+        if (expires && ttl == 0) || (seconds && ttl > 9223372036854775) { err(22) } else {
             let ms = if seconds { wrap_mul(ttl, 1000) } else { ttl };
             let done = try cache_set(m, cell(32770), cell(32771), now, ms, mode);
             if done == 0 { resp_text("$-1\r\n") } else { resp_text("+OK\r\n") }
@@ -95,33 +100,105 @@ private fn resp_store(m: WebCache, now: u64) -> result needs { native } {
     }
 }
 
-private fn resp_command(m: WebCache, now: u64) -> result needs { native } {
-    let count = cell(32768);
-    let key = cell(32770);
-    if resp_is(0, "ping") && count == 1 { resp_text("+PONG\r\n") } else {
-        if resp_is(0, "set") && count >= 3 { resp_store(m, now) } else {
-            if count != 2 { err(22) } else {
-                if resp_is(0, "ping") { resp_bulk(key) } else {
-                    if resp_is(0, "del") {
-                        let deleted = try cache_delete(m, key, now);
-                        if deleted == 0 { resp_text(":0\r\n") } else { resp_text(":1\r\n") }
-                    } else {
-                        let get = resp_is(0, "get");
-                        if !get && !resp_is(0, "exists") { err(22) } else {
-                            match cache_get(m, key, now) {
-                                ok(span) { if get { resp_bulk(span) } else { resp_text(":1\r\n") } }
-                                err(code) {
-                                    if code != 2 { err(code) } else {
-                                        if get { resp_text("$-1\r\n") } else { resp_text(":0\r\n") }
-                                    }
-                                }
-                            }
-                        }
+private fn resp_read(m: WebCache, key: u64, now: u64, at: u64, remove: bool) -> result needs { native } {
+    match cache_get(m, key, now) {
+        ok(span) {
+            let copied = try resp_bulk(at, span);
+            let deleted = try if remove { cache_delete(m, key, now) } else { ok(0) };
+            ok(copied)
+        }
+        err(code) { if code == 2 { http_text(at, 5, "$-1\r\n") } else { err(code) } }
+    }
+}
+
+// At most five replies of 4105 bytes fit between the input and I/O page.
+private fn resp_many(m: WebCache, now: u64, count: u64) -> result needs { native } {
+    let valid = fold i in range(count) with safe = true {
+        safe && http_size(http_get(32770, i)) <= 64
+    };
+    if !valid { err(22) } else {
+        if resp_is(0, "mget") {
+            let header = try resp_number(270400, 42, count);
+            let bytes_out = fold i in range(count) with state = ok(http_size(header)) {
+                let n = try state;
+                let span = try resp_read(m, http_get(32770, i), now, wrap_add(270400, n), false);
+                ok(wrap_add(n, http_size(span)))
+            };
+            let n = try bytes_out;
+            http_span(270400, n)
+        } else {
+            let remove = resp_is(0, "del");
+            let found = fold i in range(count) with state = ok(0) {
+                let total = try state;
+                let key = http_get(32770, i);
+                if remove {
+                    let changed = try cache_delete(m, key, now);
+                    ok(wrap_add(total, changed))
+                } else {
+                    match cache_get(m, key, now) {
+                        ok(span) { ok(wrap_add(total, 1)) }
+                        err(code) { if code == 2 { ok(total) } else { err(code) } }
                     }
+                }
+            };
+            let total = try found;
+            resp_number(270400, 58, total)
+        }
+    }
+}
+
+private fn resp_ttl(m: WebCache, key: u64, now: u64, seconds: bool) -> result needs { native } {
+    match cache_ttl(m, key, now) {
+        err(code) { if code == 2 { resp_text(":-2\r\n") } else { err(code) } }
+        ok(remaining) {
+            match remaining {
+                none { resp_text(":-1\r\n") }
+                some(ms) {
+                    let rounded = wrap_add(ms / 1000, if ms % 1000 >= 500 { 1 } else { 0 });
+                    resp_number(270400, 58, if seconds { rounded } else { ms })
                 }
             }
         }
     }
+}
+
+private fn resp_expire(m: WebCache, key: u64, now: u64) -> result needs { native } {
+    let arg_span = cell(32771);
+    let at = http_start(arg_span);
+    let n = http_size(arg_span);
+    let negative = n > 0 && packed_get(at) == 45;
+    let digits = if negative { http_pack(wrap_add(at, 1), wrap_sub(n, 1)) } else { arg_span };
+    let value = try http_number(digits, false);
+    let unit_ms = if resp_is(0, "expire") { 1000 } else { 1 };
+    if value > 9223372036854775807 / unit_ms { err(22) } else {
+        let ms = if negative { 0 } else { wrap_mul(value, unit_ms) };
+        let changed = try cache_expire(m, key, now, ms);
+        resp_number(270400, 58, changed)
+    }
+}
+
+private fn resp_command(m: WebCache, now: u64) -> result needs { native } {
+    let count = cell(32768);
+    let key = cell(32770);
+    if resp_is(0, "ping") && count == 1 { resp_text("+PONG\r\n") } else {
+    if resp_is(0, "set") && count >= 3 { resp_store(m, now) } else {
+    if count >= 2 && (resp_is(0, "del") || resp_is(0, "exists") || resp_is(0, "mget")) {
+        resp_many(m, now, wrap_sub(count, 1))
+    } else {
+    if count == 3 && (resp_is(0, "expire") || resp_is(0, "pexpire")) {
+        resp_expire(m, key, now)
+    } else {
+    if count != 2 { err(22) } else {
+    if resp_is(0, "ping") { resp_bulk(270400, key) } else {
+    if resp_is(0, "get") || resp_is(0, "getdel") {
+        resp_read(m, key, now, 270400, resp_is(0, "getdel"))
+    } else {
+    if resp_is(0, "ttl") || resp_is(0, "pttl") { resp_ttl(m, key, now, resp_is(0, "ttl")) } else {
+    if resp_is(0, "persist") {
+        let changed = try cache_persist(m, key, now);
+        resp_number(270400, 58, changed)
+    } else { err(22) }
+    } } } } } } } }
 }
 
 private fn resp_step(m: WebCache, stream: u64, n: u64) -> result needs { local, native, clock } {

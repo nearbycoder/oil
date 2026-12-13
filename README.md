@@ -118,6 +118,15 @@ effectful request handling, file storage and recovery across restarts on
 Linux. The [HTTP parser](bootstrap/lib/http/), storage and server are
 written in Oil. It listens on loopback for local testing. For a smaller
 example using the reference toolchain, see [HTTP effects](examples/http-effects.oil).
+
+**On `main` after v0.3.0**, the [web libraries](bootstrap/lib/web/) include
+a route matcher, an [eight-client loopback server](bootstrap/lib/web/#serve-eight-loopback-clients),
+an in-process cache with a private RESP2 endpoint, and
+[PostgreSQL and MySQL sessions](bootstrap/lib/web/#reuse-a-session).
+The servers and SQL clients run on Linux. Use a checkout for these sources.
+The [embedded storage engine](bootstrap/lib/web/#separate-pure-oil-storage-engine-plan)
+is still a proposal.
+
 The [library index](bootstrap/lib/) and [developer tools](bootstrap/tools/)
 include build commands and limitations.
 

@@ -61,6 +61,17 @@ fn check_cache() -> result needs { native } {
     expect(value(cache_delete(m, b, 44)), 0);
     expect(value(cache_set(m, 0, y, 45, 0, 0)), 1);
     require_true(http_is(value(cache_get(m, 0, 45)), "d"));
+    expect(value(cache_expire(m, 0, 50, 100)), 1);
+    let left = try cache_ttl(m, 0, 51);
+    expect(match left { some(n) { n } none { 0 } }, 99);
+    reject(cache_expire(m, 0, 52, 18446744073709551615), 22);
+    expect(value(cache_persist(m, 0, 149)), 1);
+    expect(value(cache_persist(m, 0, 149)), 0);
+    let permanent = try cache_ttl(m, 0, 150);
+    require_true(match permanent { some(n) { false } none { true } });
+    expect(value(cache_expire(m, 0, 150, 0)), 1);
+    expect(value(cache_expire(m, 0, 150, 5)), 0);
+    expect(value(cache_persist(m, 0, 150)), 0);
     ok(1)
 }
 

@@ -8,6 +8,12 @@ the original acceptance tests to results and limitations.
 
 ## Open work after 0.3
 
+- The [web libraries on main](../bootstrap/lib/web/) now support loopback
+  HTTP, an in-memory RESP2 subset and bounded PostgreSQL and MySQL sessions.
+  Next, isolate blocking database I/O from request handling and test
+  concurrent workloads. The [separate Oil storage plan](../bootstrap/lib/web/#separate-pure-oil-storage-engine-plan)
+  starts with a versioned key/value format, recovery tests and a single
+  writer. SQLite compatibility remains unimplemented.
 - Run the [blind study](../bench/agent/edit-study/) with independent
   custody, an isolated runner and two approved configurations. Keep it
   separate from the public regression examples.

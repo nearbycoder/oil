@@ -1,0 +1,55 @@
+// Shared cache routes for both HTTP transports. Reserve cells 2048..4103.
+fn routes(req: u64) -> result<WebRoute, u64> needs { native } {
+    let empty = try web_router(req);
+    let read = try web_route(empty, "GET", "/cache/:key", 1);
+    let write_key = try web_route(read, "PUT", "/cache/:key", 2);
+    let remove = try web_route(write_key, "DELETE", "/cache/:key", 3);
+    web_route(remove, "GET", "/health", 4)
+}
+
+fn reply(status: u64, head: bool, allow: u64, body: u64) -> result needs { native } {
+    let space = try http_response_init(2048, status, true, head, 8192);
+    let headers = if allow == 0 { ok(0) } else { http_header_span(2048, "Allow", allow) };
+    let extra = try headers;
+    http_finish(2048, body)
+}
+
+fn handle(m: WebCache, req: u64) -> result needs { native, clock } {
+    let r = try routes(req);
+    let head = r.method == 2;
+    if r.id == 0 {
+        let methods = if r.allow == 0 { ok(0) } else { web_allow(r, 32768, 64) };
+        let allow = try methods;
+        reply(web_status(r), head, allow, 0)
+    } else {
+        if r.id == 4 {
+            let body = try http_text(32768, 3, "ok\n");
+            reply(200, head, 0, body)
+        } else {
+            let raw = try web_param(r, "key");
+            let now = try monotonic_ms();
+            match http_decode(raw, 32768, 64, false) {
+                err(code) { reply(400, head, 0, 0) }
+                ok(key) {
+                    if r.id == 1 {
+                        match cache_get(m, key, now) {
+                            ok(data) { reply(200, head, 0, data) }
+                            err(code) { reply(if code == 2 { 404 } else { 400 }, head, 0, 0) }
+                        }
+                    } else {
+                        if r.id == 2 {
+                            let body = try http_body(req);
+                            match cache_set(m, key, body, now, 0, 0) {
+                                ok(done) { reply(204, false, 0, 0) }
+                                err(code) { reply(if code == 28 { 503 } else { 400 }, false, 0, 0) }
+                            }
+                        } else {
+                            let deleted = try cache_delete(m, key, now);
+                            reply(if deleted == 1 { 204 } else { 404 }, false, 0, 0)
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

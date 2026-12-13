@@ -92,3 +92,32 @@ fn cache_delete(m: WebCache, key: u64, now: u64) -> result needs { native } {
         err(code) { if code == 2 { ok(0) } else { err(code) } }
     }
 }
+
+// Absent keys return error 2. A live key without an expiry returns none.
+fn cache_ttl(m: WebCache, key: u64, now: u64) -> result<option<u64>, u64> needs { native } {
+    let at = try cache_find(m, key, now, false);
+    let end = http_get(at, 1);
+    if end == 0 { ok(none) } else { ok(some(wrap_sub(end, now))) }
+}
+
+// Setting an expiry of zero deletes a live key immediately.
+fn cache_expire(m: WebCache, key: u64, now: u64, ttl: u64) -> result needs { native } {
+    if ttl == 0 { cache_delete(m, key, now) } else {
+        let end = wrap_add(now, ttl);
+        if end <= now { err(22) } else {
+            match cache_find(m, key, now, false) {
+                ok(at) { http_put(at, 1, end); ok(1) }
+                err(code) { if code == 2 { ok(0) } else { err(code) } }
+            }
+        }
+    }
+}
+
+fn cache_persist(m: WebCache, key: u64, now: u64) -> result needs { native } {
+    match cache_find(m, key, now, false) {
+        ok(at) {
+            if http_get(at, 1) == 0 { ok(0) } else { http_put(at, 1, 0); ok(1) }
+        }
+        err(code) { if code == 2 { ok(0) } else { err(code) } }
+    }
+}

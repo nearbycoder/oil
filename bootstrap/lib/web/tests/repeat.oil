@@ -1,0 +1,39 @@
+// A fixed-size batch. Time includes socket setup, exchanges and close.
+fn repeat_open(pg: bool) -> result<SqlSession, u64> needs { native, args, local } {
+    if pg { pg_open(arg(1), arg(2), arg(3)) } else { mysql_open(arg(1), arg(2), arg(3)) }
+}
+
+fn repeat_query(s: SqlSession, params: SqlParams) -> result needs { native, local } {
+    let grid = if s.engine == 1 {
+        pg_execute(s, "SELECT $1::text", params)
+    } else { mysql_execute(s, "SELECT CAST(? AS CHAR)", params) };
+    let row = try sql_scalar(grid);
+    if row.kind == 3 && http_is(row.data, "measure") { ok(0) } else { err(71) }
+}
+
+fn repeat_batch(pg: bool, reuse: bool, params: SqlParams) -> result needs { native, local, args } {
+    let first = try repeat_open(pg);
+    fold i in range(64) with state = ok(0) {
+        let previous = try state;
+        let opened: result<SqlSession, u64> = if i == 0 || reuse { ok(first) } else { repeat_open(pg) };
+        let session = try opened;
+        let done = try repeat_query(session, params);
+        if !reuse || i == 63 { sql_close(session) } else { ok(0) }
+    }
+}
+
+fn repeat_time() -> result needs { native, local, args, clock } {
+    let span = try http_text(0, 10, "measure");
+    let params = try sql_bind(sql_params(), some(span));
+    let start = try monotonic_ns();
+    let ran = try repeat_batch(equal(arg(0), "pg"), equal(arg(4), "reuse"), params);
+    let end = try monotonic_ns();
+    ok(sat_sub(end, start))
+}
+
+fn main() -> unit needs { native, local, args, clock, stdout } {
+    match repeat_time() {
+        ok(ns) { print(ns) }
+        err(code) { let failed = fault("batch failed", code); }
+    }
+}

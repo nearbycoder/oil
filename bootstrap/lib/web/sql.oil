@@ -1,18 +1,67 @@
-// One blocking local connection per statement. Reserve packed bytes
-// [7920000, 8700000) for control, packet cells and the returned value.
-// kind 0 = command, 1 = no row, 2 = SQL NULL, 3 = packed value.
+// One live local session. Reserve packed bytes [7920000, 8700000).
+// Cells 990000..12 hold I/O state, result shape and session ownership.
+// Column types start at cell 990020, field spans at cell 991000.
+// Packet bytes occupy one cell each from cell 1000000. The result
+// arena at packed byte 8600000 is overwritten on the next execution.
 record SqlReply(kind: u64, data: u64);
+record SqlSession(stream: u64, engine: u64);
+record SqlParams(count: u64, values: [u64; 7]);
+record SqlRows(version: u64, rows: u64, columns: u64);
 
-fn sql_inputs(user: bytes, database: bytes, query: bytes, param: option<u64>) -> result {
-    let valid = match param {
-        none { true }
-        some(span) {
-            http_valid_span(span) && http_size(span) <= 32768 &&
-                !http_overlaps(http_start(span), http_size(span), 7920000, 780000)
+const SQL_NULL: u64 = 9223372036854775807;
+const SQL_MAX_COLUMNS: u64 = 8;
+const SQL_MAX_ROWS: u64 = 128;
+
+fn sql_params() -> SqlParams {
+    SqlParams(0, [0, 0, 0, 0, 0, 0, 0])
+}
+
+private fn sql_external(span: u64) -> bool {
+    http_valid_span(span) && http_size(span) <= 32768 &&
+        !http_overlaps(http_start(span), http_size(span), 7920000, 780000)
+}
+
+// none binds an explicit SQL NULL. An empty list binds no parameters.
+fn sql_bind(params: SqlParams, data: option<u64>) -> result<SqlParams, u64> {
+    let span = match data { none { SQL_NULL } some(value) { value } };
+    let valid = match data { none { true } some(value) { sql_external(value) } };
+    if params.count >= 7 || !valid { err(22) } else {
+        let items = try array_set(params.values, params.count, span);
+        ok(SqlParams(wrap_add(params.count, 1), items))
+    }
+}
+
+fn sql_single(param: option<u64>) -> result<SqlParams, u64> {
+    match param { none { ok(sql_params()) } some(v) { sql_bind(sql_params(), some(v)) } }
+}
+
+fn sql_parameter(params: SqlParams, i: u64) -> result {
+    if i >= params.count { err(22) } else { array_get(params.values, i) }
+}
+
+private fn sql_text(text: bytes, limit: u64) -> bool {
+    len(text) != 0 && len(text) <= limit && (fold i in range(len(text)) with valid = true {
+        valid && byte_or(text, i, 0) != 0
+    })
+}
+
+fn sql_validate(query: bytes, params: SqlParams) -> result {
+    if !sql_text(query, 4096) || params.count > 7 { err(22) } else {
+        fold i in range(params.count) with state = ok(0) {
+            let previous = try state;
+            let span = try sql_parameter(params, i);
+            if span == SQL_NULL { state } else {
+                let total = wrap_add(http_size(span), previous);
+                if !sql_external(span) || total > 32768 { err(22) } else { ok(total & 65535) }
+            }
         }
-    };
-    if !valid || len(user) == 0 || len(user) > 128 || len(database) == 0 || len(database) > 128 ||
-        len(query) == 0 || len(query) > 4096 { err(22) } else { ok(0) }
+    }
+}
+
+fn sql_identity(user: bytes, database: bytes) -> result {
+    if !sql_text(user, 128) || !sql_text(database, 128) {
+        err(22)
+    } else { ok(0) }
 }
 
 fn sql_put(at: u64, n: u64) -> unit needs { native } {
@@ -48,15 +97,6 @@ fn sql_string(at: u64, text: bytes) -> u64 needs { native } {
 fn sql_copy_in(at: u64, span: u64) -> u64 needs { native } {
     for i in range(http_size(span)) { sql_put(wrap_add(at, i), http_byte(http_start(span), i)) };
     wrap_add(at, http_size(span))
-}
-
-fn sql_value(at: u64, n: u64) -> result<SqlReply, u64> needs { native } {
-    if n > 65536 || at > wrap_sub(65536, n) { err(90) } else {
-        for i in range(n) {
-            let stored = packed_set(wrap_add(8600000, i), sql_get(wrap_add(at, i)));
-        };
-        ok(SqlReply(3, http_pack(8600000, n)))
-    }
 }
 
 // The runtime transfers at most 4096 one-byte cells at a time.
@@ -98,5 +138,124 @@ fn sql_closed(response: result<SqlReply, u64>, closed: result) -> result<SqlRepl
     match closed {
         ok(done) { response }
         err(code) { match response { ok(row) { err(code) } err(prior) { err(prior) } } }
+    }
+}
+
+// A failed exchange closes the stream. A partially consumed response
+// must never be interpreted as a later statement on this connection.
+fn sql_opened(stream: u64, engine: u64, ready: result) -> result<SqlSession, u64> needs { native, local } {
+    match ready {
+        err(code) { let _discard_close = local_close(stream); err(code) }
+        ok(done) {
+            http_put(990000, 11, stream);
+            http_put(990000, 12, engine);
+            ok(SqlSession(stream, engine))
+        }
+    }
+}
+
+fn sql_active(session: SqlSession) -> bool needs { native } {
+    session.stream != 0 && session.stream == cell(990011) && session.engine == cell(990012)
+}
+
+private fn sql_drop(session: SqlSession) -> result needs { native, local } {
+    http_put(990000, 11, 0);
+    local_close(session.stream)
+}
+
+fn sql_close(session: SqlSession) -> result needs { native, local } {
+    if !sql_active(session) { err(9) } else {
+        if session.engine == 1 {
+            sql_put(0, 88);
+            sql_number(1, 4, 4, false)
+        } else {
+            sql_number(0, 1, 4, true);
+            sql_put(4, 1)
+        };
+        let sent = sql_send(session.stream, 5);
+        let closed = sql_drop(session);
+        match sent {
+            ok(n) { closed }
+            err(code) { match closed { ok(n) { err(code) } err(other) { err(code) } } }
+        }
+    }
+}
+
+fn sql_begin_result(session: SqlSession, engine: u64, query: bytes, params: SqlParams) -> result needs { native } {
+    if !sql_active(session) || session.engine != engine { err(9) } else {
+        let checked = try sql_validate(query, params);
+        http_put(990000, 4, 0);
+        http_put(990000, 5, 0);
+        http_put(990000, 6, 0);
+        http_put(990000, 8, 0);
+        ok(session.stream & 9223372036854775807)
+    }
+}
+
+fn sql_columns(count: u64) -> result needs { native } {
+    if count == 0 || count > SQL_MAX_COLUMNS { err(7) } else {
+        http_put(990000, 4, count);
+        ok(count & 15)
+    }
+}
+
+// Copy a validated packet field into the result arena. The source can
+// also be a temporary packed decimal string for a MySQL binary integer.
+fn sql_append(data: u64) -> result needs { native } {
+    let used = cell(990006);
+    let n = if data == SQL_NULL { 0 } else { http_size(data) };
+    let index = cell(990005);
+    if index >= wrap_mul(cell(990004), SQL_MAX_ROWS) { err(7) } else {
+        if used > 65536 || n > wrap_sub(65536, used) { err(90) } else {
+            let start = wrap_add(8600000, used);
+            if data != SQL_NULL {
+                if start != http_start(data) { let copied = packed_copy(start, http_start(data), n); };
+                http_put(991000, index, http_pack(start, n))
+            } else { http_put(991000, index, SQL_NULL) };
+            http_put(990000, 5, wrap_add(index, 1));
+            http_put(990000, 6, wrap_add(used, n));
+            ok(0)
+        }
+    }
+}
+
+fn sql_packet_field(at: u64, n: u64) -> result needs { native } {
+    if n > 65536 || at > wrap_sub(65536, n) || cell(990006) > wrap_sub(65536, n) { err(90) } else {
+        let start = wrap_add(8600000, cell(990006));
+        for i in range(n) {
+            let stored = packed_set(wrap_add(start, i), sql_get(wrap_add(at, i)));
+        };
+        sql_append(http_pack(start, n))
+    }
+}
+
+fn sql_finish(session: SqlSession, response: result) -> result<SqlRows, u64> needs { native, local } {
+    match response {
+        err(code) { let _discard_close = sql_drop(session); err(code) }
+        ok(done) {
+            let columns = cell(990004);
+            let count = if columns == 0 { 0 } else { cell(990005) / columns };
+            let version = wrap_add(cell(990007), 1);
+            http_put(990000, 7, version);
+            http_put(990000, 8, 1);
+            ok(SqlRows(version, count, columns))
+        }
+    }
+}
+
+fn sql_field(rows: SqlRows, row: u64, column: u64) -> result<SqlReply, u64> needs { native } {
+    if cell(990008) == 0 || rows.version != cell(990007) { err(9) } else {
+        if row >= rows.rows || column >= rows.columns || rows.columns != cell(990004) ||
+            rows.rows > SQL_MAX_ROWS || wrap_mul(rows.rows, rows.columns) != cell(990005) { err(22) } else {
+            let span = http_get(991000, wrap_add(wrap_mul(row, rows.columns), column));
+            if span == SQL_NULL { ok(SqlReply(2, 0)) } else { ok(SqlReply(3, span)) }
+        }
+    }
+}
+
+fn sql_scalar(response: result<SqlRows, u64>) -> result<SqlReply, u64> needs { native } {
+    let rows = try response;
+    if rows.columns > 1 || rows.rows > 1 { err(7) } else {
+        if rows.rows == 0 { ok(SqlReply(rows.columns, 0)) } else { sql_field(rows, 0, 0) }
     }
 }

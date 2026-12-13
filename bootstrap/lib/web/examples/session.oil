@@ -1,0 +1,59 @@
+// session pg|mysql SOCKET USER DATABASE commit|rollback TITLE BODY
+// Use a dedicated oil_notes table. TITLE must be new.
+fn notes_execute(s: SqlSession, query: bytes, params: SqlParams) -> result<SqlRows, u64> needs { native, local } {
+    if s.engine == 1 { pg_execute(s, query, params) } else { mysql_execute(s, query, params) }
+}
+
+fn notes_change(s: SqlSession, commit: bool, params: SqlParams) -> result needs { native, local, stdout } {
+    let empty = sql_params();
+    let started = try notes_execute(s, "START TRANSACTION", empty);
+    let inserted = if s.engine == 1 {
+        pg_execute(s, "INSERT INTO oil_notes (title, body) VALUES ($1, $2)", params)
+    } else {
+        mysql_execute(s, "INSERT INTO oil_notes (title, body) VALUES (?, ?)", params)
+    };
+    let added = try inserted;
+    let notes = try notes_execute(s, "SELECT title, body FROM oil_notes ORDER BY title LIMIT 128", empty);
+    // Read borrowed spans before the next statement replaces the row set.
+    let titles = fold i in range(notes.rows) with state = ok(0) {
+        let previous = try state;
+        let title = try sql_field(notes, i, 0);
+        let written = try packed_write(http_start(title.data), http_size(title.data));
+        print("");
+        ok(written)
+    };
+    let listed = try titles;
+    let finished = if commit { notes_execute(s, "COMMIT", empty) } else { notes_execute(s, "ROLLBACK", empty) };
+    let ended = try finished;
+    ok(notes.rows)
+}
+
+fn session_cli() -> result needs { args, native, local, stdout } {
+    if argc() != 7 || (!equal(arg(0), "pg") && !equal(arg(0), "mysql")) ||
+        (!equal(arg(4), "commit") && !equal(arg(4), "rollback")) { err(22) } else {
+        let title = try http_text(0, 256, arg(5));
+        let body = try http_text(256, 4096, arg(6));
+        let first = try sql_bind(sql_params(), some(title));
+        let params = try sql_bind(first, some(body));
+        let connection = if equal(arg(0), "pg") {
+            pg_open(arg(1), arg(2), arg(3))
+        } else { mysql_open(arg(1), arg(2), arg(3)) };
+        let session = try connection;
+        let changed = notes_change(session, equal(arg(4), "commit"), params);
+        // A failed exchange already closed the stream. Preserve its error.
+        match changed {
+            err(code) {
+                if sql_active(session) { let _discard_close = sql_close(session); };
+                err(code)
+            }
+            ok(count) { sql_close(session) }
+        }
+    }
+}
+
+fn main() -> unit needs { args, native, local, stdout } {
+    match session_cli() {
+        ok(done) { }
+        err(code) { let failed = fault("transaction failed", code); }
+    }
+}
