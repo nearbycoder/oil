@@ -1,0 +1,6 @@
+{
+  "kind": "migration",
+  "allowApiChange": true,
+  "effectChanges": [],
+  "reason": "Migrate transit::TransitRoute to endpoints [u64; 2] and speed_limit option<u64>. Absence means 16 with the legacy hash, zero closes, 1..16 sets speed, larger inputs return InvalidSpeed without changing the network. Only OTRP v2 route records may encode a present limit as speed + 1. Replace the route on an accepted edit, retaining v1's trip and dwell reset."
+}

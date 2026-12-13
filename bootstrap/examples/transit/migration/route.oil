@@ -1,0 +1,15 @@
+// Live route command. Reject an invalid payload before updating the network.
+enum RouteError { InvalidReserved(u64), Rejected(u64) }
+
+fn transit_connect(id: u64, a: u64, b: u64, reserved: u64) -> result<u64, RouteError> needs { native } {
+    if reserved != 0 {
+        err(RouteError.InvalidReserved(reserved))
+    } else {
+        let event = TransitEvent(id: wrap_add(transit_applied(), 1), tick: transit_tick(), kind: 2,
+                                 subject: id, a: a, b: b, reserved: reserved);
+        match transit_apply(event) {
+            ok(number) { ok(number) }
+            err(reason) { err(RouteError.Rejected(reason)) }
+        }
+    }
+}

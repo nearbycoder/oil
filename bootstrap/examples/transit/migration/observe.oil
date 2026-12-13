@@ -1,0 +1,78 @@
+// External observer. Test exact state preservation, including masks, the
+// cursor and the speed extension, on top of the public replay comparison.
+private fn expect(condition: bool, test: u64) -> unit needs { stdout } {
+    if !condition { write("failed test "); print(test) }
+}
+
+private fn invalid(value: u64) -> unit needs { native, stdout } {
+    for i in range(128) { let saved = put_cell(1000 + i, cell(TRANSIT_STATE + i)); };
+    match transit_connect(0, 1, 0, some(value)) {
+        ok(id) { expect(false, 1) }
+        err(problem) {
+            match problem {
+                RouteError.InvalidSpeed(n) { expect(n == value, 2) }
+                RouteError.Rejected(code) { expect(false, 3) }
+            }
+        }
+    };
+    for i in range(128) { expect(cell(1000 + i) == cell(TRANSIT_STATE + i), 4) }
+}
+
+private fn live() -> result needs { native, stdout } {
+    transit_reset();
+    let a = try transit_apply(TransitEvent(1, 0, 1, 0, 3, 4, 0));
+    let b = try transit_apply(TransitEvent(2, 0, 1, 1, 4, 5, 0));
+    for i in range(18) {
+        let requested: option<u64> = if i == 0 { none } else { some(sat_sub(i, 1)) };
+        match transit_connect(0, 0, 1, requested) {
+            ok(id) { expect(id == i + 3, 5) }
+            err(problem) { expect(false, 6) }
+        };
+        let hash = transit_step();
+        let route = transit_route(0);
+        match route.speed_limit {
+            none { expect(i == 0 && route.progress == 16, 7) }
+            some(speed) { expect(i == wrap_add(speed, 1) && route.progress == speed, 8) }
+        };
+        invalid(17);
+        invalid(18446744073709551615)
+    };
+    ok(transit_applied())
+}
+
+private fn reload() -> result needs { native, stdout } {
+    let header = try transit_begin(42);
+    let a = try transit_append(transit_empty(), TransitEvent(1, 0, 1, 0, 3, 4, 0));
+    let b = try transit_append(a, TransitEvent(2, 0, 1, 1, 4, 5, 0));
+    let c = try transit_append(b, TransitEvent(3, 0, 2, 0, 0, 1, 6));
+    let d = try transit_append(c, TransitEvent(4, 2, 3, 0, 3, 0, 0));
+    let ticks = try transit_load(80);
+    let start = try transit_next_checked();
+    let bad = packed_set(62, 18);
+    match transit_load(80) {
+        ok(n) { expect(false, 9) }
+        err(code) { expect(code == 779, 10) }
+    };
+    match transit_load(79) {
+        ok(n) { expect(false, 11) }
+        err(code) { expect(code == 7, 12) }
+    };
+    expect(transit_tick() == 1 && transit_applied() == 3 && transit_route(0).progress == 5, 13);
+    let middle = try transit_next_checked();
+    let end = try transit_next_checked();
+    let r = transit_route(0);
+    expect(r.progress == 15 && r.dwell == 3 && transit_applied() == 4, 14);
+    ok(ticks)
+}
+
+fn main() -> unit needs { native, stdout } {
+    match live() {
+        ok(count) { expect(count == 20, 15) }
+        err(code) { expect(false, 16) }
+    };
+    match reload() {
+        ok(count) { expect(count == 3, 17) }
+        err(code) { expect(false, 18) }
+    };
+    print("end of transit tests")
+}

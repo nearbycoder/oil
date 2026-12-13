@@ -1,0 +1,27 @@
+// Same checks before and after the upgrade. Exercise the actual prefix transition.
+private fn route_trial(a: u64, b: u64, reserved: u64) -> result<TransitPrefix, u64> {
+    let p = TransitPrefix(count: 2, tick: 5, stops: 3, routes: 0);
+    let event = TransitEvent(id: 3, tick: 5, kind: 2, subject: 7, a: a, b: b, reserved: reserved);
+    transit_accept(p, event)
+}
+
+fn test_legacy_route() -> bool {
+    match route_trial(1, 0, 0) {
+        ok(p) { p.count == 3 && p.tick == 5 && p.stops == 3 && p.routes == 128 }
+        err(code) { false }
+    }
+}
+
+fn test_unplaced_stop() -> bool {
+    match route_trial(1, 2, 0) {
+        ok(p) { false }
+        err(code) { code == 15 }
+    }
+}
+
+fn test_bad_reserved() -> bool {
+    match route_trial(0, 1, 65535) {
+        ok(p) { false }
+        err(code) { code == 11 }
+    }
+}

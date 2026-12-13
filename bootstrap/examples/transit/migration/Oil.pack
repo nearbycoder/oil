@@ -1,0 +1,24 @@
+root crossing
+package transit
+  source events/events.oil
+  source events/fixture.oil
+  source core/sim.oil
+  source core/replay.oil
+  source core/route.oil
+  source server/storage.oil
+
+package crude
+  source crude/grid.oil
+  source crude/density.oil
+  source crude/hd_font.oil
+  source crude/hd.oil
+  source crude/semantics.oil
+
+package crossing
+  dep transit
+  dep crude
+  source editor/editor.oil
+  source editor/view.oil
+  source editor/snapshot.oil
+  source tests.oil
+  source core/cli.oil

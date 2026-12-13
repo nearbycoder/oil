@@ -1,0 +1,547 @@
+{
+    "build": {
+        "artifacts": {
+            "app/crossing": "8c383a4de0968dcf6198269fbf4b5283ee92dbd4a0b4aff67072c17575950180",
+            "app/crossing.wasm": "57227e3e2f32ecdc09b42021faf930223b8b0d4ccf61f45c9c3e479bc15cbeae",
+            "app/crude-LICENSE.txt": "e871d1f857e39b5d41c117583232c7863cd007be45dc8ef7ad53bf14c6711d6e",
+            "app/hd-LICENSE.txt": "0f00200159149239638e56183cd73f345b202af97c4486787df148d656e52fd2",
+            "app/index.html": "149737019f90dea745b0abab327eae1c12bed92be6de803fa4d73212222e76a8",
+            "app/replay": "be5034f7cfb05caf3601ef9b70ba8be9a59b0ea07e4d61a4ade180451a24ea8b",
+            "oil-wasm": "6c252c1113e5935d4a1b6fd6528a0bad51b5ff34b339e9a0a28271711413e5d1",
+            "server": "bfef4064a5c7909340a754a52a4a8aa3948bded66787a3ff9a39a9c025be8b2c",
+            "transit": "322aab0ef88c39ef98378d83cc055b8624614a2711f270711dd57880694f9870"
+        },
+        "compilerSourceSha256": "e2f2981e01076bbe601f4242cde33d5f112998836031467f65110e8f3caaa60a",
+        "crude": "860a1c642f2572e2612486e943a921f7d059d0f7",
+        "diffSha256": "065ce54c9db7f45e7a1008e8849e002e1cc1e32dee43c6d0cf4f7a2ca18d80c8",
+        "flags": [
+            "--must-use",
+            "--strict-borrows"
+        ],
+        "inputs": {
+            "app/crossing": [
+                [
+                    "project/events/events.oil",
+                    "b24aaa8f758ebd0b3f21d06c7f562d4c5d183ee0e59b9d12a843035a752d1730"
+                ],
+                [
+                    "project/core/sim.oil",
+                    "4d1826413ffe3cd0e5c3e34d104c292d3d5e78b80796cb459e6d51a478fb1674"
+                ],
+                [
+                    "project/core/route.oil",
+                    "7e8299f592a269ced11b633bb0fee5943d33db14672e690e0c7a970f9deef90c"
+                ],
+                [
+                    "project/crude/grid.oil",
+                    "244fcb4c04f3cdf3a8133debe31665d76cf1e979a134561aa90028cb73d3c09e"
+                ],
+                [
+                    "project/crude/density.oil",
+                    "4f9106aeec0e5934f68bef645000fc91e6bd89c204544cebd562fde942498801"
+                ],
+                [
+                    "project/crude/hd_font.oil",
+                    "54e22942b8c5aa0e7dc210b96166a7bcfce4f231d0fc702c97654176e823cec1"
+                ],
+                [
+                    "project/crude/hd.oil",
+                    "53ca820d780635562ca63d0b82a3b43b1ec98469868f58c69a32144cd9657e30"
+                ],
+                [
+                    "project/crude/semantics.oil",
+                    "f18e6601579c0d53ff5721ac43c4f1cfd37df0ba9fe4b6adc247d2eac6c30718"
+                ],
+                [
+                    "project/editor/editor.oil",
+                    "565ae8da483d63d04f59487017d9c165b2dc9d96ae4f3d458323a51d50dcb07f"
+                ],
+                [
+                    "project/editor/view.oil",
+                    "2c29ec2336f45811f75f5020a60e6496c722f643a9a7e8b88a397e114f5738ea"
+                ],
+                [
+                    "project/editor/snapshot.oil",
+                    "0258a9f7c7f63e85d6f59382c7a3c18bed4b7c91034a343f052dc9f6771c6c30"
+                ],
+                [
+                    "crude/src/x11.oil",
+                    "797f94c2a2fbbf75be3d81218f62aca2b89c766d8bc361e8674997984f59ae98"
+                ],
+                [
+                    "bootstrap/examples/transit/editor/window.oil",
+                    "6d5d693b480e20a521ca2b8cc263540cd82e12dec724d8d9f8cac634965d2429"
+                ],
+                [
+                    "bootstrap/examples/transit/editor/desktop.oil",
+                    "f32afd2b47ecc4f19a0df5f671f3bd58896ead6f0bb207b495a9eb260e23a8a3"
+                ]
+            ],
+            "app/crossing.wasm": [
+                [
+                    "project/events/events.oil",
+                    "b24aaa8f758ebd0b3f21d06c7f562d4c5d183ee0e59b9d12a843035a752d1730"
+                ],
+                [
+                    "project/core/sim.oil",
+                    "4d1826413ffe3cd0e5c3e34d104c292d3d5e78b80796cb459e6d51a478fb1674"
+                ],
+                [
+                    "project/core/route.oil",
+                    "7e8299f592a269ced11b633bb0fee5943d33db14672e690e0c7a970f9deef90c"
+                ],
+                [
+                    "project/crude/grid.oil",
+                    "244fcb4c04f3cdf3a8133debe31665d76cf1e979a134561aa90028cb73d3c09e"
+                ],
+                [
+                    "project/crude/density.oil",
+                    "4f9106aeec0e5934f68bef645000fc91e6bd89c204544cebd562fde942498801"
+                ],
+                [
+                    "project/crude/hd_font.oil",
+                    "54e22942b8c5aa0e7dc210b96166a7bcfce4f231d0fc702c97654176e823cec1"
+                ],
+                [
+                    "project/crude/hd.oil",
+                    "53ca820d780635562ca63d0b82a3b43b1ec98469868f58c69a32144cd9657e30"
+                ],
+                [
+                    "project/crude/semantics.oil",
+                    "f18e6601579c0d53ff5721ac43c4f1cfd37df0ba9fe4b6adc247d2eac6c30718"
+                ],
+                [
+                    "project/editor/editor.oil",
+                    "565ae8da483d63d04f59487017d9c165b2dc9d96ae4f3d458323a51d50dcb07f"
+                ],
+                [
+                    "project/editor/view.oil",
+                    "2c29ec2336f45811f75f5020a60e6496c722f643a9a7e8b88a397e114f5738ea"
+                ],
+                [
+                    "project/editor/snapshot.oil",
+                    "0258a9f7c7f63e85d6f59382c7a3c18bed4b7c91034a343f052dc9f6771c6c30"
+                ],
+                [
+                    "bootstrap/examples/transit/editor/web.oil",
+                    "754588825cc382cbb87b7023c7f8e40a33f87f757f9c8e6ad11b53acc2505525"
+                ]
+            ],
+            "app/replay": [
+                [
+                    "project/events/events.oil",
+                    "b24aaa8f758ebd0b3f21d06c7f562d4c5d183ee0e59b9d12a843035a752d1730"
+                ],
+                [
+                    "project/core/sim.oil",
+                    "4d1826413ffe3cd0e5c3e34d104c292d3d5e78b80796cb459e6d51a478fb1674"
+                ],
+                [
+                    "project/core/route.oil",
+                    "7e8299f592a269ced11b633bb0fee5943d33db14672e690e0c7a970f9deef90c"
+                ],
+                [
+                    "project/crude/grid.oil",
+                    "244fcb4c04f3cdf3a8133debe31665d76cf1e979a134561aa90028cb73d3c09e"
+                ],
+                [
+                    "project/crude/density.oil",
+                    "4f9106aeec0e5934f68bef645000fc91e6bd89c204544cebd562fde942498801"
+                ],
+                [
+                    "project/crude/hd_font.oil",
+                    "54e22942b8c5aa0e7dc210b96166a7bcfce4f231d0fc702c97654176e823cec1"
+                ],
+                [
+                    "project/crude/hd.oil",
+                    "53ca820d780635562ca63d0b82a3b43b1ec98469868f58c69a32144cd9657e30"
+                ],
+                [
+                    "project/crude/semantics.oil",
+                    "f18e6601579c0d53ff5721ac43c4f1cfd37df0ba9fe4b6adc247d2eac6c30718"
+                ],
+                [
+                    "project/editor/editor.oil",
+                    "565ae8da483d63d04f59487017d9c165b2dc9d96ae4f3d458323a51d50dcb07f"
+                ],
+                [
+                    "project/editor/view.oil",
+                    "2c29ec2336f45811f75f5020a60e6496c722f643a9a7e8b88a397e114f5738ea"
+                ],
+                [
+                    "project/editor/snapshot.oil",
+                    "0258a9f7c7f63e85d6f59382c7a3c18bed4b7c91034a343f052dc9f6771c6c30"
+                ],
+                [
+                    "crude/src/x11.oil",
+                    "797f94c2a2fbbf75be3d81218f62aca2b89c766d8bc361e8674997984f59ae98"
+                ],
+                [
+                    "bootstrap/examples/transit/editor/window.oil",
+                    "6d5d693b480e20a521ca2b8cc263540cd82e12dec724d8d9f8cac634965d2429"
+                ],
+                [
+                    "crude/tests/display.oil",
+                    "1c0205e9c51b30f1730fef16c035295babc4e494af1249c0babb7f0b822b39db"
+                ],
+                [
+                    "bootstrap/examples/transit/editor/replay.oil",
+                    "f431e0d81b1491b239c79cdfdb7a3ffde5b56ff7e51621fc3bce5d826d95e15c"
+                ]
+            ],
+            "oil-wasm": [
+                [
+                    "bootstrap/targets/wasm/source.oil",
+                    "b3b99f789638271f5d7c5e061dd8672ed47818f1576faa0e84f5b523af0f67df"
+                ],
+                [
+                    "bootstrap/targets/wasm/binary.oil",
+                    "e4f5ff3f8fa516078a755f46385e31d5bd702377a2233340aa5c0b701c5bad54"
+                ],
+                [
+                    "bootstrap/targets/wasm/compile.oil",
+                    "1585b3d57fe804333ba619d203854c54d37e2d2e260d3adf379b16d39fcc5609"
+                ]
+            ],
+            "server": [
+                [
+                    "bootstrap/lib/tasks/tasks.oil",
+                    "6a96862bde6b038619c228ac497c443dfcc0abd6e79928cd4f30e9f0af74b602"
+                ],
+                [
+                    "bootstrap/lib/reactor/timers.oil",
+                    "e2e32960364c443ef35a2d84408d910dddc277c7b88c2bcd1916bc5424106b94"
+                ],
+                [
+                    "bootstrap/lib/reactor/reader.oil",
+                    "0d620870800d45fab3a40cbd4bb85a47a20587f7f65695a3fd32e63726387855"
+                ],
+                [
+                    "bootstrap/lib/reactor/writer.oil",
+                    "1e1bf19f86c8b558a290db06f4f5995a6db3374877ed5b16ca2cc5d736622739"
+                ],
+                [
+                    "project/events/events.oil",
+                    "b24aaa8f758ebd0b3f21d06c7f562d4c5d183ee0e59b9d12a843035a752d1730"
+                ],
+                [
+                    "project/core/sim.oil",
+                    "4d1826413ffe3cd0e5c3e34d104c292d3d5e78b80796cb459e6d51a478fb1674"
+                ],
+                [
+                    "project/core/replay.oil",
+                    "f672dd13a043aa94d668db84278a79bf8c1e307d2d152c07a456f12c058bd141"
+                ],
+                [
+                    "project/server/storage.oil",
+                    "c81051a740c3edbf5de3f0f3a73ac8909210fc53046d8184df4cac7f27c51a10"
+                ],
+                [
+                    "bootstrap/examples/transit/server/main.oil",
+                    "62a046622c9130606754d3b357b5543966904089e07831d27df5226cee668115"
+                ]
+            ],
+            "transit": [
+                [
+                    "project/events/events.oil",
+                    "b24aaa8f758ebd0b3f21d06c7f562d4c5d183ee0e59b9d12a843035a752d1730"
+                ],
+                [
+                    "project/events/fixture.oil",
+                    "5366d8e579f33c7d9d67da6006aa62b0d0563f3cc66f389c52cb1f44564537f8"
+                ],
+                [
+                    "project/core/sim.oil",
+                    "4d1826413ffe3cd0e5c3e34d104c292d3d5e78b80796cb459e6d51a478fb1674"
+                ],
+                [
+                    "project/core/replay.oil",
+                    "f672dd13a043aa94d668db84278a79bf8c1e307d2d152c07a456f12c058bd141"
+                ],
+                [
+                    "project/core/cli.oil",
+                    "25f3ed50ffff928a60fbb72fa8c22ee8424e4aaf06db4dd2c697d012235ab507"
+                ]
+            ]
+        },
+        "policySha256": "f470e453b85674fe86236a5a1b299c7599b86b740de4d5d49e270d0b3729d054",
+        "readVersions": [
+            1,
+            2
+        ],
+        "schema": "oil.transit.build.v2",
+        "seed": "oil-linux-x64",
+        "seedSha256": "7356f82917f80e5399250485f92b321b6a1e03b596ce63f385518925736c635d",
+        "target": "linux-x64",
+        "templateSha256": "70bf86235eb009d26b8867345bca2497b39fb03e45e174e53f4fcf0c509542cb",
+        "transactionSha256": "f5c0bb6b115132e85ede463107f43d1e0581ae002964d4d4eba7ce75987b271f",
+        "wasmFlags": [
+            "--runtime",
+            "--locations"
+        ],
+        "writeVersion": 2
+    },
+    "cases": {
+        "closed": {
+            "final": "1025722705946417146",
+            "inputSha256": "18db1443bdd5b65a538a1438771fc9419234233b119daddba18d01a3d4e10fe6",
+            "ticks": 8,
+            "traceSha256": "b19a4f7126e6a6c58859aac371fcd9386417bcb260f832baba6a1f125d2c3417"
+        },
+        "dwell": {
+            "error": 3851,
+            "inputSha256": "b716cdb8ec60331c39a9d03f6a91be8f0cc318e913a4fe37a67f96eed280fb54",
+            "traceSha256": "c9cc87899cd0531f1e3bdeff2f99e2b6a1b9cee3fc0b8f6ef68ca710f92a0021"
+        },
+        "future": {
+            "error": 3,
+            "inputSha256": "4916acfc27d4e88a83d15c66b4d458bf606852aa81aec803088cee3d08d97bed",
+            "traceSha256": "bac3da1e9da718d04ef0b37525a2941fca8b2a9994c01a18d291d3eb108b7018"
+        },
+        "legacy": {
+            "final": "6263852880224473851",
+            "inputSha256": "836aa908e87032d5a9645c4b5ed67cad2f978c74b0d4a12818ef6b95ea90c38a",
+            "ticks": 9977,
+            "traceSha256": "74c258a618dbafbda442b25612db3e107529a44a20d117eeb7379a89539c0b5b"
+        },
+        "matrix": {
+            "final": "13971821962081779",
+            "inputSha256": "9d25eb0e051e8b0976238c7cc10b6fa48e951376290f750e622db7a41c1df5df",
+            "ticks": 5101,
+            "traceSha256": "94b31e2647d1866c42ab0032dbaecfee91e8ce9d4959a0ca945b844a9dba27ed"
+        },
+        "max": {
+            "error": 3851,
+            "inputSha256": "500bbe18d42836c56a4102c9efa68a2e6fd8e8d85997d00cb4ab57cc1b28f92e",
+            "traceSha256": "c9cc87899cd0531f1e3bdeff2f99e2b6a1b9cee3fc0b8f6ef68ca710f92a0021"
+        },
+        "partial": {
+            "error": 7,
+            "inputSha256": "286cecad35d4509003c6fe7692609ffb4259d77b61ed39d8f4350d0c4a403788",
+            "traceSha256": "a57d7fa2855005c3c1fddba86af3c2795cf58ccba67e86b1d5094f8a7948179f"
+        },
+        "record": {
+            "final": "6263852880224473851",
+            "inputSha256": "6ffd555f8c2c51b1c6b7820dd8bdb1b44fbeb0f6b6da9ccc0a2fcb7039a130e3",
+            "ticks": 9977,
+            "traceSha256": "74c258a618dbafbda442b25612db3e107529a44a20d117eeb7379a89539c0b5b"
+        },
+        "session": {
+            "final": "1373394179209910267",
+            "inputSha256": "d9fcb2ee3348f1cfddb814d6adae72c1a73e0603c4d3e9b2134f5d246093ad42",
+            "ticks": 11,
+            "traceSha256": "737ef83bdc65637b0a005f748531c9bf7d4e5a497e7f38dcade4cf7b96b9016b"
+        },
+        "speed17": {
+            "error": 4107,
+            "inputSha256": "fdd6ba4352b7b480769b7806d5e8c1066999c0a677189b4615b075e9e8a5d067",
+            "traceSha256": "9caa09b9c45f91fed7e750c8f3c3db6d4bde08f04b2cfad2613d1c1e04462650"
+        },
+        "stop": {
+            "error": 267,
+            "inputSha256": "67384dd417340ad2e2d5e9ab45c77bff26a2d31304d2ce279bc82263a1dcae70",
+            "traceSha256": "760ca9febffec6d3b82e911e9a3d58a84e32488f0a2259b13a56d03174d787c1"
+        },
+        "v1-limit": {
+            "error": 3851,
+            "inputSha256": "4e7fb4e8bbc4a1d7a16fcf94a152bdb679bea8c4cb12169fa0770de1af44a27f",
+            "traceSha256": "c9cc87899cd0531f1e3bdeff2f99e2b6a1b9cee3fc0b8f6ef68ca710f92a0021"
+        }
+    },
+    "editor": {
+        "browser": "Google Chrome 159.0.8154.58",
+        "checkpoints": 21,
+        "evidence": "71afd3804924f23729b4b8ab00a8026354fc1923a99a4583007e4de2f07e58c9",
+        "hashes": [
+            "13209118330397864343",
+            "1025722705946417146",
+            "4352715979593577556",
+            "15565804102282232330",
+            "1373394179209910267"
+        ],
+        "launchesPerScale": 2,
+        "rejected": 17,
+        "scales": [
+            1,
+            2
+        ],
+        "session": "ae9b5db9dc0d912a7add1373caceb6679fd891da70ea99de5d92505ec6fdb10c",
+        "xserver": "Xwayland"
+    },
+    "migration": {
+        "apply": {
+            "after": "6a480a97083742b70805ae8a4190c0accad53d08de2133d68d4f8ad9c57474dc",
+            "before": "39c0a48fdb0a7e3d4b1b4bdb13e465ea77177d25f62eefc71c2ba647c2cdfb66",
+            "images": {
+                "after": "17b159fe14aa3120d20802ff6ab9754ea6afd493f028d8e8325d307bdb41eac9",
+                "before": "8fb23d923bf0f96ad5fbdfd9160d61566a2324a1b6a8f6c4e11538a71629d5d3"
+            },
+            "transactionSha256": "f5c0bb6b115132e85ede463107f43d1e0581ae002964d4d4eba7ce75987b271f"
+        },
+        "cache": {
+            "after": {
+                "image": "17b159fe14aa3120d20802ff6ab9754ea6afd493f028d8e8325d307bdb41eac9",
+                "map": "76ab1a681863d8728f09e028fa17ddc692d966a593ea2349efae342e46dfda64",
+                "published": true,
+                "reused": 0
+            },
+            "before": {
+                "image": "8fb23d923bf0f96ad5fbdfd9160d61566a2324a1b6a8f6c4e11538a71629d5d3",
+                "map": "1bc6b46223aaaf572005e5c558394246d435569e68a1a294b1ac60bbe0d6467a",
+                "published": true,
+                "reused": 0
+            },
+            "repeat": {
+                "image": "17b159fe14aa3120d20802ff6ab9754ea6afd493f028d8e8325d307bdb41eac9",
+                "map": "76ab1a681863d8728f09e028fa17ddc692d966a593ea2349efae342e46dfda64",
+                "published": true,
+                "reused": 1
+            },
+            "rollback": {
+                "image": "8fb23d923bf0f96ad5fbdfd9160d61566a2324a1b6a8f6c4e11538a71629d5d3",
+                "map": "1bc6b46223aaaf572005e5c558394246d435569e68a1a294b1ac60bbe0d6467a",
+                "published": true,
+                "reused": 0
+            }
+        },
+        "edits": 25,
+        "invalidation": "4b2311ff3c9a9bbffca504903b23925f91558bd29cb0ac8c7e62a914fd71dc65",
+        "restored": [
+            "core/sim.oil",
+            "events/events.oil"
+        ],
+        "rollback": {
+            "after": "39c0a48fdb0a7e3d4b1b4bdb13e465ea77177d25f62eefc71c2ba647c2cdfb66",
+            "before": "6a480a97083742b70805ae8a4190c0accad53d08de2133d68d4f8ad9c57474dc",
+            "images": {
+                "after": "8fb23d923bf0f96ad5fbdfd9160d61566a2324a1b6a8f6c4e11538a71629d5d3",
+                "before": "17b159fe14aa3120d20802ff6ab9754ea6afd493f028d8e8325d307bdb41eac9"
+            },
+            "transactionSha256": "f5c0bb6b115132e85ede463107f43d1e0581ae002964d4d4eba7ce75987b271f"
+        },
+        "sourceTrees": [
+            "965f6f071eb4b696b0bae4185885aad1f3ce8b88ca137f31344b98461f875b73",
+            "76c5e145fdb4595861467aeaef8793027dccb69be62904a434d998573b10a4cd"
+        ],
+        "tests": [
+            {
+                "file": "tests.oil",
+                "name": "test_legacy_route"
+            },
+            {
+                "file": "tests.oil",
+                "name": "test_unplaced_stop"
+            },
+            {
+                "file": "tests.oil",
+                "name": "test_bad_reserved"
+            }
+        ]
+    },
+    "ok": true,
+    "platforms": {
+        "linux-arm64": {
+            "cli": "c1042953c69cf6ddd52031511f660c4ae2b51b2382dcbaf47b6fd15a62686993",
+            "compiler": "7356f82917f80e5399250485f92b321b6a1e03b596ce63f385518925736c635d",
+            "execution": "QEMU",
+            "flags": [
+                "--must-use",
+                "--strict-borrows"
+            ],
+            "observer": "046805eda8c11f78e2683f04cef0033cab78ff6cbd5810dd03a1cac1dc342268",
+            "server": "87c2908783212e57bbdeb5108a7e7320ab35eab14e0901cfbb2a5926f39f2c94",
+            "service": {
+                "acknowledged": [
+                    15,
+                    18,
+                    18
+                ],
+                "cancelledPartialSave": true,
+                "conflictReason": 19,
+                "interruptedUpgradeBytes": 255,
+                "invalidReason": 11,
+                "legacyTicks": 9977,
+                "repairedTailBytes": 13,
+                "restartedSha256": "d9fcb2ee3348f1cfddb814d6adae72c1a73e0603c4d3e9b2134f5d246093ad42",
+                "slowSubscriberReconnected": true
+            }
+        },
+        "linux-x64": {
+            "cli": "322aab0ef88c39ef98378d83cc055b8624614a2711f270711dd57880694f9870",
+            "compiler": "7356f82917f80e5399250485f92b321b6a1e03b596ce63f385518925736c635d",
+            "execution": "native",
+            "flags": [
+                "--must-use",
+                "--strict-borrows"
+            ],
+            "observer": "79620e021e021968d5d6d97c5b60a92e3939ecbef8c6739811dea91a4641fc8a",
+            "server": "bfef4064a5c7909340a754a52a4a8aa3948bded66787a3ff9a39a9c025be8b2c",
+            "service": {
+                "acknowledged": [
+                    15,
+                    18,
+                    18
+                ],
+                "cancelledPartialSave": true,
+                "conflictReason": 19,
+                "interruptedUpgradeBytes": 255,
+                "invalidReason": 11,
+                "legacyTicks": 9977,
+                "repairedTailBytes": 13,
+                "restartedSha256": "d9fcb2ee3348f1cfddb814d6adae72c1a73e0603c4d3e9b2134f5d246093ad42",
+                "slowSubscriberReconnected": true
+            }
+        },
+        "macos-arm64": {
+            "cli": "8fc48eb190075f213f503e95ccddee77fc397618f7d0d5aaa88462841c3c4e69",
+            "compiler": "25a15be7296613a90fb055c127825afe4755825a7ae4e71f987d18d6227202a6",
+            "execution": "Linux ARM64 syscall adapter under QEMU",
+            "flags": [
+                "--must-use",
+                "--strict-borrows"
+            ],
+            "observer": "3ecd118a6bef76efef8728047035b2735af1a7cb23ef0f88ba8ab2e5da5ceb22"
+        },
+        "wasm-runtime": {
+            "compiler": "6c252c1113e5935d4a1b6fd6528a0bad51b5ff34b339e9a0a28271711413e5d1",
+            "core": "2c645fb1fe2fc6205ae601944a25fcdc2db6bf0bf00a8890e9632c393672ae83",
+            "execution": "v26.11.1",
+            "flags": [
+                "--runtime",
+                "--locations"
+            ],
+            "observer": "f7b2e84d6871ef2445a8eb3360e98d7b6f31c24f0d5767c4cc2882481873a6a7"
+        },
+        "wasm-standalone": {
+            "compiler": "6c252c1113e5935d4a1b6fd6528a0bad51b5ff34b339e9a0a28271711413e5d1",
+            "core": "2c645fb1fe2fc6205ae601944a25fcdc2db6bf0bf00a8890e9632c393672ae83",
+            "execution": "v26.11.1",
+            "flags": [
+                "--locations"
+            ],
+            "observer": "f7b2e84d6871ef2445a8eb3360e98d7b6f31c24f0d5767c4cc2882481873a6a7"
+        },
+        "windows-x64": {
+            "cli": "5b5655513ad0fee453d00b02f56a7e2e51bcdf760387c570fb7ce87fbbcf35ad",
+            "compiler": "7a0f0d5260c673b41bdc8fdbfeccb38ab53ae5556635bc895d6809257c30e8ba",
+            "execution": "wine-11.0",
+            "flags": [],
+            "observer": "94330e3856f0a6e4d711651d63eebd7c4b35e2a2d7fc567bd0567986beeb42d0"
+        }
+    },
+    "schema": "oil.transit.migration.v1",
+    "verification": {
+        "bootstrap/examples/transit/core/check-wasm.mjs": "dcd90fc1d747deb5b99ff7e9fee0516f209e0a49dc5ac35993cd09cab5d65b82",
+        "bootstrap/examples/transit/core/oracle.py": "398b4459fde2c22c8a07524617959e98b5b05e0476c5624dc49ace8210e06ae1",
+        "bootstrap/examples/transit/core/wasm.oil": "a14e33893b851ec58d3fe90727451fdb570eb4932f6d3dbee1f766b91ec78702",
+        "bootstrap/examples/transit/editor/browser-test.js": "e111fed0fc81d0828d36a236923ef6ea51d1d735a7e78da4c7a16a5ea5381aea",
+        "bootstrap/examples/transit/editor/session.json": "74404839410daf4d3f8c77cf229ad3635e21ebd89e51ccb6b47e51f61dfdc6cf",
+        "bootstrap/examples/transit/editor/verify.py": "c1b5ea6d29797478aacb079aabf96e5d28f015f894f2b20011dedca2a4cb01d4",
+        "bootstrap/examples/transit/migration/clients.py": "7529b50340cccc755d13046213846cb1f3f2a8335a0ce986df688ef50acc1bf4",
+        "bootstrap/examples/transit/migration/migrate.py": "5da836825c6e7e3aad45881f5ffd82e0b1395243712721f40ff017192f16c371",
+        "bootstrap/examples/transit/migration/observe.oil": "1e3c345b1052fb5827c2e96eeb26b79aaf5886f808edd008e69976c70687ac7a",
+        "bootstrap/examples/transit/migration/traces.py": "af2ff709f2982db1fe7f683acc8774c6e167fd9b86bceea16a74e8811f53be43",
+        "bootstrap/examples/transit/migration/verify.py": "0b715ea8f8939f1c4f5caa92f63bee2d600d18ed7374d3ca8f85895b66639500",
+        "bootstrap/examples/transit/server/test.py": "f13c47698ed95ffd819f35a52d29b8fc1b7b81280572f666bc30cfc71e94c913"
+    }
+}

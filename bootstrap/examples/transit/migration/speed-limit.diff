@@ -1,0 +1,391 @@
+--- a/events/events.oil
++++ b/events/events.oil
+@@ -2,5 +2,5 @@
+ // in cells 0..131071, including the header. No scratch cells are needed.
+ const TRANSIT_MAGIC: u64 = 1347572815; // OTRP, little endian
+-const TRANSIT_VERSION: u64 = 1;
++const TRANSIT_VERSION: u64 = 2;
+ const TRANSIT_WIDTH: u64 = 16;
+ const TRANSIT_LIMIT: u64 = 65535;
+@@ -67,5 +67,5 @@
+             err(10)
+         } else {
+-            if e.reserved != 0 {
++            if e.reserved != 0 && (e.kind != 2 || e.reserved > 17) {
+                 err(11)
+             } else {
+@@ -113,5 +113,6 @@
+         err(2)
+     } else {
+-        if ((word / TRANSIT_U32) & 65535) != TRANSIT_VERSION {
++        let version = (word / TRANSIT_U32) & 65535;
++        if version != 1 && version != TRANSIT_VERSION {
+             err(3)
+         } else {
+@@ -135,7 +136,11 @@
+ fn transit_prefix(size: u64) -> result<TransitPrefix, u64> needs { native } {
+     let count = try if size < TRANSIT_WIDTH { err(1) } else { check_length(size) };
++    let legacy = ((packed_word(0) / TRANSIT_U32) & 65535) == 1;
+     fold i in range(count & 65535) with state = ok(transit_empty()) {
+         let p = try state;
+-        match transit_accept(p, transit_event(i + 1)) {
++        let event = transit_event(i + 1);
++        // Preserve the v1 ID, tick, reserved, payload error order.
++        let input = if legacy && event.reserved != 0 { TransitEvent(reserved: 65535, ..event) } else { event };
++        match transit_accept(p, input) {
+             ok(next) { ok(next) }
+             err(code) { err(wrap_add((i + 1) * 256, code)) }
+@@ -167,5 +172,7 @@
+     let key = packed_put_word(pos, (e.id & 65535) + (e.tick & 65535) * TRANSIT_U32);
+     let data = packed_put_word(pos + 8, (e.kind & 255) + (e.subject & 255) * 256
+-        + (e.a & 65535) * 65536 + (e.b & 65535) * TRANSIT_U32);
++        + (e.a & 65535) * 65536 + (e.b & 65535) * TRANSIT_U32 + (e.reserved & 65535) * TRANSIT_U48);
++    // Only promote a validated legacy prefix after the new event succeeds.
++    let version = packed_put_word(0, TRANSIT_MAGIC + TRANSIT_VERSION * TRANSIT_U32 + TRANSIT_WIDTH * TRANSIT_U48);
+     let meta = packed_put_word(8, seed + (e.id & 65535) * TRANSIT_U32);
+     ok(next)
+--- a/core/sim.oil
++++ b/core/sim.oil
+@@ -7,5 +7,6 @@
+
+ record TransitStop(placed: bool, x: u64, y: u64);
+-record TransitRoute(active: bool, a: u64, b: u64, reverse: bool, progress: u64, wait: u64, dwell: u64);
++record TransitRoute(active: bool, endpoints: [u64; 2], reverse: bool, progress: u64,
++                    wait: u64, dwell: u64, speed_limit: option<u64>);
+
+ fn transit_reset() -> unit needs { native } {
+@@ -27,10 +28,13 @@
+ fn transit_route(id: u64) -> TransitRoute needs { native } {
+     if id >= 8 {
+-        TransitRoute(active: false, a: 0, b: 0, reverse: false, progress: 0, wait: 0, dwell: 0)
++        TransitRoute(active: false, endpoints: [0, 0], reverse: false, progress: 0,
++                     wait: 0, dwell: 0, speed_limit: none)
+     } else {
+         let pos = TRANSIT_ROUTES + (id & 7) * 7;
+-        TransitRoute(active: packed_get(pos) != 0, a: packed_get(pos + 1), b: packed_get(pos + 2),
++        let code = packed_get((TRANSIT_STATE + 20) * 8 + (id & 7));
++        TransitRoute(active: packed_get(pos) != 0, endpoints: [packed_get(pos + 1), packed_get(pos + 2)],
+                      reverse: packed_get(pos + 3) != 0, progress: packed_get(pos + 4),
+-                     wait: packed_get(pos + 5), dwell: packed_get(pos + 6))
++                     wait: packed_get(pos + 5), dwell: packed_get(pos + 6),
++                     speed_limit: if code == 0 { none } else { some(sat_sub(code, 1)) })
+     }
+ }
+@@ -46,4 +50,6 @@
+         let pos = TRANSIT_ROUTES + (e.subject & 7) * 7;
+         if e.kind == 2 {
++            // Cell 20 follows the three replay cursor cells. One wire byte per route.
++            let limit = packed_set((TRANSIT_STATE + 20) * 8 + (e.subject & 7), e.reserved & 255);
+             let active = packed_set(pos, 1);
+             let a = packed_set(pos + 1, e.a & 255);
+@@ -78,5 +84,6 @@
+         let remaining = packed_set(pos + 5, sat_sub(route.wait, 1) & 255);
+     } else {
+-        let progress = (route.progress & 255) + 16;
++        let speed = match route.speed_limit { none { 16 } some(limit) { limit } };
++        let progress = (route.progress & 255) + (speed & 255);
+         if progress >= 256 {
+             let reverse = packed_set(pos + 3, if route.reverse { 0 } else { 1 });
+@@ -91,5 +98,5 @@
+ // FNV-1a over two little-endian u32s and the dense body. Never include
+ // validation masks, scratch space, the input file or record ABI padding.
+-private fn transit_hash_bytes(hash: u64, start: u64[0..=TRANSIT_STOPS], size: u64[0..=104]) -> u64 needs { native } {
++private fn transit_hash_bytes(hash: u64, start: u64[0..=(TRANSIT_STATE + 20) * 8], size: u64[0..=104]) -> u64 needs { native } {
+     fold i in range(size) with h = hash {
+         wrap_mul(h ^ packed_get(start + i), 1099511628211)
+@@ -104,5 +111,9 @@
+     let tick = transit_hash_bytes(14695981039346656037, TRANSIT_STATE * 8, 4);
+     let applied = transit_hash_bytes(tick, (TRANSIT_STATE + 1) * 8, 4);
+-    let hash = transit_hash_bytes(applied, TRANSIT_STOPS, 104);
++    let legacy = transit_hash_bytes(applied, TRANSIT_STOPS, 104);
++    // Retain the exact v1 hash for networks with no explicit speed limits.
++    let hash = if cell(TRANSIT_STATE + 20) == 0 { legacy } else {
++        transit_hash_bytes(legacy, (TRANSIT_STATE + 20) * 8, 8)
++    };
+     let next = put_cell(TRANSIT_STATE, wrap_add(transit_tick(), 1));
+     hash
+--- a/core/route.oil
++++ b/core/route.oil
+@@ -1,15 +1,18 @@
+ // Live route command. Reject an invalid payload before updating the network.
+-enum RouteError { InvalidReserved(u64), Rejected(u64) }
++enum RouteError { InvalidSpeed(u64), Rejected(u64) }
+
+-fn transit_connect(id: u64, a: u64, b: u64, reserved: u64) -> result<u64, RouteError> needs { native } {
+-    if reserved != 0 {
+-        err(RouteError.InvalidReserved(reserved))
+-    } else {
+-        let event = TransitEvent(id: wrap_add(transit_applied(), 1), tick: transit_tick(), kind: 2,
+-                                 subject: id, a: a, b: b, reserved: reserved);
+-        match transit_apply(event) {
+-            ok(number) { ok(number) }
+-            err(reason) { err(RouteError.Rejected(reason)) }
++fn transit_connect(id: u64, a: u64, b: u64, speed_limit: option<u64>) -> result<u64, RouteError> needs { native } {
++    let checked: result<u64, RouteError> = match speed_limit {
++        none { ok(0) }
++        some(value) {
++            if value > 16 { err(RouteError.InvalidSpeed(value)) } else { ok(value + 1) }
+         }
++    };
++    let code = try checked;
++    let event = TransitEvent(id: wrap_add(transit_applied(), 1), tick: transit_tick(), kind: 2,
++                             subject: id, a: a, b: b, reserved: code);
++    match transit_apply(event) {
++        ok(number) { ok(number) }
++        err(reason) { err(RouteError.Rejected(reason)) }
+     }
+ }
+--- a/editor/editor.oil
++++ b/editor/editor.oil
+@@ -31,5 +31,6 @@
+     let previous = edit_focus();
+     let route = transit_route(cell(204));
+-    semantics_init(1000, 16, 1);
++    let speed = cell(211) == 1;
++    semantics_init(1000, 18, 1);
+     semantics_control(1000, 1, "map", "button", "Network map", 0, false);
+     semantics_bounds(1000, 1, 24, 88, 512, 384);
+@@ -43,7 +44,14 @@
+         semantics_bounds(1000, id, plus(568, times(i % 4, 46)), plus(210, times(i / 4, 42)), 38, 32)
+     };
+-    semantics_slider(1000, 12, "dwell", "Dwell in ticks", 0, 255, 1, cell(205), !route.active);
++    semantics_control(1000, 17, "time", "button", "Edit dwell", 0, !route.active);
++    semantics_bounds(1000, 17, 568, 363, 86, 28);
++    semantics_control(1000, 18, "limit", "button", "Edit speed limit", 0, !route.active);
++    semantics_bounds(1000, 18, 662, 363, 82, 28);
++    // Keep the numeric DOM input's stable key across both draft modes.
++    let label = if cell(212) == 1 { "Speed limit, auto (16)" } else { "Speed draft, valid limits 0 to 16" };
++    semantics_slider(1000, 12, "dwell", if speed { label } else { "Dwell in ticks" },
++                     0, 255, 1, cell(205), !route.active);
+     semantics_bounds(1000, 12, 568, 398, 86, 36);
+-    semantics_control(1000, 13, "apply", "button", "Apply dwell", 0, !route.active);
++    semantics_control(1000, 13, "apply", "button", if speed { "Apply speed limit" } else { "Apply dwell" }, 0, !route.active);
+     semantics_bounds(1000, 13, 662, 398, 82, 36);
+     semantics_control(1000, 14, "play", "switch", "Run simulation", cell(208), false);
+@@ -67,5 +75,13 @@
+ fn edit_draft() -> unit needs { native } {
+     let route = transit_route(cell(204));
+-    set_cell(205, route.dwell);
++    // 211 selects speed, 212 distinguishes an absent limit from explicit 16.
++    set_cell(212, 0);
++    set_cell(213, 0);
++    if cell(211) == 1 {
++        match route.speed_limit {
++            none { set_cell(205, 16); set_cell(212, 1) }
++            some(value) { set_cell(205, value) }
++        }
++    } else { set_cell(205, route.dwell) };
+     set_cell(206, 0)
+ }
+@@ -74,5 +90,5 @@
+     set_cell(125, if scale == 2 { 2 } else { 1 });
+     surface(784, 552, 0);
+-    for i in range(10) { set_cell(plus(200, i), 0) };
++    for i in range(14) { set_cell(plus(200, i), 0) };
+     transit_reset();
+     edit_submit(1, 0, 4, 6);
+@@ -151,8 +167,29 @@
+         edit_focus_on(1)
+     };
++    if id == 17 || id == 18 {
++        set_cell(211, if id == 18 { 1 } else { 0 });
++        edit_draft();
++        edit_focus_on(12)
++    };
+     if id == 12 || id == 13 {
+-        edit_submit(3, cell(204), cell(205), 0);
+-        set_cell(206, 0);
+-        edit_focus_on(1)
++        if cell(211) == 0 {
++            edit_submit(3, cell(204), cell(205), 0);
++            set_cell(206, 0);
++            edit_focus_on(1)
++        } else {
++            if cell(213) == 1 { set_cell(207, 6); edit_focus_on(12) } else {
++                let route = transit_route(cell(204));
++                let speed: option<u64> = if cell(212) == 1 { none } else { some(cell(205)) };
++                match transit_connect(cell(204), route.endpoints[0], route.endpoints[1], speed) {
++                    ok(number) { set_cell(207, 8); edit_draft(); edit_focus_on(1) }
++                    err(problem) {
++                        match problem {
++                            RouteError.InvalidSpeed(value) { set_cell(207, 6); set_cell(206, 0); edit_focus_on(12) }
++                            RouteError.Rejected(code) { set_cell(207, 7) }
++                        }
++                    }
++                }
++            }
++        }
+     };
+     if id == 14 {
+@@ -163,5 +200,5 @@
+
+ fn edit_tap(x: u64, y: u64) -> unit needs { native } {
+-    for i in range(15) {
++    for i in range(17) {
+         let row = semantics_row(1000, i);
+         let left = cell(plus(row, 8));
+@@ -184,5 +221,11 @@
+         let n = cell(206);
+         let value = plus(if n == 0 { 0 } else { times(10, cell(205)) }, minus(c, 48));
+-        if c < 48 || c > 57 || n == 3 || value > 255 { set_cell(207, 6) } else {
++        if c < 48 || c > 57 || n == 3 || value > 255 {
++            // Never apply a truncated, accidentally valid speed.
++            if cell(211) == 1 { set_cell(213, 1); set_cell(206, 0) };
++            set_cell(207, 6)
++        } else {
++            set_cell(212, 0);
++            set_cell(213, 0);
+             set_cell(205, value);
+             set_cell(206, plus(n, 1));
+@@ -195,7 +238,7 @@
+         if letter == 99 { edit_activate(3) };
+         if c == 46 { edit_activate(15) };
+-        if letter == 100 {
++        if letter == 100 || letter == 108 {
+             let route = transit_route(cell(204));
+-            if route.active { edit_focus_on(12); set_cell(206, 0); set_cell(207, 0) }
++            if route.active { edit_activate(if letter == 100 { 17 } else { 18 }) }
+         }
+     }
+@@ -231,9 +274,15 @@
+     if id == 12 {
+         if key == 65288 {
+-            set_cell(205, cell(205) / 10);
++            set_cell(213, 0);
++            if cell(211) == 1 && cell(206) <= 1 {
++                set_cell(212, 1);
++                set_cell(205, 16)
++            } else { set_cell(205, cell(205) / 10) };
+             set_cell(206, minus(cell(206), 1))
+         };
+-        if left || down { set_cell(205, minus(cell(205), 1)); set_cell(206, 0) };
+-        if right || up { set_cell(205, minimum(255, plus(cell(205), 1))); set_cell(206, 0) }
++        let maximum = if cell(211) == 1 { 16 } else { 255 };
++        if left || down || right || up { set_cell(213, 0); set_cell(212, 0); set_cell(206, 0) };
++        if left || down { set_cell(205, minimum(maximum, minus(cell(205), 1))) };
++        if right || up { set_cell(205, minimum(maximum, plus(cell(205), 1))) }
+     }
+ }
+@@ -253,9 +302,15 @@
+             if notice == 4 { "All 16 stops placed. Select one to move it." } else {
+                 if notice == 5 { "Choose two different stops on the map." } else {
+-                    if notice == 6 { "Enter up to three digits from 0 to 255." } else { "Edit rejected." }
++                    if notice == 6 {
++                        if cell(211) == 1 { "Speed must be 0-16. Route unchanged." } else { "Enter up to three digits from 0 to 255." }
++                    } else {
++                        if notice == 8 { "Limit saved. Route restarted with zero dwell." } else { "Edit rejected." }
++                    }
+                 }
+             }
+         } else {
+-            if edit_focus() == 12 { "Type 0-255, then Enter to save or Esc to cancel." } else {
++            if edit_focus() == 12 {
++                if cell(211) == 1 { "0 closes, 1-16 sets speed. Backspace clears." } else { "Type 0-255, then Enter to save or Esc to cancel." }
++            } else {
+                 if cell(202) == 1 {
+                     if cell(203) == 16 { "Choose a departure stop." } else { "Choose the destination. Esc cancels." }
+--- a/editor/view.oil
++++ b/editor/view.oil
+@@ -107,6 +107,6 @@
+     let route = transit_route(i);
+     if route.active {
+-        let a = transit_stop(route.a);
+-        let b = transit_stop(route.b);
++        let a = transit_stop(route.endpoints[0]);
++        let b = transit_stop(route.endpoints[1]);
+         let ax = map_x(a.x);
+         let ay = map_y(a.y);
+@@ -209,20 +209,28 @@
+     caption(568, 317, edit_label(selected), 19, true, paper());
+     if route.active {
+-        edit_glyph(680, 319, plus(65, route.a), 16, paper());
++        edit_glyph(680, 319, plus(65, route.endpoints[0]), 16, paper());
+         panel(701, 326, 15, 3, 1, route_ink(selected));
+-        edit_glyph(729, 319, plus(65, route.b), 16, paper());
++        edit_glyph(729, 319, plus(65, route.endpoints[1]), 16, paper());
++        let closed = match route.speed_limit { none { false } some(value) { value == 0 } };
+         let waiting = route.wait != 0;
+-        circle(572, 354, 3, if waiting { gold() } else { mint() });
+-        caption(583, 347, if waiting { "Waiting at stop" } else { "In service" }, 13, false, muted())
+-    } else { caption(568, 347, "Choose two stops", 13, false, muted()) };
+-    caption(568, 378, "DWELL  /  TICKS", 12, true, muted());
++        circle(572, 349, 3, if closed || waiting { gold() } else { mint() });
++        let service = if waiting { "Waiting at stop" } else { "In service" };
++        caption(583, 342, if closed { "Closed" } else { service }, 13, false, muted())
++    } else { caption(568, 342, "Choose two stops", 13, false, muted()) };
++    let speed = cell(211) == 1;
++    edit_box(17, if speed { slate() } else { paper() });
++    edit_box(18, if speed { paper() } else { slate() });
++    caption(590, 370, "Dwell", 14, true, if speed { paper() } else { ink() });
++    caption(680, 370, "Speed", 14, true, if speed { ink() } else { paper() });
+     edit_box(12, ink());
+     if route.active {
+-        edit_digits(583, 407, cell(205), 17, paper());
++        if speed && cell(212) == 1 { caption(583, 407, "Auto", 17, true, paper()) } else {
++            edit_digits(583, 407, cell(205), 17, paper())
++        };
+         if edit_focus() == 12 { panel(642, 407, 2, 18, 0, mint()) }
+     } else { caption(583, 407, "--", 17, true, muted()) };
+     edit_box(13, if route.active { mint() } else { slate() });
+     caption(684, 408, "Apply", 15, true, if route.active { ink() } else { muted() });
+-    caption(568, 444, "20 ticks = 1 second", 13, false, muted())
++    caption(568, 444, if speed { "Resets trip and dwell" } else { "20 ticks = 1 second" }, 13, false, muted())
+ }
+
+@@ -233,8 +241,8 @@
+     inspector();
+     let notice = cell(207);
+-    let color = if notice >= 4 { gold() } else { mint() };
++    let color = if notice >= 4 && notice != 8 { gold() } else { mint() };
+     circle(29, 499, 4, color);
+     caption(42, 490, edit_hint(), 16, true, paper());
+-    caption(24, 519, "Arrows move    Enter selects    S stops    C connect    D dwell    Esc cancel", 14, false, muted());
++    caption(24, 519, "Arrows move    Enter selects    S stops    C connect    D dwell    L speed", 14, false, muted());
+     caption(568, 491, "COLUMN", 12, true, muted());
+     edit_digits(626, 489, cell(200), 16, paper());
+--- a/editor/snapshot.oil
++++ b/editor/snapshot.oil
+@@ -9,4 +9,6 @@
+     write(",\"origin\":"); if cell(203) == 16 { write("null") } else { write(cell(203)) };
+     write(",\"route\":"); write(cell(204));
++    write(",\"speedMode\":"); write(if cell(211) == 1 { "true" } else { "false" });
++    write(",\"auto\":"); write(if cell(212) == 1 { "true" } else { "false" });
+     write(",\"draft\":"); write(cell(205));
+     write(",\"digits\":"); write(cell(206));
+@@ -27,7 +29,9 @@
+         if j != 0 { write(",") };
+         if !r.active { write("null") } else {
+-            write("["); write(r.a); write(","); write(r.b); write(",");
++            write("["); write(r.endpoints[0]); write(","); write(r.endpoints[1]); write(",");
+             write(if r.reverse { "true" } else { "false" });
+-            write(","); write(r.progress); write(","); write(r.wait); write(","); write(r.dwell); write("]")
++            write(","); write(r.progress); write(","); write(r.wait); write(","); write(r.dwell); write(",");
++            match r.speed_limit { none { write("null") } some(value) { write(value) } };
++            write("]")
+         }
+     };
+--- a/Oil.lock
++++ b/Oil.lock
+@@ -1,8 +1,8 @@
+ 4017a1234211d7ddf96749f109785a58400dba9708a8a770173130104e111b34  Oil.pack
+-1b0bbcdcc87e4fcf249cd0fc632f98ab3ab57ed23fffc1684c58d6a5e52c210c  events/events.oil
++b24aaa8f758ebd0b3f21d06c7f562d4c5d183ee0e59b9d12a843035a752d1730  events/events.oil
+ 5366d8e579f33c7d9d67da6006aa62b0d0563f3cc66f389c52cb1f44564537f8  events/fixture.oil
+-26b01ee28d6fb4740da6f0257bb0d0277279e786d296759cae5e349988157171  core/sim.oil
++4d1826413ffe3cd0e5c3e34d104c292d3d5e78b80796cb459e6d51a478fb1674  core/sim.oil
+ f672dd13a043aa94d668db84278a79bf8c1e307d2d152c07a456f12c058bd141  core/replay.oil
+-c12393397811d06d6d4ce2d68daf72d3a2c74067eb12ad313c563405d6cf15fa  core/route.oil
++7e8299f592a269ced11b633bb0fee5943d33db14672e690e0c7a970f9deef90c  core/route.oil
+ c81051a740c3edbf5de3f0f3a73ac8909210fc53046d8184df4cac7f27c51a10  server/storage.oil
+ 244fcb4c04f3cdf3a8133debe31665d76cf1e979a134561aa90028cb73d3c09e  crude/grid.oil
+@@ -11,7 +11,7 @@
+ 53ca820d780635562ca63d0b82a3b43b1ec98469868f58c69a32144cd9657e30  crude/hd.oil
+ f18e6601579c0d53ff5721ac43c4f1cfd37df0ba9fe4b6adc247d2eac6c30718  crude/semantics.oil
+-a5aa5e1d0029753a2694b0c70062e79da22d5bc47dbdf34d16ec7e1d9184f19b  editor/editor.oil
+-039a129e533225ef0952461e5aead4a81b774928cd5905ce6ea25270c2b3c246  editor/view.oil
+-46af96940b7972d2d47d8191a86023dc8e62cdd2b82bb07f72bb0cde54214290  editor/snapshot.oil
++565ae8da483d63d04f59487017d9c165b2dc9d96ae4f3d458323a51d50dcb07f  editor/editor.oil
++2c29ec2336f45811f75f5020a60e6496c722f643a9a7e8b88a397e114f5738ea  editor/view.oil
++0258a9f7c7f63e85d6f59382c7a3c18bed4b7c91034a343f052dc9f6771c6c30  editor/snapshot.oil
+ fe22ddad615bfb6ee4b7d661f16fecf00766a1e67bcb1dbd64b65a1ca8c8f763  tests.oil
+ 25f3ed50ffff928a60fbb72fa8c22ee8424e4aaf06db4dd2c697d012235ab507  core/cli.oil
