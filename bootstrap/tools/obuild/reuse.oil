@@ -1,0 +1,362 @@
+// The compiler's constant table ends at 4193311. These cells survive
+// imports, forward-call retries and map generation. All other cache storage
+// borrows the unused tail of packed input *only* on bounded snapshots.
+const ACTIVE: u64 = 4193400;
+const WARM_ROWS: u64 = 4193401;
+const EXACT_PREFIX: u64 = 4193402;
+const LIMIT: u64 = 4193403;
+const FIRST: u64 = 4193404;
+const EDGES: u64 = 4193405;
+const ELIGIBLE: u64 = 4193406;
+const REUSED: u64 = 4193407;
+const CODE_BYTES: u64 = 4193408;
+const HIT: u64 = 4193409;
+const READ_CURSOR: u64 = 4193410;
+const REPORT: u64 = 4193420;
+const ROOT: u64 = 1721016;
+const MAX_ROWS: u64 = 8192;
+const MAX_TEXT: u64 = 524288;
+const MAX_IMAGE: u64 = 1900000;
+const NO_REPLAY: u64 = 18446744073709551615;
+
+// Cells 68000..199071 hold one 16-word row per user declaration. The
+// old row is consumed before its replacement is written. No speculative
+// attempt may update a row. Import edges and prefix tokens share 8192
+// more words. OLD_TEXT and OLD_IMAGE are byte addresses.
+const ROWS: u64 = 68000;
+const PREFIX: u64 = 200000;
+const IMPORTS: u64 = 208192;
+const OLD_TEXT: u64 = 1740000;
+const OLD_IMAGE: u64 = 2270000;
+
+fn entry_row(id: u64) -> u64 needs { native } {
+    add(ROWS, mul(sub(id, cell(29)), 16))
+}
+
+fn matches_bytes(a: u64, b: u64, n: u64) -> bool needs { native } {
+    if n < 8 {
+        fold i in range(n) with yes = true {
+            yes && packed_get(add(a, i)) == packed_get(add(b, i))
+        }
+    } else {
+        let last = sub(n, 8);
+        packed_word(add(a, last)) == packed_word(add(b, last)) &&
+            fold i in range(sub(n, 1) / 8) with yes = true {
+                let p = mul(i, 8);
+                yes && packed_word(add(a, p)) == packed_word(add(b, p))
+            }
+    }
+}
+
+// Keep the real resolver's edges, including the caller for each use.
+// An implicit import disables caching and can reclaim the entire input area.
+fn dependency(d: u64, t: u64) -> u64 needs { native, args, fs, stdin, stdout } {
+    let child = oil_dependency(d, t);
+    if cell(82) == cell(81) && cell(3) <= add(MAX_TEXT, 1) && cell(EDGES) < 8192 {
+        put(IMPORTS, cell(EDGES), mul(cell(83), 65536) | child)
+    };
+    inc(EDGES);
+    child
+}
+
+// The launcher passes a verified, bounded archive on the original stdin.
+// Treat a short stream or a mismatched native header as a cold build.
+fn read_span(start: u64, n: u64) -> bool needs { native, stdin } {
+    set(READ_CURSOR, 0);
+    while cell(READ_CURSOR) < n {
+        let p = cell(READ_CURSOR);
+        match packed_read(add(start, p), sub(n, p)) {
+            ok(count) {
+                if count == 0 { break };
+                set(READ_CURSOR, add(p, count))
+            }
+            err(code) { break }
+        }
+    };
+    cell(READ_CURSOR) == n
+}
+
+fn mode_bits() -> u64 needs { native } {
+    cell(2) | mul(2, cell(122)) | mul(4, cell(1718784)) | mul(8, cell(1718800))
+}
+
+fn prefix_size() -> u64 needs { native } {
+    sub(cell(FIRST), add(cell(29), 1))
+}
+
+fn read_previous() -> bool needs { native, stdin } {
+    // count, eligible, reused, bytes replayed, image size, text size,
+    // grouped prefix token count, use edge count, target and flags.
+    if !read_span(mul(REPORT, 8), 72) { false } else {
+        let count = cell(REPORT);
+        let image = getn(REPORT, 4);
+        let text = getn(REPORT, 5);
+        let prefix = prefix_size();
+        let edges = cell(EDGES);
+        count <= MAX_ROWS && image <= MAX_IMAGE && text <= MAX_TEXT &&
+        getn(REPORT, 6) == prefix && getn(REPORT, 7) == edges && getn(REPORT, 8) == mode_bits() &&
+        read_span(mul(ROWS, 8), mul(count, 128)) &&
+        read_span(mul(PREFIX, 8), mul(add(prefix, edges), 8)) &&
+        read_span(OLD_TEXT, text) && read_span(OLD_IMAGE, image) &&
+        matches_bytes(mul(IMPORTS, 8), mul(add(PREFIX, prefix), 8), mul(edges, 8)) &&
+        fold i in range(prefix) with yes = true {
+            let t = add(add(cell(29), 1), i);
+            yes && getn(PREFIX, i) == cell(token(t)) &&
+                add(pos(t), size(t)) <= add(10000, text) &&
+                matches_bytes(pos(t), add(OLD_TEXT, sub(pos(t), 10000)), size(t))
+        }
+    }
+}
+
+fn load_imports() -> unit needs { native, args, fs, stdin, stdout } {
+    oil_load_imports();
+    set(FIRST, cursor());
+    if cell(81) != 0 && cell(81) == cell(82) && cell(1719601) == 0 &&
+        cell(3) <= add(MAX_TEXT, 1) && add(prefix_size(), cell(EDGES)) <= 8192 {
+        set(ACTIVE, 1);
+        match stdin_restore() {
+            ok(value) {
+                if read_previous() {
+                    set(WARM_ROWS, cell(REPORT));
+                    set(EXACT_PREFIX, 1)
+                }
+            }
+            err(code) {}
+        }
+    }
+}
+
+// The file ID is part of each row, even for byte-identical private helpers.
+// The same binary lifting as same_source_file finds the owning explicit file.
+fn owner(t: u64) -> u64 needs { native } {
+    let p = pos(t);
+    let state = fold i in range(11) with search = cell(80) | mul(1024, 4294967296) {
+        let lo = search & 4294967295;
+        let step = search / 4294967296;
+        let mid = add(lo, step);
+        let id = if mid < cell(82) && getn(module_slot(sub(mid, 1)), 4) < p { mid } else { lo };
+        id | mul(step / 2, 4294967296)
+    };
+    state & 4294967295
+}
+
+// Rows 0..5 hold source offset, byte count, token count, owner, PC and
+// machine-code length. Compare through the closing brace, including trivia.
+// Check both lexical endpoints before using a saved token count.
+fn same_declaration(row: u64, start: u64, end: u64) -> bool needs { native } {
+    let close = sub(end, 1);
+    let n = getn(row, 1);
+    end > start && end <= cell(4) && sub(end, start) == getn(row, 2) &&
+        kind(close) == 4 && is_at(close, "}") && same_source_file(start, close) &&
+        getn(row, 3) == owner(start) && add(pos(start), n) == add(pos(close), 1) &&
+        cell(row) <= getn(REPORT, 5) && n <= sub(getn(REPORT, 5), cell(row)) &&
+        matches_bytes(pos(start), add(OLD_TEXT, cell(row)), n)
+}
+
+fn same_code_span(row: u64, address: u64) -> bool needs { native } {
+    // Bodies are contiguous. The successor still holds its old PC.
+    let next = if add(row, 16) < add(ROWS, mul(cell(WARM_ROWS), 16)) {
+        getn(row, 20)
+    } else { getn(REPORT, 4) };
+    getn(row, 4) == address && address < getn(REPORT, 4) &&
+        next <= getn(REPORT, 4) && next > address && getn(row, 5) == sub(next, address)
+}
+
+// Rows 6..12 hold parameters, return type, effects, full arity/summary,
+// range descriptor and both result bounds. Exclude indexed or constrained
+// parameters, forwarding tokens, callbacks, stores and returned origins.
+// Both normal outcomes stay reachable without a split or abrupt exit.
+// Builtins receive no summary bits in their descriptor.
+fn numeric_signature(params: u64, ret: u64, caps: u64, slots: u64, ranges: u64, builtin: bool) -> bool needs { native } {
+    let arity = if params == 11 { 2 } else { params };
+    let summary = if must_use() && !builtin { mul(5, 137438953472) } else { 0 };
+    ret == 1 && caps == 0 && (params == 0 || params == 1 || params == 11) &&
+        slots == (arity | summary) &&
+        (ranges & 4294967295) == 0 && ranges / 281474976710656 == 0
+}
+
+fn numeric_function(d: u64) -> bool needs { native } {
+    let pairs = loan_pairs(d);
+    numeric_signature(getn(d, 2), getn(d, 3), getn(d, 4), getn(d, 5), range_signature(d), d < fnbase(cell(29))) &&
+        (cell(1718788) == 0 || d < cell(1718788) ||
+            (cell(pairs) | getn(pairs, 1) | getn(pairs, 2)) == 0)
+}
+
+// A single arithmetic expression has no persistent state beyond its
+// descriptor, instructions and one optional statement point. Re-resolve
+// every direct call. Four 16-bit registration IDs fit in one row word.
+// On replay each user callee must have proved its own dependency closure.
+fn numeric_dependencies(first: u64, close: u64, checking: bool) -> u64 needs { native } {
+    fold i in range(sub(close, first)) with ids = 0 {
+        let t = add(first, i);
+        let c = token_byte(t, 0);
+        if ids == NO_REPLAY || kind(t) == 2 { ids } else {
+            if kind(t) == 1 {
+                if is_at(add(t, 1), "(") {
+                    let d = find_fn(t, false);
+                    if d == 0 || ids >= 281474976710656 || (c >= 65 && c <= 90) ||
+                        !numeric_function(d) { NO_REPLAY } else {
+                        let id = sub(d, fnbase(0)) / 7;
+                        if checking && id >= cell(29) && getn(entry_row(id), 15) == 0 {
+                            NO_REPLAY
+                        } else { mul(ids, 65536) | add(id, 1) }
+                    }
+                } else {
+                    if lookup(t) != 0 || find_constant(t) != 0 { ids } else { NO_REPLAY }
+                }
+            } else {
+                if kind(t) == 4 && size(t) == 1 && (c == 40 || c == 41 || c == 44 ||
+                    c == 43 || c == 45 || c == 42 || c == 47 || c == 37 ||
+                    c == 38 || c == 124 || c == 94) { ids } else { NO_REPLAY }
+            }
+        }
+    }
+}
+
+fn replayable(row: u64, start: u64, end: u64) -> bool needs { native } {
+    let address = getn(ROOT, 2);
+    let params = getn(ROOT, 3);
+    let ret = getn(ROOT, 4);
+    let slots = getn(ROOT, 5);
+    let ranges = range_signature(fnbase(cell(6)));
+    let close = sub(end, 1);
+    let point = getn(row, 13);
+    getn(row, 14) != NO_REPLAY && cell(106) == 0 && end <= cell(LIMIT) && cursor() < close &&
+        same_code_span(row, address) && add(address, getn(row, 5)) > pc() &&
+        numeric_signature(params, ret, cell(10), getn(row, 9), ranges, false) &&
+        params == getn(row, 6) && ret == getn(row, 7) && cell(10) == getn(row, 8) &&
+        slots == (getn(row, 9) & 65535) && ranges == getn(row, 10) &&
+        getn(ROOT, 6) == getn(row, 11) && getn(ROOT, 7) == getn(row, 12) &&
+        same_declaration(row, start, end) &&
+        (cell(122) == 0 || (add(cell(4), cell(123)) < 1048576 &&
+            (point & 4294967295) == add(4194304, pc()) &&
+            point / 4294967296 == sub(pos(cursor()), pos(start)))) &&
+        numeric_dependencies(cursor(), close, true) == getn(row, 14)
+}
+
+// oil_compile_body still sets the normal budget and clears type variables.
+// Leave the continuation stack empty only after a proven replay.
+fn header() -> unit needs { native, args, stdout } {
+    let start = cursor();
+    oil_header();
+    let id = cell(6);
+    if sub(id, cell(29)) < cell(WARM_ROWS) {
+        let row = entry_row(id);
+        let end = add(start, getn(row, 2));
+        if replayable(row, start, end) {
+            let address = getn(ROOT, 2);
+            let n = getn(row, 5);
+            let copied = packed_copy(add(16000000, address), add(OLD_IMAGE, address), n);
+            if cell(122) != 0 {
+                inc(123);
+                set(token(add(cell(4), cell(123))), add(getn(row, 13), mul(sub(pos(start), 10000), 4294967296)))
+            };
+            set(1, add(address, copied));
+            set(5, end);
+            if cell(1718788) != 0 {
+                let pairs = loan_pairs(fnbase(id));
+                for i in range(3) { put(pairs, i, 0) }
+            };
+            register(getn(ROOT, 1), address, getn(ROOT, 3), getn(ROOT, 4), cell(10), getn(row, 9));
+            set(8, 0);
+            set(HIT, 1);
+            inc(REUSED);
+            set(CODE_BYTES, add(cell(CODE_BYTES), copied))
+        }
+    }
+}
+
+// A freshly compiled, non-replayable scalar helper may still be a callee
+// (e.g. fare projects a field from a record). Require every earlier row,
+// this entire descriptor and its emitted code to match in that case.
+fn unchanged(row: u64, d: u64, start: u64) -> bool needs { native } {
+    let address = getn(d, 1);
+    cell(EXACT_PREFIX) != 0 && sub(cell(6), cell(29)) <= cell(WARM_ROWS) &&
+        getn(row, 14) == NO_REPLAY &&
+        same_code_span(row, address) && getn(row, 5) == sub(pc(), address) &&
+        same_declaration(row, start, cursor()) &&
+        fold i in range(4) with yes = true { yes && getn(row, add(6, i)) == getn(d, add(2, i)) } &&
+        getn(row, 10) == range_signature(d) && getn(row, 11) == getn(ROOT, 6) &&
+        getn(row, 12) == getn(ROOT, 7) &&
+        matches_bytes(add(16000000, address), add(OLD_IMAGE, address), sub(pc(), address))
+}
+
+fn remember(id: u64, start: u64, points: u64) -> unit needs { native } {
+    let row = entry_row(id);
+    let d = fnbase(id);
+    let close = sub(cursor(), 1);
+    let source = sub(pos(start), 10000);
+    let stable = cell(HIT) != 0 || unchanged(row, d, start);
+    if !stable { set(EXACT_PREFIX, 0) };
+    let first = getn(ROOT, 8);
+    let mapped = cell(122) != 0;
+    let point = if mapped && cell(123) == add(points, 1) {
+        sub(cell(token(add(cell(4), cell(123)))), mul(source, 4294967296))
+    } else { 0 };
+    let deps = if cell(HIT) != 0 { getn(row, 14) } else {
+        if first < close && same_source_file(start, close) && numeric_function(d) &&
+            (!mapped || point != 0) {
+            numeric_dependencies(first, close, false)
+        } else { NO_REPLAY }
+    };
+    if deps != NO_REPLAY { inc(ELIGIBLE) };
+    set(row, source);
+    put(row, 1, sub(add(pos(close), 1), pos(start)));
+    put(row, 2, sub(cursor(), start));
+    put(row, 3, owner(start));
+    put(row, 4, getn(d, 1));
+    put(row, 5, sub(pc(), getn(d, 1)));
+    for i in range(4) { put(row, add(6, i), getn(d, add(2, i))) };
+    put(row, 10, range_signature(d));
+    put(row, 11, getn(ROOT, 6));
+    put(row, 12, getn(ROOT, 7));
+    put(row, 13, point);
+    put(row, 14, deps);
+    put(row, 15, if stable { 1 } else { 0 })
+}
+
+fn compile_body(limit: u64) -> unit needs { native, args, stdout } {
+    let start = cursor();
+    let id = cell(6);
+    let points = cell(123);
+    set(LIMIT, limit);
+    set(HIT, 0);
+    oil_compile_body(limit);
+    if cell(ACTIVE) != 0 && sub(id, cell(29)) < MAX_ROWS && cell(6) == add(id, 1) {
+        remember(id, start, points)
+    }
+}
+
+fn compile() -> unit needs { native, args, fs, stdin, stdout } {
+    oil_compile();
+    // Serialize after the last error and relocation, before write_map
+    // reuses the ELF workspace. The launcher stages both actual outputs.
+    let n = sub(cell(6), cell(29));
+    let save = cell(ACTIVE) != 0 && n <= MAX_ROWS && pc() <= MAX_IMAGE;
+    set(REPORT, n);
+    put(REPORT, 1, cell(ELIGIBLE));
+    put(REPORT, 2, cell(REUSED));
+    put(REPORT, 3, cell(CODE_BYTES));
+    put(REPORT, 4, pc());
+    put(REPORT, 5, if save { sub(cell(3), 1) } else { 0 });
+    put(REPORT, 6, prefix_size());
+    put(REPORT, 7, cell(EDGES));
+    put(REPORT, 8, mode_bits());
+    write_span(mul(REPORT, 8), 72);
+    if save {
+        write_span(mul(ROWS, 8), mul(n, 128));
+        write_span(mul(token(add(cell(29), 1)), 8), mul(prefix_size(), 8));
+        write_span(mul(IMPORTS, 8), mul(cell(EDGES), 8));
+        write_span(10000, sub(cell(3), 1));
+        write_span(16000000, pc())
+    }
+}
+
+fn main() -> unit needs { native, args, fs, stdin, stdout } {
+    if !equal(arg(0), "build") { process_exit(2) };
+    match stdin_save() {
+        ok(value) {}
+        err(code) { process_exit(2) }
+    };
+    oil_main()
+}

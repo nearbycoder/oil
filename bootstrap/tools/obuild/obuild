@@ -1,0 +1,151 @@
+#!/usr/bin/env python3
+"""Offline publication wrapper for the adjacent native Oil compiler."""
+
+import argparse
+from contextlib import ExitStack
+import hashlib
+import json
+import os
+from pathlib import Path
+import re
+import stat
+import struct
+import subprocess
+import sys
+import tempfile
+
+
+def digest(data):
+    return hashlib.sha256(data).digest()
+
+
+def previous(path, key):
+    try:
+        info = path.lstat()
+    except FileNotFoundError:
+        return b""
+    if not stat.S_ISREG(info.st_mode):
+        raise ValueError("expected a regular cache entry")
+    if info.st_size > 4 * 1024 * 1024:
+        return b""
+    data = path.read_bytes()
+    if data[:32] == key and data[32:64] == digest(key + data[64:]):
+        return data[64:]
+    return b""
+
+
+def temporary(stack, parent=None):
+    folder = stack.enter_context(tempfile.TemporaryDirectory(dir=parent, prefix=".obuild-"))
+    return Path(folder).absolute()
+
+
+def snapshot(path, root):
+    """Unpack opack snapshot[-locked] DIR --manifest-digest in a fresh directory."""
+    header, _, data = path.read_bytes().partition(b"\n")
+    if not re.fullmatch(rb"[0-9a-f]{64}  Oil\.pack", header):
+        raise ValueError("expected opack snapshot with --manifest-digest")
+    fields = data.split(b"\0")
+    if not 4 <= len(fields) <= 4098 or len(fields) % 2 or fields[-2:] != [b"", b""]:
+        raise ValueError("incomplete snapshot")
+    sources = []
+    for name, source in zip(fields[:-2:2], fields[1::2]):
+        if not re.fullmatch(rb"(?:[\w][\w.-]*/)*[\w][\w.-]*\.oil", name):
+            raise ValueError("invalid snapshot path")
+        sources.append(name.decode("ascii"))
+        file = root / sources[-1]
+        file.parent.mkdir(parents=True, exist_ok=True)
+        with file.open("xb") as output:
+            output.write(source)
+    return sources, header[:64].decode("ascii")
+
+
+def main():
+    parser = argparse.ArgumentParser(allow_abbrev=False)
+    parser.add_argument("command", choices=["build"])
+    parser.add_argument("--cache-dir", type=Path, required=True)
+    parser.add_argument("--must-use", action="count", default=0)
+    parser.add_argument("--strict-borrows", action="count", default=0)
+    parser.add_argument("--map", type=Path)
+    parser.add_argument("--snapshot", type=Path)
+    parser.add_argument("sources", nargs="*")
+    parser.add_argument("-o", type=Path, required=True)
+    parser.add_argument("--target", choices=["linux-x64", "linux-arm64"])
+    args = parser.parse_args()
+    if bool(args.sources) == bool(args.snapshot):
+        parser.error("supply ordered source paths or one --snapshot")
+    with ExitStack() as stack:
+        return build(stack, args)
+
+
+def build(stack, args):
+    launcher = Path(__file__).resolve()
+    engine = launcher.with_name(launcher.name + ".native")
+    handle = stack.enter_context(engine.open("rb"))
+    compiler = handle.read()
+    root = temporary(stack) if args.snapshot else None
+    sources, manifest = snapshot(args.snapshot, root) if root else (args.sources, None)
+    target = args.target or {62: "linux-x64", 183: "linux-arm64"}[compiler[18]]
+    flags = ["--must-use"] * args.must_use + ["--strict-borrows"] * args.strict_borrows
+    identity = json.dumps(["oil.obuild.v1", target, flags, bool(args.map), manifest, sources]).encode()
+    key = digest(digest(compiler) + digest(launcher.read_bytes()) + identity)
+    cache = args.cache_dir
+    cache.mkdir(mode=0o700, parents=True, exist_ok=True)
+    info = cache.lstat()
+    if not stat.S_ISDIR(info.st_mode) or info.st_uid != os.getuid() or info.st_mode & 0o022:
+        raise ValueError("use an owned cache directory writable only by its owner")
+    entry = cache / "obuild.v1"
+    paths = [p.resolve() for p in (entry, args.o, args.map) if p]
+    if len(set(paths)) != len(paths):
+        raise ValueError("use distinct image, map and cache paths")
+    old = previous(entry, key)
+    for path in (args.o, args.map):
+        if path and os.path.lexists(path):
+            raise FileExistsError(f"output exists: {path}")
+    image = temporary(stack, args.o.parent) / "image"
+    runner = os.environ.get("OBUILD_RUNNER")
+    # Run the inode hashed above even if the tool is upgraded concurrently.
+    fd = handle.fileno()
+    command = ([runner] if runner else []) + [f"/proc/self/fd/{fd}", "build", *flags]
+    if args.map:
+        source_map = temporary(stack, args.map.parent) / "map"
+        command.extend(["--map", source_map])
+    command.extend([*sources, "-o", image, "--target", target])
+    result = subprocess.run(command, input=old, stdout=subprocess.PIPE, cwd=root, pass_fds=(fd,))
+    if result.returncode:
+        return result.returncode if result.returncode > 0 else 2
+    data = result.stdout
+    count, eligible, reused, copied, size, text, prefix, edges, _ = struct.unpack_from("<9Q", data)
+    start = 72 + 128 * count + 8 * (prefix + edges)
+    length = start + text + size if text else 72
+    if size != image.stat().st_size or len(data) != length:
+        raise ValueError("incomplete compiler output")
+    snapshot_key = None
+    if text:
+        snapshot_key = digest(key + data[start:start + text]).hex()
+        new = temporary(stack, cache) / "archive"
+        new.write_bytes(key + digest(key + data) + data)
+        new.chmod(0o600)
+    # All three files are complete before the first exclusive link.
+    # Publish the cache last. Interrupted writers never truncate it.
+    if args.map:
+        os.link(source_map, args.map)
+    try:
+        os.link(image, args.o)
+    except OSError:
+        if args.map:
+            args.map.unlink()
+        raise
+    if text:
+        os.replace(new, entry)
+    print(json.dumps(dict(schema="oil.obuild.v1", ok=True, target=target, flags=flags,
+                          count=count, eligible=eligible, reused=reused, reusedBytes=copied,
+                          imageBytes=size, cache=dict(key=snapshot_key, published=bool(text)))))
+    return 0
+
+
+if __name__ == "__main__":
+    try:
+        sys.exit(main())
+    except (OSError, ValueError, struct.error) as error:
+        print(f"obuild: {error}", file=sys.stderr)
+        sys.exit(2)
