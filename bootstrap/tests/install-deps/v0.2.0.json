@@ -1,0 +1,502 @@
+{
+  "checkout": {
+    "missingDependencies": {
+      "oilbox": {"missing": "python3", "status": 127},
+      "oilbox manifest": {"status": 1, "stderr": "oilbox: [Errno 2] No such file or directory: 'bootstrap/tools/ofmt/main.oil'"},
+      "oproject": {"missing": "bash", "status": 127},
+      "oproject check": {
+        "missing": "mktemp",
+        "report": {
+          "command": "check",
+          "locked": true,
+          "message": "project driver failure",
+          "ok": false,
+          "schema": "oil.project.v1",
+          "stage": "bootstrap",
+          "target": "linux-x64"
+        },
+        "status": 2
+      }
+    },
+    "oilbox": {
+      "oaddr": ["tools/oaddr/build.sh", "oaddr", "linux-x64"],
+      "ocycle": ["tools/ocycle/build.sh", "ocycle", "linux-x64"],
+      "odoc": ["seeds/oil-linux-x64", "build", "lib/utf8/codec.oil", "lib/utf8/packed.oil", "tools/oindex/scan.oil", "tools/oindex/declarations.oil", "tools/oindex/links.oil", "tools/oindex/query.oil", "tools/oindex/buffer.oil", "tools/oindex/json.oil", "tools/odoc/search.oil", "tools/odoc/options.oil", "tools/odoc/comments.oil", "tools/odoc/render.oil", "tools/odoc/markdown.oil", "tools/odoc/versions.oil", "tools/odoc/diff.oil", "tools/odoc/main.oil", "-o", "odoc", "--target", "linux-x64"],
+      "ofmt": ["seeds/oil-linux-x64", "build", "tools/ofmt/io.oil", "tools/ofmt/lex.oil", "tools/ofmt/groups.oil", "tools/ofmt/layout.oil", "tools/ofmt/main.oil", "-o", "ofmt", "--target", "linux-x64"],
+      "oindex": ["seeds/oil-linux-x64", "build", "tools/oindex/scan.oil", "tools/oindex/declarations.oil", "tools/oindex/links.oil", "tools/oindex/query.oil", "tools/oindex/buffer.oil", "tools/oindex/json.oil", "tools/olint/builtins.oil", "tools/oindex/rename.oil", "tools/oindex/main.oil", "-o", "oindex", "--target", "linux-x64"],
+      "olint": ["seeds/oil-linux-x64", "build", "tools/oindex/scan.oil", "tools/oindex/declarations.oil", "tools/oindex/links.oil", "tools/oindex/buffer.oil", "tools/olint/report.oil", "tools/olint/options.oil", "tools/olint/expressions.oil", "tools/olint/flow.oil", "tools/olint/builtins.oil", "tools/olint/effects.oil", "tools/olint/bindings.oil", "tools/olint/analysis.oil", "tools/olint/main.oil", "-o", "olint", "--target", "linux-x64"],
+      "olsp": ["tools/olsp/build.sh", "olsp", "linux-x64"],
+      "opack": ["tools/opack/build.sh", "opack", "linux-x64"]
+    },
+    "oilboxInterpreter": ["/usr/bin/env", "python3"],
+    "oprojectInterpreter": ["/usr/bin/env", "bash"],
+    "pathCommands": {
+      "oproject build examples/project --cache-dir ../cache -o ../cached0": ["bash", "cat", "cp", "dirname", "link", "mkdir", "mktemp", "mv", "rm", "sha256sum", "stat", "uname", "wc"],
+      "oproject build examples/project --cache-dir ../cache -o ../cached1": ["bash", "cat", "chmod", "cp", "link", "mktemp", "rm", "sha256sum", "stat", "tail", "uname", "wc"],
+      "oproject build examples/project -o ../counter": ["bash", "dirname", "link", "mkdir", "mktemp", "rm", "sha256sum", "uname", "wc"],
+      "oproject check examples/project": ["bash", "dirname", "mkdir", "mktemp", "rm", "uname"],
+      "oproject check examples/project --must-use --strict-borrows": ["bash", "cp", "dirname", "mkdir", "mktemp", "rm", "uname"],
+      "oproject lock examples/project": ["bash", "dirname", "mktemp", "rm", "uname"],
+      "oproject test examples/project --timeout 5": ["bash", "dirname", "mkdir", "mkfifo", "mktemp", "mv", "rm", "uname"],
+      "tools/oaddr/build.sh": ["bash", "dirname", "uname"],
+      "tools/ocycle/build.sh": ["bash", "dirname", "uname"],
+      "tools/olsp/build.sh": ["bash", "dirname", "mktemp", "rm", "uname"],
+      "tools/opack/build.sh": ["bash", "dirname", "uname"]
+    }
+  },
+  "emulators": {"QEMU_AARCH64": "qemu-aarch64 version 11.1.4", "QEMU_X86_64": "qemu-x86_64 version 11.1.4", "WINE": "wine-11.0"},
+  "example": "fn main() -> unit needs { stdout } { print(42) }",
+  "manifest": {"bytes": 2513, "sha256": "85f6bbfed994ffd7f576a1fa88baa5e6d980210d148d94e83824b3a0e0d45bca"},
+  "onlineRecipeOnly": {"linux": ["sh", "mkdir", "curl", "sha256sum", "chmod"], "macos": ["sh", "mkdir", "curl", "shasum -a 256", "chmod"], "windows": ["PowerShell", "New-Item", "Invoke-WebRequest", "Get-FileHash", "Set-Content"]},
+  "revision": "7f8c078f3cdfca4fc3184e1ba5fbecab2998840d",
+  "schema": "oil.install-deps.v1",
+  "tag": "v0.2.0",
+  "targets": {
+    "linux-arm64": {
+      "checkoutOnly": ["suite"],
+      "commands": {
+        "api": {"argv": ["odoc", "--diff", "--all", "vendor/stock/order.oil", "formatted.oil"], "status": 0},
+        "counterBuild": {"argv": ["oil", "build", "--must-use", "--strict-borrows", "vendor/stock/order.oil", "src/receipt.oil", "src/main.oil", "-o", "counter"], "status": 0},
+        "counterCheck": {"argv": ["oil", "check", "--json", "--must-use", "--strict-borrows", "vendor/stock/order.oil", "src/receipt.oil", "src/main.oil"], "status": 0},
+        "counterRun": {"argv": ["counter"], "status": 0, "stdout": "Remaining stock: 12\n"},
+        "cycle": {
+          "argv": ["oil", "check", "--json", "--detail", "main.oil"],
+          "diagnostic": {
+            "byte": 119,
+            "callee": "invoice",
+            "caller": "shipping",
+            "code": "call.cycle",
+            "column": 8,
+            "combinedByte": 445,
+            "cycle": [{"byte": 156, "callee": "shipping", "caller": "invoice", "column": 38, "combinedByte": 299, "declaration": {"byte": 70, "column": 4, "combinedByte": 396, "endByte": 78, "file": "fees.oil", "line": 2}, "endByte": 164, "file": "totals.oil", "kind": "call", "line": 6}, {"byte": 119, "callee": "invoice", "caller": "shipping", "column": 8, "combinedByte": 445, "declaration": {"byte": 78, "column": 4, "combinedByte": 221, "endByte": 85, "file": "totals.oil", "line": 5}, "endByte": 126, "file": "fees.oil", "kind": "call", "line": 3}],
+            "declaration": {
+              "byte": 78,
+              "column": 4,
+              "combinedByte": 221,
+              "endByte": 85,
+              "file": "totals.oil",
+              "line": 5
+            },
+            "endByte": 126,
+            "file": "fees.oil",
+            "kind": "call",
+            "line": 3,
+            "message": "recursive call cycle"
+          },
+          "status": 2
+        },
+        "cycleSnapshot": {"argv": ["ocycle", "snapshot", "main.oil", "totals.oil", "fees.oil"], "status": 0},
+        "document": {"argv": ["odoc", "--all", "--search", "order", "vendor/stock/order.oil", "src/receipt.oil", "src/main.oil"], "status": 0},
+        "explain": {"argv": ["ocycle", "context", "20a45b9f5cbd5661e59a552dc6877f3e55b965e0e540b190b43e0f399c09ed1f", "main.oil", "totals.oil", "fees.oil"], "status": 0, "stdinSha256": "37d6b255ec882d5ab948dbd85ab34f94b1b669c8db084fbce4865b008298d534"},
+        "format": {"argv": ["ofmt"], "status": 0, "stdinSha256": "249130bcd72ea592951658ec93f1f2e571a148708f815e65544f812d6a2e60ca"},
+        "formatCheck": {"argv": ["ofmt", "--check"], "status": 0, "stdinSha256": "318307e0705558e27ef6b18931d5d7cad088bcd5fc314d3490aebfb5c3f1faa2"},
+        "graph": {"argv": ["opack", "graph-locked", "."], "status": 0},
+        "helloBuild": {"argv": ["oil", "build", "hello.oil", "-o", "./hello"], "status": 0},
+        "helloCheck": {"argv": ["oil", "check", "--json", "hello.oil"], "status": 0},
+        "helloRun": {"argv": ["hello"], "status": 0, "stdout": "42\n"},
+        "index": {"argv": ["oindex", "--name", "order", "vendor/stock/order.oil", "src/receipt.oil", "src/main.oil"], "status": 0},
+        "initialize": {"argv": ["olsp"], "status": 0, "stdinSha256": "38cb2737700e1037aa9ae74a174d6bf1fe860d1ae913ab7df5bfabe36d512ac9"},
+        "lint": {"argv": ["olint", "--json", "vendor/stock/order.oil", "src/receipt.oil", "src/main.oil"], "status": 0},
+        "lock": {"argv": ["opack", "lock", "."], "status": 0},
+        "map": {"argv": ["oil", "build", "--map", "hello.map", "hello.oil", "-o", "mapped", "--target", "linux-arm64"], "status": 0},
+        "mapRead": {"argv": ["oaddr", "--image", "mapped", "--functions", "hello.map"], "status": 0},
+        "missingDriver": {"argv": ["oil", "test", "."], "status": 2, "stderr": "usage: oil build [--strict-borrows] [--must-use] [--reachable] [--map file]|model [--strict-borrows] sources... -o destination [--target linux-x64|linux-arm64] or oil check [--strict-borrows] [--must-use] [--json [--detail|--all]] sources... 0"},
+        "missingInput": {
+          "argv": ["oil", "check", "--json", "missing.oil"],
+          "diagnostic": {
+            "byte": 0,
+            "code": "io",
+            "column": 1,
+            "combinedByte": 0,
+            "errno": 2,
+            "file": "missing.oil",
+            "line": 1,
+            "message": "cannot open input"
+          },
+          "status": 2
+        },
+        "modelBuild": {"argv": ["oil", "model", "fixed.oil", "counter.oil", "-o", "replay", "--target", "linux-arm64"], "status": 0},
+        "modelCheck": {"argv": ["oil", "check", "--json", "fixed.oil", "counter.oil"], "status": 0},
+        "modelRun": {"argv": ["replay", "--replay", "oil1.Counter.01009000050101000017"], "status": 0},
+        "prepare": {"argv": ["suite", "prepare", "vendor/stock/order.oil", "src/receipt.oil", "src/main.oil"], "status": 0},
+        "results": {"argv": ["suite", "results", "vendor/stock/order.oil", "src/receipt.oil", "src/main.oil"], "passed": ["test_exact_stock", "test_shortfall", "test_remaining"], "status": 0, "stdinSha256": "030ee19f1dc3e6d4376c5be6e7e04761c8a96b0bf83ee47882554acadd0bb89c"},
+        "snapshot": {"argv": ["opack", "snapshot-locked", "."], "status": 0},
+        "stale": {"argv": ["opack", "snapshot-locked", "."], "status": 2, "stderr": "opack: Oil.lock mismatch: vendor/stock/order.oil"},
+        "testsBuild": {"argv": ["oil", "build", "--must-use", "--strict-borrows", "vendor/stock/order.oil", "src/receipt.oil", "src/main.oil", "-o", "tests"], "status": 0},
+        "testsCheck": {"argv": ["oil", "check", "--json", "--must-use", "--strict-borrows", "vendor/stock/order.oil", "src/receipt.oil", "src/main.oil"], "status": 0},
+        "testsRun": {"argv": ["tests"], "status": 0},
+        "uncheckedLock": {"argv": ["oil", "check", "--json", "--must-use", "--strict-borrows", "vendor/stock/order.oil", "src/receipt.oil", "src/main.oil"], "status": 0},
+        "undeclared": {"argv": ["opack", "snapshot-locked", "."], "status": 2, "stderr": "opack: src/main.oil: unlisted import: src/ghost.oil"}
+      },
+      "download": "oil-linux-arm64",
+      "execution": "qemu-aarch64",
+      "guestSyscalls": {
+        "counter": ["exit", "madvise", "write"],
+        "hello": ["exit", "madvise", "write"],
+        "oaddr": ["close", "dup3", "exit", "madvise", "openat", "read", "write"],
+        "ocycle": ["close", "exit", "madvise", "mmap", "munmap", "openat", "read", "statx", "write"],
+        "odoc": ["close", "dup3", "exit", "madvise", "openat", "read", "write"],
+        "ofmt": ["exit", "madvise", "read", "write"],
+        "oil": ["close", "dup3", "exit", "madvise", "openat", "read", "statx", "write"],
+        "oindex": ["close", "dup3", "exit", "madvise", "openat", "read", "write"],
+        "olint": ["close", "dup3", "exit", "madvise", "openat", "read", "write"],
+        "olsp": ["exit", "madvise", "read", "write"],
+        "opack": ["close", "exit", "madvise", "openat", "read", "statx", "write"],
+        "replay": ["exit", "madvise", "write"],
+        "suite": ["close", "dup3", "exit", "madvise", "openat", "read", "write"],
+        "tests": ["exit", "madvise", "write"]
+      },
+      "images": {
+        "counter": {"bytes": 16504, "sha256": "086c44aee9b020505f3be442b25a709570296d9a0bc633087056cc824412ca9b"},
+        "hello": {"bytes": 15816, "sha256": "c37a90b7578e95421abbcfe6bc87b4f6ab9f2c981214bd8beee4a8abb58499e1"},
+        "oaddr": {"bytes": 84236, "sha256": "42492a747edcc38c8e5927c958bc20fea87c70e56f2b90a354cfb977ca29f9d3"},
+        "ocycle": {"bytes": 126976, "sha256": "abd94f8c01fde9af7450adba4417954b5512b4bb5f4d1833796dd54072756e0c"},
+        "odoc": {"bytes": 158700, "sha256": "4c3330c12c38d702c00e13b6e8080c7bcf027907fce67b99a5b5632d2c5e0cc0"},
+        "ofmt": {"bytes": 47612, "sha256": "224516f43e495d670079713d5d1360daace2bbb466bff5b811098826eef639e9"},
+        "oil": {"bytes": 347152, "sha256": "d9932a36f0dc7bd2c48076152503a66732fc6fac857893f645d7615b0dc8277d"},
+        "oindex": {"bytes": 120376, "sha256": "528afad1199590fece84503c9bc693e5f91fb805a1aea48f4fcdd3a74c7b8ff5"},
+        "olint": {"bytes": 183896, "sha256": "c372b9000d16758b185cf527be6ea7ee902de8434f27d6dd23e62dc4709276c9"},
+        "olsp": {"bytes": 127608, "sha256": "c9fd51b5a74e44bf12ab6b8e87091928f33006007dd68258fde6635421483968"},
+        "opack": {"bytes": 46888, "sha256": "e8e49cb615575f65718231047e5600423eacb76ca7a147c5e36770356fddcc9a"},
+        "replay": {"bytes": 25612, "sha256": "362dad95b94ef6510f3d9dc5157caa079b74bfdc1286b1eeaf85a339744d6677"},
+        "suite": {"bytes": 86684, "sha256": "050e8b00b6a03664924e8ebcaa6a05bf49f4bfd7784c6af47383f4e687400bb1"},
+        "tests": {"bytes": 16540, "sha256": "888c8b5f5d05162f3314f6fc571d4003909255c42efe7c99cf3097200218dd9a"}
+      },
+      "libraries": [],
+      "loader": null,
+      "oilboxTools": ["oaddr", "ocycle", "odoc", "ofmt", "oindex", "olint", "olsp", "opack"],
+      "requiredChildProcesses": [],
+      "trace": "QEMU user mode"
+    },
+    "linux-x64": {
+      "checkoutOnly": ["suite"],
+      "commands": {
+        "api": {"argv": ["odoc", "--diff", "--all", "vendor/stock/order.oil", "formatted.oil"], "status": 0},
+        "counterBuild": {"argv": ["oil", "build", "--must-use", "--strict-borrows", "vendor/stock/order.oil", "src/receipt.oil", "src/main.oil", "-o", "counter"], "status": 0},
+        "counterCheck": {"argv": ["oil", "check", "--json", "--must-use", "--strict-borrows", "vendor/stock/order.oil", "src/receipt.oil", "src/main.oil"], "status": 0},
+        "counterRun": {"argv": ["counter"], "status": 0, "stdout": "Remaining stock: 12\n"},
+        "cycle": {
+          "argv": ["oil", "check", "--json", "--detail", "main.oil"],
+          "diagnostic": {
+            "byte": 119,
+            "callee": "invoice",
+            "caller": "shipping",
+            "code": "call.cycle",
+            "column": 8,
+            "combinedByte": 445,
+            "cycle": [{"byte": 156, "callee": "shipping", "caller": "invoice", "column": 38, "combinedByte": 299, "declaration": {"byte": 70, "column": 4, "combinedByte": 396, "endByte": 78, "file": "fees.oil", "line": 2}, "endByte": 164, "file": "totals.oil", "kind": "call", "line": 6}, {"byte": 119, "callee": "invoice", "caller": "shipping", "column": 8, "combinedByte": 445, "declaration": {"byte": 78, "column": 4, "combinedByte": 221, "endByte": 85, "file": "totals.oil", "line": 5}, "endByte": 126, "file": "fees.oil", "kind": "call", "line": 3}],
+            "declaration": {
+              "byte": 78,
+              "column": 4,
+              "combinedByte": 221,
+              "endByte": 85,
+              "file": "totals.oil",
+              "line": 5
+            },
+            "endByte": 126,
+            "file": "fees.oil",
+            "kind": "call",
+            "line": 3,
+            "message": "recursive call cycle"
+          },
+          "status": 2
+        },
+        "cycleSnapshot": {"argv": ["ocycle", "snapshot", "main.oil", "totals.oil", "fees.oil"], "status": 0},
+        "document": {"argv": ["odoc", "--all", "--search", "order", "vendor/stock/order.oil", "src/receipt.oil", "src/main.oil"], "status": 0},
+        "explain": {"argv": ["ocycle", "context", "20a45b9f5cbd5661e59a552dc6877f3e55b965e0e540b190b43e0f399c09ed1f", "main.oil", "totals.oil", "fees.oil"], "status": 0, "stdinSha256": "37d6b255ec882d5ab948dbd85ab34f94b1b669c8db084fbce4865b008298d534"},
+        "format": {"argv": ["ofmt"], "status": 0, "stdinSha256": "249130bcd72ea592951658ec93f1f2e571a148708f815e65544f812d6a2e60ca"},
+        "formatCheck": {"argv": ["ofmt", "--check"], "status": 0, "stdinSha256": "318307e0705558e27ef6b18931d5d7cad088bcd5fc314d3490aebfb5c3f1faa2"},
+        "graph": {"argv": ["opack", "graph-locked", "."], "status": 0},
+        "helloBuild": {"argv": ["oil", "build", "hello.oil", "-o", "./hello"], "status": 0},
+        "helloCheck": {"argv": ["oil", "check", "--json", "hello.oil"], "status": 0},
+        "helloRun": {"argv": ["hello"], "status": 0, "stdout": "42\n"},
+        "index": {"argv": ["oindex", "--name", "order", "vendor/stock/order.oil", "src/receipt.oil", "src/main.oil"], "status": 0},
+        "initialize": {"argv": ["olsp"], "status": 0, "stdinSha256": "38cb2737700e1037aa9ae74a174d6bf1fe860d1ae913ab7df5bfabe36d512ac9"},
+        "lint": {"argv": ["olint", "--json", "vendor/stock/order.oil", "src/receipt.oil", "src/main.oil"], "status": 0},
+        "lock": {"argv": ["opack", "lock", "."], "status": 0},
+        "map": {"argv": ["oil", "build", "--map", "hello.map", "hello.oil", "-o", "mapped", "--target", "linux-x64"], "status": 0},
+        "mapRead": {"argv": ["oaddr", "--image", "mapped", "--functions", "hello.map"], "status": 0},
+        "missingDriver": {"argv": ["oil", "test", "."], "status": 2, "stderr": "usage: oil build [--strict-borrows] [--must-use] [--reachable] [--map file]|model [--strict-borrows] sources... -o destination [--target linux-x64|linux-arm64] or oil check [--strict-borrows] [--must-use] [--json [--detail|--all]] sources... 0"},
+        "missingInput": {
+          "argv": ["oil", "check", "--json", "missing.oil"],
+          "diagnostic": {
+            "byte": 0,
+            "code": "io",
+            "column": 1,
+            "combinedByte": 0,
+            "errno": 2,
+            "file": "missing.oil",
+            "line": 1,
+            "message": "cannot open input"
+          },
+          "status": 2
+        },
+        "modelBuild": {"argv": ["oil", "model", "fixed.oil", "counter.oil", "-o", "replay", "--target", "linux-x64"], "status": 0},
+        "modelCheck": {"argv": ["oil", "check", "--json", "fixed.oil", "counter.oil"], "status": 0},
+        "modelRun": {"argv": ["replay", "--replay", "oil1.Counter.01009000050101000017"], "status": 0},
+        "prepare": {"argv": ["suite", "prepare", "vendor/stock/order.oil", "src/receipt.oil", "src/main.oil"], "status": 0},
+        "results": {"argv": ["suite", "results", "vendor/stock/order.oil", "src/receipt.oil", "src/main.oil"], "passed": ["test_exact_stock", "test_shortfall", "test_remaining"], "status": 0, "stdinSha256": "030ee19f1dc3e6d4376c5be6e7e04761c8a96b0bf83ee47882554acadd0bb89c"},
+        "snapshot": {"argv": ["opack", "snapshot-locked", "."], "status": 0},
+        "stale": {"argv": ["opack", "snapshot-locked", "."], "status": 2, "stderr": "opack: Oil.lock mismatch: vendor/stock/order.oil"},
+        "testsBuild": {"argv": ["oil", "build", "--must-use", "--strict-borrows", "vendor/stock/order.oil", "src/receipt.oil", "src/main.oil", "-o", "tests"], "status": 0},
+        "testsCheck": {"argv": ["oil", "check", "--json", "--must-use", "--strict-borrows", "vendor/stock/order.oil", "src/receipt.oil", "src/main.oil"], "status": 0},
+        "testsRun": {"argv": ["tests"], "status": 0},
+        "uncheckedLock": {"argv": ["oil", "check", "--json", "--must-use", "--strict-borrows", "vendor/stock/order.oil", "src/receipt.oil", "src/main.oil"], "status": 0},
+        "undeclared": {"argv": ["opack", "snapshot-locked", "."], "status": 2, "stderr": "opack: src/main.oil: unlisted import: src/ghost.oil"}
+      },
+      "download": "oil-linux-x64",
+      "execution": "native",
+      "guestSyscalls": {
+        "counter": ["exit", "madvise", "write"],
+        "hello": ["exit", "madvise", "write"],
+        "oaddr": ["close", "dup2", "exit", "madvise", "openat", "read", "write"],
+        "ocycle": ["close", "exit", "madvise", "mmap", "munmap", "openat", "read", "statx", "write"],
+        "odoc": ["close", "dup2", "exit", "madvise", "openat", "read", "write"],
+        "ofmt": ["exit", "madvise", "read", "write"],
+        "oil": ["close", "dup2", "exit", "madvise", "open", "openat", "read", "statx", "write"],
+        "oindex": ["close", "dup2", "exit", "madvise", "openat", "read", "write"],
+        "olint": ["close", "dup2", "exit", "madvise", "openat", "read", "write"],
+        "olsp": ["exit", "madvise", "read", "write"],
+        "opack": ["close", "exit", "madvise", "openat", "read", "statx", "write"],
+        "replay": ["exit", "madvise", "write"],
+        "suite": ["close", "dup2", "exit", "madvise", "open", "openat", "read", "write"],
+        "tests": ["exit", "madvise", "write"]
+      },
+      "images": {
+        "counter": {"bytes": 18444, "sha256": "b27ba79bc356c5f391899751532e5e3df45c20b403046269bbfe3d03b33962a5"},
+        "hello": {"bytes": 17908, "sha256": "38f654508cdd636eaf843f74db70812d83bf5adaa200dcc0139bb123e634c0cb"},
+        "oaddr": {"bytes": 71873, "sha256": "46d162285342a18b84a6f562eaa9048c38bfb4a8bd773c3782ac79be94dbfd91"},
+        "ocycle": {"bytes": 114800, "sha256": "fb82278bd6d1915923c290dd41f6a9e6835bc528e6fcb67efb3dbb2b920167e0"},
+        "odoc": {"bytes": 142908, "sha256": "81bc249e62433b97aac293362a710d2e32005b3953780c2da69368d64980bba7"},
+        "ofmt": {"bytes": 47281, "sha256": "8bb7c93de015f990500c7042bebf91e2e35db12b4f540f9e799bf4694808b6de"},
+        "oil": {"bytes": 313625, "sha256": "fd403784d217ab00fcf4ed60a5c6856694eb61b95d876a1178a4286945b2bc0e"},
+        "oindex": {"bytes": 110706, "sha256": "f38bb9037835b56fe61e73d134095aedb0481e6ed50b90abf63526523f1cb103"},
+        "olint": {"bytes": 166584, "sha256": "e6f828d41c4d2eb9fa4172badec7be63441b0a3876293b2641d1d22191894cea"},
+        "olsp": {"bytes": 116627, "sha256": "db6559fccfb6c6cd5f0799de1c8ec2f5772d0592d58aa1a78e68cd54134ad6d8"},
+        "opack": {"bytes": 44351, "sha256": "33fd53b5c355fd5aa6d4b8875ec24545efb5b08ff494461af089274171d9ee89"},
+        "replay": {"bytes": 26290, "sha256": "6276495ce7a550fc3066cce71d0fe48334e3456f80af57c29196194bc67f1569"},
+        "suite": {"bytes": 79660, "sha256": "e3db1a668f6a217154c8dc38ad4be72e479be4d7d01efaabe1ee4ac5488766e0"},
+        "tests": {"bytes": 18493, "sha256": "89f0be5e02e0539c3b911f1bc5e7162e62ee4644736a8f481f83cb2ff080d81e"}
+      },
+      "libraries": [],
+      "loader": null,
+      "oilboxTools": ["oaddr", "ocycle", "odoc", "ofmt", "oindex", "olint", "olsp", "opack"],
+      "requiredChildProcesses": [],
+      "trace": "QEMU user mode"
+    },
+    "macos-arm64": {
+      "checkoutOnly": ["suite"],
+      "commands": {
+        "api": {"argv": ["odoc", "--diff", "--all", "vendor/stock/order.oil", "formatted.oil"], "status": 0},
+        "counterBuild": {"argv": ["oil", "build", "--must-use", "--strict-borrows", "vendor/stock/order.oil", "src/receipt.oil", "src/main.oil", "-o", "counter"], "status": 0},
+        "counterCheck": {"argv": ["oil", "check", "--json", "--must-use", "--strict-borrows", "vendor/stock/order.oil", "src/receipt.oil", "src/main.oil"], "status": 0},
+        "counterRun": {"argv": ["counter"], "status": 0, "stdout": "Remaining stock: 12\n"},
+        "document": {"argv": ["odoc", "--all", "--search", "order", "vendor/stock/order.oil", "src/receipt.oil", "src/main.oil"], "status": 0},
+        "format": {"argv": ["ofmt"], "status": 0, "stdinSha256": "249130bcd72ea592951658ec93f1f2e571a148708f815e65544f812d6a2e60ca"},
+        "formatCheck": {"argv": ["ofmt", "--check"], "status": 0, "stdinSha256": "318307e0705558e27ef6b18931d5d7cad088bcd5fc314d3490aebfb5c3f1faa2"},
+        "graph": {"argv": ["opack", "graph-locked", "."], "status": 0},
+        "helloBuild": {"argv": ["oil", "build", "hello.oil", "-o", "./hello"], "status": 0},
+        "helloCheck": {"argv": ["oil", "check", "--json", "hello.oil"], "status": 0},
+        "helloRun": {"argv": ["hello"], "status": 0, "stdout": "42\n"},
+        "index": {"argv": ["oindex", "--name", "order", "vendor/stock/order.oil", "src/receipt.oil", "src/main.oil"], "status": 0},
+        "lint": {"argv": ["olint", "--json", "vendor/stock/order.oil", "src/receipt.oil", "src/main.oil"], "status": 0},
+        "lock": {"argv": ["opack", "lock", "."], "status": 0},
+        "mapRead": {"argv": ["oaddr", "--image", "mapped", "--functions", "hello.map"], "status": 0},
+        "missingDriver": {"argv": ["oil", "test", "."], "status": 2, "stderr": "usage: oil-macos [build] [--strict-borrows] [--must-use] sources... -o executable 0"},
+        "missingInput": {
+          "argv": ["oil", "check", "--json", "missing.oil"],
+          "diagnostic": {
+            "byte": 0,
+            "code": "io",
+            "column": 1,
+            "combinedByte": 0,
+            "errno": 2,
+            "file": "missing.oil",
+            "line": 1,
+            "message": "cannot open input"
+          },
+          "status": 2
+        },
+        "missingMapWriter": {"argv": ["oil", "build", "--map", "hello.map", "hello.oil", "-o", "mapped"], "status": 2, "stderr": "cannot open input 0"},
+        "prepare": {"argv": ["suite", "prepare", "vendor/stock/order.oil", "src/receipt.oil", "src/main.oil"], "status": 0},
+        "results": {"argv": ["suite", "results", "vendor/stock/order.oil", "src/receipt.oil", "src/main.oil"], "passed": ["test_exact_stock", "test_shortfall", "test_remaining"], "status": 0, "stdinSha256": "030ee19f1dc3e6d4376c5be6e7e04761c8a96b0bf83ee47882554acadd0bb89c"},
+        "snapshot": {"argv": ["opack", "snapshot-locked", "."], "status": 0},
+        "stale": {"argv": ["opack", "snapshot-locked", "."], "status": 2, "stderr": "opack: Oil.lock mismatch: vendor/stock/order.oil"},
+        "testsBuild": {"argv": ["oil", "build", "--must-use", "--strict-borrows", "vendor/stock/order.oil", "src/receipt.oil", "src/main.oil", "-o", "tests"], "status": 0},
+        "testsCheck": {"argv": ["oil", "check", "--json", "--must-use", "--strict-borrows", "vendor/stock/order.oil", "src/receipt.oil", "src/main.oil"], "status": 0},
+        "testsRun": {"argv": ["tests"], "status": 0},
+        "uncheckedLock": {"argv": ["oil", "check", "--json", "--must-use", "--strict-borrows", "vendor/stock/order.oil", "src/receipt.oil", "src/main.oil"], "status": 0},
+        "undeclared": {"argv": ["opack", "snapshot-locked", "."], "status": 2, "stderr": "opack: src/main.oil: unlisted import: src/ghost.oil"}
+      },
+      "download": "oil-macos-arm64",
+      "execution": "darwin-adapter-qemu-aarch64",
+      "guestSyscalls": {
+        "counter": ["exit", "write"],
+        "hello": ["exit", "write"],
+        "oaddr": ["close", "dup3", "exit", "openat", "read", "write"],
+        "odoc": ["close", "dup3", "exit", "openat", "read", "write"],
+        "ofmt": ["exit", "read", "write"],
+        "oil": ["close", "dup3", "exit", "newfstatat", "openat", "read", "write"],
+        "oindex": ["close", "dup3", "exit", "openat", "read", "write"],
+        "olint": ["close", "dup3", "exit", "openat", "read", "write"],
+        "opack": ["close", "exit", "newfstatat", "openat", "read", "write"],
+        "suite": ["close", "dup3", "exit", "openat", "read", "write"],
+        "tests": ["exit", "write"]
+      },
+      "images": {
+        "counter": {"bytes": 16784, "sha256": "0000baff47dcd9252f7554c6e6811a89bd1e986d220141d6b6296b1036df07c7"},
+        "hello": {"bytes": 16784, "sha256": "2548a46f4ae9b0b718763686249ed0f5570c630d12df3a383c563bfb7f2a83d4"},
+        "oaddr": {"bytes": 82832, "sha256": "edd08e3ed3980fc4a4768d315b62e1f9c5bc37834c9f40af6bf4f5f47aac80a5"},
+        "odoc": {"bytes": 148880, "sha256": "7ec35b6a6c151b7abd0b2fa4ab82605f92618f04ac35a04f03d6a5acd2e8e84f"},
+        "ofmt": {"bytes": 49808, "sha256": "06d5220f583e20e728ca82cfcd3a141ef6c625fd928b6f31a93da2cb32f607e7"},
+        "oil": {"bytes": 280976, "sha256": "041841bd025523b94bbd39659d5c694f19996ed15d15ecf9ee34e452b17bdf34"},
+        "oindex": {"bytes": 115856, "sha256": "e543ee88b79d07ccf8013e9776dd1157bed5389f5e4edc85f50a54d86b59ec35"},
+        "olint": {"bytes": 181904, "sha256": "f61e47e219ea0b7840ebacca9f1d1ea1a63920d7b61e16f0d3d7a09f6fc0747e"},
+        "opack": {"bytes": 49808, "sha256": "66d493095da0b30c786a43470be921f0fbfad941a2314143c1ffa1e89adc4f1c"},
+        "suite": {"bytes": 82832, "sha256": "f244cf78d06fa8d4528b76e0194bc3c41afc7fb4da820e0d2f560c00eeb42b41"},
+        "tests": {"bytes": 16784, "sha256": "c9679068383fd703e07b99ece3b45b77fecc70e2d4948a2dc087343751ebc1bb"}
+      },
+      "libraries": ["/usr/lib/libSystem.B.dylib"],
+      "loader": "/usr/lib/dyld",
+      "oilboxTools": ["oaddr", "odoc", "ofmt", "oindex", "olint", "opack"],
+      "requiredChildProcesses": [],
+      "trace": "Linux ARM64 adapter only"
+    },
+    "windows-x64": {
+      "checkoutOnly": ["oindex.exe", "olint.exe"],
+      "commands": {
+        "counterBuild": {"argv": ["oil.exe", "build", "vendor/stock/order.oil", "src/receipt.oil", "src/main.oil", "-o", "counter.exe"], "status": 0},
+        "counterCheck": {"argv": ["oil.exe", "check", "--json", "vendor/stock/order.oil", "src/receipt.oil", "src/main.oil"], "status": 0},
+        "counterRun": {"argv": ["counter.exe"], "status": 0, "stdout": "Remaining stock: 12\n"},
+        "helloBuild": {"argv": ["oil.exe", "build", "hello.oil", "-o", "hello.exe"], "status": 0},
+        "helloCheck": {"argv": ["oil.exe", "check", "--json", "hello.oil"], "status": 0},
+        "helloRun": {"argv": ["hello.exe"], "status": 0, "stdout": "42\n"},
+        "index": {"argv": ["oindex.exe", "--name", "order", "vendor/stock/order.oil", "src/receipt.oil", "src/main.oil"], "status": 0},
+        "lint": {"argv": ["olint.exe", "--json", "vendor/stock/order.oil", "src/receipt.oil", "src/main.oil"], "status": 0},
+        "missingDriver": {"argv": ["oil.exe", "test", "."], "status": 2, "stderr": "usage: oil-pe check files... | oil-pe build files... -o image.exe, argument count 2"},
+        "missingInput": {
+          "argv": ["oil.exe", "check", "--json", "missing.oil"],
+          "diagnostic": {
+            "byte": 0,
+            "code": "io",
+            "column": 1,
+            "combinedByte": 0,
+            "errno": 2,
+            "file": "missing.oil",
+            "line": 1,
+            "message": "source read error"
+          },
+          "status": 2
+        },
+        "oaddrCheck": {
+          "argv": ["oil.exe", "check", "--json", "targets/macos/sha256.oil", "targets/macos/image.oil", "tools/oaddr/map.oil", "tools/oaddr/image.oil", "tools/oaddr/snapshot.oil", "tools/oaddr/stack.oil", "tools/oaddr/json.oil", "tools/oaddr/main.oil"],
+          "diagnostic": {
+            "byte": 1237,
+            "code": "check",
+            "column": 49,
+            "combinedByte": 17325,
+            "file": "tools/oaddr/map.oil",
+            "line": 26,
+            "message": "native"
+          },
+          "status": 2
+        },
+        "odocCheck": {
+          "argv": ["oil.exe", "check", "--json", "lib/utf8/codec.oil", "lib/utf8/packed.oil", "tools/oindex/scan.oil", "tools/oindex/declarations.oil", "tools/oindex/links.oil", "tools/oindex/query.oil", "tools/oindex/buffer.oil", "tools/oindex/json.oil", "tools/odoc/search.oil", "tools/odoc/options.oil", "tools/odoc/comments.oil", "tools/odoc/render.oil", "tools/odoc/markdown.oil", "tools/odoc/versions.oil", "tools/odoc/diff.oil", "tools/odoc/main.oil"],
+          "diagnostic": {
+            "byte": 152,
+            "code": "check",
+            "column": 1,
+            "combinedByte": 152,
+            "file": "lib/utf8/codec.oil",
+            "line": 3,
+            "message": "fn"
+          },
+          "status": 2
+        },
+        "ofmtCheck": {
+          "argv": ["oil.exe", "check", "--json", "tools/ofmt/io.oil", "tools/ofmt/lex.oil", "tools/ofmt/groups.oil", "tools/ofmt/layout.oil", "tools/ofmt/main.oil"],
+          "diagnostic": {
+            "byte": 7892,
+            "code": "check",
+            "column": 46,
+            "combinedByte": 45504,
+            "file": "tools/ofmt/main.oil",
+            "line": 262,
+            "message": "native"
+          },
+          "status": 2
+        },
+        "oindexBuild": {"argv": ["oil.exe", "build", "tools/oindex/scan.oil", "tools/oindex/declarations.oil", "tools/oindex/links.oil", "tools/oindex/query.oil", "tools/oindex/buffer.oil", "tools/oindex/json.oil", "tools/olint/builtins.oil", "tools/oindex/rename.oil", "tools/oindex/main.oil", "-o", "oindex.exe"], "status": 0},
+        "oindexCheck": {"argv": ["oil.exe", "check", "--json", "tools/oindex/scan.oil", "tools/oindex/declarations.oil", "tools/oindex/links.oil", "tools/oindex/query.oil", "tools/oindex/buffer.oil", "tools/oindex/json.oil", "tools/olint/builtins.oil", "tools/oindex/rename.oil", "tools/oindex/main.oil"], "status": 0},
+        "olintBuild": {"argv": ["oil.exe", "build", "tools/oindex/scan.oil", "tools/oindex/declarations.oil", "tools/oindex/links.oil", "tools/oindex/buffer.oil", "tools/olint/report.oil", "tools/olint/options.oil", "tools/olint/expressions.oil", "tools/olint/flow.oil", "tools/olint/builtins.oil", "tools/olint/effects.oil", "tools/olint/bindings.oil", "tools/olint/analysis.oil", "tools/olint/main.oil", "-o", "olint.exe"], "status": 0},
+        "olintCheck": {"argv": ["oil.exe", "check", "--json", "tools/oindex/scan.oil", "tools/oindex/declarations.oil", "tools/oindex/links.oil", "tools/oindex/buffer.oil", "tools/olint/report.oil", "tools/olint/options.oil", "tools/olint/expressions.oil", "tools/olint/flow.oil", "tools/olint/builtins.oil", "tools/olint/effects.oil", "tools/olint/bindings.oil", "tools/olint/analysis.oil", "tools/olint/main.oil"], "status": 0},
+        "opackCheck": {
+          "argv": ["oil.exe", "check", "--json", "lib/ascii.oil", "targets/macos/sha256.oil", "tools/opack/manifest.oil", "tools/opack/order.oil", "tools/opack/imports.oil", "tools/opack/main.oil"],
+          "diagnostic": {
+            "byte": 77,
+            "code": "check",
+            "column": 1,
+            "combinedByte": 77,
+            "file": "lib/ascii.oil",
+            "line": 2,
+            "message": "fn"
+          },
+          "status": 2
+        },
+        "suiteCheck": {
+          "argv": ["oil.exe", "check", "--json", "tools/oindex/scan.oil", "tools/oindex/declarations.oil", "tools/oindex/buffer.oil", "lib/json/strings.oil", "lib/json/parse.oil", "lib/json/navigation.oil", "lib/json/values.oil", "tools/oproject/baseline.oil", "tools/oproject/suite.oil"],
+          "diagnostic": {
+            "byte": 141,
+            "code": "check",
+            "column": 1,
+            "combinedByte": 44274,
+            "file": "lib/json/strings.oil",
+            "line": 3,
+            "message": "fn"
+          },
+          "status": 2
+        }
+      },
+      "download": "oil-windows-x64.exe",
+      "execution": "wine",
+      "guestSyscalls": {},
+      "images": {
+        "counter.exe": {
+          "bytes": 5120,
+          "imports": {"KERNEL32.dll": ["GetStdHandle", "WriteFile", "ExitProcess"]},
+          "sha256": "3b2c577a28b575911253d9e78cca7421e89b314c3daa9f812e4c1b2b86aae2c4"
+        },
+        "hello.exe": {
+          "bytes": 3584,
+          "imports": {"KERNEL32.dll": ["GetStdHandle", "WriteFile", "ExitProcess"]},
+          "sha256": "ab550abb1c495a4cb8b6600dc9a872c064efa63cb07565102360513cbb7f0da7"
+        },
+        "oil.exe": {
+          "bytes": 260608,
+          "imports": {"KERNEL32.dll": ["GetStdHandle", "WriteFile", "ExitProcess", "GetCommandLineW", "WideCharToMultiByte", "LocalFree", "ReadFile", "GetLastError", "MultiByteToWideChar", "CreateFileW", "CloseHandle", "GetFileType"], "SHELL32.dll": ["CommandLineToArgvW"]},
+          "sha256": "83184f4ff312f4c48072eee061016c2e0fced84759d778dbec3b60c16dbd5af7"
+        },
+        "oindex.exe": {
+          "bytes": 199680,
+          "imports": {"KERNEL32.dll": ["GetStdHandle", "WriteFile", "ExitProcess", "GetCommandLineW", "WideCharToMultiByte", "LocalFree", "ReadFile", "GetLastError", "MultiByteToWideChar", "CreateFileW", "CloseHandle"], "SHELL32.dll": ["CommandLineToArgvW"]},
+          "sha256": "3521943422c885ea27d50b873b7b19ddb56ef890c8782702eeaf0cf758aa30e4"
+        },
+        "olint.exe": {
+          "bytes": 319488,
+          "imports": {"KERNEL32.dll": ["GetStdHandle", "WriteFile", "ExitProcess", "GetCommandLineW", "WideCharToMultiByte", "LocalFree", "ReadFile", "GetLastError", "MultiByteToWideChar", "CreateFileW", "CloseHandle"], "SHELL32.dll": ["CommandLineToArgvW"]},
+          "sha256": "a96e94e4eb2ca5c4f4623465e1a3ea02a665a329855e1eaf564a1e0a0abc4f97"
+        }
+      },
+      "libraries": ["KERNEL32.dll", "SHELL32.dll"],
+      "oilboxTools": [],
+      "requiredChildProcesses": [],
+      "trace": null
+    }
+  },
+  "verificationHost": "linux-x64",
+  "wasmNode": {
+    "runtime": {"argv": ["oil-wasm", "--runtime", "hello.oil", "-o", "runtime.wasm"], "imports": [{"kind": "function", "module": "oil", "name": "emit_byte"}], "stdout": "42\n"},
+    "standalone": {"argv": ["oil-wasm", "hello.oil", "-o", "standalone.wasm"], "imports": [{"kind": "function", "module": "oil", "name": "emit_byte"}], "stdout": "42\n"}
+  }
+}
