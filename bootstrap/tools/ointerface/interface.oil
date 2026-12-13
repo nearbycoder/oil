@@ -1,0 +1,219 @@
+// Index the provider first. Consumer declarations shadow private names.
+// Retain hidden definitions for diagnosis, then reject edges that cross
+// the boundary. Providers never resolve names against a later consumer.
+fn visible_from(d: u64, i: u64) -> bool needs { native } {
+    module_of(cell(d)) <= module_of(i)
+}
+
+fn declarations_conflict(a: u64, b: u64) -> bool needs { native } {
+    same_input(cell(a), cell(b)) || get(b, 8) != 0
+}
+
+// A signature can refer to its own type parameters, scalar spellings,
+// nominal declarations, or constants in array lengths and ranges.
+// Never export a private name indirectly through another declaration.
+fn check_edge(d: u64, t: u64, to: u64, signature: bool) -> unit needs { native, args, stdout } {
+    if to != 0 && get(to, 8) == 0 {
+        if !same_input(cell(d), cell(to)) { syntax(t, "private_reference") };
+        if signature && get(d, 8) != 0 { syntax(t, "private_signature") }
+    }
+}
+
+fn variant_words(t: u64) -> u64 needs { native } {
+    let r = nominal_type(t);
+    if r == 0 { 1 } else { record_words(r) }
+}
+
+fn enum_words(d: u64) -> u64 needs { native } {
+    let width = fold i in range(get(d, 4)) with largest = 0 {
+        let n = variant_words(wrap_add(variant_token(d, i), 2));
+        if n > largest { n } else { largest }
+    };
+    wrap_add(width, 1)
+}
+
+fn scalar(t: u64) -> bool needs { native } {
+    unsigned_type_at(t) || signed_type_at(t) || is_name(t, "bool") ||
+        is_name(t, "bytes") || is_name(t, "slice")
+}
+
+fn check_nominal(d: u64, t: u64, paired: bool) -> unit needs { native, args, stdout } {
+    if record_name(t) && type_parameter(d, t) == 0 {
+        let to = nominal_type(t);
+        if to == 0 { syntax(t, "unresolved_type") };
+        check_edge(d, t, to, true);
+        let n = record_argument_count(t);
+        if n != type_parameter_count(to) { syntax(t, "type_argument_count") };
+        for i in range(n) {
+            let item = annotation_argument(t, i);
+            if !option_scalar_at(item) && (paired || (!is_name(item, "slice") && type_parameter(d, item) == 0)) {
+                syntax(item, "invalid_type_argument")
+            }
+        };
+        if paired {
+            let width = if get(to, 10) == 2 { record_words(to) } else { enum_words(to) };
+            let limit = if get(to, 10) == 2 && record_has_array(to) { 15 } else { 7 };
+            if width > limit { syntax(t, "result_payload_limit") }
+        }
+    }
+}
+
+fn check_type(d: u64, t: u64) -> unit needs { native, args, stdout } {
+    if typed_result_at(t) {
+        for i in range(2) { check_nominal(d, annotation_argument(t, i), true) }
+    } else { check_nominal(d, t, false) };
+    for j in range(wrap_sub(after_type(t), t)) {
+        let i = wrap_add(t, j);
+        if alpha(first(i)) && type_parameter(d, i) == 0 {
+            let to = target(i);
+            if to != 0 { check_edge(d, i, to, true) } else {
+                if !scalar(i) && !is_name(i, "option") && !is_name(i, "result") &&
+                    !is_name(i, "unit") && !is_name(i, "fn") { syntax(i, "unresolved_type") }
+            }
+        }
+    };
+    if get(d, 10) == 2 && first(t) != 91 && !typed_option_at(t) &&
+        !unsigned_type_at(t) && !signed_type_at(t) && !is_name(t, "bool") &&
+        type_parameter(d, t) == 0 { syntax(t, "unsupported_field") }
+}
+
+fn check_declaration(d: u64) -> unit needs { native, args, stdout } {
+    let kind = get(d, 10);
+    let key = cell(d);
+    if kind == 1 { syntax(key, "unsupported_model") };
+    if kind == 0 && builtin(key) != unknown_flag() { syntax(key, "reserved_declaration") };
+    if main_function(d) && (get(d, 8) != 0 || (module_of(key) == 0 && cell(15) == 2)) {
+        syntax(key, "invalid_entry_point")
+    };
+    for j in range(type_parameter_count(d)) {
+        let t = type_parameter_token(d, j);
+        let to = resolve(t);
+        if to != 0 && get(to, 10) >= 2 && (same_input(t, cell(to)) || get(to, 8) != 0) {
+            syntax(t, "ambiguous_type_parameter")
+        }
+    };
+    for p in range(get(d, 4)) { check_type(d, wrap_add(parameter_token(d, p), 2)) };
+    if kind == 0 || kind == 4 { check_type(d, get(d, 5)) };
+    for j in range(get(d, 7)) {
+        let cap = wrap_add(get(d, 6), wrap_mul(j, 2));
+        if capability(cap) == unknown_flag() { syntax(cap, "unknown_effect") }
+    };
+    if kind == 0 || kind == 4 {
+        for j in range(body_length(d)) {
+            let i = wrap_add(body_start(d), j);
+            if alpha(first(i)) {
+                let to = target(i);
+                if kind == 4 && to == 0 { syntax(i, "unresolved_constant") };
+                // Allow unresolved calls only in a draft contract. Native
+                // array operations fall back to special forms after lookup.
+                if cell(15) == 2 && role(i) != 0 && to == 0 && builtin(i) == unknown_flag() &&
+                    !is_name(i, "array_get") && !is_name(i, "array_set") && !is_name(i, "array_with") {
+                    syntax(i, "unresolved_reference")
+                };
+                check_edge(d, i, to, kind == 4)
+            }
+        }
+    }
+}
+
+// Contract strings contain only validated ASCII identifiers, numbers,
+// type punctuation and constant operators. Write the exact source ranges
+// between tokens only for lowered source, never into the contract.
+fn span(start_byte: u64, n: u64) -> unit needs { native, stdout } {
+    match packed_write(wrap_add(8192, start_byte), n) {
+        ok(count) {}
+        err(code) { let stopped = fault_status("write", code, 2); }
+    }
+}
+
+fn raw(t: u64) -> unit needs { native, stdout } { span(start(t), size(t)) }
+fn quoted(t: u64) -> unit needs { native, stdout } { write("\""); raw(t); write("\"") }
+fn comma(i: u64) -> unit needs { stdout } { if i != 0 { write(",") } }
+
+fn qualified(t: u64) -> unit needs { native, stdout, args } {
+    write(package_id(module_of(t)));
+    write("::");
+    raw(t)
+}
+
+fn type_text(begin: u64, end: u64, borrowed: bool) -> unit needs { native, stdout, args } {
+    write("\"");
+    if borrowed { write("borrow ") };
+    for j in range(wrap_sub(end, begin)) {
+        let i = wrap_add(begin, j);
+        if target(i) != 0 && role(i) == 6 { qualified(cell(target(i))) } else { raw(i) }
+    };
+    write("\"")
+}
+
+fn signature(d: u64) -> unit needs { native, args, stdout } {
+    write(",\"parameters\":[");
+    for j in range(get(d, 4)) {
+        comma(j);
+        let key = parameter_token(d, j);
+        let t = wrap_add(key, 2);
+        type_text(t, after_type(t), borrowed_parameter(key))
+    };
+    write("],\"returns\":");
+    let result_type = get(d, 5);
+    type_text(result_type, after_type(result_type), false);
+    write(",\"effects\":[");
+    let n = get(d, 7);
+    for i in range(n) { put(3340000, i, wrap_add(get(d, 6), wrap_mul(i, 2))) };
+    sort_contract(3340000, 3340300, n);
+    for j in range(n) { comma(j); quoted(get(3340000, j)) };
+    write("]");
+    if is_name(get(d, 1), "export") { write(",\"nativeExport\":true") }
+}
+
+fn layout(d: u64) -> unit needs { native, args, stdout } {
+    let variants = get(d, 10) == 3;
+    write(",\"words\":");
+    write(if variants { enum_words(d) } else { record_words(d) });
+    write(if variants { ",\"variants\":[" } else { ",\"fields\":[" });
+    let total = fold j in range(get(d, 4)) with offset = 0 {
+        let key = parameter_token(d, j);
+        let t = wrap_add(key, 2);
+        let words = if variants { variant_words(t) } else { record_field_words(t) };
+        comma(j);
+        write("{\"name\":");
+        quoted(key);
+        write(",\"type\":");
+        type_text(t, after_type(t), false);
+        write(if variants { ",\"tag\":" } else { ",\"offset\":" });
+        write(if variants { j } else { offset });
+        write(",\"words\":");
+        write(words);
+        write("}");
+        wrap_add(offset, words)
+    };
+    write("]")
+}
+
+fn declaration(d: u64) -> unit needs { native, args, stdout } {
+    let kind = get(d, 10);
+    write("{\"id\":\"");
+    qualified(cell(d));
+    write("\",\"kind\":\"");
+    write(if kind == 0 { "fn" } else { if kind == 2 { "record" } else { if kind == 3 { "enum" } else { "const" } } });
+    write("\",\"typeParameters\":[");
+    for j in range(type_parameter_count(d)) { comma(j); quoted(type_parameter_token(d, j)) };
+    write("]");
+    if kind == 0 { signature(d) } else {
+        if kind == 4 {
+            write(",\"type\":");
+            type_text(get(d, 5), after_type(get(d, 5)), false);
+            write(",\"value\":");
+            type_text(body_start(d), get(d, 3), false)
+        } else { layout(d) }
+    };
+    write("}")
+}
+
+fn interface() -> unit needs { native, args, stdout } {
+    write("{\"schema\":\"oil.interface.v1\",\"package\":\"");
+    write(package_id(0));
+    write("\",\"wordBytes\":8,\"declarations\":[");
+    for j in range(cell(85)) { comma(j); declaration(get(3300100, j)) };
+    print("]}")
+}

@@ -1,0 +1,21 @@
+// ovis export Route
+// ovis export make_route
+// ovis export route_speed
+// ovis export show_route
+
+record Route<T>(id: u64, limit: option<T>);
+record State(value: u64);
+
+private fn adjust(state: State) -> u64 { wrap_add(state.value, 1) }
+
+fn make_route(id: u64, limit: option<u64>) -> Route<u64> {
+    Route(id: adjust(State(value: id)), limit: limit)
+}
+
+fn route_speed(route: Route<u64>, index: u64) -> result<option<u64>, u64> {
+    if index == 0 { ok(route.limit) } else { err(index) }
+}
+
+fn show_route(route: Route<u64>) -> unit needs { stdout } {
+    print(route.id)
+}

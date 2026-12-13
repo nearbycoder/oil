@@ -1,0 +1,10 @@
+// ovis export Route
+// ovis export lookup
+
+record Route<T>(id: u64, stops: [option<T>; 3]);
+
+fn lookup(id: u64) -> result<Route<u64>, u64> {
+    if id == 1 {
+        ok(Route(id: id, stops: [some(0), none, some(42)]))
+    } else { err(id) }
+}

@@ -1,0 +1,228 @@
+// Additional oindex scratch cells. 84 holds the first package argument,
+// 85 the public count, 86 the consumer's first token. Files use 3300000..3.
+// Declaration sort arrays start at 3300100 and 3316500. Effects use
+// 3340000 and 3340300. The expected interface follows the last token,
+// and the generated one follows the scope tables.
+const EXPECTED: u64 = 2922000;
+const CURRENT: u64 = 4100000;
+const LIMIT: u64 = 65536;
+
+fn space(c: u64) -> bool { c == 32 || c == 9 || c == 13 }
+fn word_byte(c: u64) -> bool { alpha(c) || digit(c) }
+
+fn package_id(index: u64) -> bytes needs { args, native } {
+    arg(wrap_add(cell(84), wrap_mul(index, 3)))
+}
+
+fn begin_capture(at: u64, n: u64) -> unit needs { native, stdout } {
+    match capture_begin(at, n) {
+        ok(count) {}
+        err(code) { let stopped = fault_status("capture", code, 2); }
+    }
+}
+
+fn finish_capture(problem: bytes) -> u64 needs { native, stdout } {
+    match capture_end() {
+        ok(n) { n }
+        err(code) { fault_status(problem, code, 2) }
+    }
+}
+
+fn send_cells(at: u64, n: u64) -> unit needs { native, stdout } {
+    for j in range(wrap_add(n, 4095) / 4096) {
+        let off = wrap_mul(j, 4096);
+        let left = wrap_sub(n, off);
+        let sent = write_cells(wrap_add(at, off), if left > 4096 { 4096 } else { left });
+    }
+}
+
+fn fail(code: bytes, index: u64, off: u64, line: u64, col: u64) -> unit needs { native, stdout, args } {
+    begin_capture(CURRENT, LIMIT);
+    write(package_id(index));
+    write(":");
+    write(line);
+    write(":");
+    write(col);
+    write(" ");
+    write(if equal(code, "recursive_record_layout") { "recursive record layout" } else { code });
+    write(" byte");
+    let n = finish_capture("diagnostic_limit");
+    let stopped = fault_status(bytes_from_cells(CURRENT, n), wrap_sub(off, cell(file(index))), 2);
+}
+
+fn validate_package(pkg: bytes) -> unit needs { native } {
+    if len(pkg) == 0 || len(pkg) > 64 { let stopped = fault_status("package_length", len(pkg), 2); };
+    for i in range(len(pkg)) {
+        let c = byte_or(pkg, i, 0);
+        let initial = i == 0 || byte_or(pkg, wrap_sub(i, 1), 0) == 46;
+        if (initial && !alpha(c)) || (!initial && !word_byte(c) && (c != 46 || wrap_add(i, 1) == len(pkg))) {
+            let stopped = fault_status("invalid_package byte", i, 2);
+        }
+    }
+}
+
+fn load_package(index: u64) -> unit needs { native, args, stdout, stdin, fs } {
+    let first_token = cell(1);
+    let first_decl = cell(8);
+    if index != 0 {
+        if cell(4) >= 2097152 { error("source_limit") };
+        let lf = packed_set(wrap_add(8192, cell(4)), 10);
+        inc(4);
+        inc(0)
+    };
+    set(5, index);
+    set(2, 1);
+    set(3, 1);
+    set(file(index), cell(4));
+    match redirect_input(arg(wrap_add(wrap_add(cell(84), wrap_mul(index, 3)), 1))) {
+        ok(fd) {}
+        err(code) { let stopped = fault_status("source_read errno", code, 2); }
+    };
+    read_input();
+    put(file(index), 1, wrap_sub(cell(4), cell(file(index))));
+    scan();
+    for j in range(wrap_sub(cell(1), first_token)) {
+        let t = wrap_add(first_token, j);
+        if size(t) >= 3 && first(t) == 79 && src(wrap_add(start(t), 1)) == 105 &&
+            src(wrap_add(start(t), 2)) == 80 { syntax(t, "reserved_prefix") };
+        if is_name(t, "use") && alpha(first(wrap_add(t, 1))) { syntax(t, "unsupported_import") }
+    };
+    parse();
+    exports(index, first_token, first_decl);
+    if first_decl == cell(8) { syntax(cell(1), "empty_package") }
+}
+
+fn analyze() -> unit needs { native, args, stdout } {
+    references();
+    for i in range(cell(8)) {
+        let d = decl(i);
+        if module_of(cell(d)) != 0 { break };
+        check_declaration(d);
+        if get(d, 8) != 0 {
+            put(3300100, cell(85), d);
+            inc(85)
+        }
+    };
+    sort_contract(3300100, 3316500, cell(85))
+}
+
+// Locate the declaration at a mismatch in the generated interface.
+// The marker is unique because contract strings cannot contain quotes.
+fn current_id(pos: u64, n: u64) -> unit needs { native, args, stdout } {
+    let marker = "{\"id\":";
+    let row = fold i in range(wrap_add(pos, 1)) with count = 0 {
+        if wrap_add(i, len(marker)) <= n && get(CURRENT, i) == 123 &&
+            fold j in range(len(marker)) with same = true {
+                same && get(CURRENT, wrap_add(i, j)) == byte_or(marker, j, 0)
+            } { wrap_add(count, 1) } else { count }
+    };
+    if row != 0 && row <= cell(85) && wrap_add(pos, 3) < n {
+        write(",\"currentId\":\"");
+        qualified(cell(get(3300100, wrap_sub(row, 1))));
+        write("\"")
+    }
+}
+
+// Check a pin by byte equality against a freshly generated contract. Do
+// not interpret fields from the supplied file, even on an error path.
+fn compare(n: u64, report: bool) -> unit needs { native, args, stdout, fs } {
+    let size_pin = match file_read(arg(wrap_add(cell(84), 2)), EXPECTED, LIMIT) {
+        ok(count) { count }
+        err(code) { fault_status("interface_read errno", code, 2) }
+    };
+    set(87, 0);
+    while cell(87) < size_pin && cell(87) < n && get(EXPECTED, cell(87)) == get(CURRENT, cell(87)) {
+        inc(87)
+    };
+    let same = cell(87) == n && size_pin == n;
+    if report {
+        write("{\"schema\":\"oil.interface.check.v1\",\"package\":\"");
+        write(package_id(0));
+        write("\",\"ok\":");
+        write(if same { "true" } else { "false" });
+        write(",\"declarations\":");
+        write(cell(85));
+        if !same {
+            write(",\"code\":\"interface_mismatch\",\"byte\":");
+            write(cell(87));
+            write(",\"expectedBytes\":");
+            write(size_pin);
+            write(",\"actualBytes\":");
+            write(n);
+            current_id(cell(87), n)
+        };
+        print("}");
+        if !same { process_exit(1) }
+    } else {
+        if !same { let stopped = fault_status("interface_mismatch byte", cell(87), 1); }
+    }
+}
+
+// Length-independent encoding. A literal underscore terminates the hex
+// package component. No input identifier may spell a generated name.
+fn prefix(index: u64) -> unit needs { native, stdout, args } {
+    let pkg = package_id(index);
+    write("OiP");
+    for i in range(len(pkg)) {
+        let b = byte_or(pkg, i, 0);
+        let hi = emit_byte(byte_or("0123456789abcdef", b / 16, 0));
+        let lo = emit_byte(byte_or("0123456789abcdef", b % 16, 0));
+    };
+    write("_")
+}
+
+fn lower(index: u64) -> unit needs { native, args, stdout } {
+    let begin = if index == 0 { 0 } else { cell(86) };
+    let end = if index == 0 { cell(86) } else { cell(1) };
+    for i in range(cell(8)) {
+        let d = decl(i);
+        if module_of(cell(d)) == 1 { check_declaration(d) };
+        if !main_function(d) { add_site(cell(d), 6, i, d) }
+    };
+    // Commit after the last reference lookup. The captured source can
+    // then reuse the token, declaration and link tables.
+    begin_capture(300000, 3894304);
+    let tail = fold j in range(wrap_sub(end, begin)) with at = cell(file(index)) {
+        let t = wrap_add(begin, j);
+        let to = target(t);
+        if to >= decl(0) && role(t) != 7 && alpha(first(t)) && !main_function(to) {
+            span(at, wrap_sub(start(t), at));
+            prefix(module_of(cell(to)));
+            start(t)
+        } else { at }
+    };
+    span(tail, wrap_sub(wrap_add(cell(file(index)), get(file(index), 1)), tail));
+    let n = finish_capture("output_limit");
+    send_cells(300000, n)
+}
+
+fn main() -> unit needs { native, args, fs, stdin, stdout } {
+    let emit = argc() == 3 && equal(arg(0), "emit");
+    let check = argc() == 4 && equal(arg(0), "check");
+    let pair = argc() == 7 && equal(arg(0), "lower") &&
+        (equal(arg(1), "provider") || equal(arg(1), "consumer"));
+    if !emit && !check && !pair {
+        print("ointerface emit PACKAGE SOURCE");
+        print("ointerface check PACKAGE SOURCE PIN");
+        print("ointerface lower provider|consumer PACKAGE SOURCE PIN CONSUMER SOURCE");
+        process_exit(if argc() == 1 && equal(arg(0), "--help") { 0 } else { 2 })
+    };
+    set(84, if pair { 2 } else { 1 });
+    set(15, if pair { 2 } else { 1 });
+    validate_package(package_id(0));
+    if pair {
+        validate_package(package_id(1));
+        if equal(package_id(0), package_id(1)) { let stopped = fault_status("duplicate_package", 1, 2); }
+    };
+    load_package(0);
+    set(86, cell(1));
+    if pair { load_package(1) };
+    analyze();
+    begin_capture(CURRENT, LIMIT);
+    interface();
+    let n = finish_capture("interface_limit");
+    if emit { send_cells(CURRENT, n) } else {
+        compare(n, check);
+        if pair { lower(if equal(arg(1), "provider") { 0 } else { 1 }) }
+    }
+}

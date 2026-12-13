@@ -1,0 +1,13 @@
+record State(value: bool);
+
+private fn adjust(state: State) -> u64 { if state.value { 41 } else { 0 } }
+
+fn main() -> unit needs { stdout } {
+    let state = State(value: true);
+    let route: Route<u64> = make_route(adjust(state), some(0));
+    show_route(route);
+    match route_speed(route, 0) {
+        ok(limit) { match limit { some(speed) { print(speed) } none { print("unset") } } }
+        err(index) { print(index) }
+    }
+}

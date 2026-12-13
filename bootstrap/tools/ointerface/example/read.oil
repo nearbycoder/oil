@@ -1,0 +1,19 @@
+fn read_stop(id: u64, i: u64) -> result<option<u64>, u64> {
+    let route = try lookup(id);
+    array_get(route.stops, i)
+}
+
+fn show(id: u64, i: u64) -> unit needs { stdout } {
+    match read_stop(id, i) {
+        ok(item) { match item { some(stop) { print(stop) } none { print("unset") } } }
+        err(index) { write("error "); print(index) }
+    }
+}
+
+fn main() -> unit needs { stdout } {
+    show(1, 0);
+    show(1, 1);
+    show(1, 2);
+    show(1, 3);
+    show(9, 0)
+}

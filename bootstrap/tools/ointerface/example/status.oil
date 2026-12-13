@@ -1,0 +1,15 @@
+record State<T>(value: T);
+
+private fn adjust(state: State<bytes>) -> u64 { len(state.value) }
+
+fn main() -> unit needs { stdout } {
+    let route = make_route(adjust(State(value: "express")), none);
+    match route_speed(route, 0) {
+        ok(limit) { match limit { some(speed) { print(speed) } none { print("unset") } } }
+        err(index) { print(index) }
+    };
+    match route_speed(route, route.id) {
+        ok(limit) { print("unexpected stop") }
+        err(index) { print(index) }
+    }
+}
