@@ -1,0 +1,163 @@
+#!/usr/bin/env python3
+"""Serve one locked Oil application over LSP stdio."""
+
+import argparse
+import json
+from pathlib import Path
+import sys
+import tempfile
+
+sys.dont_write_bytecode = True
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+from project import ContextError, Project
+from server import Server
+
+
+def frame(stream):
+    length = None
+    remaining = 8192
+    while True:
+        line = stream.readline(remaining + 1)
+        if not line and remaining == 8192:
+            return None
+        remaining -= len(line)
+        if remaining < 0 or not line.endswith(b"\r\n"):
+            raise ValueError("invalid LSP header")
+        if line == b"\r\n":
+            break
+        key, value = line[:-2].split(b":", 1)
+        if key.lower() == b"content-length":
+            if length is not None or not value.strip().isdigit():
+                raise ValueError("invalid Content-Length")
+            length = int(value)
+    if length is None or length > 16 * 1024 * 1024:
+        raise ValueError("missing or excessive Content-Length")
+    data = stream.read(length)
+    if len(data) != length:
+        raise ValueError("truncated LSP body")
+    return data
+
+
+def write(**message):
+    data = json.dumps(dict(jsonrpc="2.0", **message), separators=(",", ":"), ensure_ascii=False).encode()
+    sys.stdout.buffer.write(b"Content-Length: %d\r\n\r\n" % len(data) + data)
+    sys.stdout.buffer.flush()
+
+
+def notify(method, params):
+    write(method=method, params=params)
+
+
+def error(identifier, code, message):
+    write(id=identifier, error=dict(code=code, message=message))
+
+
+def unique(pairs):
+    obj = dict(pairs)
+    if len(obj) != len(pairs):
+        raise ValueError("duplicate key")
+    return obj
+
+
+def invalid(number):
+    raise ValueError(number)
+
+
+def serve(server):
+    while True:
+        data = frame(sys.stdin.buffer)
+        if data is None:
+            return 0
+        try:
+            msg = json.loads(data.decode(), object_pairs_hook=unique, parse_constant=invalid)
+            # Python's JSON reader accepts escaped lone surrogates. Never
+            # echo one in an ID or allow it into a UTF-8 project snapshot.
+            if b"\\u" in data:
+                json.dumps(msg, ensure_ascii=False).encode()
+        except (ValueError, RecursionError):
+            error(None, -32700, "Parse error")
+            continue
+        if (not isinstance(msg, dict) or msg.get("jsonrpc") != "2.0"
+                or not isinstance(msg.get("method"), str)
+                or ("id" in msg and type(msg["id"]) not in (str, int))):
+            error(None, -32600, "Invalid Request")
+            continue
+        method, params = msg["method"], msg.get("params", {})
+        request = "id" in msg
+        identifier = msg.get("id")
+        if method == "exit" and not request:
+            return 0 if server.shutdown else 1
+        if server.shutdown or (method == "initialize" and server.encoding):
+            if request:
+                error(identifier, -32600, "Invalid Request")
+            continue
+        if not server.encoding and method != "initialize":
+            if request:
+                error(identifier, -32002, "Server not initialized")
+            continue
+        if method == "shutdown" and request:
+            server.shutdown = True
+            write(id=identifier, result=None)
+            continue
+        try:
+            if not isinstance(params, dict):
+                raise ValueError("expected object parameters")
+            if not request:
+                server.notify(method, params)
+                continue
+            if method == "initialize":
+                result = server.initialize(params)
+            else:
+                # Including cache hits, revalidate before returning any
+                # project data. A lengthy index build can race a disk edit.
+                try:
+                    result = server.request(method, params)
+                finally:
+                    server.project.verify()
+            write(id=identifier, result=result)
+            continue
+        except ContextError as exc:
+            message = exc.code
+            code = -32602
+            if message == "method_not_found":
+                code = -32601
+            elif message in ("stale_snapshot", "stale_version"):
+                code = -32801
+            elif message in ("check_failed", "index", "check", "io", "build", "checker_unavailable",
+                             "invalid_imports", "build_mismatch", "image_mismatch", "invalid_artifact"):
+                code = -32803
+        except (ValueError, TypeError, KeyError, AttributeError, IndexError, RecursionError):
+            code, message = -32602, "Invalid params"
+        except OSError:
+            code, message = -32603, "I/O failure"
+        if message in ("stale_snapshot", "checker_unavailable", "invalid_imports", "I/O failure"):
+            server.publish({})
+        if request:
+            error(identifier, code, message)
+        else:
+            notify("window/logMessage", dict(type=2, message=method + ": " + message))
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
+    parser.add_argument("project", type=Path)
+    parser.add_argument("--must-use", action="store_true")
+    parser.add_argument("--strict-borrows", action="store_true")
+    parser.add_argument("--image", type=Path)
+    parser.add_argument("--map", type=Path)
+    args = parser.parse_args()
+    if bool(args.image) != bool(args.map):
+        parser.error("--image and --map must be supplied together")
+    flags = (["--must-use"] if args.must_use else []) + (["--strict-borrows"] if args.strict_borrows else [])
+    with tempfile.TemporaryDirectory(prefix="oprojls-") as tmp:
+        project = Project(args.project, Path(tmp).absolute(), flags, args.image, args.map)
+        return serve(Server(project, notify))
+
+
+if __name__ == "__main__":
+    try:
+        sys.exit(main())
+    except (OSError, ValueError, ContextError) as exc:
+        print("oprojls:", exc, file=sys.stderr)
+        sys.exit(2)
