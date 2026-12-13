@@ -708,7 +708,7 @@ fn constant_body(d: u64) -> unit needs { native, args, stdout } {
     expect(";", "expected_semicolon");
     match layout_value(wrap_add(get(d, 2), 1), stop) {
         ok(n) { put(3483000, symbol_id(d), n); set(type_parameter_slot(d), 8) }
-        err(code) {}
+        err(code) { set(type_parameter_slot(d), 0) }
     }
 }
 // An enum has room for a tag and up to seven payload words. Only
