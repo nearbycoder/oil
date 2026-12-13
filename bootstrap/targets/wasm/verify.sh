@@ -17,9 +17,9 @@ if [[ -n $emulator ]]; then
     "$emulator" "$seeds/oil-$guest" check --must-use --strict-borrows "${sources[@]}"
 fi
 for target in "$host" "$guest"; do
-    "$seed" build "${sources[@]}" -o "$tmp/$target" --target "$target"
+    "$seed" build --must-use --strict-borrows "${sources[@]}" -o "$tmp/$target" --target "$target"
     if [[ -n $emulator ]]; then
-        "$emulator" "$seeds/oil-$guest" build "${sources[@]}" \
+        "$emulator" "$seeds/oil-$guest" build --must-use --strict-borrows "${sources[@]}" \
             -o "$tmp/$target-from-guest" --target "$target"
         cmp "$tmp/$target" "$tmp/$target-from-guest"
     fi
@@ -44,6 +44,9 @@ python3 -IB prepare-const.py "$tmp" "$seed" "$host" > "$tmp/constants.json"
 python3 -IB prepare-folding.py "$tmp" > "$tmp/folding.json"
 python3 -IB prepare-record-options.py "$tmp" "$seed" > "$tmp/record-options.json"
 python3 -IB prepare-generics.py "$tmp" "$tmp/native-oil" > "$tmp/generics.json"
+python3 -IB prepare-enums.py "$tmp" "$tmp/native-oil" > "$tmp/enums.json"
+python3 -IB prepare-iteration.py "$tmp" "$tmp/native-oil" > "$tmp/iteration.json"
+python3 -IB prepare-interpolation.py "$tmp" "$tmp/native-oil" > "$tmp/interpolation.json"
 python3 -IB prepare-wildcards.py "$tmp" "$seed" "$host" > "$tmp/wildcards.json"
 python3 -IB prepare-signed.py "$tmp" "$seed" "$host" > "$tmp/signed.json"
 node ../../examples/wasm-compiler/prepare.mjs > "$tmp/compiler.oil"

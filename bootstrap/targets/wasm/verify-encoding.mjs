@@ -247,15 +247,20 @@ export fn probe(b:bool, r:result)->result {
       return `if true{${get}${set}${fixed}};`;
     })).join("");
   const allHelpers = compile(
-    exports + `fn main()->unit needs{stdout}{${options}${sets}${updates}${reads}print(-1);print("ok")}`,
+    exports + `fn main()->unit needs{native,stdout}{
+      ${options}${sets}${updates}${reads}print(-1);
+      match format(0,8,f"ok{42}{-1}"){ok(text){print(text)}err(code){print(code)}}
+    }`,
     b => trace.push(b),
     ["--runtime"],
   );
   // Four reads, three sets, three suffix updates and three projections.
-  assert.equal(section(allHelpers.bytes, 3)(), 2072 + 13);
-  assert.equal(section(allHelpers.bytes, 1)(), 2077 + 13);
+  // Three format writers share one signature. The format snapshot uses
+  // the same (i64,i64) -> (i32,i64) signature as a one-element read.
+  assert.equal(section(allHelpers.bytes, 3)(), 2072 + 13 + 4);
+  assert.equal(section(allHelpers.bytes, 1)(), 2077 + 13 + 1);
   assert.equal(allHelpers.api.a1022(84n, 0n, ...Array(9).fill(0)), 2128n);
   trace.length = 0;
   allHelpers.api.main();
-  assert.equal(Buffer.from(trace).toString(), "1".repeat(7) + "42".repeat(8) + "-1\nok\n");
+  assert.equal(Buffer.from(trace).toString(), "1".repeat(7) + "42".repeat(8) + "-1\nok42-1\n");
 }

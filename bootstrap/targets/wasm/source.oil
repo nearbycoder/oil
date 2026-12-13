@@ -3,30 +3,34 @@
 // (final count during assembly), exports, active bindings, parser depth,
 // output cursor. 8..10 expression type and bounds.
 // In --runtime mode source uses 10000..272143 plus one lookahead.
-// Nominal descriptors use 275000..289335. Wasm signatures use 290000..308860
-// (2087 functions/imports plus up to 4200 block types, three cells each).
+// Nominal descriptors use 275000..289335. Wasm signatures use 290000..308872
+// (2091 functions/imports plus up to 4200 block types, three cells each).
 // Record field bounds use 315000..315127 (one pair per physical slot).
-// Helper keys in order of first use occupy 315128..315165.
+// Helper keys in order of first use occupy 315128..315169.
 // Block descriptors use 315200..332003, including one candidate for lookup.
 // Field order and code start or saved payload slots use 335000..343207
-// (sixteen per frame). Bindings use 344000..345279.
+// (sixteen per frame). Bindings use 344000..345279. Workspace write
+// intervals use 345280..346303 (one per source function).
 // Plans start at 350000. Constant lookup uses 390000..394095, name/value
 // pairs 394096..398191 and the expression stack 398192..399727 (512 triples).
 // Code uses 400000..924287.
 // Scratch locals use 925000, call graph and return bounds 935000, free local lists
 // 939200..939265 (two heads and 64 links), frames
-// 941000..947668, type indices 950100..952186 and local runs 954300.
+// 941000..947668, interpolation lexer frames 947700..948725, type
+// indices 950100..952190 and local runs 954300.
 // Function and constructor lookup uses 955000..957047. Signature bounds
 // use 958000..992815 (17 pairs per source function). Function descriptors
-// use 999000..1149263 (1024 source functions, 1024 host adapters,
-// three writers, 35 array helpers and one import). Section scratch holds
-// call links at 1150000 and array_with argument boundaries at 1500000
+// use 999000..1149551 (1024 source functions, 1024 host adapters,
+// three writers, four format helpers, 35 array helpers and one import).
+// Section scratch holds call links at 1150000 and array_with argument
+// boundaries and format markers at 1500000
 // (one cell per token each before assembly), completed module at 2000000, decoded
 // literals at 3000000. At most 262144 tokens plus EOF each take one handle
 // at 3100000 and three cells at 3363000..4149434.
 // Cell 16 requests byte memory. 17 counts literal bytes and 18 marks
 // a host-visible memory export. 19..20 identify symbolic differences
-// or the comparison token of a boolean expression.
+// or the comparison token of a boolean expression. For a slice, 19
+// holds a known packed offset plus one or zero for an unknown offset.
 // 21..22 enable workspace and pixel memory, 23 enables the output import.
 // 24 counts source functions, 25 counts private Wasm helpers.
 // 27 selects runtime checks. 28 counts deferred plans. 29 enables the
@@ -37,8 +41,10 @@
 // 43 counts open Wasm labels enclosing source expressions.
 // 44 counts published constants. 45..46 hold the constant expression
 // depth and current value. 47..48 hold a constant's declared bounds.
-// 49 tracks the latest opening bracket during lexing. 52 counts input
-// boundaries, including those around empty files. 78..81 hold the
+// 49 tracks the latest opening bracket during lexing. 50 counts active
+// slice loops, with their borrowed byte intervals at 53..68. 51 is
+// the interpolation depth during lexing. 52 counts
+// input boundaries, including those around empty files. 78..81 hold the
 // current record's type names. 82..97 hold temporary slot indices
 // while reordering a completed constructor or widening its payload.
 // 100 enables --locations, 101 identifies a path being opened. Diagnostics
@@ -73,8 +79,14 @@ const HELPER_KEYS: u64 = 315128;
 const ARRAY_GET_FLAG: u64 = 128;
 const ARRAY_SET_FLAG: u64 = 256;
 const ARRAY_PROJECT_FLAG: u64 = 512;
+const FORMAT_FLAG: u64 = 1024;
+const FORMAT_COPY: u64 = FORMAT_FLAG | 5;
+const FORMAT: u64 = 41;
 const UPDATE_BOUNDARIES: u64 = 1500000;
 const SIGN_BIT: u64 = 9223372036854775808;
+const FUNCTION_WRITES: u64 = 345280;
+const SLICE_LOANS: u64 = 53;
+const TEXT_FRAMES: u64 = 947700;
 
 fn add(a: u64, b: u64) -> u64 { wrap_add(a, b) }
 fn sub(a: u64, b: u64) -> u64 { wrap_sub(a, b) }
@@ -230,33 +242,76 @@ fn escape(c: u64) -> u64 {
     }
 }
 
+fn literal_byte(c: u64, interpolated: bool) -> unit needs { native } {
+    let at = sub(cell(2), 1);
+    require(c >= 32, "invalid string byte", at);
+    let decoded = if c == 92 {
+        let next = source(cell(2));
+        require(next == 110 || next == 114 || next == 116 || next == 34 || next == 92,
+                if interpolated { "invalid string escape" } else { "invalid escape" },
+                if interpolated { at } else { cell(2) });
+        inc(2);
+        escape(next)
+    } else { c };
+    require(cell(17) < 65536, "literal pool too large", sub(cell(2), 1));
+    put(3000000, cell(17), decoded);
+    inc(17)
+}
+
 // Source can span several pages. Decoded literals share one fixed Wasm
 // page, distinct from host input, cell memory and runtime snapshots.
+fn literal_token(start: u64, first: u64, tag: u64) -> unit needs { native } {
+    let length = sub(cell(17), first);
+    if length != 0 || tag == 4 { set(16, 1) };
+    put(3100000, cell(1), mul(length, 4294967296) | add(65536, first));
+    register_token(start, sub(cell(2), start), tag)
+}
+
 fn string_token(start: u64) -> unit needs { native } {
     let first = cell(17);
     while cell(2) < cell(0) && source(cell(2)) != 34 {
         let c = source(cell(2));
-        require(c >= 32, "invalid string byte", cell(2));
         inc(2);
-        let decoded = if c == 92 {
-            let next = source(cell(2));
-            require(next == 110 || next == 114 || next == 116 || next == 34 || next == 92,
-                    "invalid escape", cell(2));
-            inc(2);
-            escape(next)
-        } else {
-            c
-        };
-        require(cell(17) < 65536, "literal pool too large", sub(cell(2), 1));
-        put(3000000, cell(17), decoded);
-        inc(17)
+        literal_byte(c, false)
+    };
+    if cell(2) >= cell(0) && cell(51) != 0 {
+        require(false, "unclosed interpolation", cell(text_frame()))
     };
     require(cell(2) < cell(0), "unterminated string", start);
     inc(2);
-    set(16, 1);
-    let length = sub(cell(17), first);
-    put(3100000, cell(1), mul(length, 4294967296) | add(65536, first));
-    register_token(start, sub(cell(2), start), 4)
+    literal_token(start, first, 4)
+}
+
+// Each segment starts at f" or } and ends at { (kind 5) or " (kind 6).
+// The delimiters keep even an empty segment distinct from identifiers.
+// Lex the expressions normally so the call indexer sees every dependency.
+fn text_frame() -> u64 needs { native } { add(TEXT_FRAMES, mul(cell(51), 2)) }
+
+fn text_segment(start: u64, opening: bool) -> unit needs { native } {
+    if opening {
+        require(cell(51) < 512, "nesting limit", start);
+        inc(51);
+        set(text_frame(), start);
+        inc(2)
+    };
+    let first = cell(17);
+    while true {
+        let at = cell(2);
+        require(at < cell(0), "unclosed interpolated string", cell(text_frame()));
+        let c = source(at);
+        inc(2);
+        if (c == 123 || c == 125) && c == source(cell(2)) {
+            inc(2)
+        } else {
+            require(c != 125, "use }} for a literal closing brace", at);
+            if c == 34 || c == 123 {
+                literal_token(start, first, if c == 34 { 6 } else { 5 });
+                if c == 34 { set(51, sub(cell(51), 1)) } else { put(text_frame(), 1, 0) };
+                break
+            }
+        };
+        literal_byte(c, true)
+    }
 }
 
 // Read back one to four scalar arguments before a closing '>'. Return
@@ -301,6 +356,20 @@ fn lex() -> unit needs { native } {
         let d = source(add(i, 1));
         inc(2);
         if c == 10 && get(10000, i) == 266 { inc(52) };
+        if c == 102 && d == 34 {
+            text_segment(i, true);
+            continue
+        };
+        if cell(51) != 0 && (c == 123 || c == 125) {
+            let depth = add(text_frame(), 1);
+            if c == 123 { inc(depth) } else {
+                if cell(depth) == 0 {
+                    text_segment(i, false);
+                    continue
+                };
+                set(depth, sub(cell(depth), 1))
+            }
+        };
         if c == 47 && d == 47 {
             while cell(2) < cell(0) && source(cell(2)) != 10 {
                 inc(2)
@@ -325,6 +394,7 @@ fn lex() -> unit needs { native } {
             }
         }
     };
+    require(cell(51) == 0, "unclosed interpolation", cell(text_frame()));
     register_token(cell(0), 0, 0);
     set(2, 0)
 }

@@ -9,8 +9,8 @@ with runtime checks, so the caller must handle traps.
 | --- | ---: | ---: |
 | Combined source bytes | 65,536 | 262,144 |
 | Source functions, including exports | 256 | 1,024 |
-| Record and enum declarations combined | 256 | 256 |
-| Type parameters per generic record | 1–4 | 1–4 |
+| Record declarations, enum declarations and distinct enum instances combined | 256 | 256 |
+| Type parameters per generic record or enum | 1–4 | 1–4 |
 | Unsigned constants | 2,048 | 2,048 |
 | Pending operators and opening parentheses per constant expression | 512 | 512 |
 | Fields per record | 1–8 | 1–8 |
@@ -53,6 +53,12 @@ An enum carrying a six-word record fits inside a result. Together the
 two tags and six words use eight slots. Packing
 a payload with i32 components can temporarily use one i64 slot per word
 after the first i32.
+
+An [enum instance](README.md#generic-enums) has the width of its widest
+variant plus the tag. Even an enum with only bare tags reserves one
+payload slot. Each distinct ordered substitution uses a separate
+nominal table entry. For example, one generic enum declaration and
+255 different instances fill the table.
 
 A `match` with named arms saves all payload words and binds the selected
 value in its own type. Enums with more than two variants also need one
@@ -122,6 +128,19 @@ Updates with the same tail length and element width share one function,
 at most seven for unsigned arrays and three for option arrays.
 None of these operations require linear memory for array storage.
 
+A [collection loop](README.md#collection-loops) holds the saved source,
+the current item, a counter and a limit. An array of eight integers
+uses eleven slots in the loop. Four options use twelve. Byte strings
+and slices use four, whether or not an index name is present. The
+compiler releases all these slots at the end of the loop body.
+
+[Interpolated output](README.md#interpolated-output) uses one slot per
+field and none for literal text. [`format`](README.md#format-a-snapshot)
+also keeps the destination and capacity, so at most 62 fields fit in
+an otherwise empty function. A field's own temporary slots count while
+it runs. The text shares the 65,536-byte decoded literal pool with
+ordinary strings. Double braces count as one decoded byte each.
+
 Projecting a field directly from a binding or selecting the first field
 of a computed record needs no temporary slots. A later computed field
 needs one temporary per word, released immediately after the read.
@@ -139,13 +158,13 @@ against the function limit.
 Only the numeric pair can appear in an exported signature.
 By default, exports with result parameters or returns get a generated
 adapter for the [packed host interface](README.md#result-abi). Adapters,
-array helpers and output writers use the function body buffer and have
+array helpers, format helpers and output writers use the function body buffer and have
 their own slots outside the source function count. `--wide-results` omits
 the adapters.
 [Encoding tests](verify-encoding.mjs) fill the runtime function table
 with distinct signatures alongside all 22 unsigned array helpers,
-13 option array helpers, the byte, signed and unsigned writers and
-the output import.
+13 option array helpers, the byte, signed and unsigned writers, four
+format helpers and the output import.
 
 Build one module per scene. Pass the dependencies and a small `main`
 that calls setup and paint to the compiler in any file order. The

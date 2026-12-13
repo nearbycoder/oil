@@ -1,0 +1,30 @@
+// A two-byte UTF-8 header followed by four pairs of presence and value.
+// The extra byte distinguishes a missing sample from a reading of zero.
+record Packet<T>(samples: [option<T>; 4]);
+
+fn readings() -> Packet<u64> needs { stdout } {
+    print("samples");
+    Packet(samples: [some(42), none, some(0), some(255)])
+}
+
+fn main() -> unit needs { native, stdout } {
+    for i, b in bytes("µ") {
+        let header = packed_set(i, b);
+    };
+    for i, sample in readings().samples {
+        let pair = match sample {
+            some(n) { [1, n & 255] }
+            none { [0, 0] }
+        };
+        for j, n in pair {
+            let stored = packed_set(2 + i * 2 + j, n & 255);
+        }
+    };
+    let packet = packed_slice(0, 10);
+    for i, b in slice(packet) {
+        let byte: u8 = b;
+        write(i);
+        write("=");
+        print(byte)
+    }
+}

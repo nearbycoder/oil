@@ -6,8 +6,9 @@ fn current_fn() -> u64 needs { native } { descriptor(cell(3)) }
 
 // The descriptor address identifies a record or enum. Offset 2 is zero
 // for records and the full tagged width for enums. Offset 3 counts members.
-// Records use offset 1 for type arity and 5 for optional parameter flags
-// and 6 to mark a layout containing fixed arrays.
+// Offset 1 holds the number of type parameters. Records use offset 5
+// for optional parameter flags and 6 for a layout containing fixed arrays.
+// A concrete enum uses 4 for the template and 5 for the argument IDs.
 // Record constructors share the name, arity, slot count, effects and
 // flattened slot types of functions. The eight member rows follow the
 // slots. Each row holds a name, field slot (variant payload type for
@@ -31,9 +32,15 @@ fn substitution(types: u64, v: u64) -> u64 {
 }
 
 fn is_nominal(t: u64) -> bool { t >= nominal(0) && t < nominal(256) }
-fn generic_record(d: u64) -> bool needs { native } { is_nominal(d) && get(d, 1) != 0 }
+fn generic_record(d: u64) -> bool needs { native } {
+    is_nominal(d) && get(d, 2) == 0 && get(d, 1) != 0
+}
 fn is_plan(t: u64) -> bool { t >= 350000 && t < INSTANCE }
 fn is_enum(t: u64) -> bool needs { native } { is_nominal(t) && get(t, 2) != 0 }
+fn generic_enum(t: u64) -> bool needs { native } { is_enum(t) && get(t, 1) != 0 }
+fn enum_template(t: u64) -> u64 needs { native } {
+    if is_enum(t) { get(t, 4) } else { 0 }
+}
 fn is_record(t: u64) -> bool needs { native } {
     let d = record_base(t);
     is_nominal(d) && get(d, 2) == 0

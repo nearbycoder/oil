@@ -12,7 +12,9 @@ On Linux ARM64, use the `oil-linux-arm64` seed.
 
 ```sh
 out=$(mktemp -d)
-../../seeds/oil-linux-x64 build source.oil binary.oil compile.oil -o "$out/oil-wasm"
+seed=../../seeds/oil-linux-x64
+"$seed" check --must-use --strict-borrows source.oil binary.oil compile.oil
+"$seed" build --must-use --strict-borrows source.oil binary.oil compile.oil -o "$out/oil-wasm"
 "$out/oil-wasm" example.oil -o "$out/example.wasm"
 node --input-type=module - "$out/example.wasm" <<'JS'
 import { readFile } from "node:fs/promises";
@@ -100,6 +102,11 @@ fn group_size() -> u64 { 4 }
 - `for i in range(limit) { ... }` evaluates its limit once. Its body must
   return unit. The index belongs to that body. Both modes support
   [`break` and `continue`](#loop-control).
+- [Collection loops](#collection-loops) visit arrays, byte strings and
+  slices. Use `for item in source` or `for index, item in source`.
+- Both modes accept [interpolated output](#interpolated-output).
+  With `--runtime`, [`format`](#format-a-snapshot) can keep a message
+  as a byte string.
 - A `fold i in range(limit) with state = initial { ... }` carries a u64, i64,
   bool, option, result, slice, array, record or enum. Default mode requires a proved
   upper bound of 65,536 iterations for each range. The index is bounded by the range.
@@ -189,6 +196,48 @@ while evaluating the replacement. A jump can leave the replacement in
 unchanged elements to keep.
 An inner loop can still use both statements in those contexts.
 See [the bounded example](loop-control.oil).
+
+### Collection loops
+
+Both modes evaluate the source once before either loop binding is in
+scope. The index starts at zero. Each item and its optional index are
+immutable, visible only in the body. A `continue` advances once, including
+inside a match arm. A `break` exits the nearest loop.
+
+```oil
+fn main() -> unit needs { stdout } {
+    let readings = [some(42), none, some(0)];
+    for i, item in readings {
+        match item {
+            some(n) { print(f"{i} = {n}") }
+            none { print(f"{i} missing") }
+        }
+    }
+}
+```
+
+| Source | Value bound to the item |
+| --- | --- |
+| `[u64; N]` | Each full-width integer in order |
+| `[option<T>; N]` | Each option, including `none`, for `u64`, `bool` or `bytes` |
+| `bytes` | One `u64` in 0–255 per byte. The two bytes of `"é"` are 195 and 169. |
+| `slice` | Each visible byte in 0–255, including zero. Empty and invalid views skip the body. |
+
+The compiler infers the source type. After `in`, `bytes(expr)` and
+`slice(expr)` can specify it explicitly. Array indices are bounded by
+`N - 1`. Collection lengths come from the saved array type or validated
+span. The limits on explicit `range` loops do not truncate collections.
+See [the packet example](iteration.oil) for nested loops over an
+optional array, a UTF-8 header and a binary packet.
+
+A slice loop requires `native` and borrows the view until the loop ends.
+Keep writes outside every active view. The compiler checks packed and
+cell writes, including writes by callees and deferred handlers. It tracks
+known offsets through local aliases and constant subslice offsets.
+An unknown offset can cover the whole workspace. A helper's single
+interval covers all its possible writes, including gaps. These conservative
+checks can reject valid disjoint writes. The Wasm compiler has no explicit
+`borrow` syntax. Host callbacks must also respect active views.
 
 ### Fixed arrays
 
@@ -318,8 +367,9 @@ in-place assignment and whole-array comparisons are unsupported.
 
 Declare records before functions in each file. A caller can precede the
 file that defines the record or a shared helper. Both modes support up
-to 256 records and enums combined. Record names start with an uppercase
-ASCII letter. A record needs one to eight fields with unique names.
+to 256 record declarations, enum declarations and [enum instances](#generic-enums)
+combined. Record names start with an uppercase ASCII letter. A record
+needs one to eight fields with unique names.
 An integer or `bool` uses one word. An `option<u64>`, `option<bool>` or
 `option<bytes>` uses two, including when absent. A fixed array occupies
 the sum of its element widths in index order. A record containing at
@@ -450,14 +500,15 @@ generic records in enum variants are unsupported.
 
 Declare an enum before the functions in its file. Give it one to eight
 distinct variants. Enum and variant names start with an uppercase ASCII
-letter. Each variant carries exactly one `u64`, `bool`, `bytes`, `slice` or
-previously declared non-generic record of up to seven words. Use a record
-for checked field bounds. A variant cannot directly carry a result or
-another enum.
+letter. A variant can be a bare tag or carry one `u64`, `bool`, `bytes`,
+`slice` or previously declared non-generic record of up to seven words.
+Omit parentheses on a bare tag in declarations, expressions and patterns.
+Use a record for checked field bounds. A variant cannot directly carry
+a result or another enum.
 
 ```oil
 record Sample(total: u64, count: u64[1..=8]);
-enum Reading { Data(Sample), Cached(u64), Missing(bool) }
+enum Reading { Data(Sample), Cached(u64), Missing }
 
 export fn average(total: u64, ready: bool) -> u64 {
     let reading = if ready {
@@ -477,8 +528,8 @@ fn resolve(reading: Reading) -> u64 {
 }
 ```
 
-Qualify constructors and named patterns with the enum name. In both modes,
-`match` evaluates its subject once. Arms for different variants can be
+Qualify constructors and named patterns with the enum name and `.` or `::`.
+In both modes, `match` evaluates its subject once. Arms for different variants can be
 interleaved. Only guards for the selected variant run, in source order,
 stopping at the first true guard or unconditional arm.
 
@@ -502,6 +553,39 @@ with identical variants but different names stay distinct. Use `match`
 to inspect an enum. Field projection, whole-value equality and exported
 enum signatures are unsupported. The [mixed example](../../tests/variants/pass/mixed.oil)
 uses a dynamic fold count and runs with `--runtime`.
+
+### Generic enums
+
+Declare one to four uppercase parameters. Each parameter must appear
+as a whole variant payload. An argument can be `u64`, `bool`, `bytes`,
+`slice` or a non-generic record of up to seven words.
+
+```oil
+enum Reply<T> { Value(T), Missing }
+
+fn read(online: bool) -> Reply<u64> {
+    if online { Reply.Value(42) } else { Reply.Missing }
+}
+
+fn main() -> unit needs { stdout } {
+    match read(true) {
+        Reply.Value(n) { print(n) }
+        Reply.Missing { print("offline") }
+    }
+}
+```
+
+A return type, local annotation, function argument, typed result, fold
+accumulator or earlier branch can select the instance. A single payload
+can infer one argument, as in `Reply.Value(false)`. Specify all arguments
+when inference cannot determine the instance, as in `Reply<bytes>::Missing`.
+Patterns use the subject's instance and any explicit arguments must
+agree with it.
+
+Each declaration and each distinct ordered enum instance consumes one
+of the 256 nominal table entries. Repeated uses share one entry.
+The [layout example](../../tests/native-enums/pass/layout.oil) combines
+record payloads, bare tags and differently typed result arms.
 
 ### Scalar options
 
@@ -641,7 +725,7 @@ must produce the same type, including both payload types for a result.
 The [typed variant example](../../tests/variants/pass/typed.oil) forwards
 an enum error through `try` while changing the success type. Borrowed
 slices, nested results, `unit` and ranges such as `result<u64[1..=9], bool>`
-are unsupported. The builtins `array_set` and `array_get` can return
+are unsupported. The builtins `array_set`, `array_get` and `format` can return
 typed results. Other fallible builtins use the numeric pair. Use `match`
 to translate a numeric error into another type.
 
@@ -654,7 +738,8 @@ can still use every supported pair internally.
 
 Both modes represent enums and results with an i32 tag followed by one
 i64 per word of the widest payload, padding shorter payloads with zeros.
-Enums use up to seven payload words. Results can reach fifteen when an
+Enums use one to seven payload words, including one zero word when every
+variant is a bare tag. Results can reach fifteen when an
 arm carries a record containing an array. Enum tags start
 at zero in declaration order. Result tag 0 means `ok` and 1 means `err`.
 Calls between Oil functions, including calls to exports, preserve all 64
@@ -940,6 +1025,38 @@ It returns `err(22)` for an invalid destination span or `err(27)` when
 the text exceeds capacity. Both errors leave the destination intact.
 This direction uses no snapshot space.
 
+### Format a snapshot
+
+With `--runtime`, `format(start, capacity, f"...")` returns
+`result<bytes,u64>` and needs `native, stdout`. Reserve `capacity`
+workspace cells at `start`, one per byte. The call evaluates both
+arguments and then the fields once, from left to right. A field can
+use `{try expression}` to unwrap a result with a `u64` error. An error
+skips later fields and returns the full error without committing text.
+
+```oil
+fn ticket(route: bytes, n: u64) -> result<bytes, u64> needs { native, stdout } {
+    let name = try format(100, 32, f"{route} #{n}");
+    format(100, 34, f"[{name}]")
+}
+```
+
+The compiler emits a length check before writing any cell. A successful
+call commits the text and copies it to the [snapshot arena](#text-from-events).
+The copy consumes the byte count plus one, and remains valid when the
+next call reuses those cells. Formatting alone needs no `oil.emit_byte`
+import. Calls inside the fields can produce their own output. Wasm has
+no explicit `capture_begin` or `capture_end` operation.
+
+| Error | Effect |
+| --- | --- |
+| 22 | The destination is invalid. No cells change. |
+| 27 | The complete text exceeds capacity. No prefix is stored. |
+| 28 | The text reached the cells but the arena has insufficient space for the copy. |
+
+The [manifest example](../../tools/osyntax/manifest.oil) runs directly
+with `--runtime`.
+
 ### Verify Crude
 
 To verify a real UI built from [Crude](https://github.com/nearbycoder/crude),
@@ -1025,6 +1142,19 @@ const { instance } = await WebAssembly.instantiate(bytes, {
 instance.exports.main();
 console.log(Uint8Array.from(output));
 ```
+
+### Interpolated output
+
+Both modes accept `print(f"stop {i} has {n} riders")` and
+`write(f"[{value}]")`. Each field accepts a single expression producing
+`bytes`, `u64` or `i64`. Use a conditional to display a boolean. Double
+literal braces as `{{` or `}}`. Normal string escapes still apply.
+
+The fields run once in source order before the first part of the
+message is printed. Only `print` adds a newline. The
+[message example](../../tests/native-interpolation/messages.oil) includes
+calls with output, nested expressions and both integer extremes. Use
+[`format`](#format-a-snapshot) to keep the text as a value.
 
 ## Checked workspace
 
@@ -1224,11 +1354,14 @@ It also covers [both result ABIs](verify-wide.mjs),
 [array fields, cross-file results and copies of one to sixteen words](verify-record-arrays.mjs),
 [generic record substitutions, inference and layout](verify-generics.mjs),
 [enum matches, nominal results and typed recovery](verify-enums.mjs),
+[bare tags and all 256 ordered enum substitutions](verify-generic-enums.mjs),
 [guard order, fallbacks and payload bindings](verify-guards.mjs),
 [final wildcards and native diagnostic locations](verify-wildcards.mjs),
 [constant evaluation, literal-equivalent code and diagnostics](verify-const.mjs),
 [range proofs](verify-ranges.mjs), [try bindings](verify-try.mjs),
 [loop control and the native loop fixtures](verify-loop-control.mjs),
+[collection loops and borrowed slice writes](verify-iteration.mjs),
+[interpolated output and format commits](verify-interpolation.mjs),
 [multi-file diagnostics](verify-modules.mjs),
 [file-private calls, handler lookup and split declarations](verify-private.mjs),
 [forward calls and cycles](verify-forward.mjs), signed LEB128 boundaries,
