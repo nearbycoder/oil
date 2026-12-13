@@ -426,8 +426,8 @@ fn check_annotation(t: u64) -> unit needs { native, stdout, args } {
             if count == 2 && is_name(t, "result") {
                 // The record may be defined in a later input. Chain result
                 // tokens until the entire bundle has been registered.
-                set(link(t), cell(799));
-                set(799, t)
+                set(link(t), cell(798));
+                set(798, t)
             }
         }
     }
@@ -536,28 +536,32 @@ fn signature_type(d: u64) -> u64 needs { native, stdout, args } {
 }
 // Each field still has one name and one constructor position. Array
 // elements take one word, or two for an option (tag followed by value).
-fn record_field_words(t: u64) -> u64 needs { native, stdout, args } {
+fn record_field_words(t: u64) -> u64 needs { native } {
     let array = first(t) == 91;
     let item = if array { wrap_add(t, 1) } else { t };
-    let optional = typed_option_at(item);
-    if optional {
+    let unit_words = if typed_option_at(item) { 2 } else { 1 };
+    if !array { unit_words } else {
+        let width = array_width_start(t);
+        if !digit(first(width)) || !is_name(wrap_add(width, 1), "]") { 0 } else {
+            match decimal_bound(width, 8 / unit_words) {
+                ok(n) { wrap_mul(n, unit_words) }
+                err(code) { 0 }
+            }
+        }
+    }
+}
+fn add_record_field(d: u64, t: u64) -> unit needs { native, stdout, args } {
+    let item = if first(t) == 91 { wrap_add(t, 1) } else { t };
+    if typed_option_at(item) {
         let payload = wrap_add(item, 2);
         if type_parameter_ref(payload) == 0 && !option_scalar_at(payload) {
             syntax(payload, "expected_option_payload")
         }
     };
-    let unit_words = if optional { 2 } else { 1 };
-    if !array { unit_words } else {
-        let width = array_width_start(t);
-        if !digit(first(width)) || !is_name(wrap_add(width, 1), "]") { syntax(width, "array_field_width") };
-        match decimal_bound(width, 8 / unit_words) {
-            ok(n) {
-                if n == 0 { syntax(width, "array_field_width") };
-                wrap_mul(n, unit_words)
-            }
-            err(code) { syntax(width, "array_field_width"); 0 }
-        }
-    }
+    let words = record_field_words(t);
+    if words == 0 { syntax(array_width_start(t), "array_field_width") };
+    let slot = type_parameter_slot(d);
+    set(slot, wrap_add(cell(slot), wrap_mul(wrap_sub(words, 1), 8)))
 }
 fn record_has_array(d: u64) -> bool needs { native } {
     fold j in range(get(d, 4)) with found = false {
@@ -585,11 +589,7 @@ fn parameters(d: u64) -> unit needs { native, stdout, args } {
             if same_name(cell(d), inner) { syntax(name, "recursive_record_layout") }
         };
         let t = signature_type(d);
-        if fields {
-            let extra = wrap_sub(record_field_words(t), 1);
-            let slot = type_parameter_slot(d);
-            set(slot, wrap_add(cell(slot), wrap_mul(extra, 8)))
-        };
+        if fields { add_record_field(d, t) };
         if is_name(t, "fn") {
             let bit = fold j in range(get(d, 4)) with mask = 8 { wrap_mul(mask, 2) };
             let slot = type_parameter_slot(d);
@@ -784,9 +784,9 @@ fn skip_imports() -> unit needs { native, stdout, args } {
 // Check both sides against this bundle. Leave unknown names in a partial
 // input unresolved. A generic function's own T can shadow a global record.
 fn check_record_results() -> unit needs { native, stdout, args } {
-    while cell(799) != 0 {
-        let t = cell(799);
-        set(799, cell(link(t)));
+    while cell(798) != 0 {
+        let t = cell(798);
+        set(798, cell(link(t)));
         set(link(t), 0);
         for j in range(2) {
             let arg = annotation_argument(t, j);
@@ -802,6 +802,7 @@ fn check_record_results() -> unit needs { native, stdout, args } {
     }
 }
 fn parse() -> unit needs { native, stdout, args } {
+    set(798, 0);
     skip_imports();
     while cell(7) < cell(1) {
         if cell(8) == 16384 { syntax(cell(7), "declaration_limit") };
