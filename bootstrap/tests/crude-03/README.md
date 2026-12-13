@@ -4,14 +4,14 @@
 `860a1c642f2572e2612486e943a921f7d059d0f7` with its
 [Oil v0.2.0](../../../docs/releases/v0.2.0.md) lock
 `7f8c078f3cdfca4fc3184e1ba5fbecab2998840d` and Oil candidate
-`1be879512d1b297eeaa6eddef2fc67757a295c35`. All 1,200 recorded gallery
+`b346c158c0c9ea4733e76e57a106713660062faf`. All 1,200 recorded gallery
 inputs matched. All six transit runs matched the independent model at
 10,000 edits and 9,977 completed ticks. This covers the shared v1
 simulation. APP-5's speed-limit migration and service restart are separate.
 
-The report combines the full gallery and browser run with a six-target
-rerun after adjusting when the probe emits a saved-replay error. Both
-runs used the same candidate and produced identical transit transcripts.
+This run used the 0.3.0 release compiler sources and Linux seeds. Both
+browser runs matched 309 frame checks and all 80 deep links. The report
+identifies the individual executable hashes and the Crude checkout.
 
 ## Reproduce offline
 

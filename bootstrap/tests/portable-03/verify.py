@@ -19,7 +19,7 @@ LIB = BOOT / "lib/portable"
 LEGACY = ("lang.generic-option-field", "lang.slice-result", "lang.array-get",
           "lang.record-option-layout", "lang.typed-result")
 PROBES = ("reject.missing-native", "reject.missing-stdout", "reject.wide-update",
-          "os.clock", "os.stdin-byte", "reject.option-array-field")
+          "os.clock", "os.stdin-byte", "lang.option-array-field")
 MODULES = ("text", "binary", "collection", "stream", "time")
 EXAMPLES = {**{name: (name,) for name in MODULES}, "map": ("map", "collection"),
             "migrate": ("map", *MODULES)}
@@ -67,6 +67,15 @@ def point(sources, name, byte, code, message):
                 line=prefix.count(b"\n") + 1, column=byte - prefix.rfind(b"\n"))
 
 
+def legacy_field_error(target):
+    # Pin v0.2's diagnostics independently of the active capability matrix.
+    if target.startswith("wasm"):
+        return "wasm.field-type", "expected scalar field"
+    if target == "windows-x64":
+        return "check", "expected integer, bool or option field"
+    return "check", "expected integer, bool, option or type parameter field"
+
+
 def cases(matrix, release, target, old):
     row = matrix["targets"][target]
     wasm, pe = target.startswith("wasm"), target == "windows-x64"
@@ -83,12 +92,19 @@ def cases(matrix, release, target, old):
         sources = {name: data}
         pinned = row["rejected"].get(key)
         assert (pinned is None) == (key in row["supported"]), (target, key)
-        if pinned and (old or key != "reject.option-array-field"):
+        if key == "lang.option-array-field":
+            assert pinned is None and data == b"record Row(data: [option<u64>; 2]);\nfn main() -> unit {}\n"
+            if old:
+                byte = data.index(b"[" if wasm else b"data:")
+                yield key, sources, None, point(sources, name, byte, *legacy_field_error(target)), b""
+            else:
+                yield key, sources, b"", None, b""
+        elif pinned:
             issue = point(sources, name, pinned["byte"], pinned["code"], pinned["message"])
             assert all(issue[k] == v for k, v in pinned.items()), (key, issue, pinned)
             yield key, sources, None, issue, b""
         else:
-            expected = b"" if key == "reject.option-array-field" else case["stdout"].encode()
+            expected = case["stdout"].encode()
             yield key, sources, expected, None, case.get("stdin", "").encode()
 
     for name in MODULES:
@@ -104,9 +120,8 @@ def cases(matrix, release, target, old):
     if old:
         # Same grammar boundary as the frozen HOST-1 array-field probe.
         files = inputs("map", *EXAMPLES["map"])
-        pinned = row["rejected"]["reject.option-array-field"]
         byte = files["lib-map.oil"].index(b"[u64;" if wasm else b"keys:")
-        issue = point(files, "lib-map.oil", byte, pinned["code"], pinned["message"])
+        issue = point(files, "lib-map.oil", byte, *legacy_field_error(target))
         yield "map", files, None, issue, b""
     else:
         yield example("map")

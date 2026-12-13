@@ -1,13 +1,13 @@
 {
   "schema": "oil.crude-03.v1",
   "candidate": {
-    "revision": "1be879512d1b297eeaa6eddef2fc67757a295c35",
-    "compilerSourceSha256": "e2f2981e01076bbe601f4242cde33d5f112998836031467f65110e8f3caaa60a",
+    "revision": "b346c158c0c9ea4733e76e57a106713660062faf",
+    "compilerSourceSha256": "89e1c593a5ca6f9087600ac772b3a771cb73e37760fffaf25b65860ad3511f07",
     "seeds": {
-      "linux-x64": "7356f82917f80e5399250485f92b321b6a1e03b596ce63f385518925736c635d",
-      "linux-arm64": "cdb135bb996af70fa13264040fea0b795a966bc37b64efc468471f3fcfcbbdf1"
+      "linux-x64": "9d170bb3cf6ca7c0ce54491c93477d49f28b9bd3886fb7f5c93c371fd31a3362",
+      "linux-arm64": "d0dbd051255809b4086d6b1a3fb444f9beaf647a440008077bb13f2bdcc6b3f2"
     },
-    "manifestSha256": "2a81bc236448a0528790c24417d3a2e86d89bbb73491ae436a6fccd73839d7da"
+    "manifestSha256": "ac4b3c6d79cb8d3fdc4523d85492ac123ada062aa8843066200b208e54fc0a28"
   },
   "hosts": {
     "QEMU_AARCH64": "qemu-aarch64 version 11.1.4",
@@ -32,7 +32,7 @@
     "targets": {
       "linux-x64": {
         "mode": "native",
-        "compilerSha256": "7356f82917f80e5399250485f92b321b6a1e03b596ce63f385518925736c635d",
+        "compilerSha256": "9d170bb3cf6ca7c0ce54491c93477d49f28b9bd3886fb7f5c93c371fd31a3362",
         "check": [
           "check",
           "--json",
@@ -63,7 +63,7 @@
       },
       "linux-arm64": {
         "mode": "qemu",
-        "compilerSha256": "cdb135bb996af70fa13264040fea0b795a966bc37b64efc468471f3fcfcbbdf1",
+        "compilerSha256": "d0dbd051255809b4086d6b1a3fb444f9beaf647a440008077bb13f2bdcc6b3f2",
         "check": [
           "check",
           "--json",
@@ -94,7 +94,7 @@
       },
       "macos-arm64": {
         "mode": "Mach-O entry via Linux ARM64 syscall harness under QEMU",
-        "compilerSha256": "25a15be7296613a90fb055c127825afe4755825a7ae4e71f987d18d6227202a6",
+        "compilerSha256": "fcfa98b48107f00f93aa3157766f23bd102a8b6ccfa94fe4dc220eab9b8923ea",
         "check": [
           "check",
           "--json",
