@@ -129,6 +129,7 @@ def session(root, encoding="utf-16", options=FLAGS):
             caps = ready["capabilities"]
             assert caps["positionEncoding"] == encoding and caps["textDocumentSync"]["change"] == 2
             assert caps["referencesProvider"] and caps["definitionProvider"]
+            assert caps["renameProvider"]["prepareProvider"] and "." in caps["completionProvider"]["triggerCharacters"]
             client.send("initialized", {})
             yield client
             assert client.request("shutdown") is None
@@ -282,6 +283,14 @@ def private_and_stale():
     old, lock = path.read_bytes(), (root / "Oil.lock").read_bytes()
     with session(root) as client:
         navigation(client, ctx)
+        right = dict(textDocument=dict(uri=client.uri(name)), position=dict(line=1, character=12))
+        doc, = client.request("textDocument/rename", dict(right, newName="right_edge"))["documentChanges"]
+        assert doc["textDocument"] == dict(uri=client.uri(name), version=None)
+        assert len(doc["edits"]) == 2
+        for file, count in ((name, 1), ("src/main.oil", 0)):
+            items = client.request("textDocument/completion", dict(textDocument=dict(uri=client.uri(file)),
+                                                                    position=dict(line=0, character=0)))["items"]
+            assert sum(row["label"] == "edge" for row in items) == count
         assert client.request("oil/context", dict(mode="refs", name="edge"), error=-32602) == "ambiguous_name"
         assert client.request("oil/context", dict(mode="refs", id=0), error=-32602) == "missing_snapshot"
         assert "unknown_file" in client.edit("unlisted.oil", 1, "", method="didOpen", refused=True)
@@ -304,6 +313,9 @@ def private_and_stale():
         path.write_bytes(old.replace(b"right", b"RIGHT", 1))
         os.utime(path, ns=(stat.st_atime_ns, stat.st_mtime_ns))
         assert client.request("oil/state", error=-32801) == "stale_snapshot"
+        for method in ("rename", "prepareRename", "completion"):
+            assert client.request("textDocument/" + method, dict(right, newName="right_edge"),
+                                  error=-32801) == "stale_snapshot"
         stale = subprocess.run([CLI, root], input=b"", capture_output=True)
         assert stale.returncode == 2 and not stale.stdout and b"lock" in stale.stderr
         relock(root)
@@ -316,6 +328,113 @@ def private_and_stale():
         relock(root)
         assert client.request("oil/context", dict(mode="all"), error=-32801) == "stale_snapshot"
     print("qualified private helpers, name conflicts, stale locks, sources and manifests passed")
+
+
+def editing(encoding):
+    root = shutil.copytree(EXAMPLES / "project", WORK / ("rename " + encoding))
+    initial = Context(root).before
+    main = "src/main.oil"
+    raw = (root / main).read_bytes()
+    draft = raw.replace(b"    let bill", '    write("🌱"); let bill'.encode(), 1).replace(b"\n", b"\r\n")
+    before = WORK / ("before-" + encoding + ".json")
+    runner = HERE.parent / "oproject/oproject"
+    before.write_bytes(run(runner, "test", root, "--checked"))
+    with session(root, encoding, ["--checked"]) as client:
+        client.edit(main, 1, draft.decode(), method="didOpen")
+        state = client.request("oil/state")
+        def cursor(needle):
+            return dict(textDocument=dict(uri=client.uri(main), version=1),
+                        position=position(draft, draft.index(needle), encoding), snapshot=state["snapshot"])
+        def rename(needle, new, error=None):
+            return client.request("textDocument/rename", dict(cursor(needle), newName=new), error=error)
+        start = draft.index(b"order(")
+        assert client.request("textDocument/prepareRename", cursor(b"rder(")) == dict(
+            range=span(draft, start, start+5, encoding), placeholder="order")
+        assert client.request("textDocument/prepareRename", cursor(b"main")) is None
+        assert client.request("textDocument/prepareRename", cursor("🌱".encode())) is None
+        assert rename(b"test_remaining", "test_changed", -32602) == "test_identity"
+        assert rename(b"order(", "receipt", -32602) == "rename_conflict"
+        assert rename(b"order(", "with space", -32602) == "invalid_identifier"
+        assert rename(b"filled", "quantity", -32602) == "rename_conflict"
+        field = rename(b"filled", "complete")["documentChanges"]
+        assert [len(doc["edits"]) for doc in field] == [2, 2]
+        local, = rename(b"bill", "invoice")["documentChanges"]
+        assert len(local["edits"]) == 3
+        assert all(e["range"]["start"]["line"] < 7 for e in local["edits"])
+        guarded = dict(cursor(b"order("), newName="purchase", snapshot=initial["snapshot"])
+        assert client.request("textDocument/rename", guarded, error=-32801) == "stale_snapshot"
+        changes = rename(b"order(", "purchase")["documentChanges"]
+        assert [len(doc["edits"]) for doc in changes] == [2, 1, 2]
+        candidate = shutil.copytree(root, WORK / ("candidate-" + encoding))
+        for doc, file in zip(changes, state["files"]):
+            name = file["path"]
+            assert doc["textDocument"] == dict(uri=client.uri(name), version=1 if name == main else None)
+            original = draft if name == main else (root / name).read_bytes()
+            sites = [i for i in range(len(original)) if original.startswith(b"order(", i)]
+            assert doc["edits"] == [dict(range=span(original, i, i+5, encoding), newText="purchase") for i in sites]
+            (candidate / name).write_bytes(original.replace(b"order(", b"purchase("))
+        assert client.request("oil/state") == state
+        relock(candidate)
+        run(runner, "test", candidate, "--checked", "--baseline", before)
+
+        # A rejected prefix can reuse names for hints only. No former
+        # positions or previous draft versions can be reused for edits.
+        version = 1
+        def hints(text):
+            nonlocal version
+            version += 1
+            client.edit(main, version, text)
+            args = dict(textDocument=dict(uri=client.uri(main), version=version),
+                        position=position(text.encode(), len(text.encode()), encoding))
+            result = client.request("textDocument/completion", args)
+            return {row["label"]: row for row in result["items"]}
+        assert set(hints("use ")) == {"receipt"}
+        assert "Receipt" in hints("fn main() -> ") and "order" not in hints("fn main() -> ")
+        capabilities = hints("fn main() -> unit needs { stdout, ")
+        assert {"native", "stdin"} <= capabilities.keys() and not {"stdout", "order"} & capabilities.keys()
+        body = 'fn main() -> unit needs { stdout } { write("🌱"); let bill = receipt(order(1, 2)); '
+        assert set(hints(body + "bill.")) == {"quantity", "filled"}
+        assert hints(body + "bill.qu")["quantity"]["detail"] == "quantity: u64"
+        assert set(hints(body + "Order.")) == {"Filled", "Short"}
+        assert hints(body + "Receipt(filled: true, ")["quantity"]["insertText"] == "quantity: "
+        assert hints(body + "bi")["bill"]["kind"] == 6
+        assert not hints(body + "// bi") and not hints(body + 'write("bi')
+        assert set(hints(body + 'write(f"{{literal}} {bill.')) == {"quantity", "filled"}
+        assert client.request("textDocument/rename", dict(cursor(b"order("), newName="buy"),
+                              error=-32801) == "stale_version"
+        args = dict(textDocument=dict(uri=client.uri(main), version=version),
+                    position=dict(line=0, character=3), newName="buy")
+        assert client.request("textDocument/rename", args, error=-32803) == "check_failed"
+    assert Context(root).before == initial
+    print(encoding, "contextual hints, scoped edits, checked cross-package rename and project test baseline passed")
+
+
+def native_syntax():
+    root = WORK / "readings"
+    root.mkdir()
+    (root / "Oil.pack").write_text("root sensor\npackage sensor\nsource app.oil\n")
+    source = (HERE / "fixtures/readings.oil").read_text()
+    (root / "app.oil").write_text(source)
+    assert check(root, relock(root), ["--checked"])["ok"]
+    with session(root, options=["--checked"]) as client:
+        def cursor(data, offset, version):
+            return dict(textDocument=dict(uri=client.uri("app.oil"), version=version),
+                        position=position(data.encode(), offset, "utf-16"))
+        # No navigation request has primed an index before this partial draft.
+        partial = source + "fn guess()->Reading<u64>{Reading<u64>::"
+        client.edit("app.oil", 1, partial, method="didOpen")
+        variants = client.request("textDocument/completion", cursor(partial, len(partial), 1))
+        assert [it["detail"] for it in variants["items"]] == ["Reading.Value(T)", "Reading.Missing"]
+        client.edit("app.oil", 2, source)
+        options = client.request("textDocument/completion", cursor(source, source.index("finish(7)"), 2))
+        names = {it["label"] for it in options["items"]}
+        assert {"finish", "print"} <= names and not {"read", "process_exit", "main"} & names
+        for old, new, count in (("Reading.Value", "Sample", 6), ("Value(n)", "Fetched", 3),
+                                ('n}")', "total", 2), ("finish(7)", "cleanup", 2)):
+            args = dict(cursor(source, source.index(old), 2), newName=new)
+            document, = client.request("textDocument/rename", args)["documentChanges"]
+            assert len(document["edits"]) == count
+    print("Generic enum, interpolation binding, cleanup rename and first-draft completions passed")
 
 
 def check_flags():
@@ -499,7 +618,9 @@ signal.alarm(180)
 protocol()
 for encoding in ("utf-8", "utf-16"):
     cross_file(encoding)
+    editing(encoding)
 private_and_stale()
+native_syntax()
 imports()
 check_flags()
 large()

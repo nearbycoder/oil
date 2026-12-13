@@ -53,7 +53,8 @@ class Project:
         require(self.capture(self.directory) == self.original, "stale_snapshot")
         self.sources = self.base.copy()
         self.paths = list(self.sources)
-        self.report = self.context = None
+        self.report = self.context = self.last_index = None
+        self.tried_base_index = False
 
     def capture(self, directory, code="stale_snapshot"):
         return run(code, self.pack, "snapshot-locked", directory, "--manifest-digest")
@@ -65,7 +66,7 @@ class Project:
             require(self.capture(self.root) == self.original
                     and self.seed.read_bytes() == self.compiler.read_bytes(), "stale_snapshot")
         except (ContextError, OSError):
-            self.report = self.context = None
+            self.report = self.context = self.last_index = None
             raise
 
     def replace(self, path, source):
@@ -104,8 +105,28 @@ class Project:
         if self.context is None:
             current = Context(self.directory)
             require(current.sources == tuple(self.sources[p] for p in self.paths), "stale_snapshot")
-            self.context = current
+            # Only completion hints may consult an accepted index while
+            # the live prefix is incomplete. All semantic queries use index().
+            self.context = self.last_index = current
         return self.context
+
+    def completion_index(self):
+        try:
+            if self.check()["ok"]:
+                return self.index()
+            # A client may open an incomplete buffer before ever requesting
+            # navigation. Obtain initial hints from a checked locked copy.
+            if self.last_index is None and not self.tried_base_index and self.sources != self.base:
+                self.tried_base_index = True
+                with tempfile.TemporaryDirectory(dir=self.directory.parent) as tmp:
+                    original = Project(self.root, Path(tmp), self.flags)
+                    require(original.original == self.original, "stale_snapshot")
+                    if original.check()["ok"]:
+                        self.last_index = original.index()
+        except ContextError as exc:
+            if exc.code not in ("check", "index"):
+                raise
+        return self.last_index
 
     def address(self, params):
         """Bind an explicitly configured pair to both trusted build digests."""

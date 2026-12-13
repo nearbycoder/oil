@@ -3,7 +3,7 @@
 // The host stands in for the VS Code API. All RPC, indexing, checking and
 // address resolution go through the same child process as in the editor.
 const assert = require('node:assert/strict');
-const { execFileSync } = require('node:child_process');
+const { execFileSync, spawn } = require('node:child_process');
 const { createHash } = require('node:crypto');
 const fs = require('node:fs');
 const path = require('node:path');
@@ -26,6 +26,7 @@ const build = {
 const pc = reader('--lines', map).split('\n').find(line => line.includes('\tmain\t')).split('\t')[0];
 const events = {}, providers = {}, commands = {};
 const warnings = [], errors = [], info = [], opened = [], diagnostics = new Map();
+const started = [], stopped = [];
 const uri = fsPath => ({ fsPath, scheme: 'file', toString: () => pathToFileURL(fsPath).href });
 const file = (root, name) => {
     const filename = path.join(root, name);
@@ -54,11 +55,17 @@ const api = {
     workspace,
     languages: {
         registerCompletionItemProvider: register, registerHoverProvider: register,
-        registerDefinitionProvider: register, registerReferenceProvider: register,
+        registerDefinitionProvider: register, registerReferenceProvider: register, registerRenameProvider: register,
         createDiagnosticCollection: () => ({
             set: (target, rows) => diagnostics.set(target.fsPath, rows),
             dispose() {}
         })
+    },
+    debug: {
+        registerDebugConfigurationProvider: register, registerDebugAdapterDescriptorFactory: register,
+        onDidStartDebugSession: bind('debugStart'), onDidTerminateDebugSession: bind('debugEnd'),
+        startDebugging: (folder, config) => started.push({ folder, config }),
+        stopDebugging: session => stopped.push(session)
     },
     commands: { registerCommand: (name, callback) => { commands[name] = callback; } },
     window: {
@@ -75,7 +82,15 @@ const api = {
     DiagnosticSeverity: { Error: 0 },
     Diagnostic: class { constructor(range, message) { Object.assign(this, { range, message }); } },
     CompletionItemKind: { Function: 2, Keyword: 13, Enum: 12, Struct: 21, EnumMember: 19, Constant: 20 },
-    CompletionItem: class { constructor(label) { this.label = label; } },
+    CompletionItem: class { constructor(label, kind) { Object.assign(this, { label, kind }); } },
+    CompletionList: class { constructor(items, isIncomplete) { Object.assign(this, { items, isIncomplete }); } },
+    WorkspaceEdit: class {
+        edits = [];
+        replace(uri, range, newText) { this.edits.push({ uri, range, newText }); }
+    },
+    DebugAdapterExecutable: class {
+        constructor(command, args, options) { Object.assign(this, { command, args, options }); }
+    },
     Hover: class { constructor(contents) { this.contents = contents; } },
     MarkdownString: class { appendCodeblock(code) { return code; } }
 };
@@ -91,19 +106,75 @@ async function until(condition) {
     }
     assert.fail('Timed out waiting for ' + condition);
 }
+async function completions(doc, position) {
+    const result = await providers.provideCompletionItems(doc, position, {});
+    if (Array.isArray(result)) return result;
+    assert(result.isIncomplete);
+    return result.items;
+}
+
+async function debugTiles(descriptor) {
+    const child = spawn(descriptor.command, descriptor.args, descriptor.options);
+    let seq = 0, buffer = Buffer.alloc(0), stderr = '', output = '', stack, code;
+    child.stderr.setEncoding('utf8').on('data', data => { stderr += data; });
+    const send = (command, args = {}) => {
+        const msg = JSON.stringify({ type: 'request', seq: ++seq, command, arguments: args });
+        child.stdin.write('Content-Length: ' + Buffer.byteLength(msg) + '\r\n\r\n' + msg);
+    };
+    const response = msg => {
+        if (msg.type === 'response') assert(msg.success, JSON.stringify(msg));
+        if (msg.command === 'initialize') send('launch', { stopOnEntry: false });
+        if (msg.event === 'initialized') send('setBreakpoints', { source: { path: left.uri.fsPath }, breakpoints: [{ line: 3 }] });
+        if (msg.command === 'setBreakpoints') {
+            assert(msg.body.breakpoints[0].verified);
+            send('configurationDone');
+        }
+        if (msg.event === 'stopped') send('stackTrace', { threadId: 1 });
+        if (msg.command === 'stackTrace') {
+            stack = msg.body.stackFrames;
+            send('continue', { threadId: 1 });
+        }
+        if (msg.event === 'output' && msg.body.category === 'stdout') output += msg.body.output;
+        if (msg.event === 'exited') code = msg.body.exitCode;
+        if (msg.event === 'terminated') send('disconnect');
+    };
+    try {
+        send('initialize', { pathFormat: 'path' });
+        for await (const chunk of child.stdout) {
+            buffer = Buffer.concat([buffer, chunk]);
+            for (;;) {
+                const split = buffer.indexOf('\r\n\r\n');
+                if (split < 0) break;
+                const end = split + 4 + Number(buffer.toString('ascii', 0, split).split(': ')[1]);
+                if (end > buffer.length) break;
+                response(JSON.parse(buffer.toString('utf8', split + 4, end)));
+                buffer = buffer.subarray(end);
+            }
+        }
+        assert.equal(stderr, '');
+        assert.equal(code, 0);
+        assert.equal(output, '3\n');
+        assert.deepEqual(stack.map(frame => frame.name), ['edge', 'first_tile', 'visible_tiles', 'main']);
+        assert.equal(stack[0].source.path, left.uri.fsPath);
+        assert.equal(stack[0].line, 3);
+    } finally {
+        child.stdin.end();
+        if (child.exitCode === null) child.kill();
+    }
+}
 async function verify() {
     const manifest = require('./package.json');
     assert.equal(require('./language.json').comments.lineComment, '//');
     assert.equal(require('./oil.tmLanguage.json').scopeName, 'source.oil');
     activate({ subscriptions: [] }, api);
     assert.deepEqual(Object.keys(commands), manifest.contributes.commands.map(c => c.command));
-    const items = await providers.provideCompletionItems(main);
+    const items = await completions(main);
     assert.deepEqual(errors.concat(warnings), []);
     assert(items.some(i => i.detail === 'packed_read(u64, u64) -> result needs { native, stdin }'));
     assert.equal(items.filter(i => i.label === 'print').length, 2);
     assert(items.some(i => i.label === 'order' && i.detail.includes('-> Order')));
-    assert((await providers.provideCompletionItems(left)).filter(i => i.label === 'edge').length === 1);
-    assert(!(await providers.provideCompletionItems(tile)).some(i => i.label === 'edge'));
+    assert((await completions(left)).filter(i => i.label === 'edge').length === 1);
+    assert(!(await completions(tile)).some(i => i.label === 'edge'));
     assert.deepEqual(diagnostics.get(main.uri.fsPath), []);
     const original = main.text;
     // The two weaker safety flags accept this write through a dynamic index.
@@ -111,7 +182,7 @@ async function verify() {
     await until(() => diagnostics.get(main.uri.fsPath).length);
     assert.match(diagnostics.get(main.uri.fsPath)[0].message, /cannot prove write disjoint/);
     type(main, original + 'fn new_helper() -> u64 { 42 }');
-    await until(async () => (await providers.provideCompletionItems(main)).some(i => i.label === 'new_helper'));
+    await until(async () => (await completions(main)).some(i => i.label === 'new_helper'));
     assert.deepEqual(diagnostics.get(main.uri.fsPath), []);
     console.log('Background --checked diagnostics and completion refresh passed');
     const draft = original.replace('    let bill', '    write("🌱"); let bill').replaceAll('\n', '\r\n');
@@ -126,14 +197,28 @@ async function verify() {
     assert.equal(refs.length, 5);
     assert.equal(new Set(refs.map(r => r.uri.fsPath)).size, 3);
     console.log('Project and builtin completions, private scope, UTF-16 hover, definitions and references passed');
+    const members = await completions(main, { line: 4, character: 18 });
+    assert.deepEqual(members.map(i => i.label), ['filled', 'quantity']);
+    const prepare = await providers.prepareRename(main, position, {});
+    assert.equal(prepare.placeholder, 'order');
+    assert.deepEqual(prepare.range.coords, [3, position.character, 3, position.character + 5]);
+    const edits = await providers.provideRenameEdits(main, position, 'purchase', {});
+    assert.equal(edits.edits.length, 5);
+    assert.equal(new Set(edits.edits.map(e => e.uri.fsPath)).size, 3);
+    assert(edits.edits.every(e => e.newText === 'purchase' && e.uri.fsPath.startsWith(counter + '/')));
+    assert.deepEqual(edits.edits[3].range.coords, prepare.range.coords);
+    await assert.rejects(providers.provideRenameEdits(main, position, 'receipt', {}), /collide/);
+    await providers.prepareRename(main, position, {});
+    console.log('Record completions, prepared cross-package rename, checked edits and collisions passed');
     workspace.textDocuments.push(stock);
     events.open(stock);
+    await assert.rejects(providers.provideRenameEdits(main, position, 'purchase', {}), /sources changed/);
     type(stock, stock.text.replace('fn order(', 'fn supply('));
     assert.equal(await providers.provideDefinition(main, position, {}), undefined);
     const row = diagnostics.get(main.uri.fsPath)[0];
     assert(row.code && row.message && row.source === 'oil');
     assert.equal(row.range.coords[1], position.character);
-    assert((await providers.provideCompletionItems(main)).some(i => i.label === 'order'));
+    assert((await completions(main)).some(i => i.label === 'order'));
     const receipt = path.join(counter, 'src/receipt.oil');
     assert(diagnostics.get(receipt).length);
     workspace.textDocuments.pop();
@@ -144,6 +229,23 @@ async function verify() {
     type(main, original);
     assert.equal(fs.readFileSync(main.uri.fsPath, 'utf8'), original);
     console.log('Unsaved diagnostics, unopened consumer, failed navigation and clears passed');
+    const folder = workspace.workspaceFolders[1];
+    assert.equal(manifest.contributes.debuggers[0].type, 'oil');
+    assert.equal(manifest.contributes.breakpoints[0].language, 'oil');
+    await commands['oil.debug']();
+    assert.equal(started[0].folder, folder);
+    assert.deepEqual(started[0].config, manifest.contributes.debuggers[0].initialConfigurations[0]);
+    assert.deepEqual(providers.resolveDebugConfiguration(folder, {}), started[0].config);
+    assert.throws(() => providers.resolveDebugConfiguration(folder, { request: 'attach' }), /launch only/);
+    const debug = { type: 'oil', id: 'tiles', workspaceFolder: folder };
+    const descriptor = await providers.createDebugAdapterDescriptor(debug);
+    assert.deepEqual(descriptor.args, [tiles, '--lock-sha256',
+        createHash('sha256').update(fs.readFileSync(path.join(tiles, 'Oil.lock'))).digest('hex')]);
+    if (process.env.OIL_VSCODE_TEST_GDB === '1') {
+        await debugTiles(descriptor);
+        console.log('VS Code launcher, GDB private breakpoint, four-frame stack and native output passed');
+    }
+    events.debugStart(debug);
     input = pc;
     await commands['oil.address']();
     assert.equal(opened[0].target.fsPath, tile.uri.fsPath);
@@ -159,6 +261,10 @@ async function verify() {
     assert.match(errors.pop(), /image_mismatch/);
     fs.writeFileSync(image, binary);
     type(left, '\n' + left.text);
+    assert.deepEqual(stopped, [debug]);
+    assert.match(warnings.pop(), /build input changed/);
+    events.debugEnd(debug);
+    await assert.rejects(providers.createDebugAdapterDescriptor(debug), /Save your Oil drafts/);
     await commands['oil.address']();
     assert.match(errors.pop(), /build_mismatch/);
     assert.equal(opened.length, 1);
@@ -185,6 +291,7 @@ async function verify() {
     assert.match(errors.pop(), /SHA256SUMS/);
     workspace.isTrusted = false;
     commands['oil.restart']();
+    await assert.rejects(providers.createDebugAdapterDescriptor(debug), /trusted/);
     assert.deepEqual(await providers.provideCompletionItems(main), []);
     assert.equal(await providers.provideDefinition(main, position, {}), undefined);
     assert.deepEqual(errors.concat(warnings), []);

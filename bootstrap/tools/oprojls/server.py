@@ -4,8 +4,10 @@ from collections import defaultdict
 from pathlib import Path
 from urllib.parse import unquote, urlsplit
 
+from completion import Completions
 from positions import Positions, apply_changes
 from project import ContextError, require
+from rename import Renamer
 
 
 class Server:
@@ -17,6 +19,8 @@ class Server:
         self.open = {}  # relative path -> (original URI, document version)
         self.published = {}  # path -> URI last sent with errors
         self.positions = {}
+        self.renamer = Renamer(project)
+        self.completions = Completions()
 
     def initialize(self, params):
         general = params.get("capabilities", {}).get("general", {})
@@ -25,7 +29,9 @@ class Server:
         self.encoding = next((e for e in encodings if e in ("utf-8", "utf-16")), "utf-16")
         return dict(capabilities=dict(positionEncoding=self.encoding,
                                       textDocumentSync=dict(openClose=True, change=2, save=True),
-                                      definitionProvider=True, referencesProvider=True, hoverProvider=True),
+                                      definitionProvider=True, referencesProvider=True, hoverProvider=True,
+                                      renameProvider=dict(prepareProvider=True),
+                                      completionProvider=dict(triggerCharacters=[".", ":", "{", ","])),
                     serverInfo=dict(name="oprojls"))
 
     def path(self, uri):
@@ -114,13 +120,41 @@ class Server:
                                       code=d["code"], source="oil", message=d["message"], data=d))
         self.publish(grouped, changed, params["textDocument"]["uri"] if changed else None)
 
-    def navigate(self, method, params):
+    def cursor(self, params):
         doc = params["textDocument"]
         path = self.path(doc["uri"])
         if "version" in doc:
             require(type(doc["version"]) is int and path in self.open
                     and doc["version"] == self.open[path][1], "stale_version")
-        byte = self.lines(path).byte(params["position"])
+        if "snapshot" in params:
+            require(isinstance(params["snapshot"], str), "stale_snapshot")
+        return path, self.lines(path).byte(params["position"])
+
+    def rename(self, method, params):
+        path, byte = self.cursor(params)
+        snapshot = params.get("snapshot")
+        if method == "textDocument/prepareRename":
+            try:
+                (start, end), name = self.renamer.plan(path, byte, None, snapshot)
+            except ContextError as exc:
+                if exc.code in ("rename_not_found", "reserved_name", "model_identity", "test_identity"):
+                    return None
+                raise
+            return dict(range=self.lines(path).span(start, end), placeholder=name)
+        replacement = params["newName"]
+        require(isinstance(replacement, str), "invalid_identifier")
+        edits = self.renamer.plan(path, byte, replacement, snapshot)
+        changes = []
+        for name, spans in edits.items():
+            version = self.open[name][1] if name in self.open else None
+            doc = dict(uri=self.uri(name), version=version)
+            rows = [dict(range=self.lines(name).span(start, end), newText=replacement)
+                    for start, end in spans]
+            changes.append(dict(textDocument=doc, edits=rows))
+        return dict(documentChanges=changes)
+
+    def navigate(self, method, params):
+        path, byte = self.cursor(params)
         ctx = self.project.index()
         query = dict(mode="refs", file=self.project.paths.index(path), byte=byte, sampleBytes=0)
         if "snapshot" in params:
@@ -168,4 +202,10 @@ class Server:
             return result
         if method in ("textDocument/references", "textDocument/definition", "textDocument/hover"):
             return self.navigate(method, params)
+        if method in ("textDocument/prepareRename", "textDocument/rename"):
+            return self.rename(method, params)
+        if method == "textDocument/completion":
+            path, byte = self.cursor(params)
+            items = self.completions.suggest(self.project, path, byte, params.get("snapshot"))
+            return dict(isIncomplete=True, items=items)
         raise ContextError("method_not_found")

@@ -14,3 +14,11 @@ if [[ -n $emulator ]]; then
     tools/oaddr/build.sh "$work/$other" "$other"
 fi
 python3 -IB tools/oprojls/verify.py "$work" "$host" "$other" "$emulator"
+if command -v gdb >/dev/null; then
+    python3 -IB tools/oprojls/verify_debug.py "$work" "$host"
+elif [[ ${OIL_REQUIRE_GDB:-0} == 1 ]]; then
+    echo "GDB required for live Oil debugging" >&2
+    exit 1
+else
+    echo "GDB unavailable, skipping live debugger checks"
+fi

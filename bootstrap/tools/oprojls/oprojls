@@ -125,7 +125,8 @@ def serve(server):
             elif message in ("stale_snapshot", "stale_version"):
                 code = -32801
             elif message in ("check_failed", "index", "check", "io", "build", "checker_unavailable",
-                             "invalid_imports", "build_mismatch", "image_mismatch", "invalid_artifact"):
+                             "invalid_imports", "build_mismatch", "image_mismatch", "invalid_artifact",
+                             "rename_check_failed", "rename_image_changed", "invalid_edit"):
                 code = -32803
         except (ValueError, TypeError, KeyError, AttributeError, IndexError, RecursionError):
             code, message = -32602, "Invalid params"

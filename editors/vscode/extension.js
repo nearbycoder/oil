@@ -6,10 +6,12 @@ const { createHash } = require('node:crypto');
 const { Client } = require('./client');
 
 const projects = new Map();
+const debugging = new Map();
+const digest = bytes => createHash('sha256').update(bytes).digest('hex');
 const selector = { language: 'oil', scheme: 'file' };
 const keywordNames = [
     'fn private let const needs record enum model use borrow if else match try some none ok err true false',
-    'for in while fold with break continue range defer run and_then recover array_get array_set array_with',
+    'for in while fold with break continue range defer run on_exit and_then recover array_get array_set array_with',
     'unit bool bytes slice option result u8 u16 u32 u64 i8 i16 i32 i64'
 ].join(' ');
 let vscode, builtins;
@@ -42,15 +44,17 @@ function verifySeed(checkout) {
     if (!['linux-x64', 'linux-arm64'].includes(target)) throw new Error('oprojls needs Linux x64 or ARM64.');
     const compiler = 'seeds/oil-' + target;
     const root = path.join(checkout, 'bootstrap');
-    const digest = createHash('sha256').update(fs.readFileSync(path.join(root, compiler))).digest('hex');
+    const hash = digest(fs.readFileSync(path.join(root, compiler)));
     const hashes = fs.readFileSync(path.join(root, 'SHA256SUMS'), 'utf8').split('\n');
-    if (!hashes.includes(digest + '  ' + compiler)) throw new Error(compiler + ' does not match bootstrap/SHA256SUMS.');
+    if (!hashes.includes(hash + '  ' + compiler)) throw new Error(compiler + ' does not match bootstrap/SHA256SUMS.');
 }
 
 class Project {
-    constructor(checkout, root, files, build) {
+    constructor(checkout, root, files, lockHash, build) {
+        this.checkout = checkout;
         this.root = root;
         this.files = files;
+        this.lockHash = lockHash;
         this.build = build;
         this.changed = new Set();
         this.revision = 0;
@@ -101,7 +105,7 @@ class Project {
         this.client.send('textDocument/didOpen', {
             textDocument: { ...versioned(doc), languageId: 'oil', text: doc.getText() }
         });
-        if (!this.state || doc.isDirty) this.scheduleIndex();
+        if (!this.indexed || doc.isDirty) this.scheduleIndex();
     }
 
     change(doc) {
@@ -140,7 +144,7 @@ class Project {
             if (!this.closed && revision === this.revision) return result;
         } catch (error) {
             if (error.message === 'stale_snapshot') this.fail(error.message);
-            else if (method === 'oil/address') throw error;
+            else if (['oil/address', 'textDocument/prepareRename', 'textDocument/rename'].includes(method)) throw error;
             else if (!['check_failed', 'stale_version'].includes(error.message) && !this.indexWarning && !this.closed) {
                 this.indexWarning = true;
                 vscode.window.showWarningMessage('Oil project index unavailable. ' + error.message);
@@ -155,20 +159,12 @@ class Project {
 
     async index() {
         clearTimeout(this.refresh);
-        // Retain the last accepted names while a partial identifier fails to
-        // check. Only completion hints use this cache, never navigation.
-        const state = await this.ask('oil/state');
-        if (state) this.state = state;
+        // Prime the server's hints before the first incomplete expression.
+        if (await this.ask('oil/state')) this.indexed = true;
     }
 
-    completions(doc) {
-        if (this.closed || !this.state) return [];
-        const kinds = vscode.CompletionItemKind;
-        const byKind = { function: kinds.Function, record: kinds.Struct, enum: kinds.Enum };
-        const file = path.relative(this.root, doc.uri.fsPath);
-        return this.state.declarations
-            .filter(d => !d.signature.startsWith('private ') || this.state.files[d.file].path === file)
-            .map(d => completion(d.name, byKind[d.kind] ?? kinds.Constant, d.signature + effects(d.effects)));
+    tracks(file) {
+        return this.files.has(file) || file === path.join(this.root, 'Oil.pack') || file === path.join(this.root, 'Oil.lock');
     }
 
     stop() {
@@ -199,6 +195,79 @@ async function navigate(method, doc, position, token, context) {
     if (method === 'references') return result.map(location);
     if (method === 'definition') return location(result);
     return new vscode.Hover(new vscode.MarkdownString().appendCodeblock(result.contents.value, 'oil'));
+}
+
+async function suggestions(doc, position = { line: 0, character: 0 }, token) {
+    const session = project(doc);
+    if (!session) return builtins;
+    const textDocument = versioned(doc);
+    await session.ready;
+    if (token?.isCancellationRequested || doc.version !== textDocument.version) return [];
+    const { line, character } = position;
+    const result = await session.ask('textDocument/completion', { textDocument, position: { line, character } });
+    if (token?.isCancellationRequested || !result) return [];
+    // LSP kinds are one-based. VS Code uses the same sequence starting at 0.
+    return new vscode.CompletionList(result.items.map(row => {
+        const entry = completion(row.label, row.kind - 1, row.detail);
+        if (row.insertText) entry.insertText = row.insertText;
+        if (row.sortText) entry.sortText = row.sortText;
+        return entry;
+    }), result.isIncomplete);
+}
+
+async function rename(doc, position, token, newName) {
+    const session = project(doc);
+    if (!session || session.closed) return;
+    const textDocument = versioned(doc);
+    const { line, character } = position;
+    const prepare = newName === undefined;
+    await session.ready;
+    if (token.isCancellationRequested || doc.version !== textDocument.version) return;
+    const pending = session.pendingRename;
+    session.pendingRename = undefined;
+    const stale = 'Oil sources changed. Start Rename Symbol again.';
+    if (!prepare && pending?.doc === doc && pending.revision !== session.revision) throw new Error(stale);
+    const method = prepare ? 'textDocument/prepareRename' : 'textDocument/rename';
+    let result;
+    try {
+        result = await session.ask(method, { textDocument, position: { line, character }, newName });
+    } catch (error) {
+        const reasons = {
+            check_failed: 'Fix the current Oil diagnostics before renaming.',
+            stale_version: stale,
+            rename_conflict: 'Choose a name that does not collide with another declaration or binding.',
+            invalid_identifier: 'Use an ASCII identifier of at most 256 characters.',
+            reserved_name: 'Oil reserves this name.',
+            test_identity: 'Renaming this symbol would change test discovery.',
+            model_identity: 'Model names identify saved replays.',
+            rename_check_failed: 'The renamed project failed the native compiler check.',
+            rename_image_changed: 'The renamed project produced different executable bytes.'
+        };
+        if (Object.hasOwn(reasons, error.message)) throw new Error(reasons[error.message]);
+        throw error;
+    }
+    if (token.isCancellationRequested) return;
+    if (result === undefined) throw new Error(stale);
+    if (prepare) {
+        if (!result) throw new Error('Select a renameable Oil identifier. Entry points and test identities are protected.');
+        session.pendingRename = { doc, revision: session.revision };
+        return { range: range(result.range), placeholder: result.placeholder };
+    }
+    const changes = new vscode.WorkspaceEdit();
+    for (const change of result.documentChanges) {
+        const { uri, version } = change.textDocument;
+        const target = vscode.Uri.parse(uri);
+        const current = vscode.workspace.textDocuments.find(d => d.uri.fsPath === target.fsPath);
+        if (target.scheme !== 'file' || !session.files.has(target.fsPath) ||
+            vscode.workspace.getWorkspaceFolder(target)?.uri.fsPath !== session.root ||
+            (current?.version ?? null) !== version ||
+            digest(fs.readFileSync(target.fsPath)) !== session.files.get(target.fsPath)) throw new Error(stale);
+        for (const edit of change.edits) {
+            if (edit.newText !== newName) throw new Error('Unexpected Oil rename edit.');
+            changes.replace(target, range(edit.range), newName);
+        }
+    }
+    return changes;
 }
 
 async function address() {
@@ -242,23 +311,66 @@ function restart() {
             if (!projects.size) verifySeed(checkout);
             // Only send drafts listed in this folder's lock. The server verifies
             // the manifest, file paths and digests before accepting initialize.
-            const files = new Set();
-            for (const line of fs.readFileSync(lock, 'utf8').split('\n')) {
-                const match = /^[0-9a-f]{64}  (.+\.oil)$/.exec(line);
-                if (match) files.add(path.join(root, match[1]));
+            const files = new Map();
+            const bytes = fs.readFileSync(lock);
+            for (const line of bytes.toString('utf8').split('\n')) {
+                const match = /^([0-9a-f]{64})  (.+\.oil)$/.exec(line);
+                if (match) files.set(path.join(root, match[2]), match[1]);
             }
-            projects.set(root, new Project(checkout, root, files, build));
+            projects.set(root, new Project(checkout, root, files, digest(bytes), build));
         }
     } catch (error) {
         vscode.window.showErrorMessage('Oil setup failed. ' + error.message);
     }
 }
 
+const launch = { type: 'oil', name: 'Debug locked Oil application', request: 'launch', stopOnEntry: true };
+
+function debugProject(folder) {
+    const session = folder ? projects.get(folder.uri.fsPath) : project(vscode.window.activeTextEditor?.document);
+    if (!vscode.workspace.isTrusted || !session || session.closed) {
+        throw new Error('Open a trusted, locked Oil project to debug it.');
+    }
+    return session;
+}
+
+function cleanSources(session) {
+    for (const doc of vscode.workspace.textDocuments) {
+        if (doc.uri.scheme !== 'file' || !session.tracks(doc.uri.fsPath)) continue;
+        const hash = session.files.get(doc.uri.fsPath);
+        if (doc.isDirty || (hash && digest(doc.getText()) !== hash)) return false;
+    }
+    return true;
+}
+
+async function debugDescriptor(debugSession) {
+    const session = debugProject(debugSession.workspaceFolder);
+    await session.ready;
+    const report = await session.ask('oil/check');
+    if (!cleanSources(session)) throw new Error('Save your Oil drafts and review Oil.lock before debugging.');
+    if (!report?.ok || session.closed) throw new Error('A passing checked Oil project is required for debugging.');
+    verifySeed(session.checkout);
+    // The launcher and lock are selected here. launch.json cannot substitute
+    // an executable, toolchain, directory or process ID.
+    return new vscode.DebugAdapterExecutable(path.join(session.checkout, 'bootstrap/tools/oprojls/odebug'),
+        [session.root, '--lock-sha256', session.lockHash], { cwd: session.checkout });
+}
+
+function stopChangedSession(file) {
+    for (const [id, { debugSession, session }] of debugging) {
+        if (file.scheme !== 'file' || !session.tracks(file.fsPath)) continue;
+        debugging.delete(id);
+        vscode.debug.stopDebugging(debugSession);
+        vscode.window.showWarningMessage('Oil debugging stopped because a build input changed. Review Oil.lock before restarting.');
+    }
+}
+
 function activate(context, api = require('vscode')) {
     vscode = api;
-    const { workspace, languages, commands } = api;
+    const { workspace, languages, commands, debug } = api;
     const watcher = workspace.createFileSystemWatcher('**/{Oil.pack,Oil.lock,*.oil}');
     const changed = type => file => {
+        stopChangedSession(file);
         const session = projects.get(workspace.getWorkspaceFolder(file)?.uri.fsPath);
         if (!session?.started || session.closed) return;
         if (session.files.has(file.fsPath) || path.dirname(file.fsPath) === session.root) {
@@ -269,10 +381,36 @@ function activate(context, api = require('vscode')) {
         watcher, watcher.onDidCreate(changed(1)), watcher.onDidChange(changed(2)), watcher.onDidDelete(changed(3)),
         commands.registerCommand('oil.restart', restart),
         commands.registerCommand('oil.address', address),
+        commands.registerCommand('oil.debug', () => {
+            const session = project(vscode.window.activeTextEditor?.document);
+            if (!session || session.closed) return vscode.window.showWarningMessage('Open a locked Oil source first.');
+            const folder = workspace.workspaceFolders.find(f => f.uri.fsPath === session.root);
+            return debug.startDebugging(folder, { ...launch });
+        }),
+        debug.registerDebugConfigurationProvider('oil', {
+            resolveDebugConfiguration(folder, config) {
+                debugProject(folder);
+                if (config.request && config.request !== 'launch') throw new Error('Oil supports local launch only.');
+                return { ...launch, ...config };
+            }
+        }),
+        debug.registerDebugAdapterDescriptorFactory('oil', { createDebugAdapterDescriptor: debugDescriptor }),
+        debug.onDidStartDebugSession(debugSession => {
+            if (debugSession.type !== 'oil') return;
+            const session = debugProject(debugSession.workspaceFolder);
+            if (!cleanSources(session)) return debug.stopDebugging(debugSession);
+            debugging.set(debugSession.id, { debugSession, session });
+        }),
+        debug.onDidTerminateDebugSession(debugSession => debugging.delete(debugSession.id)),
         workspace.onDidChangeWorkspaceFolders(restart),
         workspace.onDidChangeConfiguration(e => { if (e.affectsConfiguration('oil')) restart(); }),
         workspace.onDidOpenTextDocument(doc => project(doc)?.open(doc)),
-        workspace.onDidChangeTextDocument(e => { if (e.contentChanges.length) project(e.document)?.change(e.document); }),
+        workspace.onDidChangeTextDocument(e => {
+            if (e.contentChanges.length) {
+                stopChangedSession(e.document.uri);
+                project(e.document)?.change(e.document);
+            }
+        }),
         workspace.onDidCloseTextDocument(doc => project(doc)?.close(doc)),
         workspace.onDidSaveTextDocument(doc => {
             const session = project(doc);
@@ -289,13 +427,11 @@ function activate(context, api = require('vscode')) {
         languages.registerHoverProvider(selector, {
             provideHover: (doc, pos, token) => navigate('hover', doc, pos, token)
         }),
-        languages.registerCompletionItemProvider(selector, {
-            async provideCompletionItems(doc) {
-                const session = project(doc);
-                await session?.ready;
-                return builtins.concat(session?.completions(doc) || []);
-            }
-        })
+        languages.registerRenameProvider(selector, {
+            prepareRename: (doc, pos, token) => rename(doc, pos, token),
+            provideRenameEdits: (doc, pos, name, token) => rename(doc, pos, token, name)
+        }),
+        languages.registerCompletionItemProvider(selector, { provideCompletionItems: suggestions }, '.', ':', '{', ',')
     );
     restart();
 }

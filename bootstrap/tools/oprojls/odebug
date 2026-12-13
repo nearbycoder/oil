@@ -1,0 +1,34 @@
+#!/usr/bin/env python3
+"""Launch one trusted, locked Oil project over Debug Adapter Protocol stdio."""
+
+import argparse
+import asyncio
+from pathlib import Path
+import signal
+import sys
+import tempfile
+
+sys.dont_write_bytecode = True
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+from debug_adapter import Adapter
+
+
+async def main():
+    parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
+    parser.add_argument("project", type=Path)
+    parser.add_argument("--lock-sha256", help="require the exact lock observed by the editor")
+    args = parser.parse_args()
+    with tempfile.TemporaryDirectory(prefix="odebug-") as temp:
+        adapter = Adapter(args.project, Path(temp).absolute(), args.lock_sha256)
+        loop = asyncio.get_running_loop()
+        for sig in (signal.SIGINT, signal.SIGTERM):
+            loop.add_signal_handler(sig, adapter.queue.put_nowait, ("eof", None))
+        await adapter.run()
+
+
+if __name__ == "__main__":
+    try:
+        asyncio.run(main())
+    except BrokenPipeError:
+        sys.exit(1)

@@ -1,0 +1,17 @@
+enum Reading<T> { Value(T), Missing }
+
+fn finish(id: u64) -> unit needs { stdout } {
+    print(f"closed {id}")
+}
+
+fn read(n: u64) -> Reading<u64> {
+    if n > 0 { Reading.Value(n) } else { Reading.Missing }
+}
+
+fn main() -> unit needs { stdout } {
+    on_exit finish(7);
+    match read(42) {
+        Reading.Value(n) { print(f"value {n}") }
+        Reading.Missing { print("empty") }
+    }
+}

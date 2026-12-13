@@ -1,12 +1,13 @@
 {
   "name": "oil",
   "displayName": "Oil",
-  "description": "Native Oil diagnostics, completions, navigation and program counter lookup for locked applications on Linux.",
+  "description": "Native Oil diagnostics, contextual completions, verified rename and source debugging for locked applications on Linux.",
   "publisher": "nearbycoder",
   "license": "MIT",
   "version": "0.4.0-dev",
   "engines": { "vscode": "^1.85.0" },
-  "categories": ["Programming Languages"],
+  "categories": ["Programming Languages", "Debuggers"],
+  "activationEvents": ["onDebugResolve:oil", "onDebugInitialConfigurations"],
   "main": "./extension.js",
   "capabilities": {
     "untrustedWorkspaces": { "supported": false },
@@ -21,7 +22,30 @@
     ],
     "commands": [
       { "command": "oil.restart", "category": "Oil", "title": "Restart Language Server" },
-      { "command": "oil.address", "category": "Oil", "title": "Go to Program Counter" }
+      { "command": "oil.address", "category": "Oil", "title": "Go to Program Counter" },
+      { "command": "oil.debug", "category": "Oil", "title": "Debug Locked Application" }
+    ],
+    "breakpoints": [{ "language": "oil" }],
+    "debuggers": [
+      {
+        "type": "oil",
+        "label": "Oil",
+        "languages": ["oil"],
+        "configurationAttributes": {
+          "launch": {
+            "properties": {
+              "stopOnEntry": {
+                "type": "boolean",
+                "default": true,
+                "description": "Pause at the first statement of main after a checked build of this locked project."
+              }
+            }
+          }
+        },
+        "initialConfigurations": [
+          { "type": "oil", "request": "launch", "name": "Debug locked Oil application", "stopOnEntry": true }
+        ]
+      }
     ],
     "configuration": {
       "title": "Oil",

@@ -4,7 +4,9 @@
 in a dependency can produce diagnostics in unopened consumers. Definitions,
 references and hover use the same project index as [ocontext03](../ocontext03/).
 The server never runs the application, refreshes the user's lock or writes
-to project files.
+to project files. The separate [debug adapter](#debug-adapter) launches a
+checked build on explicit request. The [VS Code extension](../../../editors/vscode/)
+supports both protocols.
 
 ## Launch
 
@@ -130,6 +132,107 @@ combined input. Diagnostics use the opack limits of 3 MiB per source and
   or version returns `-32801`, a failed check or mismatched build
   `-32803`, and bad selectors or continuations `-32602`.
 
+## Completion and rename
+
+Send `textDocument/completion` with the same `textDocument` and `position`
+as a hover. The response is a CompletionList. Request it again when the
+prefix changes. Triggers include `.`, `:`, `{` and `,`.
+
+The server combines Linux builtins with visible declarations and the
+live prefix. Try the counter's `src/main.oil` at line 4, character 18
+(zero-based) for the fields of `bill`. Sibling imports, unused capabilities
+in `needs`, parameter types, record labels, qualified variants, simple
+bindings and named unit-returning functions after `on_exit` receive
+different suggestions. String text and comments suppress suggestions.
+An interpolation field re-enters code. This is a best-effort reading of
+unfinished code. In particular, complex expressions need a compiler check
+to confirm their types.
+
+On an invalid draft only completion can consult the last successful
+index, or a separately checked copy of the original locked project.
+Supplying a `snapshot` requires the current checked index. Private names
+are filtered by path even when imports change order.
+
+For F2 use `textDocument/prepareRename` at an identifier. A hit returns
+its `range` and `placeholder`, including a local hit with no global symbol.
+Then send `textDocument/rename` with the same coordinates and a `newName`
+such as `purchase`. Use `textDocument.version` for an open document and
+the `snapshot` from `oil/state` to bind the request to a whole project.
+At line 3, character 23 in the same file the rename of `order` returns
+five edits. `documentChanges` lists one TextDocumentEdit per affected
+file. The version is the current draft version, or null for a closed
+file. Each range is relative to the original buffer.
+
+1. The server runs [oindex --rename-position](../oindex/#planning-a-rename)
+   on the ordered, checked private files. It validates old bytes,
+   disjoint ranges and the exact selected site. The [oagent](../oagent/)
+   rewrite helper independently emits the complete candidate sources.
+   They must agree byte for byte. This also protects model names, test
+   identities and private scope.
+2. A separate private lock must preserve import order. The candidate
+   must check under the selected policy. Both host builds must produce
+   identical executable bytes. A collision, changed image, failed
+   check, stale version or stale snapshot returns no edits.
+3. The editor applies the complete reviewed WorkspaceEdit. Check for
+   other writers before applying, especially to closed files. Save
+   each changed file, run the [project baseline](../oproject/#tests),
+   review the candidate lock and restart with the new locked inputs.
+   The server does not run tests, find downstream users outside the
+   application, or include a lock edit. Use [ochange](../ochange/) for
+   test evidence and a saved inverse.
+
+## Debug adapter
+
+Use a trusted locked project on Linux x64 or ARM64 with Python 3.8+, Bash,
+GDB with MI2 on `PATH` and a local terminal device for the child. Start
+the adapter from the checkout root or use [F5 in VS Code](../../../editors/vscode/#debug-a-locked-application).
+
+```sh
+bootstrap/tools/oprojls/odebug bootstrap/examples/project
+```
+
+The optional `--lock-sha256 HEX` pins the exact lock observed by the
+client. The adapter speaks Debug Adapter Protocol over stdio using the
+same Content-Length framing as the language server. A request has
+`type: "request"`, an integer `seq`, a `command` and `arguments`.
+
+- Send `initialize` with `pathFormat: "path"` and then `launch` with
+  `stopOnEntry: true` to pause at the first statement of `main`. The
+  launcher checks its compiler against `bootstrap/SHA256SUMS`, verifies
+  the locked project, checks with `--json --all --checked` and builds a
+  fresh private executable and map with `--checked --map`. It captures
+  the [oaddr build snapshot](../oaddr/#exact-build-and-source-context)
+  from that pair and every original source in compiler order.
+- After `initialized`, use `breakpointLocations` or `setBreakpoints`
+  with an absolute `source.path` from the project. A line picks the
+  leftmost statement. An optional column must name its exact start.
+  A missing or ambiguous start stays unverified. Lines and UTF-16
+  columns default to one-based. Both zero-based preferences are honored.
+  Each list replaces that file's unconditional breakpoints.
+- `configurationDone` runs the fresh image in the project directory.
+  The child has the local user's environment and permissions. There is
+  no sandbox. Application output and error share a terminal isolated
+  from the protocol. There is no interactive input channel. The adapter
+  accepts no executable path, attach request, debugger commands, launch
+  arguments or replacement environment.
+- At `stopped`, use `threads`, `stackTrace`, `scopes` and `variables`.
+  On each stop the adapter checks the build and resolves the current
+  PC and up to 63 saved callers with `oaddr --neighbors --stack` under
+  the saved snapshot. A caller must have a verified call ending at
+  its saved address. The display uses the call site. Unmapped runtime
+  frames have no source. Integer and boolean arguments are shown only
+  for all-scalar signatures available in the checked project index.
+  Local-variable slots and expression evaluation are unavailable.
+- `next`, `stepIn` and `stepOut` use compiler statement starts and
+  verified return PCs. A step can stay on the same source line. There
+  is a limit of 4,096 temporary stops per step. Use `continue` to
+  resume, `pause` to interrupt a running program and `disconnect` to
+  end the adapter after `terminated`. Disconnect or `terminate` while
+  running also stops the child. Frame and variable IDs expire on resume.
+  A changed lock, source, compiler, map or image invalidates the session.
+  Keep open buffers synchronized with disk. A client should stop the
+  session on unsaved edits, as the VS Code extension does.
+
 ## Resolve a program counter
 
 Supply a trusted executable and map when starting the server. At build
@@ -185,3 +288,10 @@ edit in two open buffers on the large graph. It cross-builds and looks
 up mapped Linux x64 and ARM64 programs with both safety flags. Set
 `QEMU_AARCH64` on x64 or `QEMU_X86_64` on ARM64 to execute the other
 target's application, reader and seed checks as well.
+
+The verifier also replays a three-file rename against the checked project
+test baseline in both encodings. With GDB installed it runs the counter,
+tests pause and termination, checks changed inputs and steps through a
+[generic reading and its cleanup](fixtures/readings.oil). Set
+`OIL_REQUIRE_GDB=1` to require the live host checks. QEMU coverage of
+the other CPU does not exercise GDB on that CPU.
