@@ -1,0 +1,274 @@
+// Copies of issued handles [0,6), group [8,33), publisher scope [33,40),
+// subscriber scope [40,48), channel [48,58), ownership table [64,100).
+// After both joins the refill task reuses [33,43) for its scope.
+// Packed bytes 1024..1026 hold the route, requested stop and delivery.
+// Test-only release observations start at cell 160 (see hooks.oil).
+record Service(group: u64, table: u64, queue: u64, deadline: u64);
+record Exit(state: u64, value: u64);
+enum TransitError { Timeout(u64), Cancelled(u64), Disconnected(u64), BadStop(u64), Setup(u64) }
+
+fn require(r: result) -> u64 needs { native } {
+    match r { ok(n) { n } err(e) { fault("unexpected service error", e) } }
+}
+
+fn number(r: result) -> unit needs { stdout } {
+    match r { ok(n) { write(n) } err(e) { write("!"); write(e) } }
+}
+
+fn event(name: bytes, r: result) -> unit needs { stdout } {
+    write(name); write(" "); number(r); print("")
+}
+
+fn take(name: bytes, slot: u64, r: result) -> result needs { native, stdout } {
+    write("take "); event(name, r);
+    let h = try r;
+    let saved = put_cell(slot, h);
+    ok(h)
+}
+
+fn live(table: u64, slot: u64) -> u64 needs { native } {
+    let h = cell(slot);
+    if h == 0 { 0 } else {
+        match own_len(table, h) {
+            ok(n) { 1 }
+            err(e) { if e == 4 { 0 } else { fault("unexpected handle error", e) } }
+        }
+    }
+}
+
+fn tag(g: u64, task: u64) -> u64 needs { native } {
+    if task == 0 { 0 } else { require(task_tag(g, task)) }
+}
+
+// Count through public reads, independently of any release reports.
+fn counts(s: Service, where: bytes) -> unit needs { native, stdout } {
+    releases();
+    write("counts "); write(where);
+    let owners = sat_add(live(s.table, 0), live(s.table, 3));
+    let loans = sat_add(live(s.table, 1), live(s.table, 2));
+    write(" "); write(owners);
+    write(" "); write(sat_add(loans, sat_add(live(s.table, 4), live(s.table, 5))));
+    write(" "); number(task_count(s.group));
+    write(" "); write(tag(s.group, require(task_completed(s.group))));
+    write(" "); number(task_deadline(s.group));
+    write(" "); number(channel_len(s.queue));
+    write(" "); number(channel_bytes(s.queue));
+    write(" "); number(channel_state(s.queue));
+    print("")
+}
+
+fn spawn(s: Service, name: u64, start: u64, capacity: u64) -> u64 needs { native, stdout } {
+    let task = require(task_spawn_scoped(s.group, name, start, s.table, capacity));
+    write("spawn "); print(tag(s.group, task));
+    task
+}
+
+fn poll(s: Service, tick: u64) -> result needs { native, stdout } {
+    let next = task_next_until(s.group, tick, s.deadline);
+    write("poll "); write(tick); write(" ");
+    match next {
+        ok(task) { print(tag(s.group, task)) }
+        err(e) { write("!"); print(e) }
+    };
+    next
+}
+
+fn publish(s: Service, parent: u64) -> unit needs { native, stdout } {
+    let route = require(take("route", 0, task_alloc(s.group, parent, 1)));
+    let stored = require(own_set(s.table, route, 0, 42));
+    let view = require(take("view", 1, task_borrow(s.group, parent, route, false)));
+    let sent = packed_set(1024, require(own_get(s.table, view, 0)));
+    event("send", channel_try_send(s.queue, 1024, 1));
+    // Until the subscriber takes the update, a second send must block.
+    event("send", channel_try_send(s.queue, 1024, 1))
+}
+
+// Each failed try leaves just the acquired prefix for the scoped join.
+fn subscribe(s: Service, task: u64, mode: bytes) -> result needs { native, stdout, fs, stdin } {
+    let stop = try take("stop", 2, task_borrow(s.group, task, cell(0), equal(mode, "loan")));
+    let words = if equal(mode, "storage") { 2 } else { 1 };
+    let scratch = try take("scratch", 3, task_alloc(s.group, task, words));
+    let offered = try own_get(s.table, stop, 0);
+    let saved = try own_set(s.table, scratch, 0, offered);
+    let view = try take("buffer", 4, task_borrow(s.group, task, scratch, false));
+    if equal(mode, "descriptor") {
+        let duplicate = stdin_save();
+        event("save", duplicate);
+        duplicate
+    } else { ok(0) }
+}
+
+fn deliver(s: Service, stop: u64) -> result needs { native, stdout } {
+    // An unsubscribe request returns before touching the pending frame.
+    if stop == 255 { ok(0) } else {
+        let route = try own_get(s.table, cell(2), stop);
+        let size = try channel_try_recv(s.queue, 1026, 1);
+        event("receive", ok(size));
+        let update = try own_get(s.table, cell(4), 0);
+        if update == route && packed_get(1026) == route { ok(update) } else { err(22) }
+    }
+}
+
+fn finish(g: u64, task: u64, r: result) -> unit needs { native, stdout } {
+    event("finish", r);
+    let sent = require(task_finish(g, task, r));
+}
+
+fn read_request(s: Service, task: u64, now: u64) -> unit needs { native, stdout, stdin } {
+    let input = packed_read(1025, 1);
+    event("read", input);
+    match input {
+        ok(n) {
+            let answer = if n == 0 { err(61) } else { deliver(s, packed_get(1025)) };
+            finish(s.group, task, answer)
+        }
+        err(e) {
+            if e == 11 {
+                let wake = sat_add(now, 3);
+                let slept = require(task_sleep_until(s.group, task, wake));
+                counts(s, "stalled")
+            } else { finish(s.group, task, err(e)) }
+        }
+    }
+}
+
+fn drive(s: Service, child: u64, mode: bytes) -> unit needs { native, stdout, fs, stdin } {
+    let first = require(poll(s, 0));
+    match subscribe(s, first, mode) {
+        err(e) { finish(s.group, first, err(e)) }
+        ok(n) { read_request(s, first, 0) }
+    };
+    // The only pending event besides a timer is explicit cancellation at 2.
+    for round in range(2) {
+        if require(task_completed(s.group)) != 0 { break };
+        let due = require(task_deadline(s.group));
+        let next = if due < s.deadline { due } else { s.deadline };
+        let now = if equal(mode, "cancel") { 2 } else { next };
+        match poll(s, now) {
+            ok(task) {
+                if task == 0 { event("cancel", task_cancel(s.group, child, 125)) }
+                else { read_request(s, task, now) }
+            }
+            err(e) { if e != 110 { let bad = fault("poll", e); } }
+        }
+    }
+}
+
+fn releases() -> unit needs { native, stdout } {
+    if cell(160) > 16 { let bad = fault("release trace full", cell(160)); };
+    for i in range(cell(160)) {
+        let at = wrap_add(161, wrap_mul(i, 3));
+        write(if cell(at) == 1 { "drop owner " } else { "drop loan " });
+        write(cell(wrap_add(at, 1))); write(" ");
+        let code = cell(wrap_add(at, 2));
+        if code != 0 { write("!") };
+        print(code)
+    };
+    let clear = put_cell(160, 0);
+}
+
+fn drain(s: Service) -> Exit needs { native, stdout } {
+    let g = s.group;
+    let task = require(task_completed(g));
+    let name = tag(g, task);
+    let state = require(task_state(g, task));
+    write("done "); write(name); write(" "); print(state);
+    event("cleanup", task_cleanup(g, task));
+    // Retry cleanup through a scoped join. It must not release anything twice.
+    releases();
+    let joined = task_join_scoped(g, task);
+    event("join", joined);
+    releases();
+    event("stale", task_join(g, task));
+    Exit(state: state, value: require(joined))
+}
+
+fn outcome(done: Exit) -> result<u64, TransitError> {
+    if done.state == 4 { ok(done.value) } else {
+        if done.state == 6 {
+            if done.value == 110 { err(TransitError.Timeout(done.value)) }
+            else { err(TransitError.Cancelled(done.value)) }
+        } else {
+            if done.value == 61 { err(TransitError.Disconnected(done.value)) } else {
+                if done.value == 5 { err(TransitError.BadStop(done.value)) }
+                else { err(TransitError.Setup(done.value)) }
+            }
+        }
+    }
+}
+
+fn serve(s: Service, mode: bytes) -> result<u64, TransitError> needs { native, stdout, fs, stdin } {
+    let g = s.group;
+    let parent = spawn(s, 1, 33, 2);
+    publish(s, require(poll(s, 0)));
+    let capacity = if equal(mode, "scope") { 2 } else { 3 };
+    let child = spawn(s, 2, 40, capacity);
+    let sleep = require(task_sleep_until(g, parent, 9));
+    counts(s, "open");
+    drive(s, child, mode);
+    counts(s, "exit");
+    let done = drain(s);
+    counts(s, "inner");
+    if done.state == 4 && done.value != 0 {
+        event("close", channel_close(s.queue))
+    } else { event("abandon", channel_cancel(s.queue)) };
+    // A group deadline already cancelled and queued the publisher.
+    if require(task_completed(g)) == 0 {
+        event("wake", task_wake(g, parent));
+        let resumed = require(poll(s, require(task_deadline(g))));
+        let reply = if done.state == 4 { ok(done.value) } else { err(done.value) };
+        finish(g, resumed, reply)
+    };
+    let outer = drain(s);
+    counts(s, "outer");
+    outcome(done)
+}
+
+// A failed acquisition could leave a reservation with no public handle.
+// Occupy every descriptor and payload word at once, without a table reset.
+fn refill(g: u64, task: u64) -> result needs { native, stdout } {
+    let data = try take("data", 0, task_alloc(g, task, 2));
+    let a = try take("pin1", 1, task_borrow(g, task, data, false));
+    let b = try take("pin2", 2, task_borrow(g, task, data, false));
+    let c = try take("pin3", 4, task_borrow(g, task, data, false));
+    let d = try take("pin4", 5, task_borrow(g, task, data, false));
+    ok(0)
+}
+
+fn reuse(s: Service) -> unit needs { native, stdout } {
+    let next = spawn(s, 3, 33, 5);
+    let task = require(task_next(s.group, 9));
+    write("poll 9 "); print(tag(s.group, task));
+    finish(s.group, task, refill(s.group, task));
+    let done = drain(s);
+    counts(s, "reused")
+}
+
+fn main() -> unit needs { native, stdout, fs, stdin, args } {
+    let mode = arg(0);
+    let s = Service(group: require(task_group(8, 2)),
+                    table: require(own_new(64, require(own_size(5, 2)), 5)),
+                    queue: require(channel_new(48, 1, 1)),
+                    deadline: if equal(mode, "tie") { 3 } else { 5 });
+    // Keep a real duplicate of the nonblocking input throughout both scopes.
+    event("save", stdin_save());
+    event("open", channel_state(s.queue));
+    let reply = serve(s, mode);
+    event("restore", stdin_restore());
+    // Prove the descriptor slot is reusable before process exit.
+    event("save", stdin_save());
+    event("restore", stdin_restore());
+    match reply {
+        ok(value) { write("ok "); print(value) }
+        err(problem) {
+            match problem {
+                TransitError.Timeout(e) { write("timeout "); print(e) }
+                TransitError.Cancelled(e) { write("cancelled "); print(e) }
+                TransitError.Disconnected(e) { write("disconnect "); print(e) }
+                TransitError.BadStop(e) { write("bad-stop "); print(e) }
+                TransitError.Setup(e) { write("setup "); print(e) }
+            }
+        }
+    };
+    reuse(s)
+}

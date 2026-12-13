@@ -1,0 +1,21 @@
+// Test build only. The verifier renames the two definitions in a temporary
+// copy of owner.oil. Keep the original effect set and result. Store every
+// call, even a rejected attempt or a duplicate whose error is discarded.
+fn record_drop(kind: u64, h: u64, r: result) -> result needs { native } {
+    let code = match r { ok(value) { 0 } err(e) { e } };
+    let n = cell(160);
+    let at = wrap_add(161, wrap_mul(n & 15, 3));
+    let name = put_cell(at, kind);
+    let handle = put_cell(wrap_add(at, 1), h);
+    let status = put_cell(wrap_add(at, 2), code);
+    let count = put_cell(160, wrap_add(n, 1));
+    r
+}
+
+fn own_release(t: u64, h: u64) -> result needs { native } {
+    record_drop(1, h, observed_release(t, h))
+}
+
+fn own_end(t: u64, h: u64) -> result needs { native } {
+    record_drop(2, h, observed_end(t, h))
+}
