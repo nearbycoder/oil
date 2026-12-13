@@ -5433,7 +5433,15 @@ fn transfer_operand(t: u64) -> u64 needs { native } {
     } else {
         let x = store_operand(t);
         if t != 1 || x < 4294967296 { x } else {
-            if transfer_interval(cell(1718794)) { cell(1718794) } else {
+            let fact = cell(1718794);
+            if transfer_interval(fact) {
+                // A comparison after the binding may narrow either end.
+                let low = transfer_low(fact);
+                let high = transfer_high(fact);
+                let lo = if cell(17) > low { cell(17) } else { low };
+                let hi = if cell(18) < high { cell(18) } else { high };
+                if lo <= hi { transfer_range(lo, hi) } else { x }
+            } else {
                 if cell(17) != 0 || cell(18) <= 33554432 { transfer_range(cell(17), cell(18)) } else { x }
             }
         }
@@ -5886,11 +5894,25 @@ fn store_overlap(d: u64, args: u64, start: u64, count: u64) -> bool needs { nati
             let base = view / 4294967296;
             let n = view & 4294967295;
             if digits == 18446744073709551615 || (digits % 10 == 9 && n != 0 &&
-                slice_parameter(view) == 0 && view != 2147483648 &&
+                slice_parameter(view) == 0 && view != 2147483648 && view != 33554433 &&
                 base < add(start, count) && start < add(base, n)) {
                 18446744073709551615
             } else { digits / 10 }
         }) != 0)
+}
+
+fn unknown_loan(d: u64, args: u64) -> bool needs { native } {
+    (fold i in range(cell(1718795)) with found = false {
+        found || getn(1719808, i) == 33554433
+    }) ||
+    // A dynamic packed_slice passed directly to a borrow
+    // parameter has no lexical entry in the caller's stack.
+    (fold i in range(f(4)) with digits = getn(d, 2) {
+        let view = getn(args, sub(f(4), add(i, 1)));
+        if digits == 18446744073709551615 || (digits % 10 == 9 && (view == 0 || view == 33554433)) {
+            18446744073709551615
+        } else { digits / 10 }
+    }) != 0
 }
 
 // The auxiliary operand is the copy source, zero for a read, the
@@ -5936,7 +5958,8 @@ fn transfer_write(d: u64, args: u64, kind: u64, dest: u64, aux: u64, count: u64,
             store_overlap(d, args, mul(hi, scale), mul(sub(add(lo, least), hi), scale)) {
             true
         } else {
-            if cell(1718797) != 0 && store_overlap(d, args, mul(lo, scale), mul(sub(end, lo), scale)) {
+            if cell(1718797) != 0 && (unknown_loan(d, args) ||
+                store_overlap(d, args, mul(lo, scale), mul(sub(end, lo), scale))) {
                 set(1950199, 1)
             };
             false
@@ -6006,20 +6029,12 @@ fn unresolved_overlap(d: u64) -> bool needs { native } {
             if cell(1718788) != 0 && d >= cell(1718788) { cell(loan_pairs(d)) & 255 } else { 0 }
         };
         let unknown = cell(1950199) != 0;
-        if !unknown && (tag == 0 || tag >= 128) { false } else {
+        // A single transfer already checked unknown loans after excluding
+        // empty and invalid requests. Do not turn a no-op into a refusal.
+        if !unknown && (tag == 0 || tag >= 128 || transfer_kind(tag)) { false } else {
             let args = argument_origins();
             (unknown && store_overlap(d, args, 0, 33554432)) ||
-            (fold i in range(cell(1718795)) with found = false {
-                found || getn(1719808, i) == 33554433
-            }) ||
-            // A dynamic packed_slice passed directly to a borrow
-            // parameter has no lexical entry in the caller's stack.
-            (fold i in range(f(4)) with digits = getn(d, 2) {
-                let view = getn(args, sub(f(4), add(i, 1)));
-                if digits == 18446744073709551615 || (digits % 10 == 9 && (view == 0 || view == 33554433)) {
-                    18446744073709551615
-                } else { digits / 10 }
-            }) != 0
+            unknown_loan(d, args)
         }
     }
 }
@@ -6080,6 +6095,12 @@ fn helper_write(d: u64) -> bool needs { native } {
     }
 }
 
+// Only the initial handler consumes these exact input and service values.
+fn deferred_operand(d: u64, t: u64) -> u64 needs { native } {
+    let tag = if cell(1718788) != 0 && d >= cell(1718788) { cell(loan_pairs(d)) & 255 } else { 0 };
+    if tag >= 5 && tag <= 10 { transfer_operand(t) } else { store_operand(t) }
+}
+
 fn effects_step(s: u64) -> unit needs { native, args, stdout } {
     let t = f(2);
     let ty = cell(9);
@@ -6090,7 +6111,7 @@ fn effects_step(s: u64) -> unit needs { native, args, stdout } {
         let services = f(5);
         let expected = if services >= 10 { services / 10 } else { services };
         require(ty == expected, "wrong service type", sub(pos(f(6)), 10000));
-        if cell(1718784) != 0 { put(argument_origins(), f(4), store_operand(ty)) };
+        if cell(1718784) != 0 { put(argument_origins(), f(4), deferred_operand(getn(f(3), 3), ty)) };
         save(4, add(f(4), 1));
         if services >= 10 {
             must(eat(",") && !at_word(")") && !at_word(","), "missing second service");
@@ -6126,7 +6147,7 @@ fn effects_step(s: u64) -> unit needs { native, args, stdout } {
             tagged_constructor(t, ty)
         } else {
             if is_at(t, "defer") {
-                let input = if cell(1718784) != 0 { store_operand(ty) } else { 0 };
+                let input = if cell(1718784) != 0 { deferred_operand(f(3), ty) } else { 0 };
                 need(")");
                 must(ty == 1, "expected u64 input");
                 let base = plan(0, f(3), false);
