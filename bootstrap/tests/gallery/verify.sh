@@ -18,14 +18,12 @@ tmp=$(mktemp -d "$scratch/oil-gallery.XXXXXXXX")
 trap 'rm -rf -- "$tmp"' EXIT
 export TMPDIR="$tmp" GIT_NO_LAZY_FETCH=1 GIT_ALLOW_PROTOCOL=''
 cd "$tmp"
-mkdir -p original/{src,examples,site,tools,tests,docs}
-cp "$crude"/src/*.oil original/src/
-cp "$crude"/examples/{*.oil,scenes.txt,highres.txt} original/examples/
-cp "$crude"/site/{*.oil,*.mjs,*.html,*.css,*.svg,catalog.txt} original/site/
-cp "$crude"/tools/{registry.oil,build-gallery.sh,oil-env.sh,oil-snapshot.sh,pages.py} original/tools/
-cp "$crude"/tests/{*.replay,interactions.txt,pages.mjs} original/tests/
+mkdir -p original/docs
+# The current gallery also builds the nested Daybook app and generates
+# its scales from tools/density.sh. Keep each input directory intact.
+cp -R "$crude"/{src,examples,site,tools,tests,oil.lock} original/
 cp "$crude"/docs/hd-LICENSE.txt original/docs/
-cp "$crude/oil.lock" original/
+if [[ -f "$crude/llms.txt" ]]; then cp "$crude/llms.txt" original/; fi
 node "$repo/bootstrap/tests/gallery/edit.mjs"
 
 echo "Crude reference Oil $(<original/oil.lock)"
@@ -54,6 +52,9 @@ for version in original edited; do
         tools/build-gallery.sh "$PWD/reference" "$host"
         python3 -IB tools/pages.py "$PWD/pages"
     )
+    if [[ -f "$version/tools/density.sh" ]]; then
+        "$version/tools/density.sh" --web > "$version/web-grid.oil"
+    fi
     for target in "${targets[@]}"; do
         "$version/tools/build-gallery.sh" "$tmp/$version/$target" "$target"
     done

@@ -26,14 +26,20 @@ function run([program, ...args], rejectAt) {
 }
 
 // Match the Crude web bundles, using this worktree's registry and libraries.
-function moduleFor(root, { name, hooks, hidpi }) {
-  const sources = ["surface", "text", "png", "ui", "widgets", "list", "slider"];
+function moduleFor(root, { name, hooks, hidpi, pixelRatio }) {
+  const controls = ["ui", "widgets", "list", "slider"];
+  const hd = ["hd_font", "hd"];
+  // New catalogs distinguish the logical drawing surface from its
+  // backing pixels. Earlier Crude snapshots used a single scale.
+  const sources = pixelRatio === 2 ? [...hd, ...controls] : pixelRatio === 1 ?
+    ["surface", "text", ...controls, ...hd] : ["surface", "text", "png", ...controls];
   if (["grapheme", "richtext", "diffview"].includes(name)) sources.push("utf8");
   if (["grapheme", "richtext"].includes(name)) sources.push("grapheme_data");
   if (name === "richtext") sources.push("grapheme");
   if (["sidebar", "numberfield"].includes(name)) sources.push("editor");
-  if (hidpi) sources.push("hd_font", "hd");
+  if (!pixelRatio && hidpi) sources.push(...hd);
   const files = sources.map(file => root + "/src/" + file + ".oil");
+  if (pixelRatio === 2) files.unshift(root + "/web-grid.oil");
   if (["precision", "rangepair"].includes(name)) {
     const fixed = process.env.OIL_HOME + "/bootstrap/lib/fixed/";
     files.push(fixed + "fixed.oil", fixed + "decimal.oil");
@@ -97,6 +103,7 @@ function replay({ info, native, reference, locked, candidate }, title, inputs, s
   const oracle = scene(locked, info);
   const web = scene(candidate, info);
   const prefix = [name];
+  const mode = info.pixelRatio ? "rgb2x" : "rgb";
   const history = [];
   for (const [index, [event, expected]] of inputs.entries()) {
     const label = [name, title, "step", index, ...event].join(" ");
@@ -116,18 +123,18 @@ function replay({ info, native, reference, locked, candidate }, title, inputs, s
         // The native CLI exits on rejection. Check the offending argument,
         // then replay only the accepted events to check the live web state.
         for (const target of [[reference], ...native])
-          run([...target, "rgb", ...prefix, ...event], prefix.length + 1);
+          run([...target, mode, ...prefix, ...event], prefix.length + 1);
       } else {
         prefix.push(...event);
       }
     }
 
-    const rgb = run([reference, "rgb", ...prefix]);
+    const rgb = run([reference, mode, ...prefix]);
     assert.equal(rgb.length, width * height * 3, label + " reference RGB length");
     const tree = JSON.parse(run([reference, "tree", ...prefix]));
     for (const target of native) {
       const backend = label + " " + target.at(-1);
-      comparePixels(run([...target, "rgb", ...prefix]), rgb, width, backend);
+      comparePixels(run([...target, mode, ...prefix]), rgb, width, backend);
       assert.deepEqual(JSON.parse(run([...target, "tree", ...prefix])), tree, backend);
     }
     for (const [backend, model] of [["locked Wasm", oracle], ["Wasm", web]]) {

@@ -56,6 +56,13 @@ supplies the tokens from `tests/*.replay` and `tests/interactions.txt`,
 including quoted paste strings. The three standalone demos only run in
 Crude's own Pages check.
 
+The current catalog includes a `pixelRatio` for each scene. Use
+`rgb2x` on the native driver and generate the web drawing code with
+`tools/density.sh --web` for scenes with a doubled backing surface.
+High-resolution scenes already draw at their output size. The temporary
+copy also includes Daybook and the setup guide used by Crude Pages.
+Catalogs from before this change keep the original single-scale build.
+
 Each sequence starts two fresh Wasm instances, locked and candidate.
 Crude's `site/runtime.mjs` sends the same events one at a time to both
 and the runner compares their return codes. Each native CLI call replays
