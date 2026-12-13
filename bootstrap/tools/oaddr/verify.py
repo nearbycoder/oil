@@ -11,9 +11,10 @@ sys.path.insert(0, "tests/targets")
 from check_elf import check_elf
 from verify_breaks import imported_batch, large_batch, pinned, reject_breaks, verify_breaks
 from verify_stack import (ARRAY_GET, CALL_SOURCE, OPTION_OUTPUT, OPTION_PATHS, PRIVATE_PATHS, SET_OUTPUT,
-                          array_set_fixtures, call_target, frame_limit, invalid_requests, mac_frames,
+                          array_set_fixtures, call_target, fingerprint, frame_limit, invalid_requests, mac_frames,
                           snapshot, source_options, verify_array_get, verify_array_set, verify_frames,
                           verify_neighbors, verify_options, verify_private)
+from verify_wide import layout_fixture, verify_layouts
 
 tmp = Path(sys.argv[1])
 host, other, emulator = sys.argv[2:]
@@ -77,13 +78,10 @@ def decode(target, exe, side, paths):
     image, raw = exe.read_bytes(), side.read_bytes()
     parts = [path.read_bytes() for path in paths]
     src = b"\0".join(parts)
-    magic, machine, length, fingerprint, size, files, funcs, points = unpack_from("<8s7Q", raw)
+    magic, machine, length, digest, size, files, funcs, points = unpack_from("<8s7Q", raw)
     assert magic == b"oil.map1" and machine == unpack_from("<H", image, 18)[0]
     assert (length, size, files) == (len(image), len(src), len(paths))
-    h = 14695981039346656037
-    for c in image:
-        h = ((h ^ c) * 1099511628211) & MASK
-    assert h == fingerprint
+    assert fingerprint(image) == digest
     p, start = 64, 0
     starts = []
     for path, part in zip(paths, parts):
@@ -216,6 +214,7 @@ blank = source("blank.oil", b"fn main()->unit{}")
 simple = source("simple.oil", b"fn main()->unit needs{stdout}{print(1);print(2)}")
 calls = source("calls.oil", CALL_SOURCE)
 sets = array_set_fixtures(tmp)
+layouts, layout_output = layout_fixture(tmp)
 for target in [host, other]:
     for tag, flags in [("private", []), ("private-reachable", ["--reachable"])]:
         exe, side = build(tag, target, *flags, PRIVATE_PATHS[0])
@@ -231,9 +230,12 @@ for target in [host, other]:
     if target in runners:
         assert run(*runners[target], exe) == OPTION_OUTPUT
     verify_options(query, target, exe, side, decode(target, exe, side, OPTION_PATHS))
+    exe, side = build("layouts", target, "--must-use", "--strict-borrows", layouts)
+    if target in runners:
+        assert run(*runners[target], exe) == layout_output
+    verify_layouts(query, target, exe, side, layouts, decode(target, exe, side, [layouts]))
     exe, side = build("calls", target, calls)
     verify_neighbors(query, target, exe, side, calls, decode(target, exe, side, [calls]))
-    # The checked-in seeds predate native array_get and array_set.
     exe, side = build("array-get", target, ARRAY_GET, compare_seed=False)
     if target in runners:
         assert run(*runners[target], exe) == b"42\n7\n"
@@ -297,7 +299,7 @@ for target in [host, other]:
 
 query("--image", tmp / f"app-{host}", "--lines", tmp / f"app-{other}.map", status=2)
 query("--load-address", "0", "--lines", tmp / f"app-{host}.map", status=2)
-exe, side, rows = mac_frames(tmp, host, runners, run, query, app, dep, calls, sets)
+exe, side, rows = mac_frames(tmp, host, runners, run, query, app, dep, calls, sets, layouts, layout_output)
 for base in (None, 0, 0x10009c000, MASK - 3 - rows[1][-1][1]):
     verify_breaks(query, exe, side, [app, dep], rows, escape, base)
 for base in (1, MASK - rows[1][-1][1] + 1):

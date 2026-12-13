@@ -10,6 +10,13 @@ import sys
 MASK = (1 << 64) - 1
 
 
+def fingerprint(image):
+    h = 14695981039346656037
+    for byte in image:
+        h = ((h ^ byte) * 1099511628211) & MASK
+    return h
+
+
 def source_options(paths):
     return [arg for path in paths for arg in ("--source", path)]
 
@@ -181,11 +188,8 @@ def invalid_requests(query, exe, side, paths, rows):
         data = bytearray(image)
         data[offset] ^= 1
         bad_exe.write_bytes(data)
-        h = 14695981039346656037
-        for byte in data:
-            h = ((h ^ byte) * 1099511628211) & MASK
         damaged = bytearray(raw)
-        pack_into("<Q", damaged, 24, h)
+        pack_into("<Q", damaged, 24, fingerprint(data))
         broken.write_bytes(damaged)
         query("--image", bad_exe, "--stack", "-", "--json", broken, data=ok, status=2)
 
@@ -558,42 +562,56 @@ def array_set_fixtures(tmp):
     return ARRAY_SET, computed
 
 
-def verify_array_windows(query, target, exe, side, row, pc, code, returns):
-    """Check every byte between two flanking instructions, including non-call returns."""
-    start, end, name, loc = row
-    line, column = map(int, loc.rsplit(":", 2)[1:])
+def verify_windows(query, target, exe, side, cases, paths=()):
+    """Check every byte between flanking instructions, including non-call returns."""
     args = ["--image", exe, "--json", "--neighbors"]
+    digest = snapshot(exe, side, paths) if paths else None
+    if paths:
+        args += ["--expect", digest, *source_options(paths)]
     bias = 0
     if target == "macos-arm64":
         bias = 0x10009c000
         args += ["--load-address", hex(bias)]
-    instructions = []
-    for raw in code:
-        limit = pc + len(raw)//2
-        instructions.append(dict(address=hex(bias+pc), end=hex(bias+limit), bytes=raw, call=limit in returns))
-        pc = limit
-    windows = {}
-    for prev, ins, following in zip(instructions, instructions[1:], instructions[2:]):
-        for pc in range(int(ins["address"], 16), int(ins["end"], 16)):
-            windows[pc] = dict(previous=prev, current=ins, next=following)
+    windows, locations = {}, {}
+    for row, pc, code, returns in cases:
+        file, line, column = row[3].rsplit(":", 2)
+        if paths:
+            i = [str(p) for p in paths].index(file)
+            locations[row] = source_position(paths[i].read_bytes(), i, int(line), int(column), True)
+        instructions = []
+        for raw in code:
+            limit = pc + len(raw)//2
+            instructions.append(dict(address=hex(bias+pc), end=hex(bias+limit), bytes=raw, call=limit in returns))
+            pc = limit
+        for prev, ins, following in zip(instructions, instructions[1:], instructions[2:]):
+            for pc in range(int(ins["address"], 16), int(ins["end"], 16)):
+                assert pc not in windows
+                windows[pc] = row, dict(previous=prev, current=ins, next=following), pc + 1 - bias in returns
 
     # Each PC and its paired saved return must select the same byte.
+    assert 0 < len(windows) <= 4096
     stack = "".join(f"pc {pc}\nreturn {pc+1}\n" for pc in windows).encode()
     report = json.loads(query(*args, "--stack", "-", side, data=stack))
     pcs = json.loads(query(*args, side, *map(hex, windows)))["frames"]
     assert len(report["frames"]) == 2 * len(pcs) == 2 * len(windows)
+    assert report["schema"] == "oil.neighbors.v1" and report["target"] == target
+    assert report["imageChecked"] and report["snapshot"] == digest
     assert report["loadAddress"] == hex(bias if target == "macos-arm64" else 0x400000)
-    for i, (pc, window) in enumerate(windows.items()):
+    for i, (pc, (row, window, saved_call)) in enumerate(windows.items()):
+        start, end, name, loc = row
+        line, column = map(int, loc.rsplit(":", 2)[1:])
         frame = pcs[i]
         assert frame["index"] == i and frame["kind"] == "pc" and frame["address"] == frame["lookup"] == hex(pc)
         assert frame["instructions"] == window, frame
         assert frame["function"] == name and frame["statement"]
+        if paths:
+            assert frame["location"] == locations[row]
         assert (frame["location"]["line"], frame["location"]["column"]) == (line, column)
         assert (frame["rangeStart"], frame["rangeEnd"]) == (hex(bias+start), hex(bias+end))
         current, saved = report["frames"][2*i:2*i+2]
         assert current == dict(frame, index=2*i)
         assert saved == dict(frame, index=2*i+1, kind="return", address=hex(pc+1),
-                             callReturn=pc + 1 - bias in returns)
+                             callReturn=saved_call)
 
 
 def verify_array_get(query, target, exe, side, rows):
@@ -629,7 +647,7 @@ def verify_array_get(query, target, exe, side, rows):
         pc = call - len(before)//2
         code = [before, opcode, *read, after]
         assert image.startswith(bytes.fromhex("".join(code)), image_offset(target, pc))
-        verify_array_windows(query, target, exe, side, row, pc, code, {resume})
+        verify_windows(query, target, exe, side, [(row, pc, code, {resume})])
     print(f"{target} verified array_get neighbors across direct and callback returns")
 
 
@@ -760,7 +778,7 @@ def verify_array_set(query, target, exe, side, path, rows):
             callers.append((line, returns[-1]))
         assert destinations == expected
         assert code[at:at+len(update)] == update, (target, path, line, code[at:at+len(update)])
-        verify_array_windows(query, target, exe, side, row, start-widths[0], code, returns)
+        verify_windows(query, target, exe, side, [(row, start-widths[0], code, returns)])
 
     # Reconstruct both stacks in the helper, at the store on a hit and at
     # the error branch of try on a miss. Use file offsets for Mach-O here.
@@ -789,7 +807,8 @@ def verify_array_set(query, target, exe, side, path, rows):
     print(f"{target} verified array_set {form} neighbors across near and far updates and result returns")
 
 
-def mac_frames(tmp, host, runners, run, query, app, dep, calls, sets):
+def mac_frames(tmp, host, runners, run, query, app, dep, calls, sets, layouts, layout_output):
+    from verify_wide import verify_layouts
     sys.path.insert(0, "targets/macos")
     from verify_maps import decode, signed
     from verify_shared import execute
@@ -836,9 +855,14 @@ def mac_frames(tmp, host, runners, run, query, app, dep, calls, sets):
             assert (p.returncode, p.stdout, p.stderr) == (0, SET_OUTPUT, b"")
     options, option_map = tmp / "mac-options", tmp / "mac-options.map"
     flags = ["build", "--must-use", "--strict-borrows", "--map"]
+    wide, wide_map = tmp / "mac-layouts", tmp / "mac-layouts.map"
+    run(compiler, *flags, wide_map, layouts, "-o", wide)
+    verify_layouts(query_mac, "macos-arm64", wide, wide_map, layouts, decode(reader, wide, wide_map, [layouts]))
     run(compiler, *flags, option_map, OPTION_PATHS[0], "-o", options)
     verify_options(query_mac, "macos-arm64", options, option_map, decode(reader, options, option_map, OPTION_PATHS))
     if "linux-arm64" in runners:
+        p = execute(tmp, runners["linux-arm64"], wide.read_bytes())
+        assert (p.returncode, p.stdout, p.stderr) == (0, layout_output, b"")
         # Exercise the freshly signed map compiler through the same adapter
         # as the reader. Both the image and the full source map must agree.
         guest, guest_map = tmp / "darwin-options", tmp / "darwin-options.map"

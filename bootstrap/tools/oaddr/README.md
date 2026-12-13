@@ -386,6 +386,17 @@ the returned payload and tag pairs, and compares instruction windows
 with the image. It checks exact breakpoints and source excerpts for both
 copies. Only the start of stack cleanup qualifies as a saved return.
 
+The [layout program](../../tests/route-cross/layout.py) exercises array
+records from 9 through 16 words and both arms of results with 8 through
+15 payload words plus a tag. The verifier checks the executable output,
+then inspects every byte of selected projections, labeled updates, calls
+and tag shifts. On x64 the extra lanes occupy `r11` and `xmm0`–`xmm6`.
+On ARM64 they occupy `x8` and `x10`–`x16`, leaving `x9` for far locals.
+The tests check the error jump from `try` to the epilogue and the saved
+return from the update call. They also move a statement into an x64
+`movq` and corrupt its encoding, checking the image fingerprint, pinned
+snapshot and instruction diagnostics separately.
+
 The native array fixtures use compilers rebuilt from [oil.oil](../../oil.oil).
 The [array_get fixture](fixtures/array_get.oil) checks every byte from a
 direct or callback index call through the bounds check, indexed load and

@@ -186,8 +186,27 @@ fn x64_operands(op: u64, arg: u64) -> u64 needs { native } {
     }
 }
 
-fn x64_width(p: u64) -> u64 needs { native } {
-    let first = packed_get(p);
+// Wide products use MOVQ for lanes 9..15. The mandatory 66 or F3
+// prefix selects the operation. Only the GPR transfers have a REX.
+fn x64_xmm_width(p: u64, first: u64) -> u64 needs { native } {
+    let second = packed_get(wrap_add(p, 1));
+    let third = packed_get(wrap_add(p, 2));
+    let fourth = packed_get(wrap_add(p, 3));
+    let fifth = packed_get(wrap_add(p, 4));
+    if first == 102 && (second == 72 || second == 73) && third == 15 &&
+        (fourth == 110 || fourth == 126) && fifth >= 192 {
+        5 // 66 REX.W 0F 6E/7E, register to register
+    } else {
+        let load = first == 243 && second == 15 && third == 126;
+        let store = first == 102 && second == 15 && third == 214;
+        if load && fourth >= 192 { 4 } else { // F3 0F 7E, XMM to XMM
+            // F3 0F 7E or 66 0F D6 with a SIB addressing [rsp].
+            if (load || store) && (fourth & 199) == 4 && fifth == 36 { 5 } else { 0 }
+        }
+    }
+}
+
+fn x64_integer_width(p: u64, first: u64) -> u64 needs { native } {
     let prefix = if first >= 64 && first < 80 { 1 } else { 0 }; // REX
     let at = wrap_add(p, prefix);
     let op = packed_get(at);
@@ -205,7 +224,11 @@ fn x64_width(p: u64) -> u64 needs { native } {
 }
 
 fn instruction_width(index: Index, pc: u64) -> u64 needs { native } {
-    if index.machine == 62 { x64_width(wrap_add(cell(34), pc)) } else { 4 }
+    if index.machine == 62 {
+        let p = wrap_add(cell(34), pc);
+        let first = packed_get(p);
+        if first == 102 || first == 243 { x64_xmm_width(p, first) } else { x64_integer_width(p, first) }
+    } else { 4 }
 }
 
 // Linux literal() emits a jump over a NUL-terminated string and padding,
