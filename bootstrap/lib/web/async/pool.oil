@@ -5,10 +5,13 @@
 // 9 PG tag, 10 packet count, 11 query size, 12 parameter count,
 // 13 execute size, 14 statement ID, 15 prepared column count, 16 cursor,
 // 17 columns, 18 rows, 19 result bytes, 20 completed ticket, 21..28 types.
-// 29 transaction handle (the begin ticket), 30 operation. While pinned,
-// owner and deadline stay fixed even between successive statement tickets.
+// 29 transaction handle (the begin ticket), 30 operation, 31 queue error.
+// While pinned, owner and deadline stay fixed between statement tickets.
+// DB_BASE + 13..15 hold queue capacity, occupied waiters and a flag
+// indicating that a scan for expired transaction reservations is needed.
 // Offsets 64, 66000, 68000 and 77000 hold input cells, result spans,
 // packed result data and outgoing cells, respectively.
+record DbWatch(streams: u64, events: u64);
 record DbPool(socket: option<bytes>, generation: u64);
 record DbEvent(ticket: u64, owner: u64, error: u64, rows: u64, columns: u64, slot: u64);
 
@@ -41,11 +44,15 @@ private fn db_copy(dest: u64, src: u64, count: u64) -> unit needs { native } {
     let copied = packed_copy(wrap_mul(dest, 8), wrap_mul(src, 8), wrap_mul(count, 8));
 }
 
-// The pool has a fixed socket and identity. Build the shared startup
-// message once so submission does not retain borrowed credential bytes.
 fn db_pool(engine: u64, path: bytes, user: bytes, database: bytes, slots: u64, timeout: u64) -> result<DbPool, u64> needs { native } {
+    db_pool_queued(engine, path, user, database, slots, timeout, 0)
+}
+
+// The first slots own streams. The remaining reserved slots hold encoded
+// autocommit jobs only. A pool with no queue still fails fast on overload.
+fn db_pool_queued(engine: u64, path: bytes, user: bytes, database: bytes, slots: u64, timeout: u64, depth: u64) -> result<DbPool, u64> needs { native } {
     if cell(1100000) != 0 { err(16) } else {
-        if (engine != 1 && engine != 2) || slots == 0 || slots > 8 || timeout == 0 ||
+        if (engine != 1 && engine != 2) || slots == 0 || slots > 8 || depth > sat_sub(8, slots) || timeout == 0 ||
             timeout > 60000 || len(path) == 0 || len(path) > 107 { err(22) } else {
             let identity = try sql_identity(user, database);
             let socket = try http_text(8806400, 107, path);
@@ -61,7 +68,10 @@ fn db_pool(engine: u64, path: bytes, user: bytes, database: bytes, slots: u64, t
             http_put(DB_BASE, 4, socket);
             http_put(DB_BASE, 5, size);
             http_put(DB_BASE, 7, 0);
-            for i in range(slots) {
+            http_put(DB_BASE, 13, depth);
+            http_put(DB_BASE, 14, 0);
+            http_put(DB_BASE, 15, 0);
+            for i in range(wrap_add(slots, depth)) {
                 let s = db_slot(i);
                 http_put(s, 0, 0);
                 http_put(s, 1, 0);
@@ -75,6 +85,9 @@ fn db_pool(engine: u64, path: bytes, user: bytes, database: bytes, slots: u64, t
 
 private fn db_drop(s: u64) -> unit needs { native, local } {
     if cell(s) != 0 { let _discard_close = local_close(cell(s)); };
+    if s >= db_slot(cell(1100000)) && http_get(s, 1) != 0 {
+        http_put(DB_BASE, 14, sat_sub(cell(1100014), 1))
+    };
     http_put(s, 0, 0);
     http_put(s, 1, 0);
     http_put(s, 20, 0);
@@ -82,15 +95,16 @@ private fn db_drop(s: u64) -> unit needs { native, local } {
 }
 
 fn db_stop() -> unit needs { native, local } {
-    for i in range(cell(1100000)) { db_drop(db_slot(i)) };
+    for i in range(wrap_add(cell(1100000), cell(1100013))) { db_drop(db_slot(i)) };
     http_put(DB_BASE, 0, 0);
+    http_put(DB_BASE, 13, 0);
     http_put(DB_BASE, 7, 0)
 }
 
 // A ticket never refers to a later occupant of the same slot. Closing
 // a pending session discards all partial data, including any late reply.
 fn db_cancel(ticket: u64) -> result needs { native, local } {
-    let s = fold i in range(cell(1100000)) with found = 0 {
+    let s = fold i in range(wrap_add(cell(1100000), cell(1100013))) with found = 0 {
         if ticket != 0 && http_get(db_slot(i), 1) == ticket { db_slot(i) } else { found }
     };
     if s == 0 { err(116) } else { db_drop(s); ok(0) }
@@ -169,49 +183,121 @@ private fn db_stream(s: u64, path: bytes) -> result needs { native, local } {
     } else { ok(cell(s) & 9223372036854775807) }
 }
 
+private fn db_start(s: u64, stream: u64) -> unit needs { native } {
+    let fresh = cell(s) == 0;
+    http_put(s, 0, stream);
+    http_put(s, 10, 0);
+    http_put(s, 17, 0);
+    http_put(s, 18, 0);
+    http_put(s, 19, 0);
+    http_put(s, 20, 0);
+    if !fresh { db_statement(s) } else {
+        if cell(1100002) == 1 { db_send(s, DB_LOGIN, cell(1100005), DB_PG_START, 0) } else {
+            http_put(s, 7, DB_MY_HELLO);
+            http_put(s, 8, 0);
+            db_header(s)
+        }
+    }
+}
+
 private fn db_issue(s: u64, owner: u64, query: bytes, params: SqlParams, op: u64, path: bytes, deadline: u64) -> result needs { native, local } {
     if cell(1100006) >= 9223372036854775807 { err(75) } else {
         let valid = try sql_validate(query, params);
         let size = try db_encode(s, query, params, op);
-        let stream = try db_stream(s, path);
-        let fresh = cell(s) == 0;
+        let queued = s >= db_slot(cell(1100000));
+        let stream = try if queued { ok(0) } else { db_stream(s, path) };
         let ticket = wrap_add(cell(1100006), 1) & 9223372036854775807;
         http_put(DB_BASE, 6, ticket);
-        http_put(s, 0, stream);
         http_put(s, 1, ticket);
         http_put(s, 2, owner);
         http_put(s, 3, deadline);
-        http_put(s, 10, 0);
         http_put(s, 11, size);
         http_put(s, 12, params.count);
-        http_put(s, 17, 0);
-        http_put(s, 18, 0);
-        http_put(s, 19, 0);
-        http_put(s, 20, 0);
-        if op == DB_BEGIN { http_put(s, 29, ticket) };
+        if op == DB_BEGIN { http_put(s, 29, ticket); http_put(DB_BASE, 15, 1) };
         http_put(s, 30, op);
-        if !fresh { db_statement(s) } else {
-            if cell(1100002) == 1 { db_send(s, DB_LOGIN, cell(1100005), DB_PG_START, 0) } else {
-                http_put(s, 7, DB_MY_HELLO);
-                http_put(s, 8, 0);
-                db_header(s)
-            }
-        };
+        if queued {
+            http_put(s, 31, 0);
+            http_put(DB_BASE, 14, wrap_add(cell(1100014), 1))
+        } else { db_start(s, stream) };
         ok(ticket)
     }
 }
 
+// An idle transaction holds no pending ticket. Expire it independently
+// of submissions, but never discard a pending job's timeout event.
+fn db_reap(now: u64) -> unit needs { native, local } {
+    if cell(1100015) != 0 {
+        let active = fold i in range(cell(1100000)) with found = 0 {
+            let s = db_slot(i);
+            if http_get(s, 29) == 0 { found } else {
+                if http_get(s, 1) == 0 && now >= http_get(s, 3) { db_drop(s); found } else { 1 }
+            }
+        };
+        http_put(DB_BASE, 15, active)
+    }
+}
+
+private fn db_free() -> u64 needs { native } {
+    fold i in range(cell(1100000)) with free = 0 {
+        let s = db_slot(i);
+        if http_get(s, 1) == 0 && http_get(s, 29) == 0 &&
+            (free == 0 || (cell(free) == 0 && cell(s) != 0)) { s } else { free }
+    }
+}
+
+private fn db_waiter(i: u64) -> u64 needs { native } { db_slot(wrap_add(cell(1100000), i)) }
+
+// Order by the original monotonically increasing ticket, even when
+// cancellation creates a hole. Expired jobs stay visible to db_event.
+private fn db_first(now: u64) -> u64 needs { native } {
+    fold i in range(cell(1100013)) with first = 0 {
+        let s = db_waiter(i);
+        let ticket = http_get(s, 1);
+        if ticket != 0 && http_get(s, 31) == 0 && now < http_get(s, 3) &&
+            (first == 0 || ticket < http_get(first, 1)) { s } else { first }
+    }
+}
+
+private fn db_assign(s: u64, job: u64, path: bytes) -> unit needs { native, local } {
+    match db_stream(s, path) {
+        err(code) { http_put(job, 31, code) }
+        ok(stream) {
+            // Preserve ticket, owner, absolute deadline and parameter bytes.
+            db_copy(wrap_add(s, 1), wrap_add(job, 1), 3);
+            db_copy(wrap_add(s, 11), wrap_add(job, 11), 3);
+            let extra = if cell(1100002) == 1 { 0 } else { http_get(job, 13) };
+            db_copy(db_output(s), db_output(job), wrap_add(http_get(job, 11), extra));
+            http_put(s, 30, DB_AUTO);
+            db_drop(job);
+            db_start(s, stream)
+        }
+    }
+}
+
+private fn db_promote(path: bytes, now: u64) -> unit needs { native, local } {
+    let remaining = fold i in range(cell(1100014)) with more = true {
+        if !more { false } else {
+            let s = db_free();
+            let first = db_first(now);
+            if s == 0 || first == 0 { false } else { db_assign(s, first, path); true }
+        }
+    };
+}
+
+private fn db_valid(pool: DbPool, path: bytes) -> bool needs { native } {
+    cell(1100000) != 0 && pool.generation == cell(1100001) && http_is(cell(1100004), path)
+}
+
 private fn db_acquire(pool: DbPool, owner: u64, query: bytes, params: SqlParams, op: u64) -> result needs { native, local, clock } {
     let path = match pool.socket { some(text) { text } none { "" } };
-    if cell(1100000) == 0 || pool.generation != cell(1100001) || !http_is(cell(1100004), path) { err(9) } else {
+    if !db_valid(pool, path) { err(9) } else {
         let now = try monotonic_ms();
-        let s = fold i in range(cell(1100000)) with free = 0 {
-            let slot = db_slot(i);
-            // Only reclaim expired reservations between jobs. A pending
-            // job still owes its caller a timeout event.
-            if http_get(slot, 1) != 0 { free } else {
-                if http_get(slot, 29) != 0 && now >= http_get(slot, 3) { db_drop(slot) };
-                if http_get(slot, 29) == 0 && (free == 0 || (cell(free) == 0 && cell(slot) != 0)) { slot } else { free }
+        db_reap(now);
+        if cell(1100014) != 0 { db_promote(path, now) };
+        let free = db_free();
+        let s = if free != 0 || op != DB_AUTO { free } else {
+            fold i in range(cell(1100013)) with found = 0 {
+                if found == 0 && http_get(db_waiter(i), 1) == 0 { db_waiter(i) } else { found }
             }
         };
         if s == 0 { err(16) } else { db_issue(s, owner, query, params, op, path, wrap_add(now, cell(1100003))) }
@@ -493,30 +579,74 @@ private fn db_payload(s: u64) -> result needs { native } {
     }
 }
 
+// Read directly after a split prefix in this slot. Once a complete
+// header or payload has been decoded, only an incomplete trailing
+// fragment needs to move back to the start of the buffer.
+private fn db_fragment(s: u64, at: u64, count: u64) -> result needs { native } {
+    let base = wrap_add(s, 64);
+    let dest = http_get(s, 5);
+    let left = http_get(s, 6);
+    let mode = http_get(s, 4);
+    if count < left {
+        if at != dest { db_copy(dest, at, count) };
+        db_transfer(s, mode, wrap_add(dest, count), wrap_sub(left, count));
+        ok(0)
+    } else {
+        let prefix = wrap_sub(dest, base);
+        let n = wrap_add(prefix, count);
+        db_copy(1000000, wrap_sub(at, prefix), n);
+        if mode == 1 { db_payload(s) } else { db_packet(s, n) }
+    }
+}
+
+// Never carry unsolicited bytes across a command or login boundary.
+// Every pass consumes at least one byte, with the 512 packet limit
+// applying across the entire job, including any fragmented reads.
+private fn db_feed(s: u64, start: u64, n: u64) -> result needs { native } {
+    http_put(DB_BASE, 40, 0);
+    http_put(DB_BASE, 41, 0);
+    http_put(DB_BASE, 42, 0);
+    while cell(1100040) < n && cell(1100042) == 0 {
+        let used = cell(1100040);
+        let left = wrap_sub(n, used);
+        let need = http_get(s, 6);
+        let take = if need < left { need } else { left };
+        match db_fragment(s, wrap_add(start, used), take) {
+            err(code) { http_put(DB_BASE, 42, code) }
+            ok(done) {
+                if take == 0 || (take < left && (done != 0 || http_get(s, 4) == 4)) {
+                    http_put(DB_BASE, 42, 71)
+                } else {
+                    http_put(DB_BASE, 40, wrap_add(used, take));
+                    http_put(DB_BASE, 41, done)
+                }
+            }
+        }
+    };
+    if cell(1100042) != 0 { err(cell(1100042)) } else { ok(cell(1100041) & 1) }
+}
+
 // One ready turn performs at most one read or write of 4096 bytes.
 private fn db_step(s: u64) -> result needs { native, local } {
     let remaining = http_get(s, 6);
     let chunk = if remaining > 4096 { 4096 } else { remaining };
     let mode = http_get(s, 4);
     let at = http_get(s, 5);
-    let transferred = if mode == 4 { local_write(cell(s), at, chunk) } else { local_read(cell(s), at, chunk) };
+    let transferred = if mode == 4 { local_write(cell(s), at, chunk) } else {
+        let room = sat_sub(wrap_add(s, 65600), at);
+        local_read(cell(s), at, if room > 4096 { 4096 } else { room })
+    };
     match transferred {
         err(code) { if code == 4 || code == 11 { ok(0) } else { err(code) } }
         ok(count) {
             if count == 0 { err(32) } else {
+                if mode != 4 { db_feed(s, at, count) } else {
                 if count < remaining {
                     db_transfer(s, mode, wrap_add(at, count), wrap_sub(remaining, count));
                     ok(0)
                 } else {
-                    if mode == 4 {
-                        if http_get(s, 7) == DB_MY_CLOSE { ok(1) } else { db_header(s); ok(0) }
-                    } else {
-                        let base = wrap_add(s, 64);
-                        let n = wrap_sub(wrap_add(at, count), base);
-                        db_copy(1000000, base, n);
-                        if mode == 1 { db_payload(s) } else { db_packet(s, n) }
-                    }
-                }
+                    if http_get(s, 7) == DB_MY_CLOSE { ok(1) } else { db_header(s); ok(0) }
+                } }
             }
         }
     }
@@ -527,13 +657,19 @@ private fn db_step(s: u64) -> result needs { native, local } {
 fn db_watch(table: u64) -> u64 needs { native } {
     let count = fold i in range(cell(1100000)) with entries = 0 {
         let s = db_slot(i);
-        if http_get(s, 1) == 0 { entries } else {
+        // A queue may be blocked entirely by idle transactions. Watch
+        // their sockets too so EOF can release a reservation immediately.
+        let pinned = cell(1100014) != 0 && http_get(s, 29) != 0;
+        let ticket = http_get(s, 1);
+        if ticket == 0 && !pinned { entries } else {
             let entry = wrap_add(table, wrap_mul(entries, 3));
             http_put(entry, 0, cell(s));
-            http_put(entry, 1, if http_get(s, 4) == 4 { 4 } else { 1 });
+            // COM_STMT_CLOSE ends on a write. An idle reservation
+            // only watches for unexpected input, hangup or error.
+            http_put(entry, 1, if ticket != 0 && http_get(s, 4) == 4 { 4 } else { 1 });
             http_put(entry, 2, 0);
             http_put(1100020, entries, s);
-            http_put(1100030, entries, http_get(s, 1));
+            http_put(1100030, entries, ticket);
             wrap_add(entries, 1)
         }
     };
@@ -542,22 +678,57 @@ fn db_watch(table: u64) -> u64 needs { native } {
     count
 }
 
+// Append queued tickets after the real sockets. Their completions may
+// report expiration or a connect failure, but they never enter local_poll.
+fn db_prepare(pool: DbPool, table: u64, now: u64) -> result<DbWatch, u64> needs { native, local } {
+    let path = match pool.socket { some(text) { text } none { "" } };
+    let legacy = pool.generation == 0 && len(path) == 0 && cell(1100013) == 0;
+    // Only promotion uses the path. Check it before any queued connect.
+    if !legacy && (cell(1100000) == 0 || pool.generation != cell(1100001) ||
+        (cell(1100014) != 0 && !http_is(cell(1100004), path))) { err(9) } else {
+        db_reap(now);
+        if cell(1100014) != 0 { db_promote(path, now) };
+        let real = db_watch(table);
+        let total = fold i in range(cell(1100013)) with entries = real {
+            let s = db_waiter(i);
+            if http_get(s, 1) == 0 { entries } else {
+                http_put(1100020, entries, s);
+                http_put(1100030, entries, http_get(s, 1));
+                wrap_add(entries, 1)
+            }
+        };
+        http_put(DB_BASE, 7, total);
+        ok(DbWatch(real, total))
+    }
+}
+
 fn db_wait(now: u64, cap: u64) -> u64 needs { native } {
-    fold i in range(cell(1100000)) with ms = cap {
+    fold i in range(wrap_add(cell(1100000), cell(1100013))) with ms = cap {
         let s = db_slot(i);
-        let remaining = sat_sub(http_get(s, 3), now);
-        if http_get(s, 1) != 0 && remaining < ms { remaining } else { ms }
+        let pending = http_get(s, 1) != 0 || http_get(s, 29) != 0;
+        let failed = i >= cell(1100000) && http_get(s, 31) != 0;
+        let remaining = if failed { 0 } else { sat_sub(http_get(s, 3), now) };
+        if pending && remaining < ms { remaining } else { ms }
     }
 }
 
 fn db_poll() -> result needs { native, local, clock } {
-    let n = db_watch(DB_TABLE);
-    if n == 0 { ok(0) } else {
-        let now = try monotonic_ms();
-        match local_poll(DB_TABLE, n, db_wait(now, 60000)) {
-            ok(ready) { ok(n & 15) }
-            err(code) { if code == 4 { ok(n & 15) } else { err(code) } }
-        }
+    db_poll_for(DbPool(none, 0))
+}
+
+fn db_poll_for(pool: DbPool) -> result needs { native, local, clock } {
+    let now = try monotonic_ms();
+    let watch = try db_prepare(pool, DB_TABLE, now);
+    let count = watch.events & 15;
+    if watch.streams == 0 { ok(count) } else {
+        let ready = match local_poll(DB_TABLE, watch.streams, db_wait(now, 60000)) {
+            ok(n) { ok(n) }
+            err(code) { if code == 4 { ok(0) } else { err(code) } }
+        };
+        let n = try ready;
+        let after = try monotonic_ms();
+        db_reap(after);
+        ok(count)
     }
 }
 
@@ -570,9 +741,16 @@ fn db_event(i: u64) -> result<DbEvent, u64> needs { native, local, clock } {
         let now = try monotonic_ms();
         if ticket != http_get(s, 1) { ok(idle) } else {
             let entry = wrap_add(cell(1100008), wrap_mul(i, 3));
-            let progress = if now >= http_get(s, 3) { err(110) } else {
+            let progress = if ticket == 0 {
+                if cell(entry) == cell(s) && http_get(entry, 2) != 0 { db_drop(s) };
+                ok(0)
+            } else {
+            if now >= http_get(s, 3) { err(110) } else {
+            if s >= db_slot(cell(1100000)) {
+                if http_get(s, 31) != 0 { err(http_get(s, 31)) } else { ok(0) }
+            } else {
                 if http_get(entry, 2) == 0 { ok(0) } else { db_step(s) }
-            };
+            } } };
             match progress {
                 err(code) { db_drop(s); ok(DbEvent(ticket, owner, code, 0, 0, 0)) }
                 ok(done) {

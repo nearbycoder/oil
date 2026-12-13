@@ -102,6 +102,45 @@ private fn live(pool: DbPool, pg: bool) -> result needs { native, local, clock }
     failures(pool, pg)
 }
 
+private fn collect_one(pool: DbPool, expected: u64) -> result needs { native, local, clock } {
+    let started = fold i in range(100) with state = ok(0) {
+        let prior = try state;
+        if prior != 0 { state } else {
+            let count = try db_poll_for(pool);
+            let done = try db_event(0);
+            if count != 1 || done.error != 0 { err(209) } else { ok(done.ticket & 9223372036854775807) }
+        }
+    };
+    let ticket = try started;
+    if ticket != expected { err(210) } else { ok(0) }
+}
+
+// A queued request can be waiting entirely on an idle transaction.
+// COM_STMT_CLOSE leaves the last transfer in write mode on MySQL.
+// A writable socket must not release an idle reservation prematurely.
+private fn pressure(pool: DbPool) -> result needs { native, local, clock } {
+    let tx = try db_begin(pool, 11);
+    let begun = try collect_one(pool, tx);
+    let job = try db_execute(tx, "UPDATE oil_tx SET k=k", sql_params());
+    let done = try collect_one(pool, job);
+    let first = try db_submit(pool, 22, "SELECT 1", sql_params());
+    let full = fails(db_submit(pool, 33, "SELECT 2", sql_params()), 16) && fails(db_begin(pool, 44), 16);
+    let now = try monotonic_ms();
+    let deadline = wrap_add(now, db_wait(now, 60000));
+    let count = try db_poll_for(pool);
+    let after = try monotonic_ms();
+    let idle = try db_event(0);
+    let waiting = try db_event(1);
+    let expired = fails(db_abort(tx), 116);
+    let valid = if waiting.ticket == 0 {
+        match db_cancel(first) { ok(canceled) { true } err(code) { false } }
+    } else { waiting.ticket == first && waiting.owner == 22 && waiting.error == 110 };
+    let empty = try db_poll_for(pool);
+    if after >= deadline && full && count == 2 && idle.ticket == 0 && expired && valid && empty == 0 {
+        ok(0)
+    } else { err(211) }
+}
+
 // The controlled peers can stall or corrupt individual control replies.
 private fn probe(pool: DbPool, mode: bytes) -> result needs { native, local, clock, stdin, stdout } {
     let tx = try command(db_begin(pool, 11), 11);
@@ -121,8 +160,10 @@ private fn probe(pool: DbPool, mode: bytes) -> result needs { native, local, clo
 private fn run_transactions() -> result needs { args, native, local, clock, stdin, stdout } {
     let pg = equal(arg(0), "pg");
     let testing = argc() == 5;
-    let pool = try db_pool(if pg { 1 } else { 2 }, arg(1), arg(2), arg(3), 2, if testing { 1000 } else { 5000 });
-    let outcome = if testing { probe(pool, arg(4)) } else { live(pool, pg) };
+    let queued = testing && equal(arg(4), "pressure");
+    let pool = try db_pool_queued(if pg { 1 } else { 2 }, arg(1), arg(2), arg(3),
+        if queued { 1 } else { 2 }, if testing { 1000 } else { 5000 }, if queued { 1 } else { 0 });
+    let outcome = if queued { pressure(pool) } else { if testing { probe(pool, arg(4)) } else { live(pool, pg) } };
     db_stop();
     outcome
 }

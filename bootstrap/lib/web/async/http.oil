@@ -3,11 +3,16 @@
 record DbPoll(web: u64, sql: u64);
 
 fn web_db_poll() -> result<DbPoll, u64> needs { native, local, clock } {
+    web_db_poll_for(DbPool(none, 0))
+}
+
+fn web_db_poll_for(pool: DbPool) -> result<DbPoll, u64> needs { native, local, clock } {
     let web = web_prepare();
-    let sql = db_watch(wrap_add(WEB_TABLE, wrap_mul(web, 3)));
     let now = try monotonic_ms();
-    let ready = try web_dispatch(sql, web_wait(now, db_wait(now, 60000)));
-    ok(DbPoll(web, sql))
+    let watch = try db_prepare(pool, wrap_add(WEB_TABLE, wrap_mul(web, 3)), now);
+    let ready = try web_dispatch(watch.streams, web_wait(now, db_wait(now, 60000)));
+    if ready != 0 { db_reap(cell(130006)) };
+    ok(DbPoll(web, watch.events))
 }
 
 fn web_db_event(i: u64) -> result<WebEvent, u64> needs { native, local } {
