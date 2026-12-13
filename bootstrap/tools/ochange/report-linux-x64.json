@@ -1,0 +1,279 @@
+{
+  "schema": "oil.change.verification.v1",
+  "budget": 1024,
+  "repetitions": 2,
+  "projectCheck": [
+    "check",
+    "--json"
+  ],
+  "cases": {
+    "route": {
+      "selector": "routes::Route",
+      "sourceBytes": 1835,
+      "planBytes": 49418,
+      "planSha256": "8d3f0b29d4dcaa4a39875eaadd66d82ae325aa0d8999b72f2fb87fa45dfd9dcb",
+      "images": {
+        "after": "ba0d752d38e41aeed7fe175d56eeaa33eb599de03c06e86b8ebb29f9daee2ebf",
+        "before": "d987712076056378d95f73cd810a94d5db884acfc823dd08ab8e62ca6a9c57f3"
+      },
+      "stdoutSha256": [
+        "c60f3cce7d96fda558870b2998b98f5920f6c7a415d9fae54a6aa47824cc2a17",
+        "d4093e4015e3d53304bbb03de8a2621bea9183219a97df872a2ebce8dd6eacd9"
+      ],
+      "checks": {
+        "compiler": "oil-linux-x64",
+        "compilerSha256": "7356f82917f80e5399250485f92b321b6a1e03b596ce63f385518925736c635d",
+        "flags": [
+          "--must-use",
+          "--strict-borrows"
+        ],
+        "suites": [
+          "before",
+          "after"
+        ],
+        "target": "linux-x64",
+        "timeoutSeconds": 5
+      },
+      "replies": {
+        "inspect": {
+          "bytes": [
+            226
+          ],
+          "sha256": "f612b6c6fae93641fd11c7d6c83b0983377dcebff5c469cae2aee926a82dd537"
+        },
+        "page source": {
+          "bytes": [
+            192
+          ],
+          "sha256": "275a7949daab60ddf142a700e03d793c1c4c800fab93f7d5861787360a48a652"
+        },
+        "page refs": {
+          "bytes": [
+            970,
+            348
+          ],
+          "sha256": "7bfd58e415a76f3cab765301607d87bdbffdaf50c5b3edf0528ac0027dbccb2d"
+        },
+        "page impact": {
+          "bytes": [
+            956
+          ],
+          "sha256": "5ca90d02bb43e26de4b870b12f6e9bd2cfc777c0e44c5bb8b8283cc72d83df03"
+        },
+        "page tests": {
+          "bytes": [
+            359
+          ],
+          "sha256": "f99bff5aaef769b5e65ae9ec3f5a0a8b8930e00e7cae1559fbb4a5cec2605805"
+        },
+        "page effects": {
+          "bytes": [
+            212
+          ],
+          "sha256": "f60b7752fec861b2f6f343e3fe6d6d73963f047716bdd7565344ebc069d9cd98"
+        },
+        "invalid plan": {
+          "bytes": [
+            149
+          ],
+          "sha256": "a7da193e69b41fa988e7965654fa91d375d6bb9d7e8b22815e4399bc81a95c8b"
+        },
+        "diagnostic": {
+          "bytes": [
+            306
+          ],
+          "sha256": "ed8ade1d3ae33762861c87356841b2185ed62f3173e51d360c50fa7a340ca075"
+        },
+        "plan": {
+          "bytes": [
+            374
+          ],
+          "sha256": "2299dfe05aba42d9bcacddc7d773de1da67aec2de8526a930c32775932b1feda"
+        },
+        "show diff": {
+          "bytes": [
+            1024,
+            1024,
+            528
+          ],
+          "sha256": "6651f720957bfb8d8d51ebcd036e31c76b714f8e0a7fe545f4bbefe812825bf1"
+        },
+        "show tests": {
+          "bytes": [
+            361
+          ],
+          "sha256": "f697311363cfcb8b7a96f651ba7e25c749508e38442d56faa279b76f35331c4b"
+        },
+        "show effects": {
+          "bytes": [
+            161
+          ],
+          "sha256": "baca92909137a605aadf19472e969bb4dcb37be333adb292001dec8ce40f3f99"
+        },
+        "show inverse": {
+          "bytes": [
+            733
+          ],
+          "sha256": "a7f65cf0d15375cb30e23d5cf89c9a6c4f6848c801d4b33d62641ff609d63297"
+        },
+        "validate": {
+          "bytes": [
+            494
+          ],
+          "sha256": "82a69fdc79859cfdee441688cc11820af9f7ad3cbc0206ad8ee402ba08bbc6b2"
+        },
+        "apply": {
+          "bytes": [
+            491
+          ],
+          "sha256": "e5f7c9ce2f39e366f93859e78ef9828011ec419ae578aeca36b4534432e1b113"
+        },
+        "stale apply": {
+          "bytes": [
+            158
+          ],
+          "sha256": "4893d57d949afba5d364887a8766988ea634ea2a2e5f303bbfad208352376858"
+        },
+        "rollback": {
+          "bytes": [
+            494
+          ],
+          "sha256": "dfdbac2f992cbd0af2bab3596fee5ffc7a24fb64c0c31c8f6919053dc44a6243"
+        }
+      }
+    },
+    "events": {
+      "selector": "events::adjust",
+      "sourceBytes": 4670,
+      "planBytes": 49889,
+      "planSha256": "0ab634f7150c0770699edf180d6c6a1029297ab9726e2e5fc943a763548ee7e1",
+      "images": {
+        "after": "cdc9e46d5d92327fc94f190810f27a40f81b344dfb3a0c63ef8f722378fd701b",
+        "before": "64b27c221a91e6bb4dda5adf3341d5ac191644227cc54c0b8f56d9c0b1a86550"
+      },
+      "stdoutSha256": [
+        "4450e9bc9ec451cf93507c19c179fcdf4dcb9d131401ba4c159fd81cf6e8a319",
+        "ae8c5948e3a0d155c0d339255825eb16c5fb2385d262eae7a04bb5d3e3cd8eac"
+      ],
+      "checks": {
+        "compiler": "oil-linux-x64",
+        "compilerSha256": "7356f82917f80e5399250485f92b321b6a1e03b596ce63f385518925736c635d",
+        "flags": [
+          "--must-use",
+          "--strict-borrows"
+        ],
+        "suites": [
+          "before",
+          "after"
+        ],
+        "target": "linux-x64",
+        "timeoutSeconds": 5
+      },
+      "replies": {
+        "inspect": {
+          "bytes": [
+            226
+          ],
+          "sha256": "b0be9af10dc3da502eb69e3c73618dcb9a55a26debb6b2a84b5bff7d87d5d5a5"
+        },
+        "page source": {
+          "bytes": [
+            564
+          ],
+          "sha256": "a312ad67eb71d534fbbd9e2d98e5534cf9597a8c5f12b98c1c9e5fb5a3a98698"
+        },
+        "page refs": {
+          "bytes": [
+            219
+          ],
+          "sha256": "73790b388f733088ac7baf9a8ccd7e712f5a360325496b5c8d8a508f91f65bfc"
+        },
+        "page impact": {
+          "bytes": [
+            841
+          ],
+          "sha256": "d73627cc86f5826fd66cb204f5fb52d4e86991ae5397cb4c5324e593a5229d73"
+        },
+        "page tests": {
+          "bytes": [
+            371
+          ],
+          "sha256": "72ee74eebee7e2ef833a2df437563b3ad38b9e25c09d8506991e9672c4ec6617"
+        },
+        "page effects": {
+          "bytes": [
+            450
+          ],
+          "sha256": "6061c88864c4c0c88ac87a7f0c0b9b14d83ca4091262e37ea430a01f71655f07"
+        },
+        "invalid plan": {
+          "bytes": [
+            149
+          ],
+          "sha256": "c4a211ffb0e5052f2e9fd99fea1f01d1e970d62acd5e91a47c47dca1c20cb67d"
+        },
+        "diagnostic": {
+          "bytes": [
+            302
+          ],
+          "sha256": "4be75a4ce0f00c01f5e8c5cfed8364f56b475f78cca6ab577860a64bb439dc28"
+        },
+        "plan": {
+          "bytes": [
+            374
+          ],
+          "sha256": "1251951e7e9bbe82da0b6507b2b6ee72869565490a09cd6ec347f674fc193480"
+        },
+        "show diff": {
+          "bytes": [
+            1024,
+            407
+          ],
+          "sha256": "6f382068dfd65309e29cf6fa4c63863a115f3fcfb7100879d90e62b6278db436"
+        },
+        "show tests": {
+          "bytes": [
+            373
+          ],
+          "sha256": "a9ce2734fa7c03cf47ed699974030f0178cc29a0384171edf1ebdc1528737d90"
+        },
+        "show effects": {
+          "bytes": [
+            161
+          ],
+          "sha256": "644c287b29a187f97ae47cc57826e4bace727a7a51d80d84c6adf3b9ac88507e"
+        },
+        "show inverse": {
+          "bytes": [
+            451
+          ],
+          "sha256": "c30806b1a4b2084c861e2f553a04790aef802a63cf6163cb5767134c1e150804"
+        },
+        "validate": {
+          "bytes": [
+            494
+          ],
+          "sha256": "3c1dbde1741d4ef9f9c3ed682306cbb617a9d0dff583140a775d46187dac7073"
+        },
+        "apply": {
+          "bytes": [
+            491
+          ],
+          "sha256": "9a8f62d8fba964d8ded2d8ec19111a30459da0fdcac51722970955cde852c3ed"
+        },
+        "stale apply": {
+          "bytes": [
+            158
+          ],
+          "sha256": "5bcc3cc8f3c64f8d557bd64df9257d1df775036ebd79f7edd1a268ccd0e72702"
+        },
+        "rollback": {
+          "bytes": [
+            494
+          ],
+          "sha256": "e581ba33d0f80cdf154513318f9ff901077c9f4846f4998e243c7a373f42fe69"
+        }
+      }
+    }
+  }
+}

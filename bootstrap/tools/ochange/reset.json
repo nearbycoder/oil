@@ -1,0 +1,19 @@
+{
+  "schema": "oil.change.replace.v1",
+  "reason": "Make button 4 reset an unmuted mixer to level 2 and demonstrate it in the default replay.",
+  "effectChanges": [],
+  "changes": [
+    {
+      "file": "src/main.oil",
+      "name": "main",
+      "old": "replay(\"231931\")",
+      "new": "replay(\"2431931\")"
+    },
+    {
+      "file": "src/mixer.oil",
+      "name": "adjust",
+      "old": "} else { err(ClickError.Missing(id)) }",
+      "new": "} else {\n            if id == 4 { ok(Level(2)) } else { err(ClickError.Missing(id)) }\n        }"
+    }
+  ]
+}
