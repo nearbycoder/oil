@@ -15,10 +15,10 @@ works on Linux, macOS, Windows and WebAssembly.
 
 [Release notes](docs/releases/v0.3.0.md) · [Live playground](https://nearbycoder.github.io/oil/) · [Language reference](docs/language.md) · [Agent guide](AGENTS.md) · [Benchmark lab](bench/README.md) · [Language gaps](docs/language-gaps.md) · [Roadmap](docs/roadmap.md)
 
-**On main** · [Development notes for 0.4.0-dev](docs/releases/v0.4.0-dev.md)
-cover [native collection loops](bootstrap/tests/native-iteration/),
-[project packaging](bootstrap/tools/oil/), the
-[VS Code extension](editors/vscode/) and [browser compiler](site/lab/).
+**[Oil 0.4.0-alpha](docs/releases/v0.4.0-alpha.md)** · [Try stop readings](https://nearbycoder.github.io/oil/lab/?example=readings)
+in the browser. Run the [same locked project](bootstrap/examples/readings/)
+on Linux, Apple silicon or Windows x64. It uses generic enums,
+collection loops and interpolated output.
 Try [Relay](bootstrap/examples/relay/) to move cards and share comments
 between a browser and a Crude desktop window over a local WebSocket on Linux.
 The last experimental release remains

@@ -8,7 +8,7 @@ the original acceptance tests to results and limitations.
 
 ## Building Oil 0.4
 
-Follow the [0.4 acceptance plan](oil-0.4.md) and [development notes](releases/v0.4.0-dev.md).
+Follow the [0.4 acceptance plan](oil-0.4.md) and [alpha notes](releases/v0.4.0-alpha.md).
 Relay connects a Crude desktop client and a browser to one local Oil service.
 The release work extends the language, storage, deployment and tools that
 make an application like Relay possible.
