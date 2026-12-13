@@ -49,6 +49,15 @@ For Linux and Apple silicon, the argument arrays enable `--must-use` and
 `--strict-borrows`. Insert at most one flag from `checkModes` after
 `--json` for more diagnostics. Other drivers omit these safety flags.
 
+To opt into [stronger checks during a loan](../../tests/helper-lifetimes/),
+look up `drivers[driver].checked`. On Linux and Apple silicon, replace
+the two flags in `checked.implies` with `checked.flag` (`--checked`) for
+both check and build. This also rejects tracked writes when the compiler
+cannot prove that the destination is disjoint from the borrowed bytes.
+The analysis covers a limited set of direct operations and helper calls.
+It can reject a write that would be disjoint at runtime. A null `checked`
+means the driver lacks this mode.
+
 * `constants` applies to every driver. Operator groups go from lowest to
   highest precedence. `maxDepth` counts pending operators and open parentheses
   together. See the [checked constant rules](../../tests/const/).
@@ -62,8 +71,8 @@ For Linux and Apple silicon, the argument arrays enable `--must-use` and
   rows. A null `fixedArrays` means the dialect lacks this syntax.
 * `result.bare` gives the success and error types of plain `result` in
   order. `typed` indicates whether explicit type arguments are accepted.
-  The [payload limit](../../tests/typed/) applies to each arm separately.
-  One word holds the tag, leaving seven words for a bootstrap array success.
+  The [payload limit](#records-with-array-fields-and-typed-results) applies
+  to each arm separately. A direct array success fits seven words.
 * `drivers.linux.lowering` lists separate source transformations.
   [oarray](../../tools/oarray/) adds local constant indices and arrays of
   `i64`, `bool` or records within its word limits.
@@ -105,16 +114,16 @@ preserving all 64 bits. The constant index rules and visible function
 precedence in `fixedArrays` apply to both element kinds.
 
 Each element uses two words, including its presence tag. Four elements
-fill eight words. An array success requires a plain `u64` error and fits
+fill eight words. A direct array success requires a plain `u64` error and fits
 at most three elements in seven payload words. In
 [internal calls](../../tests/option-array-cross/slots.oil), all element
 words count toward the 16 argument words and 64 live slots.
 The outer result tag costs one live slot and zero argument words, so a
 three-element update result takes six argument words and seven live slots.
 
-Function type parameters and nested options cannot supply `T`. These
-arrays cannot be record fields, enum or option payloads, result errors
-or exported parameters or returns.
+Function type parameters and nested options cannot supply `T`. An
+array can be a record field. Direct array types cannot be enum or
+option payloads, result errors or exported parameters or returns.
 
 ## Results with an optional value
 
@@ -187,17 +196,66 @@ context, `let empty = Box(none);` fails with `cannot infer option payload`.
   or `match` arm, another field sharing `T`, or the update base can bind it.
   A matching local, call parameter or return annotation also supplies
   context. A fold needs its accumulator type before checking the body.
-* If any field uses `option<T>`, every use of that parameter must resolve
-  to `u64`, `bool` or `bytes`. An independent plain parameter can also
-  carry an ordinary `slice` or, where `genericFunctions` is true, a
+* If any field uses `option<T>` or `[option<T>; N]`, every use of that
+  parameter must resolve to `u64`, `bool` or `bytes`. An independent
+  plain parameter can also carry an ordinary `slice` or, where
+  `genericFunctions` is true, a
   [helper's type parameter](../../tests/generics/). An unconstrained helper
   parameter cannot supply an option payload, including in a standalone
   `option<T>` signature. Signed, narrow and ranged types cannot be type
-  arguments. Nested options and generic records as result or enum payloads
-  are unsupported.
+  arguments. Nested options and generic records as enum payloads are
+  unsupported.
 * A plain parameter field uses one word. An option uses two even when
-  absent. Four options fill the eight-word record limit. Two such records
-  fill the 16 argument words and six more copies fill all 64 local slots.
+  absent. Four options fill the eight words of a record without arrays.
+  Two such records fill the 16 argument words and six more copies fill
+  all 64 local slots.
+
+## Records with array fields and typed results
+
+In the bootstrap dialect, both concrete and generic records can contain
+`[u64; N]` or `[option<T>; N]` fields. See `genericRecords.arrayFields`
+for syntax and inference, and `fixedArrays` for element widths and lengths.
+An array element can use a record parameter only in `option<T>`.
+A field of type `[T; N]` is invalid.
+
+In `record Stops<T>(values: [option<T>; 2]);`, the second element of
+`Stops([none, some(42)])` binds `T` to `u64`. A standalone literal
+`[none, some(42)]` still needs a type. If all elements are absent, a
+typed array, another field sharing `T`, the update base or an expected
+record type can supply the missing information. The
+[route cases](../../tests/route-cross/) check inference, copies and
+the order of evaluation.
+
+All records have at most eight fields. Each array counts once and uses
+the sum of its element widths. Use these word limits per record and
+per [typed result](../../tests/typed/) arm.
+
+| Record layout | Record | Either result arm |
+| --- | --- | --- |
+| No array fields | `genericRecords.maxRecordWords` = 8 | `result.maxPayloadWords` = 7 |
+| At least one array field | `genericRecords.arrayFields.maxRecordWords` = 16 | `result.maxArrayRecordPayloadWords` = 15 |
+
+The wider limit applies even if the only array is the last field.
+The larger of the two arms counts toward the 16 argument words. Add
+one slot for the result tag when counting the 64 live slots. The
+seven-word limit still applies to other payloads, including direct
+array successes.
+
+Read `result.genericRecord` for the allowed arms and type arguments.
+Each generic record in a result needs concrete `u64`, `bool` or `bytes`
+arguments, even for a plain parameter that could otherwise hold a
+`slice`. A call checks both arms, including the inactive one. With
+`try`, the propagated error must match the enclosing error type,
+including the record declaration and all ordered type arguments.
+These pairs work in internal calls. The reference dialect has
+`result.genericRecord: null`.
+
+This query extracts an example that prints `42` and `closed` using
+`result<Stops<u64>, Stops<bytes>>`.
+
+```sh
+"$profile" language | jq -r '.dialects[.drivers.linux.dialect].result.genericRecord.examples.bothArms.source'
+```
 
 ## Linux builtin queries
 
@@ -264,6 +322,12 @@ programs](../../tests/generic-cross/) with their rejection messages.
 It reads back every field for all 256 plain and 81 optional four-parameter
 substitutions and checks one word beyond each layout limit. Separate
 probes exercise concrete options and generic function syntax on each driver.
+
+The [route programs](../../tests/route-cross/) cover all record widths
+from one to 16 words, both result arms through 15 words, mismatched
+substitutions, `try` and the argument and live slot limits. Separate flag
+probes check that `--checked` implies both safety flags, rejects unresolved
+direct and helper writes and accepts a disjoint write on Linux and Darwin.
 
 The [optional result cases](../../tests/result-option-cross/) exercise all
 three payloads, full-width misses, `try`, folds and both slot limits through

@@ -21,6 +21,7 @@
         "parameterInitial": "A-Z",
         "distinctParameters": true,
         "eachParameterUsedInField": true,
+        "maxFields": 8,
         "maxRecordWords": 8,
         "maxArgumentWords": 16,
         "maxLocalSlots": 64,
@@ -57,13 +58,47 @@
             }
           }
         },
-        "resultPayload": false,
+        "arrayFields": {
+          "syntax": ["[u64; N]", "[option<T>; N]"],
+          "payloadTypes": ["u64", "bool", "bytes"],
+          "maxRecordWords": 16,
+          "restrictsAllUsesOfParameter": true,
+          "bindings": ["presentElement", "typedArray", "sharedField", "updateBase", "localAnnotation", "callParameter", "returnType"],
+          "unboundNone": "compileError",
+          "examples": {
+            "inference": {
+              "source": "record Stops<T>(values: [option<T>; 2]);\nfn main() -> unit needs { stdout } {\n    let route = Stops([none, some(42)]);\n    let empty = Stops(values: [none, none], ..route);\n    match empty.values[1] { some(n) { print(n) } none { print(\"missing\") } };\n    match route.values[1] { some(n) { print(n) } none { print(\"missing\") } }\n}",
+              "stdout": "missing\n42\n"
+            },
+            "unbound": {
+              "source": "record Stops<T>(values: [option<T>; 2]);\nfn main() -> unit { let route = Stops([none, none]); }",
+              "diagnostic": "cannot infer option payload"
+            }
+          }
+        },
+        "resultPayload": true,
         "enumPayload": false
       },
       "result": {
         "bare": ["u64", "u64"],
         "typed": true,
         "maxPayloadWords": 7,
+        "maxArrayRecordPayloadWords": 15,
+        "genericRecord": {
+          "arms": ["ok", "err"],
+          "typeArguments": ["u64", "bool", "bytes"],
+          "export": false,
+          "examples": {
+            "bothArms": {
+              "source": "record Stops<T>(values: [option<T>; 2]);\nfn show(r: result<Stops<u64>, Stops<bytes>>) -> unit needs { stdout } {\n    match r {\n        ok(route) { match route.values[1] { some(n) { print(n) } none { print(\"missing\") } } }\n        err(issue) { match issue.values[0] { some(s) { print(s) } none { print(\"unknown\") } } }\n    }\n}\nfn main() -> unit needs { stdout } {\n    show(ok(Stops([none, some(42)])));\n    show(err(Stops([some(\"closed\"), none])))\n}",
+              "stdout": "42\nclosed\n"
+            },
+            "tooWide": {
+              "source": "record Board<T>(ids: [u64; 8], stops: [option<T>; 4]);\nfn load() -> result<u64, Board<bool>> { ok(42) }\nfn main() -> unit {}",
+              "diagnostic": "invalid result payload type"
+            }
+          }
+        },
         "arraySuccessRequiresError": "u64",
         "arrayError": false,
         "optionError": false,
@@ -102,6 +137,7 @@
         "maxArgumentWords": 16,
         "maxLocalSlots": 64,
         "resultTag": {"argumentWords": 0, "localSlots": 1},
+        "recordField": true,
         "immutable": true,
         "indexBase": 0,
         "localConstantIndex": false,
@@ -130,7 +166,7 @@
           "unboundNone": "compileError",
           "functionTypeParameter": false,
           "nestedOptions": false,
-          "recordField": false,
+          "recordField": true,
           "enumPayload": false,
           "optionPayload": false,
           "export": false,
@@ -170,6 +206,7 @@
         "bare": ["u64", "u64"],
         "typed": false,
         "maxPayloadWords": 1,
+        "genericRecord": null,
         "optionError": false,
         "optionSuccess": null
       },
@@ -181,6 +218,7 @@
       "dialect": "bootstrap",
       "genericFunctions": true,
       "targets": ["linux-x64", "linux-arm64"],
+      "checked": {"flag": "--checked", "implies": ["--must-use", "--strict-borrows"], "rejectsUnprovedTrackedWrites": true},
       "checkArgs": ["check", "--json", "--must-use", "--strict-borrows", "{source}"],
       "checkModes": ["--all", "--detail"],
       "checkErrorExit": 2,
@@ -198,6 +236,7 @@
     "macos-arm64": {
       "dialect": "bootstrap",
       "genericFunctions": true,
+      "checked": {"flag": "--checked", "implies": ["--must-use", "--strict-borrows"], "rejectsUnprovedTrackedWrites": true},
       "checkArgs": ["check", "--json", "--must-use", "--strict-borrows", "{source}"],
       "checkModes": ["--all", "--detail"],
       "checkErrorExit": 2,
@@ -206,6 +245,7 @@
     "windows-x64": {
       "dialect": "bootstrap",
       "genericFunctions": true,
+      "checked": null,
       "checkArgs": ["check", "--json", "{source}"],
       "checkModes": [],
       "checkErrorExit": 2,
@@ -214,18 +254,21 @@
     "wasm": {
       "dialect": "bootstrap",
       "genericFunctions": false,
+      "checked": null,
       "checkArgs": null,
       "buildArgs": ["--locations", "{source}", "-o", "{output}"]
     },
     "wasm-runtime": {
       "dialect": "bootstrap",
       "genericFunctions": false,
+      "checked": null,
       "checkArgs": null,
       "buildArgs": ["--runtime", "--locations", "{source}", "-o", "{output}"]
     },
     "rust": {
       "dialect": "reference",
       "genericFunctions": false,
+      "checked": null,
       "checkArgs": ["check", "{source}", "--json"],
       "checkModes": [],
       "checkErrorExit": 1,
