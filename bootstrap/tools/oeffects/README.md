@@ -20,6 +20,7 @@ printf '%s\n' 'fn main()->unit{greet()}' \
     'fn greet()->unit needs{fs}{write("hello")}' > "$work/example.oil"
 "$work/oeffects" --explain main "$work/example.oil" || test "$?" = 1
 "$work/oeffects" --all bootstrap/effects.oil
+"$work/oeffects" --explain main bootstrap/tools/oindex/examples/readings/{library,main}.oil
 ```
 
 The first report proposes adding `stdout` to `main` and replacing `fs`
@@ -42,6 +43,12 @@ edits. The chain ends at the builtin that requires permission.
   }
 ]
 ```
+
+In the [two-file readings example](../oindex/examples/readings/),
+`main` has a `stdout` path through its `on_exit finish(on_exit);`
+registration and a `native` path through `summarize` and `format`.
+The local value named `on_exit` supplies the cleanup argument.
+The example already declares both capabilities and needs no edits.
 
 ## Reading an edit proposal
 
@@ -235,6 +242,25 @@ pure caller without granting it filesystem access.
   pure. `cell` needs `native`, `read_byte` needs both `native` and `stdin`,
   and `loopback_listen` needs both `local` and `network`. A result type
   alone implies no permission.
+* A [cleanup](../../tests/native-cleanup/) such as
+  `on_exit finish(read());` counts both the registered call and its
+  eager arguments. The witness for the registered call points to
+  `finish`. A callback parameter or known non-unit target stops the
+  proposal with `invalid_cleanup`.
+* [Interpolated](../../tests/native-interpolation/) `print` and `write`
+  require `stdout`. The template operation
+  `format(start, capacity, f"{try read()}")` requires both `native`
+  and `stdout`. Its witness uses `"builtin":"format"`. A call to an
+  ordinary function named `format` uses that function's inferred effects.
+  The two workspace expressions and every template field contribute
+  their own calls, even after a field that can return an error.
+* [Generic enum](../../tests/native-enums/) construction is pure.
+  A constructor such as `Reading<Stop, bytes>::Found(read())` includes
+  the effects of `read`. A bare tag such as `Reading.Missing` introduces
+  no call or pattern binding. Its guard and body still contribute
+  effects. Known arity and payload mismatches give `invalid_variant`.
+  A recovery handler accepting `Failure<bytes>` requires that same
+  concrete error type throughout the plan.
 * All arguments, record overrides and update bases count. The checker
   inspects both branches, every match guard and arm, both sides of short
   circuits, loop headers and bodies, even for constant conditions or empty
@@ -363,7 +389,10 @@ Linux targets and checks their ELF layouts. On x64 set `QEMU_AARCH64`
 to a local emulator, or set `QEMU_X86_64` on ARM64, to compare builds
 and output bytes across CPUs. The suite applies edits to temporary
 copies, rechecks them with the compiler and requires a second analysis
-to propose no changes. It runs a repaired `array_set` example to check
+to propose no changes. Repaired readings and cleanup examples run with
+`--checked` and verify template output, cleanup order and calls to
+ordinary functions and callbacks named `format`.
+It runs a repaired `array_set` example to check
 evaluation order, unchanged aliases and the full error index. Repaired
 option array programs also distinguish zero, false and empty bytes from
 absence, and trace the receiver, index and replacement on misses. A repaired

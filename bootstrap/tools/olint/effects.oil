@@ -21,9 +21,11 @@ fn checked_array_call(i: u64) -> bool needs { native } {
 fn required(i: u64) -> u64 needs { native } {
     let to = target(i);
     if to != 0 { get(to, 11) } else {
-        if native_array_arity(i) != 0 { 0 } else {
+        // Only a direct template argument selects the native operation.
+        // It captures stdout and commits bytes to the caller's workspace.
+        if format_call(i) { 5 } else { if native_array_arity(i) != 0 { 0 } else {
             builtin(i) & (effect_bits() | unknown_flag())
-        }
+        } }
     }
 }
 
@@ -79,7 +81,7 @@ fn handler_signature(d: u64) -> u64 needs { native } {
                 unknown_flag()
             } else {
                 let start = if input == 1 { 16 } else { 0 };
-                let recoverable = if input == error { 32 } else { 0 };
+                let recoverable = if same_arm_value(input, error) { 32 } else { 0 };
                 wrap_mul(error, 64) | recoverable | start | wrap_mul(b, 4) | a
             }
         }
@@ -137,6 +139,18 @@ fn check_services(i: u64, expected: u64, actual: u64, count: u64) -> unit needs 
     }
 }
 
+// Among registered primitives only these return unit and can return
+// normally. Leave an unknown helper in a partial bundle unresolved.
+fn invalid_cleanup_target(d: u64, key: u64) -> bool needs { native } {
+    let to = target(key);
+    if to != 0 { get(to, 10) != 0 || !is_name(get(to, 5), "unit") } else {
+        callback_parameter(d, key) != 0 || (builtin(key) != unknown_flag() &&
+            !is_name(key, "print") && !is_name(key, "print1") && !is_name(key, "print3") &&
+            !is_name(key, "write") && !is_name(key, "write1") && !is_name(key, "write3") &&
+            !is_name(key, "yield_cpu"))
+    }
+}
+
 fn effects(d: u64) -> unit needs { native } {
     set(72, get(d, 11));
     set(73, 0);
@@ -144,6 +158,9 @@ fn effects(d: u64) -> unit needs { native } {
     for j in range(body_length(d)) {
         let i = wrap_add(body_start(d), j);
         let kind = role(i);
+        // Cleanup arguments and the registered call both contribute
+        // effects. A callback parameter cannot be registered by name.
+        if on_exit_statement(i) && invalid_cleanup_target(d, after(i)) { note(after(i), invalid_cleanup()) };
         // Constructors are pure. Visit calls in their arguments normally.
         if kind == 1 && !constructor(i) {
             // The indexer deliberately leaves a bare enum call unresolved.

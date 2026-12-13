@@ -26,9 +26,12 @@ fn check_type_arguments(i: u64) -> unit needs { native, stdout } {
     if count != type_parameter_count(target(i)) { reject(i, "invalid_record_type") };
     for j in range(count) {
         let t = annotation_argument(i, j);
-        if invalid_option_argument(i, j) || (type_parameter_ref(t) == 0 && !callback_scalar_at(t, false)) {
+        if get(target(i), 10) == 3 {
+            // Concrete enum arguments may be earlier plain records.
+            if type_parameter_ref(t) != 0 || !variant_payload(t) { reject(t, "unknown_type") }
+        } else { if invalid_option_argument(i, j) || (type_parameter_ref(t) == 0 && !callback_scalar_at(t, false)) {
             reject(t, "unknown_type")
-        }
+        } }
     }
 }
 
@@ -130,7 +133,7 @@ fn check_site(d: u64, i: u64) -> unit needs { native, stdout } {
         if kind == 1 && !constructor(i) {
             let arity = if to == 0 {
                 let array = native_array_arity(i);
-                let shape = if array != 0 { array } else { primitive_shape(i) };
+                let shape = if format_call(i) { 3 } else { if array != 0 { array } else { primitive_shape(i) } };
                 if shape == unknown_flag() || required(i) == unknown_flag() { reject(i, "unknown_call") };
                 shape & 3
             } else { get(to, 4) };
@@ -292,7 +295,7 @@ fn remember(key: u64, semi: u64) -> unit needs { native, stdout } {
 fn syntax_word(i: u64) -> bool needs { native } {
     let prev = before(i);
     annotation_colon(prev) || payload_annotation(i) || is_name(prev, "let") ||
-        borrow_statement(i) || borrow_statement(prev) || try_initializer(i) ||
+        borrow_statement(i) || borrow_statement(prev) || try_initializer(i) || interpolation_try(i) || on_exit_statement(i) ||
         is_name(i, "true") || is_name(i, "false") || is_name(i, "let") ||
         is_name(i, "if") || is_name(i, "else") || is_name(i, "while") || is_name(i, "match") ||
         is_name(i, "for") || is_name(i, "fold") || is_name(i, "in") || is_name(i, "with") ||
@@ -351,6 +354,8 @@ fn witnesses(d: u64) -> unit needs { native, stdout } {
             }
         };
         if (flags & (callback_mismatch() | callback_arguments())) != 0 { reject(i, "invalid_callback") };
+        if (flags & invalid_cleanup()) != 0 { reject(i, "invalid_cleanup") };
+        if (flags & (16777216 | 33554432)) != 0 { reject(i, "invalid_variant") };
         if (flags & (option_payload_error() | option_arms())) != 0 { reject(i, "invalid_option") };
         if (flags & constant_range()) != 0 && (c == 91 || native_array_arity(i) != 0) {
             reject(i, "invalid_bound")
@@ -375,7 +380,8 @@ fn witnesses(d: u64) -> unit needs { native, stdout } {
             put(4050000, cell(62), if guarded { before(cell(61)) } else { cell(61) });
             inc(62);
             if !guarded { remember(key, 0) };
-            remember(names / 1048576, 0)
+            // A second name without a first marks a payload-free tag.
+            if key != 0 { remember(names / 1048576, 0) }
         };
         if c == 125 { set(62, before(cell(62))); set(61, get(4050000, cell(62))) };
         if statement_end(i) { remember(mate(i), i) };

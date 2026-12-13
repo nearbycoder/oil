@@ -154,6 +154,20 @@ fn main()->unit{print(f"f(0) {{f(1)}} {f(2) // } f(3)
 plan = query("--rename-at", quoted.index(b"f(2)"), "read", data=quoted)["rename"]
 assert [e["location"]["byte"] for e in plan["edits"]] == [quoted.index(t) for t in (b"f(n", b"f(2)", b"f(4)")]
 
+# Ordinary invocations use the callback. Direct templates keep native
+# output semantics and must survive a rename of the callback parameter.
+outputs = b'''fn show(print:fn(u64)->unit,write:fn(u64)->unit)->unit needs{stdout}{
+    print(1);write(2);print(f"{3}");write(f"{4}")
+}'''
+row, = query("--external", "--arguments", data=outputs)["declarations"]
+assert [(c["name"], c["target"], c["location"]["byte"]) for c in row["calls"]] == [
+    ("print", None, outputs.index(b"print(f")), ("write", None, outputs.index(b"write(f"))]
+for name in (b"print", b"write"):
+    pos = outputs.index(name + b":fn")
+    plan = query("--rename-at", pos, "output", data=outputs)["rename"]
+    assert [e["location"]["byte"] for e in plan["edits"]] == [pos, outputs.index(name + b"(")]
+    query("--rename-at", outputs.index(name + b"(f"), "output", data=outputs, error="rename_not_found")
+
 for data, code in [
     (b"enum E<T>{Empty}", "unused_type_parameter"),
     (b"enum E<T,T>{Some(T)}", "duplicate_type_parameter"),

@@ -14,6 +14,8 @@ def verify(temp, native, emulator, other):
     folder = Path(temp)
     capabilities, entries = synchronize()
     expected = []
+    registered = []
+    rejected = []
     typed = []
     untyped = []
     for name, args, ret, caps in entries.values():
@@ -26,6 +28,9 @@ def verify(temp, native, emulator, other):
         clause = " needs{" + ",".join(effects) + "}" if effects else ""
         typed.append(function + clause + declared)
         untyped.append(function + body)
+        registered.append(function + clause + "{on_exit " + call + ";}")
+        if ret != 4 or name == "process_exit":
+            rejected.append(name)
         if ret == 5:
             expected.append(("unused-result", "v", []))
         if effects:
@@ -38,6 +43,11 @@ def verify(temp, native, emulator, other):
     if emulator:
         commands.append([emulator, other])
     for cmd in commands:
+        cleanups = "\n".join(registered).encode()
+        run = subprocess.run([*cmd, "--only", "invalid-cleanup"], input=cleanups, capture_output=True, timeout=15)
+        assert run.returncode == 1 and not run.stderr
+        rows = json.loads(run.stdout)["diagnostics"]
+        assert [cleanups[x["byte"]:x["endByte"]].decode() for x in rows] == rejected
         run = subprocess.run([*cmd, "--strict"], input=source, capture_output=True, timeout=15)
         assert run.returncode == 1 and not run.stderr
         rows = json.loads(run.stdout)["diagnostics"]

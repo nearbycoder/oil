@@ -79,10 +79,10 @@ fn context(i: u64, bit: u64) -> unit needs { native, stdout } {
         bit == 268435456 || bit == 536870912 {
         get(token(i), 3) / 4194304
     } else {
-        if bit == 8388608 { cell(target(wrap_sub(i, 2))) } else {
+        if bit == 8388608 { cell(target(variant_qualifier(i))) } else {
             if bit == 16777216 || bit == 33554432 { field_token(target(i), i) } else {
                 if (bit == 128 || bit == 512 || bit == 1024 || bit == 2048 || bit == 4096 || bit == 32768 ||
-                    bit == positional_record() || bit == update_base_type() || bit == constant_order()) &&
+                    bit == positional_record() || bit == update_base_type() || bit == constant_order() || bit == invalid_cleanup()) &&
                     target(i) != 0 { cell(target(i)) } else { 0 }
             }
         }
@@ -205,7 +205,7 @@ fn finding(i: u64, bit: u64, code: bytes, message: bytes) -> unit needs { native
             if bit == 1024 || bit == 4096 { service_details(i, bit == 4096) };
             if bit == 32768 || bit == 16777216 {
                 out(",\"expected\":");
-                number(if bit == 32768 { get(target(i), 4) } else { 1 });
+                number(if bit == 32768 { get(target(i), 4) } else { variant_arity(i) });
                 out(",\"actual\":");
                 number(get(token(i), 3) / 4194304)
             };
@@ -313,7 +313,7 @@ fn rules(i: u64, flags: u64) -> unit needs { native, stdout, args } {
         finding(i, 2048, "recursive-call", "This reference closes a recursive call cycle. Use a loop or remove the cyclic dependency.")
     };
     if (flags & 8192) != 0 {
-        finding(i, 8192, "invalid-try", "A try binding must have a result operand and no type annotation.")
+        finding(i, 8192, "invalid-try", "Use try with a result operand. Omit the type annotation on a try binding.")
     };
     if (flags & 16384) != 0 {
         finding(i, 16384, "try-block", "The block containing try must return result so it can propagate an error.")
@@ -340,7 +340,7 @@ fn rules(i: u64, flags: u64) -> unit needs { native, stdout, args } {
         finding(i, 8388608, "unknown-variant", "The enum has no variant with this name.")
     };
     if (flags & 16777216) != 0 {
-        finding(i, 16777216, "variant-arity", "Supply exactly one payload to the variant constructor.")
+        finding(i, 16777216, "variant-arity", "Use a bare tag for an empty variant and one argument for a payload variant.")
     };
     if (flags & 33554432) != 0 {
         finding(i, 33554432, "variant-payload", "The payload type must match the variant declaration.")
@@ -364,10 +364,13 @@ fn rules(i: u64, flags: u64) -> unit needs { native, stdout, args } {
         finding(i, match_arm_type(), "match-arm-type", "The wildcard and an explicit arm return different types. All arms must agree.")
     };
     if (flags & 268435456) != 0 {
-        finding(i, 268435456, "wrong-enum", "Every arm must use the same enum as the match subject.")
+        finding(i, 268435456, "wrong-enum", "Use the enum and type arguments required by the match or surrounding value.")
     };
     if (flags & 536870912) != 0 {
-        finding(i, 536870912, "unqualified-variant", "Use Enum.Variant(payload) to construct an enum.")
+        finding(i, 536870912, "unqualified-variant", "Use Enum.Tag or Enum.Variant(payload) to construct an enum.")
+    };
+    if (flags & invalid_cleanup()) != 0 {
+        finding(i, invalid_cleanup(), "invalid-cleanup", "Register a named function that returns unit normally with on_exit.")
     };
     if (flags & 2097152) != 0 {
         finding(i, 2097152, "stale-handle", "An earlier local_close invalidates this handle and its aliases. Use a live handle or move the close after the last operation.")

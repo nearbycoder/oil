@@ -679,7 +679,10 @@ A template argument span includes the `f` prefix and both quotes. Only
 expressions between single braces contribute references. Literal text,
 doubled braces and comments do not. In `format(100, 32, f"next {format(on_exit)}")`
 the outer call targets the native operation and the inner call resolves to
-the program's `format` function. In `on_exit finish(on_exit);` the first
+the program's `format` function. Direct templates select the native operation
+even when a callback parameter is named `print`, `write` or `format`.
+Renaming that callback leaves the template call unchanged.
+In `on_exit finish(on_exit);` the first
 `on_exit` is a marker and the last reads the local. The function `finish`
 is a direct call site. The dependency graph records the reference without
 predicting when cleanup will run.

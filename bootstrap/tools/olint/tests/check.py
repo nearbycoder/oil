@@ -46,7 +46,7 @@ def options():
         assert {"discarded-result", "swallowed-error", "positional-record"} <= codes - defaults
         assert {"discarded-option", "redundant-option-match"} <= codes - defaults
         assert "redundant-enum-arm" in codes - defaults
-        assert {"invalid-wildcard", "unreachable-wildcard", "match-arm-type"} <= defaults
+        assert {"invalid-wildcard", "unreachable-wildcard", "match-arm-type", "invalid-cleanup"} <= defaults
         assert {"option-payload", "option-arms", "callback-arguments", "callback-mismatch"} <= defaults
         assert {"record-arity", "record-field-type", "record-update", "record-update-base",
                 "mixed-record-arguments"} <= defaults
@@ -2050,7 +2050,7 @@ def enums():
     for expr, rule, token, message, related in [
             (b"Reading(1)", "unqualified-variant", b"Reading", "expected qualified variant", b"Reading"),
             (b"Reading.New(0)", "unknown-variant", b"New", "unknown variant", b"Reading"),
-            (b"Reading.Count()", "variant-arity", b"Count", "expected expression", b"Count"),
+            (b"Reading.Count()", "variant-arity", b"Count", "expected one variant payload", b"Count"),
             (b"Reading.Count(1,2)", "variant-arity", b"Count", "expected one variant payload", b"Count"),
             (b"Reading.Flag((1))", "variant-payload", b"Flag", "variant payload type mismatch", b"Flag"),
             (b"match r{Reading.Flag(x){r}}", "missing-arm", b"}", "missing match arm", b"Count"),
@@ -2120,6 +2120,124 @@ def enums():
     src = eight + b"fn f(e:E)->unit{let dropped=match e{" + arms.replace(b"ok(0)", nested, 1) + b"};}"
     compiler_check(src + main)
     check(src, [("unused-result", b"dropped")])
+
+
+def native_syntax():
+    mode = ("--strict", "--must-use")
+    root = Path("tools/oindex/examples/readings")
+    paths = [root / "library.oil", root / "main.oil"]
+    for compiler in COMPILERS:
+        subprocess.run([*compiler, "check", "--checked", *paths], check=True, timeout=10)
+    check(b"", [], (*mode, *paths))
+    for directory in ("native-enums/pass", "native-cleanup", "native-interpolation"):
+        for path in sorted((Path("tests") / directory).glob("*.oil")):
+            source = path.read_bytes()
+            compiler_check(source, args=("--checked",))
+            # Left is an intentionally unused function sharing a tag's spelling.
+            check(source, [("unused-function", b"Left")] if path.name == "graph.oil" else [], mode)
+
+    types = (b"record Stop(n:u64);record Other(n:u64);"
+             b"enum Reading<Data,Problem>{Missing,Found(Data),Fault(Problem),Closed}")
+    make = types + b"fn make()->Reading<Stop,bytes>{"
+    main = b"fn main()->unit{}"
+    for expr, token, expected, actual in [
+        (b"Reading.Missing()", b"Missing", 0, 0),
+        (b"Reading<Stop,bytes>::Closed(1)", b"Closed", 0, 1),
+        (b"Reading.Found", b"Found", 1, 0),
+    ]:
+        src = make + expr + b"}" + main
+        compiler_check(src, "expected one variant payload" if expected else "variant takes no payload")
+        row, = check(src, [("variant-arity", token)], ("--context",))["diagnostics"]
+        assert (row["expected"], row["actual"]) == (expected, actual)
+        assert row["related"]["byte"] == types.index(token)
+    for expr in (b"Reading.Found(Other(2))", b"Reading<Stop,bytes>::Found(Other(2))"):
+        src = make + expr + b"}" + main
+        compiler_check(src, "variant payload type mismatch")
+        row, = check(src, [("variant-payload", b"Found")], ("--context",))["diagnostics"]
+        assert (row["expectedRecord"], row["actualRecord"]) == ("Stop", "Other")
+    check(make + b"Reading<Stop,u64>.Closed}", [("wrong-enum", b"Reading")])
+    check(make + b"Reading<Stop,bytes>::Unknown}", [("unknown-variant", b"Unknown")], ("--context",))
+    check(make + b"let r:Reading<Stop,bytes>=Reading::Fault(9);r}", [("variant-payload", b"Fault")])
+    check(types + b"fn f()->result<Reading<Stop,bytes>,u64>{ok(Reading.Fault(false))}",
+          [("variant-payload", b"Fault")])
+    check(types + b"fn f(r:Reading<Stop,bytes>)->unit{}fn g()->unit{f(Reading.Found(1))}",
+          [("variant-payload", b"Found")])
+
+    head = types + b"fn f(r:Reading<Stop,bytes>)->u64{match r{"
+    check(head + b"Reading<Stop,u64>::Missing{2}_{1}}}", [("wrong-enum", b"Reading")])
+    check(head + b"Reading.Missing if true{1}Reading.Missing{2}Reading.Closed{3}}}", [("missing-arm", b"}")])
+    check(head + b"Reading.Closed{0}Reading<Stop,bytes>::Closed if true{1}_{3}}}",
+          [("duplicate-arm", b"Closed")])
+    check(head + b"Reading.Missing{0}_{0}}}", [("redundant-enum-arm", b"Missing")], mode)
+    check(head + b"Reading.Missing if true{0}_{0}}}", [], mode)
+    check(head + b"Reading.Missing{0}_{true}}}", [("match-arm-type", b"_")])
+    check(head + b"Reading.Missing if argc()==0{1}_{0}}}", [("missing-effect", b"argc")])
+    check(head + b"Reading.Found(r) if r.n>0{r.n}_{0}}}", [("shadowed-binding", b"r")])
+
+    # Carry complete instances through typed results, aliases, branches,
+    # and a constructor inferred from one payload.
+    decl = types + b"enum Tag<T>{Value(T),Empty}enum Expected{Bool(bool)}"
+    for setup in [
+        b"fn use_it(r:Reading<Stop,bytes>)->Expected{let a=r;",
+        b"fn use_it(r:Reading<Stop,bytes>)->Expected{let a=if true{r}else{Reading.Missing};",
+        b"fn use_it(r:result<Reading<Stop,bytes>,u64>)->result<Expected,u64>{let a=try r;",
+    ]:
+        body = b"match a{Reading.Found(s){Expected.Bool(s)}Reading.Fault(p){Expected.Bool(p)}_{Expected.Bool(false)}}"
+        src = decl + setup + (b"ok(" + body + b")" if b"try r" in setup else body) + b"}"
+        rows = check(src, [("variant-payload", b"Bool")] * 2)["diagnostics"]
+        assert [r["actual"] for r in rows] == ["record", "bytes"]
+    check(decl + b"fn f()->Expected{let t=Tag.Value(1);match t{Tag.Value(n){Expected.Bool(n)}_{Expected.Bool(false)}}}",
+          [("variant-payload", b"Bool")])
+    status = (b"enum State{Busy,Free}fn take(r:result)->u64{match r{ok(n){n}err(e){e}}}"
+              b"fn f(s:State,r:result)->u64{match s{State.Busy if take(r)>0{1}State.Free if take(r)>0{2}_{0}}}")
+    compiler_check(status + main, args=("--checked",))
+    check(status, [], mode)
+    check(status.replace(b"State.Free if take(r)>0", b"State.Free if false"), [("discarded-result", b"r")], mode)
+
+    # The same generic error can occur at separate annotation tokens.
+    handlers = b'''enum Failure<T>{Bad(T),Unknown}
+fn read(n:u64,s:u64)->result<u64,Failure<bytes>>{err(Failure.Bad("err"))}
+fn retry(e:Failure<bytes>,s:u64)->result<u64,Failure<bytes>>{
+    match e{Failure.Bad(t){ok(len(t))} Failure.Unknown{ok(0)}}
+}
+fn main()->unit needs{stdout}{
+    match run(recover(defer(read,42),retry),1){ok(x){print(x)}err(e){print(0)}}
+}'''
+    compiler_check(handlers, args=("--checked",))
+    check(handlers, [], mode)
+    check(handlers.replace(b"e:Failure<bytes>", b"e:Failure<bool>"), [("invalid-handler", b"retry")])
+    other = handlers.replace(b"Failure<bytes>", b"Failure<bool>", 1).replace(b'Bad("err")', b'Bad(true)')
+    check(other, [("invalid-handler", b"retry")])
+
+    # A registration reads its arguments, never a binding named on_exit.
+    cleanup = b"fn finish(n:u64)->unit needs{stdout}{print(n)}"
+    src = cleanup + b"fn f()->unit{let on_exit=0;on_exit finish(argc());}"
+    rows = check(src, [("unused-binding", b"on_exit"), ("missing-effect", b"finish"),
+                       ("missing-effect", b"argc")], ("--context", *mode))["diagnostics"]
+    assert rows[1]["related"]["byte"] == src.index(b"finish")
+    assert [row["missing"] for row in rows[1:]] == [["stdout"], ["args"]]
+    check(b"fn on_exit()->u64{1}fn f()->u64{on_exit()}", [], mode)
+    check(b"fn g()->u64{1}fn f()->unit{on_exit g();}", [("invalid-cleanup", b"g")])
+    check(b"fn f(g:fn()->unit)->unit{on_exit g();}", [("invalid-cleanup", b"g")])
+    check(b"fn f()->unit{on_exit outside();}", [])
+
+    src = (b"fn format(n:u64)->u64 needs{args}{wrap_add(n,argc())}"
+           b'fn f()->result<bytes,u64>{format(0,8,f"{{literal}} {format(2)}",)}')
+    rows = check(src, [("missing-effect", b"format")] * 2, ("--context",))["diagnostics"]
+    assert [row["missing"] for row in rows] == [["native", "stdout"], ["args"]]
+    assert "related" not in rows[0] and rows[1]["related"]["byte"] == src.index(b"format")
+    for name in (b"print", b"write"):
+        shadowed = b"fn show(" + name + b":fn(u64)->unit)->unit{" + name + b"(1);" + name + b'(f"{2}")}'
+        row, = check(shadowed, [("missing-effect", name)], mode)["diagnostics"]
+        assert row["missing"] == ["stdout"] and row["byte"] == shadowed.rindex(name)
+    fmt = b'fn f()->unit needs{native,stdout}{let x=format(0,8,f"ok");}'
+    check(fmt, [("unused-result", b"x")])
+    check(fmt, [("discarded-result", b"x")], mode)
+    check(fmt.replace(b"ok", b"{try 42}"), [("invalid-try", b"try")], ("--only", "invalid-try"))
+    text = (b'enum T{Count(u64)}fn f()->result needs{native,stdout}{let t=try format(0,8,f"ok");'
+            b'let _x=T.Count(t);ok(0)}')
+    row, = check(text, [("variant-payload", b"Count")])["diagnostics"]
+    assert row["actual"] == "bytes"
 
 
 def guarded_arms():
@@ -2679,6 +2797,7 @@ if __name__ == "__main__":
     records()
     record_updates()
     enums()
+    native_syntax()
     guarded_arms()
     wildcard_arms()
     enum_payloads()

@@ -92,9 +92,9 @@ def inspect_rows(functions, sources, diff=False):
                 assert src.startswith(b"run", via["runByte"])
             if "callFile" in via:
                 assert via["callFile"] == r["file"] and "call" in via
-            if via.get("builtin") == "for":
+            if via.get("builtin") in ("for", "format"):
                 assert via.keys() == {"effects", "builtin", "byte"}
-                required = ["native"]
+                required = ["native"] if to == "for" else ["native", "stdout"]
             else:
                 required = BUILTINS[to] if "builtin" in via else rows[call_key(via)]["inferred"]
             assert via["effects"] and set(via["effects"]) <= set(required)
@@ -117,7 +117,7 @@ def inspect_rows(functions, sources, diff=False):
     return rows
 
 
-def roundtrip(sources, *options, before="effect", expected_stdout=None):
+def roundtrip(sources, *options, before="effect", expected_stdout=None, checked=False):
     """Only apply proposals in a private copy, in descending byte order."""
     paths = [WORK / f'source-{i} "π".oil' for i in range(len(sources))]
     for p, data in zip(paths, sources):
@@ -144,7 +144,7 @@ def roundtrip(sources, *options, before="effect", expected_stdout=None):
     if expected_stdout is not None:
         for index, compiler in enumerate(COMPILERS):
             image = WORK / f"repaired-{index}"
-            flags = ["--must-use", "--strict-borrows"]
+            flags = ["--checked"] if checked else ["--must-use", "--strict-borrows"]
             assert execute([*compiler, "check", *flags, *copies])[0] == 0
             assert execute([*compiler, "build", *flags, *copies, "-o", image])[0] == 0
             assert execute([*compiler[:-1], image]) == (0, expected_stdout)
@@ -319,6 +319,88 @@ fn id()->unit needs{fs}{}'''], "--all")
     assert rows["id"]["excess"] == ["fs"]
     assert all(not row["inferred"] for row in rows.values())
     print("Checked bounded constants, generic records, guarded matches, options and forwarded callbacks")
+
+
+def native_syntax():
+    root = Path("tools/oindex/examples/readings")
+    sources = [(root / name).read_bytes() for name in ("library.oil", "main.oil")]
+    clean = inspect(analyze("--all", root / "library.oil", root / "main.oil"), sources)
+    assert all("fix" not in row for row in clean.values())
+    assert clean["format"]["inferred"] == []
+    assert clean["summarize"]["via"] == [
+        {"effects": ["native", "stdout"], "builtin": "format", "byte": sources[0].index(b"format(")}]
+    assert chain(clean, "main", "stdout") == ["main", "finish", "print"]
+    assert chain(clean, "main", "native") == ["main", "summarize", "format"]
+    old = sources[0].replace(b'format(100, 32, f"{{West}} {try passengers(s.count)}")', b'ok("west")')
+    changes, _, current = compare([old, sources[1]], sources, 1, compiles=(None, None))
+    assert changes["summarize"]["added"] == ["native", "stdout"]
+    assert chain(current, "summarize", "native") == ["summarize", "format"]
+    missing = [s.replace(b" needs { native, stdout }", b"").replace(b" needs { stdout }", b"")
+               for s in sources]
+    rows = roundtrip(missing, "--all", expected_stdout="{West} 42\nabsent\nnext 42\nλ ready\ndone 42\n".encode(),
+                     checked=True)
+    assert {key: r["inferred"] for key, r in rows.items()} == {key: r["inferred"] for key, r in clean.items()}
+
+    # Nested ordinary calls to format and a callback of that name retain
+    # their own signatures. The template and each field are independent.
+    src = b'''enum Choice<A,B> { Empty, Left(A), Right(B) }
+fn format(n:u64)->u64{wrap_add(n,argc())}
+fn pass(n:u64)->u64{n}
+fn show(format:fn(u64)->u64)->result<bytes,u64>{format(40,20,f"ok {format(42)}")}
+fn finish(r:result<bytes,u64>)->unit{match r{ok(t){print(t)}err(e){print(e)}}}
+fn render(v:Choice<u64,bytes>)->result<bytes,u64>{
+    match v {
+        Choice.Empty if has_env("UNKNOWN") { ok("empty") }
+        Choice<u64,bytes>::Left(n) { format(80,20,f"{format(n)}") }
+        Choice.Right(s) { ok(s) }
+        Choice::Empty { ok("") }
+    }
+}
+fn main()->unit{
+    on_exit finish(show(pass));
+    finish(render(Choice<u64,bytes>::Left(7)))
+}'''
+    rows = roundtrip([src], "--all", expected_stdout=b"7\nok 42\n", checked=True)
+    assert rows["format"]["inferred"] == ["args"]
+    assert rows["show"]["inferred"] == ["native", "stdout"]
+    assert chain(rows, "render", "args") == ["render", "format", "argc"]
+    assert chain(rows, "render", "env") == ["render", "has_env"]
+    assert chain(rows, "main", "native") == ["main", "show", "format"]
+    assert chain(rows, "main", "stdout") == ["main", "finish", "print"]
+    src = b'''fn show(print:fn(u64)->unit,write:fn(u64)->unit)->unit{
+    print(1);write(2);print(f"{3}");write(f"{4}")
+}
+fn silent(_v:u64)->unit{}
+fn main()->unit{show(silent,silent)}'''
+    rows = roundtrip([src], "--all", expected_stdout=b"3\n4", checked=True)
+    assert rows["show"]["via"] == [{"effects": ["stdout"], "builtin": "print", "byte": src.index(b"print(f")}]
+    handlers = b'''enum Failure<T>{Bad(T),Unknown}
+fn read(n:u64,s:u64)->result<u64,Failure<bytes>>{err(Failure.Bad("err"))}
+fn retry(e:Failure<bytes>,s:u64)->result<u64,Failure<bytes>>{
+    match e{Failure.Bad(t){print(f"{t}");ok(len(t))}Failure.Unknown{ok(0)}}
+}
+fn main()->unit{match run(recover(defer(read,42),retry),1){ok(x){}err(e){}}}'''
+    rows = roundtrip([handlers], "--all", expected_stdout=b"err\n", checked=True)
+    assert chain(rows, "main", "stdout") == ["main", "retry", "print"]
+    analyze(data=handlers.replace(b"e:Failure<bytes>", b"e:Failure<bool>"), error="invalid_handler")
+    for source, code in [
+        (b"enum E<T>{A(T),B}fn f()->E<bool>{E.B(1)}", "invalid_variant"),
+        (b"enum E<T>{A(T),B}fn f()->E<bool>{E.A(1)}", "invalid_variant"),
+        (b"enum E<T>{A(T),B}fn f(e:E<u64>)->unit{match e{E.B if true{} E.A(n){}}}", "invalid_match"),
+        (b"enum E{A,B}fn f(e:E)->unit{match e{E.A{} E.A if true{} E.B{}}}", "invalid_match"),
+        (b"fn f()->unit{on_exit missing();}", "unknown_call"),
+        (b"fn f()->unit{on_exit cell(2);}", "invalid_cleanup"),
+        (b"fn f(g:fn()->unit)->unit{on_exit g();}", "invalid_cleanup"),
+        (b"fn f()->unit{on_exit print(2)}", "expected_semicolon"),
+        (b'fn f()->unit{print(f"{missing()}")}', "unknown_call"),
+        (b'fn f()->unit{print(f"{missing}")}', "unknown_binding"),
+        (b'fn f()->unit{print(f"{try ok(1)}")}', "unsupported_interpolation_try"),
+        (b'fn f()->unit{let x=format(0,4,f"{try 1}");}', "invalid_binding"),
+        (b'fn f()->unit{let x=format(1,f"x");}', "expected_format_arguments"),
+        (b'fn f()->unit{let x=format(1,2,"text");}', "unknown_call"),
+    ]:
+        analyze(data=source, error=code)
+    print("Checked enum guards, cleanup registration, format witnesses and checked repaired programs")
 
 
 def fold_initializers():
@@ -894,7 +976,7 @@ def corpus():
                                 "tests/updates/pass/effects.oil", "tests/updates/pass/preserve.oil")]
     core.append([Path("models/fixed.oil"), Path("models/counter.oil")])
     for directory in ("generic-records/pass", "generic-options/pass", "match-guards/pass", "field-guards/pass", "option/pass",
-                      "record-options/pass", "callbacks"):
+                      "record-options/pass", "callbacks", "native-enums/pass", "native-cleanup", "native-interpolation"):
         core.extend([p] for p in sorted(Path("tests", directory).glob("*.oil")))
     for files in core:
         check(files)
@@ -1383,6 +1465,7 @@ def limits():
 if __name__ == "__main__":
     examples()
     language_features()
+    native_syntax()
     fold_initializers()
     collection_loops()
     generic_option_fields()

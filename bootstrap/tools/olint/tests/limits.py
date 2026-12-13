@@ -68,6 +68,14 @@ def verify(temp, command, emulator, other):
         (b"fn f()->bool{x==x}enum E{}", "expected_variant"),
         (b"enum E{A(u64),A(bool)}", "duplicate_variant"),
         (b"enum E{A(result)}", "expected_variant_type"),
+        (b"enum E<T>{A,B}", "unused_type_parameter"),
+        (b"enum E<T>{A(T),B}fn f(e:E)->unit{}", "type_argument_count"),
+        (b"enum E<T>{A(T),B}fn f()->E<u8>{E.B}", "invalid_type_argument"),
+        (b"fn f()->unit{on_exit finish;}", "expected_exit_call"),
+        (b"fn f()->unit{on_exit finish()}", "expected_semicolon"),
+        (b'fn f()->unit{print(f"{}")}', "empty_interpolation"),
+        (b'fn f()->unit{print(f"{try x}")}', "unsupported_interpolation_try"),
+        (b'fn f()->unit{let t=format(0,f"x");}', "expected_format_arguments"),
         (b"enum E{A(u64[0..=2])}", "expected_close"),
         (b"enum E{A(bool)}record E(x:u64);", "duplicate_declaration"),
         (b"enum E{" + b",".join(f"V{i}(bool)".encode() for i in range(9)) + b"}", "variant_limit"),
@@ -169,6 +177,14 @@ def verify(temp, command, emulator, other):
     hit, = invoke(late, 1, ["--context"])["diagnostics"]
     assert hit["code"] == "duplicate-arm" and hit["related"]["byte"] == late.index(b"A(a)")
     assert hit["column"] == late.rindex(b"A(b)") + 1
+    # Generic enum instance tokens need all 19 bits after crossing a
+    # typed result. A nullary arm must leave the other arm's payload live.
+    late = (b"fn pad()->unit{" + b";" * 520000 + b"}enum E<T>{A(T),B}enum Flag{Yes(bool)}"
+            b"fn f(r:result<E<bytes>,u64>)->result<Flag,u64>{let e=try r;"
+            b"ok(match e{E.B{Flag.Yes(true)} E.A(a){Flag.Yes(a)}})}")
+    hit, = invoke(late, 1, ["--context"])["diagnostics"]
+    assert hit["code"] == "variant-payload" and hit["actual"] == "bytes"
+    assert hit["related"]["byte"] == late.index(b"Yes(")
     source = b"fn f()->bool{x==x}"
     exact = b"\n" * (2**21 - len(source)) + source
     row = invoke(exact, 1)["diagnostics"][0]

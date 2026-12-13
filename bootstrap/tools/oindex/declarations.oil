@@ -881,11 +881,13 @@ fn body_colon(d: u64, i: u64) -> unit needs { native, stdout, args } {
         pending_annotation(t)
     }
 }
-// Only a direct template argument selects the builtin format operation.
-// Mark its head above the token's length and structural class. Ordinary
-// format calls continue to resolve as user functions or callbacks.
-fn format_call(i: u64) -> bool needs { native } {
+// A direct template selects print, write or format even when a callback
+// has the same name. Mark the head above its length and structural class.
+fn template_call(i: u64) -> bool needs { native } {
     (get(token(i), 1) & 1073741824) != 0
+}
+fn format_call(i: u64) -> bool needs { native } {
+    template_call(i) && is_name(i, "format")
 }
 fn template_argument(i: u64) -> unit needs { native, args, stdout } {
     let open = get(4050000, wrap_sub(cell(12), 1));
@@ -896,13 +898,13 @@ fn template_argument(i: u64) -> unit needs { native, args, stdout } {
             syntax(i, "expected_interpolation_call")
         };
         if is_name(head, "format") {
-            if cell(link(open)) != 2 || first(prev) != 44 { syntax(i, "expected_format_arguments") };
-            put(token(head), 1, get(token(head), 1) | 1073741824)
+            if cell(link(open)) != 2 || first(prev) != 44 { syntax(i, "expected_format_arguments") }
         } else {
             if open != prev || (!is_name(head, "print") && !is_name(head, "write")) {
                 syntax(i, "expected_interpolation_call")
             }
-        }
+        };
+        put(token(head), 1, get(token(head), 1) | 1073741824)
     };
     let next = wrap_add(i, 1);
     if !interpolation_open(next) {

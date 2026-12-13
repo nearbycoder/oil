@@ -8,9 +8,9 @@ fn terminates(i: u64) -> bool needs { native } {
 // Permit literal or named fields in a final dummy constructor. A nested
 // call can have effects, so it still deserves an unreachable-code check.
 fn nominal_placeholder(i: u64, end: u64) -> bool needs { native } {
-    let key = if role(i) == 6 && wrap_add(i, 3) < end && first(wrap_add(i, 3)) == 40 &&
-        role(wrap_add(i, 2)) == 7 && get(target(i), 10) == 3 { wrap_add(i, 2) } else { i };
-    if key != i || constructor(i) {
+    let tag = qualified_variant(i);
+    let key = if role(i) == 6 && tag != 0 && role(tag) == 7 && get(target(i), 10) == 3 { tag } else { i };
+    if key != i && !variant_has_payload(key) { first(after(key)) == 125 } else { if key != i || constructor(i) {
         let stop = mate(after(key));
         let begin = wrap_add(key, 2);
         stop >= begin && stop < end && first(after(stop)) == 125 &&
@@ -18,7 +18,7 @@ fn nominal_placeholder(i: u64, end: u64) -> bool needs { native } {
                 let c = first(wrap_add(begin, j));
                 plain && (alpha(c) || digit(c) || c == 44 || c == 46 || c == 58)
             }
-    } else { false }
+    } else { false } }
 }
 
 // The current compiler has no bottom type. An exiting branch often needs

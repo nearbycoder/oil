@@ -20,6 +20,7 @@ out/olint --help
 out/olint bootstrap/effects.oil
 out/olint --must-use bootstrap/tests/try/bindings.oil
 out/olint --strict bootstrap/tools/olint/examples/readings.oil
+out/olint --strict --must-use bootstrap/tools/oindex/examples/readings/{library,main}.oil
 out/olint --strict bootstrap/models/fixed.oil bootstrap/models/counter.oil
 ```
 
@@ -79,7 +80,7 @@ byte length. A diagnostic carries a rule `code`, a `message` and these fields.
   declaration. For `stale-handle`, it points to the handle
   argument at the first close. Enum diagnostics link to the variant
   declaration for payload or arity errors, the expected enum declaration
-  for unknown, unqualified or wrong-enum references, the first unconditional
+  or instance for unknown, unqualified or wrong-enum references, the first unconditional
   arm for duplicate arms and the first uncovered variant for missing arms.
   For `redundant-enum-arm`, the related span identifies the wildcard.
   Both contain the same six location fields
@@ -90,7 +91,9 @@ byte length. A diagnostic carries a rule `code`, a `message` and these fields.
   `expected` and `actual` types. For `service-count`, `expected` and
   `actual` are the numbers of services. For `record-arity`, they are
   the field count and supplied argument count. For `variant-arity`, they
-  are one and the supplied count. For `variant-payload` and
+  are the declared payload count (zero or one) and the supplied count.
+  Even empty parentheses on a payload-free tag produce a finding.
+  For `variant-payload` and
   `record-update-base`, they are the declared and inferred types.
   Nominal types use `record` or `enum`. Fixed arrays use `array`.
   When two distinct records disagree, `expectedRecord` and `actualRecord`
@@ -128,11 +131,12 @@ default status. The default checks favor local evidence.
 | `option-arms` | The known subject type disagrees with the option patterns, or an option match fails to cover `some(value)` and `none` exactly once each |
 | `unused-result` | An unread binding holds a known result, including one produced by a branch or fold |
 | `missing-effect` | A direct call, `run` or slice loop requires capabilities absent from the enclosing function |
+| `invalid-cleanup` | An `on_exit` target is a callback parameter, a known non-unit function or a primitive that terminates the process |
 | `invalid-handler` | A deferred handler is a callback parameter or has the wrong parameter types, ranges, arity or return type |
 | `service-mismatch` | Adjacent handlers disagree on a service type, or `run` supplies a different type |
 | `service-count` | Adjacent handlers or `run` disagree on how many services the plan requires |
 | `recursive-call` | A resolved direct call or handler reference closes a cycle |
-| `invalid-try` | A `try` binding has a type annotation or its operand is known to be a non-result |
+| `invalid-try` | A `try` binding has a type annotation, or the operand of a binding or template field `try` is known to be a non-result |
 | `try-block` | A block containing `try` cannot propagate an error as a result |
 | `record-arity` | A resolved record constructor without a base has too few or too many arguments |
 | `mixed-record-arguments` | A positional field appears alongside a labeled field or an update base |
@@ -141,14 +145,14 @@ default status. The default checks favor local evidence.
 | `record-field-type` | A field needs `bool`, a signed or unsigned integer with optional bounds, a record type parameter, an option or a fixed array of `u64` or options |
 | `unknown-variant` | A resolved enum has no variant with this name |
 | `unqualified-variant` | A bare call uses the name of an enum |
-| `variant-arity` | A variant constructor has zero or multiple payload arguments |
+| `variant-arity` | A payload variant lacks its one argument or a payload-free tag has parentheses |
 | `variant-payload` | A known argument type disagrees with the variant declaration |
 | `duplicate-arm` | An arm for a variant follows its unconditional arm |
 | `missing-arm` | A variant has no unconditional arm or final wildcard, even if a guard is always true |
 | `invalid-wildcard` | A wildcard has a guard or payload, precedes another arm or appears in a known result or option match |
 | `unreachable-wildcard` | All variants already have an unconditional arm before the wildcard |
 | `match-arm-type` | An explicit arm and the final wildcard return different known scalar or nominal types |
-| `wrong-enum` | An arm uses a different enum from the subject or the first resolved arm |
+| `wrong-enum` | An arm uses a different enum, or an explicit constructor or pattern disagrees with known type arguments |
 
 `--strict` enables the default rules and the following additional checks.
 
@@ -271,7 +275,7 @@ tracks direct reads in the supplied source. Use `oil check --must-use`
 for the complete analysis of conditional expressions and loop paths.
 
 Returning a result, passing it as an argument, matching it or using
-`try` counts as a read. A `try` propagates to the closest block, so
+`try` counts as a read. A `let` with `try` propagates to the closest block, so
 discarding the result of that entire branch or fold can still lose
 the error. Aliases and nested expressions use the result inference
 described below. Reads after a known unreachable statement do not
@@ -294,6 +298,23 @@ is visible only in the file containing its declaration. Calls, callbacks,
 deferred handlers and model hooks use the file of the reference, even
 when a shared function spans files. Concatenating inputs on stdin erases
 those boundaries. Unknown calls suppress capability overdeclaration checks.
+
+The [two-file readings example](../oindex/examples/readings/) uses
+[block cleanup](../../tests/native-cleanup/) and
+[interpolation](../../tests/native-interpolation/). In
+`on_exit finish(count);`, the argument reads `count` now and `finish`
+contributes its declared effects to the enclosing function. An ordinary
+binding or function named `on_exit` keeps its usual scope. Use
+`oil check --checked` to verify captured arguments, active cleanups,
+termination and loan lifetimes at each exit.
+
+Calls inside `print(f"count {n}")` and `write(f"{read()}")` contribute
+their own effects in addition to `stdout`. A direct template argument
+selects `format(start, capacity, f"{try read()}")`, which requires
+`native` and `stdout` and returns `result<bytes, u64>`. A failed field
+returns an error from `format`. The enclosing block can handle that result
+locally. An ordinary function or callback named `format` can be called
+inside a field. Use the compiler for field types and error compatibility.
 
 For a [model](../../models/), `constant-range` checks that `revision` is
 positive and both `actions` and `actors` are in 1 through 100. These
@@ -548,12 +569,24 @@ printf '%s\n' 'enum Reading { Count(u64), Flag(bool) }' \
     'fn read(r:Reading)->u64{match r{Reading.Count(n){n}}}' | out/olint --context
 ```
 
-Pass the enum declaration with its users. Each payload must be `bool`,
-`u64`, `bytes`, `slice` or an earlier record with at most seven words.
-Other payloads, including enums, produce a shared reader error even if
-all enum rules are disabled. Payload checks recognize simple literals,
-typed bindings, aliases, direct calls and field projections. Each pattern
-introduces a local payload binding in that arm only. For example,
+Pass the enum declaration with its users. A variant can be a bare tag
+or carry one payload. Omit parentheses on bare tags in declarations,
+constructors and patterns. A [generic enum](../../tests/native-enums/)
+can have one to four type parameters, each used as a whole payload.
+The concrete types are `bool`, `u64`, `bytes`, `slice` or a nongeneric
+record with at most seven words, or six in a result. Both `.` and `::`
+qualify tags. In `Reading<Stop, bytes>::Found(s)`, `s` must be a `Stop`.
+The linter also checks constructors against known return, argument,
+binding and result annotations. It follows simple instances through
+aliases, typed results and branches, and can infer a single parameter
+from a known payload. A recovery handler can use a generic error such
+as `Failure<bytes>`. Its input and the plan's error type must agree on
+the enum declaration and every type argument. Use `oil check` for
+complete inference.
+
+Payload checks recognize simple literals, typed bindings, aliases,
+direct calls and field projections. A pattern with a payload introduces
+a local binding in that arm only. For example,
 `Event.Move(p) { Event.Count(p.x) }` checks the type of `x` on the record
 declared by `Move`. A nested call inside a constructor still contributes effects.
 
@@ -569,7 +602,7 @@ arm. It binds no payload, so a bare `_` in its body can still refer to an
 outer local. Result and option matches require the two named arms.
 
 ```oil
-enum Reading { Count(u64), Flag(bool), Missing(bool) }
+enum Reading { Count(u64), Flag(bool), Missing }
 fn score(r: Reading) -> u64 {
     match r {
         Reading.Count(n) if n > 0 { n }
@@ -682,6 +715,7 @@ The examples with expected compiler diagnostics then run against both
 freshly built native compilers.
 Verification uses Bash, Python 3 and `readelf`. It covers positive and
 negative examples, suggested edits, compiler primitive signatures,
+cleanup targets, interpolation fields, generic and bare enum patterns,
 large reports, malformed bundles and a scan of bootstrap Oil files.
 The corpus includes incomplete bundles and deliberate failures. The scan
 compares structured reader errors as well as findings on both targets.
@@ -714,7 +748,8 @@ Review [the generated table](builtins.oil) and the marked effect labels in
 [the JSON reporter](report.oil) together with the compiler change. Without
 `--write` the generator performs a read-only consistency check. Verification
 also compiles typed call sites for every registered primitive, then checks
-the missing effects and result warnings for the same calls. No call is
+the missing effects, result warnings and cleanup eligibility for the
+same calls. No call is
 executed during these probes. New argument types, registration syntax or
 overload conventions may require changes to the generator and probes.
 Python is only used to update and test the checked-in Oil sources.

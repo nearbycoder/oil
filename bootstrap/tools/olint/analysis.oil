@@ -4,9 +4,9 @@
 fn argument_call(i: u64, caller: u64) -> unit needs { native } {
     let prefix = wrap_sub(i, 2);
     if (argument_label(prefix) || lint_update_start(prefix)) && alpha(first(i)) && call_syntax(i) &&
-        callback_parameter(caller, i) == 0 {
+        (template_call(i) || callback_parameter(caller, i) == 0) {
         if cell(link(i)) == 0 {
-            let to = resolve(i);
+            let to = if template_call(i) { 0 } else { resolve(i) };
             add_site(i, 1, symbol_id(caller), if to != 0 && get(to, 10) >= 3 { 0 } else { to })
         } else {
             // A nested constructor already has an incoming type link.
@@ -361,6 +361,7 @@ fn check_result_option(t: u64, key: u64) -> unit needs { native } {
         let arg_start = wrap_add(i, 2);
         let actual = expression_result(arg_start, before(end));
         let success = is_name(i, "ok");
+        if typed_result_at(t) { check_enum_value(annotation_argument(t, if success { 0 } else { 1 })) };
         if wrong_option(if success && option_kind(expected) { expected } else { 0 }, actual) ||
             (success && wrong_option_array(expected, value_service(cell(66), cell(67)))) {
             note(arg_start, option_payload_error())
@@ -379,6 +380,7 @@ fn check_result_option(t: u64, key: u64) -> unit needs { native } {
 
 // An explicit annotation provides its payload type for subsequent reads.
 fn check_option_value(t: u64, key: u64, actual: u64) -> u64 needs { native } {
+    check_enum_value(t);
     if typed_option_at(t) {
         let expected = declared_option(t);
         if wrong_option(expected, actual) { note(key, option_payload_error()) };
@@ -456,8 +458,74 @@ fn call_bounds(i: u64) -> unit needs { native } {
     };
 }
 
-fn variant_type(i: u64) -> u64 needs { native } {
-    binding_type(wrap_add(field_token(target(i), i), 2))
+fn variant_arity(key: u64) -> u64 needs { native } {
+    if variant_has_payload(field_token(target(key), key)) { 1 } else { 0 }
+}
+
+// A generic enum keeps its complete annotation or constructor token.
+// An inferred single parameter has its actual argument type saved on
+// the separator. The line and column of the tag remain free for findings.
+fn enum_argument(head: u64, index: u64) -> u64 needs { native } {
+    if record_argument_count(head) > index { binding_type(annotation_argument(head, index)) } else {
+        let key = qualified_variant(head);
+        if key != 0 && role(key) == 7 && type_parameter_count(target(key)) == 1 && index == 0 &&
+            variant_arity(key) != 0 && type_parameter_ref(wrap_add(field_token(target(key), key), 2)) != 0 {
+            get(token(before(key)), 3) / 4194304
+        } else { 0 }
+    }
+}
+
+fn variant_instance_type(key: u64, head: u64) -> u64 needs { native } {
+    let d = target(key);
+    let t = wrap_add(field_token(d, key), 2);
+    let p = type_parameter_ref(t);
+    if variant_arity(key) == 0 { 0 } else {
+        if p == 0 { binding_type(t) } else {
+            if head == 0 || target(head) != d { 0 } else {
+                enum_argument(head, wrap_sub(p, type_parameter_token(d, 0)) / 2)
+            }
+        }
+    }
+}
+
+fn variant_type(key: u64) -> u64 needs { native } {
+    let cached = type_summary(before(key));
+    if cached != 0 { cached } else { variant_instance_type(key, variant_qualifier(key)) }
+}
+
+fn compare_payload(key: u64, expected: u64, actual: u64) -> unit needs { native } {
+    if actual != 0 && expected != 0 && actual != expected {
+        note(key, 33554432);
+        put(token(key), 3, get(token(key), 3) | wrap_mul(actual, 4194304))
+    }
+}
+
+fn check_enum_arguments(t: u64, head: u64) -> unit needs { native } {
+    if t != 0 && target(t) == target(head) && record_argument_count(head) != 0 &&
+        fold j in range(type_parameter_count(target(t))) with different = false {
+            let expected = enum_argument(t, j);
+            let actual = enum_argument(head, j);
+            different || (expected != 0 && actual != 0 && expected != actual)
+        } {
+        note(head, 268435456);
+        put(token(head), 3, get(token(head), 3) | wrap_mul(t, 4194304))
+    }
+}
+
+// A typed return, let, function argument or result arm can constrain a
+// constructor that omitted its arguments. Nested expressions were checked
+// when ')' closed, with their bindings still live.
+fn check_enum_value(t: u64) -> unit needs { native } {
+    let i = cell(66);
+    if role(t) == 6 && get(target(t), 10) == 3 && type_parameter_count(target(t)) != 0 &&
+        target(t) == target(i) && variant_call(i, cell(67)) {
+        if record_argument_count(i) != 0 { check_enum_arguments(t, i) } else {
+            let key = qualified_variant(i);
+            let expected = variant_instance_type(key, t);
+            save_type_summary(before(key), expected);
+            compare_payload(key, expected, get(token(before(key)), 3) / 4194304)
+        }
+    }
 }
 
 // expression_result strips outer parentheses. Reserve types 5 and 6
@@ -473,19 +541,19 @@ fn check_variant(key: u64, pattern: bool) -> unit needs { native } {
     if role(key) != 7 {
         note(key, 8388608)
     } else {
-        if !pattern {
-            let count = if first(after(key)) == 40 { argument_count(key) } else { 0 };
-            if count != 1 {
-                note(key, 16777216);
-                put(token(key), 3, get(token(key), 3) | wrap_mul(count, 4194304))
-            } else {
+        let payload = variant_has_payload(key);
+        let count = if payload { argument_count(key) } else { 0 };
+        if count != variant_arity(key) || (payload && count == 0) {
+            note(key, 16777216);
+            put(token(key), 3, get(token(key), 3) | wrap_mul(count, 4194304))
+        } else {
+            if !pattern && payload {
                 let value = wrap_add(key, 2);
                 let actual = argument_type(value, argument_end(value, mate(after(key))));
                 let expected = variant_type(key);
-                if actual != 0 && actual != expected {
-                    note(key, 33554432);
-                    put(token(key), 3, get(token(key), 3) | wrap_mul(actual, 4194304))
-                }
+                let dot = before(key);
+                put(token(dot), 3, get(token(dot), 3) | wrap_mul(actual, 4194304));
+                compare_payload(key, expected, actual)
             }
         }
     }
@@ -495,12 +563,14 @@ fn check_variant(key: u64, pattern: bool) -> unit needs { native } {
 // still be checked for coverage against the first resolved arm.
 fn match_subject(open: u64) -> u64 needs { native } {
     let key = before(open);
-    let last = if alpha(first(key)) && projection_member(key) { wrap_sub(key, 2) } else { key };
+    let last = if role(key) == 7 && get(target(key), 10) == 3 { variant_qualifier(key) } else {
+        if alpha(first(key)) && projection_member(key) { wrap_sub(key, 2) } else { key }
+    };
     let begin = if first(last) == 41 {
         let args_start = mate(last);
         let fn_name = before(args_start);
         if is_name(fn_name, "match") { args_start } else {
-            if role(fn_name) == 7 { wrap_sub(fn_name, 2) } else { fn_name }
+            if role(fn_name) == 7 { variant_qualifier(fn_name) } else { fn_name }
         }
     } else { if first(last) == 93 { array_base(mate(last)) } else { last } };
     if begin != 0 && is_name(before(begin), "match") { begin } else { 0 }
@@ -518,16 +588,41 @@ fn wildcard_start(i: u64) -> bool needs { native } {
         (first(after(i)) == 40 && first(after(mate(after(i)))) == 123)))
 }
 
-// Keep scalar, array and option codes intact. A nominal declaration's
-// 14-bit index fits above those codes in the low half of each payload.
-fn arm_type_code(t: u64, slots: u64) -> u64 {
-    if t <= absent_option_kind() { t } else {
+// A nominal declaration's 14-bit index leaves bit 15 clear. With that
+// bit set, store a 19-bit generic enum instance token instead. It names
+// both the declaration and all four concrete types, including records.
+fn enum_type(t: u64) -> bool needs { native } {
+    t > absent_option_kind() && get(t / 4, 10) == 3
+}
+fn arm_type_code(t: u64, slots: u64) -> u64 needs { native } {
+    if t <= absent_option_kind() { t } else { if slots != 0 && enum_type(t) {
+        32768 | (slots / 65536) | wrap_mul(slots & 65535, 65536)
+    } else {
         wrap_add(symbol_id(t / 4), after(absent_option_kind())) | wrap_mul(slots, 65536)
+    } }
+}
+fn arm_slots(summary: u64) -> u64 {
+    let low = (summary / 65536) & 65535;
+    if (summary & 32768) != 0 { low | wrap_mul(summary & 7, 65536) } else { low }
+}
+fn arm_value_type(summary: u64) -> u64 needs { native } {
+    let code = summary & 65535;
+    if (code & 32768) != 0 { wrap_mul(target(arm_slots(summary)), 4) } else {
+        if code <= absent_option_kind() { code } else { wrap_mul(decl(wrap_sub(code, after(absent_option_kind()))), 4) }
     }
 }
-fn arm_value_type(summary: u64) -> u64 {
-    let code = summary & 65535;
-    if code <= absent_option_kind() { code } else { wrap_mul(decl(wrap_sub(code, after(absent_option_kind()))), 4) }
+fn same_arm_value(a: u64, b: u64) -> bool needs { native } {
+    a == b || ((a & b & 32768) != 0 && arm_value_type(a) == arm_value_type(b) &&
+        fold j in range(type_parameter_count(target(arm_slots(a)))) with same = true {
+            // A later empty or fixed-payload constructor can take
+            // its instance from the preceding branch.
+            let value = enum_argument(arm_slots(b), j);
+            same && (value == 0 || enum_argument(arm_slots(a), j) == value)
+        })
+}
+fn same_summary(a: u64, b: u64) -> bool needs { native } {
+    a == b || (same_arm_value(payload_type(a, true), payload_type(b, true)) &&
+        same_arm_value(payload_type(a, false), payload_type(b, false)))
 }
 fn type_summary(close: u64) -> u64 needs { native } {
     get(token(close), 2) / 4194304
@@ -573,20 +668,30 @@ fn whole_match(i: u64, stop: u64) -> bool needs { native } {
         match_subject(mate(before(stop))) == after(i)
 }
 
-fn variant_coverage(d: u64, arm: u64, binding: u64) -> unit needs { native } {
-    let key = wrap_add(arm, 2);
+fn pattern_end(key: u64) -> u64 needs { native } {
+    if variant_has_payload(key) { wrap_add(key, 4) } else { after(key) }
+}
+fn guarded_variant(key: u64) -> bool needs { native } { is_name(pattern_end(key), "if") }
+fn pattern_body(key: u64) -> u64 needs { native } {
+    if !variant_pattern(key) { 0 } else {
+        let next = pattern_end(key);
+        if first(next) == 123 { next } else { control_body(after(next), cell(1)) }
+    }
+}
+
+fn variant_coverage(d: u64, arm: u64, key: u64) -> unit needs { native } {
     if target(arm) != d {
         note(arm, 268435456);
         put(token(arm), 3, get(token(arm), 3) | wrap_mul(cell(d), 4194304));
         set(98, 0)
     } else {
-        if role(key) != 7 { set(98, 0) } else {
+        if role(key) != 7 || ((get(token(arm), 4) / 16384) & 268435456) != 0 { set(98, 0) } else {
             let variant = field_token(d, key);
             for j in range(get(d, 4)) {
                 if variant_token(d, j) == variant {
                     let previous = get(90, j);
                     if previous == 0 {
-                        if !guarded_binding(binding) { put(90, j, key) }
+                        if !guarded_variant(key) { put(90, j, key) }
                     } else {
                         note(key, 67108864);
                         put(token(key), 3, get(token(key), 3) | wrap_mul(previous, 4194304));
@@ -606,7 +711,7 @@ fn redundant_arms(d: u64, fallback: u64) -> unit needs { native } {
         for j in range(get(d, 4)) {
             let key = get(90, j);
             if key != 0 {
-                let body = wrap_add(key, 4);
+                let body = pattern_end(key);
                 let other = lone_literal(after(body), mate(body));
                 if other != 0 && same_name(value, other) {
                     note(key, redundant_enum_arm());
@@ -642,9 +747,9 @@ fn enum_match(open: u64, close: u64, end: u64) -> u64 needs { native } {
         set(137, 0);
         while cell(89) < close {
             let arm = cell(89);
-            let binding = wrap_add(arm, 4);
+            let key = qualified_variant(arm);
             let fallback = is_name(arm, "_");
-            let body = if fallback { after(arm) } else { variant_body(binding) };
+            let body = if fallback { after(arm) } else { pattern_body(key) };
             if fallback && (first(body) != 123 || mate(body) != before(close)) {
                 let next = after(mate(body));
                 note(if first(body) == 123 && is_name(next, "_") { next } else { arm }, invalid_wildcard());
@@ -655,17 +760,17 @@ fn enum_match(open: u64, close: u64, end: u64) -> u64 needs { native } {
                 set(98, 0);
                 break
             };
-            if fallback { set(136, arm) } else { variant_coverage(d, arm, binding) };
+            if fallback { set(136, arm) } else { variant_coverage(d, arm, key) };
             let last = mate(body);
             let summary = block_type(last);
             if arm == first_arm {
                 set(99, block_result(last));
                 set(137, summary)
             } else {
-                if cell(137) != summary {
+                if !same_summary(cell(137), summary) {
                     // A bare nonnegative decimal may acquire signed
                     // context from the surrounding expression.
-                    let contextual = (summary & 65535) == (cell(137) & 65535) ||
+                    let contextual = arm_value_type(summary) == arm_value_type(cell(137)) ||
                         (summary == 1 && cell(137) == 4) || (summary == 4 && cell(137) == 1) ||
                         (option_kind(array_item(summary)) && !wrong_option_array(summary, cell(137)));
                     if !contextual && fallback && cell(98) != 0 && cell(137) != 0 && summary != 0 &&

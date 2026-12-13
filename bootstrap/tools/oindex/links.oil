@@ -753,8 +753,8 @@ fn references() -> unit needs { native } {
                     } else {
                         if call_syntax(i) { 1 } else { callback(i) }
                     };
-                    if kind > 0 && (format_call(i) || callback_parameter(d, i) == 0) {
-                        let to = if format_call(i) { 0 } else { resolve(i) };
+                    if kind > 0 && (template_call(i) || callback_parameter(d, i) == 0) {
+                        let to = if template_call(i) { 0 } else { resolve(i) };
                         // Neither an enum nor a constant is callable.
                         add_site(i, kind, n, if to != 0 && get(to, 10) >= 3 { 0 } else { to })
                     }

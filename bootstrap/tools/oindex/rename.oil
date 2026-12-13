@@ -187,7 +187,7 @@ fn select_local(d: u64) -> unit needs { native, stdout, args } {
         // A callback parameter additionally shadows calls and handlers.
         if i > scope_start(key) && i < scope_end(key) && !scope_key(i) && same_name(i, replacement()) &&
             ((role(i) == 6 && (qualified_variant(i) != 0 || callback_reference(i))) ||
-             (indirect && role(i) >= 1 && role(i) <= 4 && !format_call(i))) {
+             (indirect && role(i) >= 1 && role(i) <= 4 && !template_call(i))) {
             syntax(i, "rename_conflict")
         }
     }
@@ -279,7 +279,7 @@ fn check_global(d: u64) -> unit needs { native, stdout, args } {
         // Only an unresolved site where the new name is visible can
         // acquire a target. Use the site's file even in a split caller.
         for i in range(cell(1)) {
-            if role(i) != 0 && target(i) == 0 && !format_call(i) && same_name(i, replacement()) && visible_from(d, i) {
+            if role(i) != 0 && target(i) == 0 && !template_call(i) && same_name(i, replacement()) && visible_from(d, i) {
                 syntax(i, "rename_conflict")
             };
             if get(d, 10) == 0 && target(i) == d && role(i) >= 1 && role(i) <= 4 {

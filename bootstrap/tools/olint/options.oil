@@ -45,13 +45,14 @@ fn invalid_wildcard() -> u64 { 35184372088832 }
 fn unreachable_wildcard() -> u64 { 70368744177664 }
 fn redundant_enum_arm() -> u64 { 140737488355328 }
 fn match_arm_type() -> u64 { 281474976710656 }
+fn invalid_cleanup() -> u64 { 562949953421312 }
 
 fn default_rules() -> u64 {
     65535 | 4194304 | 8388608 | 16777216 | 33554432 | 67108864 | 134217728 | 268435456 | 536870912 |
         invalid_update() | update_base_type() | mixed_record_arguments() |
         constant_arithmetic() | constant_range() | constant_order() |
         callback_mismatch() | callback_arguments() | option_payload_error() | option_arms() |
-        invalid_wildcard() | unreachable_wildcard() | match_arm_type()
+        invalid_wildcard() | unreachable_wildcard() | match_arm_type() | invalid_cleanup()
 }
 
 fn take_option(flag: bytes) -> bool needs { native, args } {

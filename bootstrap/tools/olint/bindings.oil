@@ -3,7 +3,8 @@
 // Each slot holds the name token, disposition, first read token, plan effects,
 // expected plan service, value type, root slot, first close, result or option kind
 // and the two inferred payload types for a result. The last cell packs
-// up to four scalar record arguments in four bits each, zero if unknown.
+// up to four scalar record arguments in four bits each, or a generic
+// enum annotation token. Zero means no known type arguments.
 // Three 8192-cell stacks at 4060000, 4070000 and 4080000 save the handle
 // mask, last statement start and presence of try for each block.
 fn local_slot(index: u64) -> u64 {
@@ -97,7 +98,7 @@ fn returns_result(i: u64) -> bool needs { native } {
         get(d, 10) == 0 && is_name(get(d, 5), "result")
     } else {
         indirect_parameter(i) == 0 &&
-            (is_name(i, "ok") || is_name(i, "err") || is_name(i, "run") ||
+            (is_name(i, "ok") || is_name(i, "err") || is_name(i, "run") || format_call(i) ||
                 checked_array_call(i) || (builtin(i) & result_flag()) != 0)
     }
 }
@@ -176,7 +177,7 @@ fn join_match_arms(close: u64, a: u64, b: u64) -> u64 needs { native } {
     let first_kind = block_result(a);
     let second_kind = block_result(b);
     let summary = block_type(a);
-    if (first_kind == 0) == (second_kind == 0) && summary == block_type(b) {
+    if (first_kind == 0) == (second_kind == 0) && same_summary(summary, block_type(b)) {
         save_block_type(close, summary)
     };
     join_results(first_kind, second_kind)
@@ -412,15 +413,17 @@ fn known_result(i: u64, stop: u64, t: u64) -> u64 needs { native } {
         // A match already joined its arms. For an if or fold compare
         // the other branch or the initial accumulator, respectively.
         let agreed = if is_name(i, "if") && open > wrap_add(i, 2) && is_name(before(open), "else") {
-            pair == block_type(wrap_sub(open, 2))
-        } else { if is_name(i, "fold") { pair == block_type(open) } else { whole_match(i, stop) } };
+            same_summary(pair, block_type(wrap_sub(open, 2)))
+        } else { if is_name(i, "fold") { same_summary(pair, block_type(open)) } else { whole_match(i, stop) } };
         if agreed { pair } else { 0 }
     } else { if after(i) == stop {
         let p = lookup(i);
         if p == 0 { 0 } else { get(p, 9) }
     } else { if t == 0 { 0 } else {
         if checked_array_call(t) { result_pair(type_summary(close), 1) } else {
-            if is_name(t, "run") { run_result(i) } else { declared_result(t) }
+            if format_call(t) { result_pair(3, 1) } else {
+                if is_name(t, "run") { run_result(i) } else { declared_result(t) }
+            }
         }
     } } }
 }
@@ -430,9 +433,9 @@ fn constructor(i: u64) -> bool needs { native } {
 }
 
 fn variant_call(i: u64, stop: u64) -> bool needs { native } {
-    wrap_add(i, 4) < stop && role(i) == 6 && get(target(i), 10) == 3 &&
-        role(wrap_add(i, 2)) == 7 && first(wrap_add(i, 3)) == 40 &&
-        after(mate(wrap_add(i, 3))) == stop
+    let key = qualified_variant(i);
+    key != 0 && role(i) == 6 && get(target(i), 10) == 3 && role(key) == 7 &&
+        (after(key) == stop || (variant_has_payload(key) && after(mate(after(key))) == stop))
 }
 
 // Only a complete projection has the type of its field. For example,
@@ -475,8 +478,9 @@ fn branch_value(i: u64, stop: u64) -> u64 needs { native } {
                 wrap_sub(open, 2)
             } else { 0 }
         };
-        if other != 0 && type_summary(other) == t && (t == 8 || array_item(t) != 0 || record_type(arm_value_type(t))) {
-            t
+        if other != 0 && same_summary(type_summary(other), t) &&
+            (t == 8 || array_item(t) != 0 || record_type(arm_value_type(t)) || enum_type(arm_value_type(t))) {
+            type_summary(other)
         } else { 0 }
     }
 }
@@ -766,6 +770,7 @@ fn value_service(i: u64, stop: u64) -> u64 needs { native } {
 }
 
 fn declared_slots(value: u64, annotation: u64) -> u64 needs { native } {
+    if enum_type(value) && record_argument_count(annotation) != 0 { annotation } else {
     if !record_type(value) || record_argument_count(annotation) != type_parameter_count(value / 4) { 0 } else {
         fold j in range(type_parameter_count(value / 4)) with slots = 0 {
             let t = binding_type(annotation_argument(annotation, j));
@@ -773,18 +778,32 @@ fn declared_slots(value: u64, annotation: u64) -> u64 needs { native } {
                 slots | wrap_mul(t, argument_scale(j))
             } else { slots }
         }
-    }
+    } }
+}
+
+fn enum_source(i: u64, stop: u64) -> u64 needs { native } {
+    if after(i) == stop {
+        let p = lookup(i);
+        if p == 0 { 0 } else { get(p, 10) }
+    } else { if variant_call(i, stop) { i } else {
+        if role(i) == 1 && target(i) != 0 && after(mate(after(i))) == stop {
+            get(target(i), 5)
+        } else {
+            if first(before(stop)) == 125 { arm_slots(branch_value(i, stop)) } else { 0 }
+        }
+    } }
 }
 
 // Capture type arguments while the initializer's bindings are still live.
 fn inferred_slots(value: u64, i: u64, stop: u64) -> u64 needs { native } {
+    if enum_type(value) && type_parameter_count(value / 4) != 0 { enum_source(i, stop) } else {
     if !record_type(value) { 0 } else {
         let d = value / 4;
         let count = type_parameter_count(d);
         fold j in range(count) with slots = 0 {
             slots | wrap_mul(infer_type(i, stop, d, argument_bit(j)), argument_scale(j))
         }
-    }
+    } }
 }
 
 // Chains are visited backwards. Compare the next outer handler with its
@@ -793,7 +812,7 @@ fn plan_service(i: u64, service: u64) -> unit needs { native } {
     if cell(78) != 0 && cell(77) != 0 && service != 0 {
         let outer = cell(77) & 15;
         check_services(cell(78), service & 15, outer, service_count(outer));
-        if cell(77) / 16 != service / 16 { note(cell(78), 512) }
+        if !same_arm_value(cell(77) / 16, service / 16) { note(cell(78), 512) }
     };
     set(77, service);
     set(78, i)
@@ -989,7 +1008,7 @@ fn bind_payload(key: u64, disposition: u64, code: u64) -> unit needs { native } 
         let p = local_slot(before(cell(61)));
         let t = arm_value_type(code);
         put(p, if option_kind(t) { 8 } else { 5 }, t);
-        put(p, 10, code / 65536)
+        put(p, 10, arm_slots(code))
     }
 }
 
@@ -1276,14 +1295,54 @@ fn start_block(i: u64) -> unit needs { native } {
 // accumulate guard reads by variant. The ninth intersects arm paths.
 fn enum_reads(depth: u64) -> u64 { wrap_add(2926000, wrap_mul(depth, 9)) }
 
+// The first pattern sees the match subject before any payload enters
+// scope. Keep its instance on the match opener for subsequent arms.
+fn enter_variant(head: u64, tag: u64, body: u64) -> unit needs { native } {
+    let open = before(get(4070000, cell(62)));
+    if head == after(open) {
+        let subject = match_subject(open);
+        if subject != 0 {
+            inner_expression(subject, open);
+            let t = value_service(cell(66), cell(67));
+            if enum_type(t) { save_type_summary(open, inferred_slots(t, cell(66), cell(67))) }
+        }
+    };
+    if role(tag) == 7 { check_enum_arguments(type_summary(open), head) };
+    if variant_has_payload(tag) {
+        let key = wrap_add(tag, 2);
+        enter_names(body, key, 0);
+        if role(tag) == 7 && record_argument_count(head) == 0 {
+            save_type_summary(before(tag), variant_instance_type(tag, type_summary(open)))
+        };
+        if guarded_variant(tag) {
+            bind(key, 0);
+            if cell(63) == 0 && role(tag) == 7 {
+                put(local_slot(before(cell(61))), 5, variant_type(tag))
+            }
+        }
+    } else {
+        // With no first name, the second name slot can store a bare
+        // tag for coverage and guard reads without binding a local.
+        set(link(body), mate(body) | wrap_mul(tag, 1099511627776))
+    }
+}
+
+fn arm_variant(open: u64) -> u64 needs { native } {
+    let a = (cell(link(open)) / 1048576) & 1048575;
+    if a == 0 { cell(link(open)) / 1099511627776 } else {
+        if variant_binding(a) { wrap_sub(a, 2) } else { 0 }
+    }
+}
+
 fn finish_reads(open: u64) -> unit needs { native } {
     let a = (cell(link(open)) / 1048576) & 1048575;
     let parent = get(4090000, cell(62));
-    if a != 0 && variant_binding(a) {
+    let pattern = arm_variant(open);
+    if pattern != 0 {
         let row = enum_reads(cell(62));
-        let tag = wrap_sub(a, 2);
+        let tag = pattern;
         let d = target(tag);
-        if first(wrap_sub(a, 5)) == 123 {
+        if first(before(variant_qualifier(tag))) == 123 {
             for j in range(8) { put(row, j, 0) };
             put(row, 8, 18446744073709551615)
         };
@@ -1295,7 +1354,7 @@ fn finish_reads(open: u64) -> unit needs { native } {
                     // failed guard. No other tag takes those paths.
                     let guards = get(row, j) | parent;
                     put(row, 8, get(row, 8) & (guards | cell(135)));
-                    put(row, j, if guarded_binding(a) { guards } else { 18446744073709551615 })
+                    put(row, j, if guarded_variant(tag) { guards } else { 18446744073709551615 })
                 }
             }
         };
@@ -1379,12 +1438,12 @@ fn local_token(i: u64, end: u64) -> unit needs { native } {
         } else { if wrap_add(open, 6) <= i && arm_binding(wrap_add(open, 3)) {
             result_match(open, i)
         } else {
-            if variant_binding(wrap_add(open, 5)) || wildcard_start(after(open)) || after(open) == i {
+            if variant_pattern(qualified_variant(after(open))) || wildcard_start(after(open)) || after(open) == i {
                 enum_match(open, i, end)
             } else {
                 let outcome = expression_result(get(4070000, cell(62)), i);
                 let key = (cell(link(open)) / 1048576) & 1048575;
-                if outcome != 0 || (key != 0 && arm_binding(key)) ||
+                if outcome != 0 || (key != 0 && arm_binding(key)) || arm_variant(open) != 0 ||
                     wildcard_marker(before(open)) || none_pattern(before(open)) ||
                     is_name(after(i), "else") || is_name(before(open), "else") ||
                     (key != 0 && is_name(before(key), "fold")) {
@@ -1417,24 +1476,14 @@ fn local_token(i: u64, end: u64) -> unit needs { native } {
         if c == 102 && (is_name(i, "for") || is_name(i, "fold")) { loop_header(i, end) };
         if c == 111 || c == 101 || c == 115 { arm_header(i, end) };
         if record_name(i) {
-            let key = wrap_add(i, 4);
-            let pattern = variant_binding(key);
+            let tag = qualified_variant(i);
+            let pattern = variant_pattern(tag);
             if pattern {
-                let body = variant_body(key);
-                if body != 0 && body < end {
-                    enter_names(body, key, 0);
-                    if guarded_binding(key) {
-                        bind(key, 0);
-                        let tag = wrap_add(i, 2);
-                        if cell(63) == 0 && role(tag) == 7 {
-                            put(local_slot(before(cell(61))), 5, variant_type(tag))
-                        }
-                    }
-                }
+                let body = pattern_body(tag);
+                if body != 0 && body < end { enter_variant(i, tag, body) }
             };
-            if role(i) == 6 && first(after(i)) == 46 && get(target(i), 10) == 3 {
-                let tag = wrap_add(i, 2);
-                if role(tag) != 7 || first(after(tag)) != 40 { check_variant(tag, pattern) }
+            if tag != 0 && role(i) == 6 && get(target(i), 10) == 3 {
+                if role(tag) != 7 || !variant_has_payload(tag) { check_variant(tag, pattern) }
             }
         };
         let prev = before(i);
@@ -1444,7 +1493,7 @@ fn local_token(i: u64, end: u64) -> unit needs { native } {
             let payload = (first(prev) == 60 || first(prev) == 44 || first(prev) == 91) && payload_annotation(i);
             if cell(link(i)) == 0 && !is_name(prev, "let") && !borrow_statement(prev) &&
                 (first(prev) != 58 || argument_label(before(prev))) && !payload && !try_initializer(i) &&
-                !option_marker(i) && !wildcard_marker(i) {
+                !option_marker(i) && !wildcard_marker(i) && !on_exit_statement(i) && !interpolation_try(i) {
                 let p = lookup(i);
                 if p != 0 && (cell(104) == 0 || (cell(53) & discard_rule(get(p, 8))) == 0) {
                     if get(p, 2) == 0 { put(p, 2, i) };
@@ -1537,7 +1586,13 @@ fn scopes(d: u64) -> unit needs { native } {
         // been summarized, and the enclosing bindings are still live.
         if cell(63) == 0 && first(i) == 93 { summarize_brackets(i) };
         if first(i) == 41 {
-            let key = before(mate(i));
+            let open = mate(i);
+            let key = before(open);
+            // A failed field ends the format operation with err. It
+            // does not propagate through the enclosing source block.
+            if interpolation_close(i) && interpolation_try(after(open)) && non_result(wrap_add(open, 2), i) {
+                note(after(open), 8192)
+            };
             if alpha(first(key)) {
                 if cell(63) == 0 && !projection_member(key) {
                     if native_array_arity(key) != 0 { summarize_array_call(key, i) };
