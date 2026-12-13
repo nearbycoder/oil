@@ -13,7 +13,8 @@ From the checkout root on Linux x64 or ARM64, choose fresh output names.
 The build needs Bash, the matching seed and local compiler sources.
 The launcher needs Python 3.8+ with its standard library, Linux
 `/proc/self/fd` and a trusted private cache directory. Keep the installed
-launcher and adjacent `.native` executable together.
+launcher, adjacent `.native` and `.worker` executables together.
+For repeated builds see [editing sessions](#editing-sessions).
 
 ```bash
 set -eu
@@ -75,7 +76,115 @@ source arguments use a stable tree and list every dependency explicitly.
 Choose separate cache directories for application builds and generated
 test runners.
 
-## Output and publication
+## Editing sessions
+
+Run `obuild serve [--must-use] [--strict-borrows] [--target linux-x64|linux-arm64]`
+to amortize launcher startup across requests. This mode needs Linux with
+executable, sealable memory files and Python with `os.memfd_create` (3.8+).
+One Python process holds the compiler and one successful parent. Every
+request runs a **fresh native Oil process**. There is no daemon, shared
+writable cache, cached executable hit or persistent compiler workspace.
+Closing stdin ends the session and releases the parent. Restart after a
+tool upgrade or to change the target or checks.
+
+For example, from the repository root, build a parent, change a helper
+and run both outputs. The second request reuses the caller and patches
+its call to the current helper.
+
+```bash
+set -eu
+tmp=$(mktemp -d)
+bootstrap/tools/obuild/build.sh "$tmp/obuild"
+python3 - "$tmp" <<'PY'
+import hashlib, json, subprocess, sys
+from pathlib import Path
+d = Path(sys.argv[1])
+with subprocess.Popen([d / "obuild", "serve", "--must-use", "--strict-borrows"],
+                      stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True) as worker:
+    print(worker.stdout.readline().strip())
+    for i, expr in enumerate(("x", "wrap_add(x, 1)")):
+        text = (f"fn value(x:u64)->u64{{{expr}}}\n"
+                "fn answer()->u64{value(42)}\n"
+                "fn main()->unit needs{stdout}{print(answer())}\n").encode()
+        (d / "main.oil").write_bytes(text)
+        image = d / f"app{i}"
+        request = dict(root=str(d), sources=[["main.oil", hashlib.sha256(text).hexdigest()]],
+                       output=str(image), map=str(image) + ".map")
+        print(json.dumps(request), file=worker.stdin, flush=True)
+        reply = json.loads(worker.stdout.readline())
+        assert reply["ok"] and reply["reused"] == i, reply
+        subprocess.run([image], check=True)
+    worker.stdin.close()
+    assert worker.wait() == 0
+PY
+```
+
+Wait for one `oil.obuild.ready.v1` JSON line before sending requests.
+Each request and each `oil.obuild.session.v1` response occupies one JSON
+line. Use a fresh `output` and an optional fresh `map`. Relative paths are
+relative to the launch directory. Set `cold` to `true` to ignore the parent
+for this request. Choose exactly one input form.
+
+* **Ordered files.** Supply `root` and a nonempty `sources` array of
+  `[relativePath, lowercaseSha256]` pairs. Compute each digest over the
+  exact file bytes you intend to build. The worker checks every regular
+  file against that digest. This form is for explicit inputs and does
+  not check a package lock.
+* **Locked project.** Run the successful `opack snapshot-locked` command
+  above. Supply `snapshot` with that file's path and `sha256` with the
+  lowercase SHA-256 of the **entire binary stream**, including its header
+  and final two NULs. As with `build`, only opack verifies the lock.
+
+Both forms require all imports in the ordered set of up to 2,048 unique
+opack-style relative Oil paths. Missing imports cannot read the live tree.
+For on-demand imports use `build` with explicit path arguments. The worker
+uses only its verified read of each source. It reconstructs each individual
+file boundary before lexing and retains the original labels in maps.
+A source containing NUL or more than 524,288 combined bytes including
+separators goes through the ordinary filesystem reader in a private
+directory. Oversized or uncacheable builds retain the old parent.
+
+Check `ok` and `status` for every reply. Compiler diagnostics are in
+`stderr` with their original newline. Bad requests, failed publication
+and compiler errors leave the previous parent intact. A compiler reply
+names its `compiler` SHA-256, `target`, `flags`, request `key` and offered
+`parent` key or `null`. The keys bind the tool bytes, target, flags,
+mapping mode, input form, manifest when supplied, ordered paths and all
+source digests. Changing the order, manifest, input form or map mode
+forces a cold build. Success adds the counts from `build` and `published`,
+which indicates replacement of the in-memory parent. `reusedBytes` counts
+copied bytes after the fresh prologue, including relinked sites.
+
+### What a session can reuse
+
+[session.oil](session.oil) saves machine code for a single expression in
+a pure, zero-argument function returning unrestricted `u64`. Decimal
+literals, grouping, wrapping or saturating arithmetic calls and up to
+four direct user calls qualify. The clean compiler supplies every
+relocation site. Every identifier must be accounted for by a checked
+call. A constant read, record constructor, forwarded primitive, arbitrary
+operator or additional statement disqualifies the body.
+
+The next build resolves imports, type and constant declarations, and
+each function header again. It compares the complete declaration through
+its closing brace, token extent, file ownership and code bounds. It
+resolves each user call in the **current** scope and verifies its arity,
+unrestricted unsigned types, absence of effects, range and loan facts,
+and normal must-use summary. A changed callee implementation can qualify
+because all user calls are linked again at their new addresses. The
+statement position is computed from the current tokens. Any uncertainty
+runs the full body checker. Failed forward attempts cannot contribute rows.
+The 8,192-function and 1,900,000-byte image limits also apply here.
+
+Linux seals the pinned compiler, compact source frame and successful
+archive against writes and size changes. The launcher compares the
+archived source and image to the verified bytes and staged executable
+before publication. Sessions never accept caller-supplied machine code
+or load the filesystem cache. Keep the launcher and its private engines
+trusted. Use the [paired measurements](../../../bench/agent/build-native03/)
+to weigh startup, source preparation and misses for your workload.
+
+## Offline output and publication
 
 On success, stdout contains one `oil.obuild.v1` JSON object. `count`
 counts registered user functions. `eligible` counts row candidates and
@@ -100,10 +209,10 @@ support hard links. A killed process can leave temporary directories or
 a completed map before the image appears. The cache rename exposes
 either complete generation. No power-loss durability is promised.
 
-## Reuse boundary
+## Offline reuse boundary
 
 [build.sh](build.sh) uses the [ocheck composer](../ocheck/prepare.oil)
-to rename six declarations in a temporary copy of the Linux compiler.
+to rename six declarations for the offline build in a temporary copy of the Linux compiler.
 [reuse.oil](reuse.oil) wraps the normal driver and body loop. The
 previous snapshot is read after loading imports. Code is saved after
 linking and before the map writer reuses the ELF workspace.
@@ -143,5 +252,8 @@ and incremental bytes, output and failures in ordinary and strict modes,
 including interrupted replacement, stale descriptors and a same-width
 leaf edit in the [protocol graph](../../../bench/agent/project-graph/projects.py).
 When the BUILD-1 edit corpus is available, it also replays its locked
-applications and full [oproject](../oproject/) test runners. Set
+applications and full [oproject](../oproject/) test runners. Both modes
+compare against the same clean compiler. Sessions also test changed call
+targets, malformed frames, wrong digests, lost private visibility,
+failed-edit recovery and cross-target relocation. Set
 `OBUILD_FIXTURES` to an alternate local `fixtures.py` for that corpus.

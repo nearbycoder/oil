@@ -20,6 +20,7 @@ for target in "$host" "$other"; do
     OIL_SEED="$seed" OIL_RUNNER= "$here/build.sh" "$tmp/obuild-$target" "$target"
     OIL_SEED="$tmp/oil-$host" OIL_RUNNER= "$here/build.sh" "$tmp/stage-$target" "$target"
     cmp "$tmp/obuild-$target.native" "$tmp/stage-$target.native"
+    cmp "$tmp/obuild-$target.worker" "$tmp/stage-$target.worker"
     runner=()
     if [[ $target != "$host" ]]; then
         if [[ -z $emulator ]]; then echo "Built $target. Skipping execution without QEMU."; continue; fi
