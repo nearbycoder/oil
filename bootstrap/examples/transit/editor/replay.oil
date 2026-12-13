@@ -1,0 +1,57 @@
+// Test driver for both the software renderer and a separate X server.
+// Each action has a kind, a value and a modifier or second coordinate.
+fn replay_number(i: u64) -> u64 needs { native, args } {
+    let s = arg(i);
+    ensure(len(s) > 0 && len(s) <= 5, "invalid input number");
+    fold j in range(len(s)) with n = 0 {
+        let c = byte_or(s, j, 0);
+        ensure(c >= 48 && c <= 57, "expected decimal number");
+        plus(times(10, n), minus(c, 48))
+    }
+}
+
+fn replay_action(kind: u64, value: u64, extra: u64) -> unit needs { native, local } {
+    if kind == 3 { test_tap(x_physical(value), x_physical(extra)) }
+    else { test_modified_key(value, extra) }
+}
+
+fn replay_checkpoint(window: bool) -> unit needs { native, stdout, local } {
+    if window {
+        // SendEvent is confined to our own window. Queue a marker after the
+        // key or button, then consume actual server packets through the marker.
+        test_event(33, 32, 0, 0);
+        while true {
+            let event = x_packet();
+            if x_closed(event) { break };
+            if edit_window_event(event) { edit_paint(); x_present() }
+        };
+        edit_snapshot();
+        read_window()
+    } else {
+        edit_paint();
+        edit_snapshot();
+        raw_rgb()
+    }
+}
+
+fn main() -> unit needs { args, native, local, stdin, stdout } {
+    ensure(argc() >= 2 && minus(argc(), 2) % 3 == 0, "expected SCALE OUTPUT [KIND VALUE EXTRA]...");
+    let scale = replay_number(0);
+    ensure(scale == 1 || scale == 2, "invalid scale");
+    let png_only = equal(arg(1), "png");
+    let window = !png_only && !equal(arg(1), "rgb");
+    edit_setup(scale);
+    if window { edit_open(arg(1), true) };
+    if !png_only { replay_checkpoint(window) };
+    for i in range(minus(argc(), 2) / 3) {
+        let p = plus(2, times(i, 3));
+        let kind = replay_number(p);
+        let value = replay_number(plus(p, 1));
+        let extra = replay_number(plus(p, 2));
+        ensure(kind >= 1 && kind <= 3, "unknown recorded input");
+        if window { replay_action(kind, value, extra) } else { edit_input(kind, value, extra) };
+        if !png_only { replay_checkpoint(window) }
+    };
+    if window { x_close() };
+    if png_only { edit_paint(); png() }
+}

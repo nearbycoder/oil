@@ -1,0 +1,222 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="color-scheme" content="dark">
+<title>Crossing · Route editor</title>
+<style>
+* { box-sizing:border-box }
+body { min-height:100svh; margin:0; display:grid; place-items:center; color:#e1ebf0;
+       background:#0c1622; font:15px/1.55 system-ui,sans-serif }
+main { width:min(100%,1050px); padding:clamp(8px,3vw,32px); min-width:0 }
+#stage { position:relative; touch-action:manipulation; overflow:hidden; border-radius:15px;
+         box-shadow:0 22px 60px #02091177,0 0 0 1px #35495d }
+canvas { width:100%; display:block }
+#stage button, #stage input { position:absolute; padding:0; border:0; cursor:pointer; color:transparent;
+  background:transparent; outline:none; font-size:16px; caret-color:transparent; border-radius:7px }
+#stage :disabled { cursor:default }
+#stage #map { cursor:crosshair }
+#stage input { cursor:text }
+#stage button:not(#map):enabled:hover { background:#ffffff15 }
+.sr { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%) }
+footer { margin:20px 4px 0; display:flex; justify-content:space-between; align-items:baseline; gap:20px; flex-wrap:wrap }
+summary { color:#79edc7; cursor:pointer; font-weight:600 }
+details { max-width:70ch; flex:1; min-width:200px }
+p { color:#c2d0d9; margin:.65em 0 }
+a { color:#acc2d4; text-underline-offset:4px }
+</style>
+<main>
+<h1 class="sr">Crossing route editor</h1>
+<div id="stage" role="group" aria-label="Route editor" aria-describedby="help">
+  <canvas aria-hidden="true"></canvas>
+  <span class="sr" id="status" role="status"></span>
+  <span class="sr" id="network"></span>
+</div>
+
+<footer>
+  <details>
+    <summary>How to play</summary>
+    <div id="help">
+    <p>Use the arrows to move on the map and Enter to choose a square, or tap it.
+    Press S to place stops. To move a stop, choose it and then an empty square.</p>
+    <p>Press 1–8 to select a route, then choose two stops. Routes 7 and 8 start empty.
+    Reconnecting a route restarts its vehicle and clears its dwell time.</p>
+    <p>Press D to enter dwell time in ticks. Use the arrows or type up to 255.
+    Enter saves and Escape cancels. Each second lasts 20 ticks.</p>
+    <p>On the map, Space plays or pauses. The period key steps forward.
+    Tab moves between controls. Reload to start over.</p>
+    </div>
+  </details>
+  <nav aria-label="Rendering scale"><a href="?scale=1">1×</a> · <a href="?scale=2">2×</a></nav>
+</footer>
+</main>
+<script type="module">
+const stage = document.querySelector("#stage")
+const canvas = document.querySelector("canvas")
+const graphics = canvas.getContext("2d", {alpha:false})
+const scale = new URLSearchParams(location.search).get("scale") === "1" ? 1 : 2
+canvas.width = 784 * scale
+canvas.height = 552 * scale
+const image = graphics.createImageData(canvas.width, canvas.height)
+const output = []
+const data = Uint8Array.from(atob("INLINE_WASM"), ch => ch.charCodeAt(0))
+const api = new WebAssembly.Instance(new WebAssembly.Module(data), {
+  oil:{emit_byte(value) { output.push(value) }}
+}).exports
+// Oil --runtime and Crude's logical RGB and dense packed pixel arenas.
+const cells = new BigUint64Array(api.memory.buffer, 131072, 4194304)
+const stride = scale === 1 ? 2 : 1
+const offset = 131072 + (scale === 1 ? 65536 : 4194304) * 8
+const pixels = new Uint32Array(api.memory.buffer, offset, canvas.width * canvas.height * stride)
+function call(op, value = 0, extra = 0) {
+  cells[60] = BigInt(op)
+  cells[61] = BigInt(value)
+  cells[62] = BigInt(extra)
+  api.main()
+}
+function snapshot() {
+  output.length = 0
+  call(6)
+  const [state, tree] = new TextDecoder().decode(Uint8Array.from(output)).trim().split("\n").map(JSON.parse)
+  return {state, tree}
+}
+function paint() {
+  call(5)
+  for (let src = 0, dst = 0; src < pixels.length; src += stride) {
+    const rgb = pixels[src]
+    image.data[dst++] = rgb >>> 16 & 255
+    image.data[dst++] = rgb >>> 8 & 255
+    image.data[dst++] = rgb & 255
+    image.data[dst++] = 255
+  }
+  graphics.putImageData(image, 0, 0)
+}
+
+const controls = new Map()
+const options = document.createElement("div")
+options.setAttribute("role", "listbox")
+options.setAttribute("aria-label", "Routes")
+const stopName = n => String.fromCharCode(65 + n)
+function create(node) {
+  if (node.role === "label") {
+    controls.set(node.id, document.getElementById(node.key))
+    return
+  }
+  const option = node.role === "list-box-option"
+  const input = node.key === "dwell"
+  const el = document.createElement(input ? "input" : "button")
+  el.id = node.key
+  el.dataset.control = node.id
+  const [x, y, w, h] = node.bounds
+  Object.assign(el.style, {left:100*x/784+"%", top:100*y/552+"%", width:100*w/784+"%", height:100*h/552+"%"})
+  if (node.key === "map") el.setAttribute("aria-describedby", "status network")
+  if (option && !options.isConnected) stage.append(options)
+  el.setAttribute("role", option ? "option" : input ? "spinbutton" : node.role)
+  if (input) {
+    el.inputMode = "numeric"
+    el.autocomplete = "off"
+    el.addEventListener("input", event => {
+      if (event.inputType === "deleteContentBackward") send(1, 65288)
+      else for (const ch of event.data || "") send(2, ch.codePointAt(0))
+      el.value = String(snapshot().state.draft)
+    })
+  }
+  el.addEventListener("focus", () => {
+    if (focused !== node.id) send(7, node.id)
+  })
+  // Assistive technology can click a control with no pointer coordinates.
+  el.addEventListener("click", event => {
+    if (event.detail === 0 && !input) {
+      el.focus()
+      send(1, 65293)
+    }
+  })
+  controls.set(node.id, el)
+  const container = option ? options : stage
+  container.append(el)
+}
+
+let focused, playing, last
+function refresh(moveFocus = true) {
+  paint()
+  const {state, tree} = snapshot()
+  if (state.playing && !playing) last = performance.now()
+  playing = state.playing
+  for (const node of tree.children) {
+    if (!controls.has(node.id)) create(node)
+    if (node.role === "label") continue
+    const el = controls.get(node.id)
+    const has = name => node.states?.includes(name) || false
+    if (has("focused")) focused = node.id
+    el.disabled = has("disabled")
+    let name = node.name
+    if (node.role === "list-box-option") {
+      const line = state.routes[node.id - 4]
+      name += line ? ", " + stopName(line[0]) + " to " + stopName(line[1]) : ", empty"
+      el.setAttribute("aria-selected", has("selected"))
+    }
+    if (node.role === "switch") el.setAttribute("aria-checked", has("checked"))
+    if (node.key === "stops" || node.key === "connect") el.setAttribute("aria-pressed", state.tool === node.key)
+    if (node.range) {
+      const [value, low, high] = node.range
+      el.value = String(value)
+      el.setAttribute("aria-valuemin", low)
+      el.setAttribute("aria-valuemax", high)
+      el.setAttribute("aria-valuenow", value)
+      el.setAttribute("aria-invalid", state.notice === 6)
+    }
+    el.setAttribute("aria-label", name)
+  }
+  if (moveFocus) controls.get(focused).focus({preventScroll:true})
+  const [x, y] = state.cursor
+  const stop = state.stops.findIndex(p => p && p[0] === x && p[1] === y)
+  const status = document.querySelector("#status")
+  const message = tree.children.find(node => node.key === "status").name + " Column " + x + ", row " + y + (stop < 0 ? ", empty." : ", stop " + stopName(stop) + ".")
+  if (status.textContent !== message) status.textContent = message
+  const network = document.querySelector("#network")
+  const stations = state.stops.flatMap((p, i) => p ? [stopName(i) + " at " + p.join(", ")] : []).join(". ")
+  if (network.textContent !== stations) network.textContent = stations
+}
+function send(op, value, extra) {
+  call(op, value, extra)
+  refresh(op !== 4)
+}
+const codes = {ArrowLeft:65361, ArrowRight:65363, ArrowUp:65362, ArrowDown:65364,
+  Enter:65293, " ":32, Escape:65307, Backspace:65288, Tab:65289}
+stage.addEventListener("keydown", event => {
+  if (event.ctrlKey || event.metaKey || event.altKey || event.isComposing) return
+  const {key, shiftKey} = event
+  // Allow keyboard users to leave the canvas in either direction.
+  if (key === "Tab" && focused === (shiftKey ? 1 : 15)) return
+  if (Object.hasOwn(codes, key)) {
+    event.preventDefault()
+    send(1, codes[key], +shiftKey)
+  } else if (key.length === 1 && focused !== 12) {
+    event.preventDefault()
+    send(2, key.codePointAt(0))
+  }
+})
+stage.addEventListener("pointerdown", event => {
+  if (event.button !== 0 || !event.isPrimary) return
+  event.preventDefault()
+  const box = canvas.getBoundingClientRect()
+  const x = Math.floor((event.clientX - box.left) * 784 / box.width)
+  const y = Math.floor((event.clientY - box.top) * 552 / box.height)
+  if (x >= 0 && y >= 0 && x < 784 && y < 552) send(3, x, y)
+})
+function advance(now) {
+  if (playing && now >= last + 50) {
+    const ticks = Math.floor((now - last) / 50)
+    last += ticks * 50
+    send(4, ticks)
+  }
+}
+function animate(now) {
+  advance(now)
+  requestAnimationFrame(animate)
+}
+call(0, scale)
+refresh()
+requestAnimationFrame(animate)
+</script>
+</html>

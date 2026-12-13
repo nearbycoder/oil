@@ -1,0 +1,244 @@
+// One logical layout, including hit boxes. Crude's dense painter samples
+// Fira Sans outlines at the output resolution on 2x surfaces.
+fn ink() -> u64 { rgb(21, 33, 49) }
+fn paper() -> u64 { rgb(245, 248, 248) }
+fn muted() -> u64 { rgb(169, 188, 202) }
+fn mint() -> u64 { rgb(121, 237, 199) }
+fn slate() -> u64 { rgb(47, 65, 84) }
+fn gold() -> u64 { rgb(255, 206, 101) }
+
+fn route_ink(i: u64) -> u64 {
+    if i < 4 {
+        if i < 2 { if i == 0 { rgb(224, 73, 62) } else { rgb(161, 75, 190) } }
+        else { if i == 2 { rgb(23, 126, 187) } else { rgb(227, 131, 29) } }
+    } else {
+        if i < 6 { if i == 4 { rgb(20, 142, 110) } else { rgb(48, 77, 168) } }
+        else { if i == 6 { rgb(209, 53, 133) } else { rgb(132, 117, 66) } }
+    }
+}
+
+fn caption(x: u64, y: u64, s: bytes, size: u64, bold: bool, color: u64) -> unit needs { native } {
+    if !dense() { hd_text(x, y, s, size, bold, color) } else {
+        let em = times(2, size);
+        let total = fold i in range(len(s)) with pos = 0 {
+            let g = hd_glyph(byte_or(s, i, 32), bold);
+            dense_glyph(plus(times(2, x), pos / 1000), times(2, y), g, em, em, pos % 1000, false, color);
+            plus(pos, times(em, hd_pair(g, 0)))
+        };
+    }
+}
+
+fn edit_glyph(x: u64, y: u64, ch: u64, size: u64, color: u64) -> unit needs { native } {
+    let g = hd_glyph(ch, true);
+    if dense() {
+        dense_glyph(times(2, x), times(2, y), g, times(2, size), times(2, size), 0, false, color)
+    } else { hd_draw(x, y, g, size, 0, color) }
+}
+
+fn edit_digits(x: u64, y: u64, n: u64, size: u64, color: u64) -> unit needs { native } {
+    let end = fold i in range(5) with pos = x {
+        let place = if i == 0 { 10000 } else { if i == 1 { 1000 } else { if i == 2 { 100 } else { if i == 3 { 10 } else { 1 } } } };
+        if place > 0 && (n >= place || place == 1) {
+            edit_glyph(pos, y, plus(48, (n / place) % 10), size, color);
+            plus(pos, times(size, 6) / 10)
+        } else { pos }
+    };
+}
+
+fn edit_box(id: u64, color: u64) -> unit needs { native } {
+    let row = semantics_require(1000, id);
+    let x = cell(plus(row, 8));
+    let y = cell(plus(row, 9));
+    let w = cell(plus(row, 10));
+    let h = cell(plus(row, 11));
+    if edit_focus() == id {
+        panel(minus(x, 3), minus(y, 3), plus(w, 6), plus(h, 6), 9, gold());
+        panel(minus(x, 1), minus(y, 1), plus(w, 2), plus(h, 2), 7, ink())
+    };
+    panel(x, y, w, h, 6, color)
+}
+
+fn map_x(x: u64) -> u64 { plus(32, times(x, 16)) }
+fn map_y(y: u64) -> u64 { plus(96, times(y, 16)) }
+
+fn streets() -> unit needs { native } {
+    let grass = rgb(191, 221, 195);
+    let road = rgb(250, 248, 238);
+    let water = rgb(152, 208, 218);
+    edit_box(1, rgb(229, 232, 221));
+    panel(42, 106, 103, 44, 7, grass);
+    panel(45, 155, 47, 31, 6, grass);
+    panel(371, 369, 68, 82, 10, grass);
+    panel(267, 344, 55, 43, 7, grass);
+    panel(114, 272, 40, 54, 6, grass);
+    panel(159, 271, 47, 32, 6, grass);
+    panel(447, 111, 73, 36, 7, grass);
+    for i in range(16) {
+        panel(plus(40, times(i, 32)), 89, if i % 4 == 0 { 4 } else { 2 }, 382, 0, road)
+    };
+    for i in range(12) {
+        panel(25, plus(104, times(i, 32)), 510, if i % 3 == 0 { 4 } else { 2 }, 0, road)
+    };
+    hd_line(29, 378, 313, 94, 6, road);
+    hd_line(217, 179, 504, 466, 6, road);
+    // The river follows two straight reaches and a diagonal between them.
+    for j in range(384) {
+        let x = minus(319, minimum(minus(j, 102), 122));
+        panel(minus(x, 3), plus(88, j), 43, 1, 0, road);
+        panel(x, plus(88, j), 37, 1, 0, water)
+    };
+    for i in range(3) {
+        let x = if i == 0 { 311 } else { 189 };
+        let y = if i == 0 { 136 } else { plus(264, times(i, 64)) };
+        panel(x, y, 53, 6, 0, road)
+    };
+    for j in range(24) {
+        for i in range(32) { panel(map_x(i), map_y(j), 2, 2, 0, rgb(176, 192, 181)) }
+    };
+    let place = rgb(91, 117, 111);
+    caption(58, 119, "WEST PARK", 11, true, place);
+    caption(373, 120, "EAST BANK", 11, true, place);
+    caption(106, 231, "CENTRAL", 11, true, place);
+    caption(380, 404, "GARDENS", 11, true, place);
+    caption(60, 416, "OLD PORT", 11, true, place)
+}
+
+fn line_segment(i: u64, vehicle: bool) -> unit needs { native } {
+    let route = transit_route(i);
+    if route.active {
+        let a = transit_stop(route.a);
+        let b = transit_stop(route.b);
+        let ax = map_x(a.x);
+        let ay = map_y(a.y);
+        let bx = map_x(b.x);
+        let by = map_y(b.y);
+        if vehicle {
+            let t = if route.reverse { minus(256, route.progress) } else { route.progress };
+            let x = hd_between(ax, bx, t, 256);
+            let y = hd_between(ay, by, t, 256);
+            if route.wait != 0 { circle(x, y, 11, route_ink(i)) };
+            panel(minus(x, 7), minus(y, 6), 15, 13, 4, ink());
+            panel(minus(x, 5), minus(y, 4), 11, 9, 2, paper());
+            panel(minus(x, 3), minus(y, 2), 7, 5, 1, route_ink(i))
+        } else {
+            let selected = i == cell(204);
+            hd_line(ax, ay, bx, by, if selected { 12 } else { 9 }, if selected { ink() } else { paper() });
+            hd_line(ax, ay, bx, by, if selected { 8 } else { 6 }, route_ink(i))
+        }
+    }
+}
+
+fn network() -> unit needs { native } {
+    streets();
+    for i in range(8) { if i != cell(204) { line_segment(i, false) } };
+    line_segment(cell(204), false);
+    for i in range(8) { line_segment(i, true) };
+    for i in range(16) {
+        let stop = transit_stop(i);
+        if stop.placed {
+            let x = map_x(stop.x);
+            let y = map_y(stop.y);
+            circle(x, y, 8, ink());
+            circle(x, y, 6, if i == cell(203) { gold() } else { paper() });
+            let g = plus(65, i);
+            edit_glyph(minus(x, times(11, hd_pair(hd_glyph(g, true), 0)) / 2000), minus(y, 5), g, 11, ink())
+        }
+    };
+    if edit_focus() == 1 {
+        let x = map_x(cell(200));
+        let y = map_y(cell(201));
+        for i in range(2) {
+            let a = if i == 0 { minus(x, 10) } else { plus(x, 8) };
+            let b = if i == 0 { minus(y, 10) } else { plus(y, 8) };
+            panel(a, minus(y, 6), 3, 13, 1, ink());
+            panel(minus(x, 6), b, 13, 3, 1, ink())
+        }
+    }
+}
+
+fn toolbar() -> unit needs { native } {
+    panel(24, 20, 40, 40, 11, mint());
+    hd_line(34, 47, 44, 32, 4, ink());
+    hd_line(44, 32, 54, 47, 4, ink());
+    circle(34, 47, 4, ink());
+    circle(44, 32, 4, ink());
+    circle(54, 47, 4, ink());
+    caption(77, 26, "Crossing", 26, true, paper());
+    panel(196, 29, 1, 23, 0, slate());
+    caption(214, 32, "Route editor", 16, false, muted());
+    circle(411, 40, 4, if cell(208) == 1 { mint() } else { gold() });
+    caption(424, 33, "TICK", 13, true, muted());
+    edit_digits(463, 31, transit_tick(), 17, paper());
+    edit_box(14, mint());
+    if cell(208) == 1 {
+        panel(575, 34, 4, 12, 1, ink());
+        panel(582, 34, 4, 12, 1, ink());
+        caption(595, 32, "Pause", 16, true, ink())
+    } else {
+        for i in range(10) { panel(plus(579, i), plus(33, i / 2), 1, minus(14, times(i / 2, 2)), 0, ink()) };
+        caption(597, 32, "Play", 16, true, ink())
+    };
+    edit_box(15, slate());
+    hd_line(686, 35, 692, 40, 2, paper());
+    hd_line(692, 40, 686, 45, 2, paper());
+    panel(696, 34, 2, 12, 0, paper());
+    caption(706, 32, "Step", 16, true, paper())
+}
+
+fn inspector() -> unit needs { native } {
+    let selected = cell(204);
+    let route = transit_route(selected);
+    let stops = cell(202) == 0;
+    panel(552, 88, 208, 384, 10, rgb(31, 46, 64));
+    caption(568, 102, "MAP TOOL", 12, true, muted());
+    edit_box(2, if stops { paper() } else { slate() });
+    edit_box(3, if stops { slate() } else { paper() });
+    caption(592, 138, "Stops", 15, true, if stops { ink() } else { paper() });
+    caption(674, 138, "Connect", 15, true, if stops { paper() } else { ink() });
+    caption(568, 185, "ROUTES", 12, true, muted());
+    caption(683, 185, "KEYS 1-8", 12, true, muted());
+    for i in range(8) {
+        let line = transit_route(i);
+        let x = plus(568, times(i % 4, 46));
+        let y = plus(210, times(i / 4, 42));
+        edit_box(plus(4, i), if i == selected { paper() } else { slate() });
+        panel(plus(x, 4), plus(y, 5), 5, 22, 2, if line.active { route_ink(i) } else { muted() });
+        caption(plus(x, 18), plus(y, 8), edit_slot(i), 16, true, if i == selected { ink() } else { paper() })
+    };
+    panel(568, 302, 176, 1, 0, slate());
+    caption(568, 317, edit_label(selected), 19, true, paper());
+    if route.active {
+        edit_glyph(680, 319, plus(65, route.a), 16, paper());
+        panel(701, 326, 15, 3, 1, route_ink(selected));
+        edit_glyph(729, 319, plus(65, route.b), 16, paper());
+        let waiting = route.wait != 0;
+        circle(572, 354, 3, if waiting { gold() } else { mint() });
+        caption(583, 347, if waiting { "Waiting at stop" } else { "In service" }, 13, false, muted())
+    } else { caption(568, 347, "Choose two stops", 13, false, muted()) };
+    caption(568, 378, "DWELL  /  TICKS", 12, true, muted());
+    edit_box(12, ink());
+    if route.active {
+        edit_digits(583, 407, cell(205), 17, paper());
+        if edit_focus() == 12 { panel(642, 407, 2, 18, 0, mint()) }
+    } else { caption(583, 407, "--", 17, true, muted()) };
+    edit_box(13, if route.active { mint() } else { slate() });
+    caption(684, 408, "Apply", 15, true, if route.active { ink() } else { muted() });
+    caption(568, 444, "20 ticks = 1 second", 13, false, muted())
+}
+
+fn edit_paint() -> unit needs { native } {
+    surface(784, 552, ink());
+    toolbar();
+    network();
+    inspector();
+    let notice = cell(207);
+    let color = if notice >= 4 { gold() } else { mint() };
+    circle(29, 499, 4, color);
+    caption(42, 490, edit_hint(), 16, true, paper());
+    caption(24, 519, "Arrows move    Enter selects    S stops    C connect    D dwell    Esc cancel", 14, false, muted());
+    caption(568, 491, "COLUMN", 12, true, muted());
+    edit_digits(626, 489, cell(200), 16, paper());
+    caption(671, 491, "ROW", 12, true, muted());
+    edit_digits(709, 489, cell(201), 16, paper());
+    caption(568, 518, "Tab to cycle controls", 14, false, muted())
+}

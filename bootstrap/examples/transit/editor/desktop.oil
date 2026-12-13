@@ -1,0 +1,8 @@
+fn main() -> unit needs { args, native, local, stdin, stdout, clock } {
+    ensure(argc() >= 2 && argc() <= 3 && (equal(arg(0), "1") || equal(arg(0), "2")) &&
+           (argc() == 2 || equal(arg(2), "--cookie")), "usage: crossing 1|2 X11_SOCKET [--cookie]");
+    edit_setup(if equal(arg(0), "2") { 2 } else { 1 });
+    edit_open(arg(1), argc() == 3);
+    edit_window_loop();
+    edit_snapshot()
+}

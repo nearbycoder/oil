@@ -1,0 +1,48 @@
+fn edit_open(socket: bytes, cookie: bool) -> unit needs { native, local, stdin } {
+    edit_paint();
+    x_connect(socket, cookie);
+    x_window_limits("Crossing - Route editor", width(), height(), width(), height());
+    x_present()
+}
+
+// Used by the interactive window and the private-display replay. Let the
+// server translate physical keys and coordinates at the window's density.
+fn edit_window_event(event: u64) -> bool needs { native, local } {
+    if event == 12 && x_short(16) == 0 { x_expose() };
+    if event == 4 && x_byte(1) == 1 {
+        edit_input(3, x_coordinate(24), x_coordinate(26));
+        true
+    } else {
+        if event == 2 && (x_short(28) & 12) == 0 {
+            let key = cell(plus(63000, x_byte(1)));
+            let shifted = (x_short(28) & 1) != 0;
+            if key >= 33 && key <= 126 {
+                let upper = cell(plus(63256, x_byte(1)));
+                edit_input(2, if shifted && upper != 0 { upper } else { key }, 0)
+            } else { edit_input(1, key, if shifted { 1 } else { 0 }) };
+            true
+        } else { false }
+    }
+}
+
+fn edit_window_loop() -> unit needs { native, local, clock } {
+    set_cell(210, x_result(monotonic_ms()));
+    while true {
+        let playing = cell(208) == 1;
+        let delay = if playing { minus(plus(cell(210), 50), x_result(monotonic_ms())) } else { 1000 };
+        let ready = x_result(local_wait(cell(40), minimum(1000, delay)));
+        let now = x_result(monotonic_ms());
+        let elapsed = minus(now, cell(210)) / 50;
+        let due = playing && elapsed != 0;
+        if due {
+            edit_input(4, elapsed, 0);
+            set_cell(210, minus(now, minus(now, cell(210)) % 50))
+        };
+        let event = if ready == 1 { x_packet() } else { 0 };
+        if x_closed(event) || (event == 2 && cell(plus(63000, x_byte(1))) == 113) { break };
+        let changed = edit_window_event(event);
+        if !playing { set_cell(210, now) };
+        if changed || due { edit_paint(); x_present() }
+    };
+    x_close()
+}

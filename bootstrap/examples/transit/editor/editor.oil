@@ -1,0 +1,277 @@
+// The core owns the network. These cells hold just the current edit.
+// 200,201 cursor, 202 tool (0 move/place, 1 link), 203 first stop (16 none),
+// 204 route, 205 dwell draft, 206 digits, 207 notice, 208 playing,
+// 209 most recent completed tick hash. Crude owns focus at semantics base 1000.
+fn edit_focus() -> u64 needs { native } { semantics_focus(1000) }
+
+fn edit_focus_on(id: u64) -> unit needs { native } {
+    match semantics_dispatch(1000, 1, id, "focus", 0, true) {
+        ok(i) {}
+        err(e) { let ignored = fault("unavailable editor control", e); }
+    }
+}
+
+fn edit_slot(i: u64) -> bytes {
+    if i < 4 {
+        if i < 2 { if i == 0 { "1" } else { "2" } } else { if i == 2 { "3" } else { "4" } }
+    } else {
+        if i < 6 { if i == 4 { "5" } else { "6" } } else { if i == 6 { "7" } else { "8" } }
+    }
+}
+
+fn edit_label(i: u64) -> bytes {
+    if i < 4 {
+        if i < 2 { if i == 0 { "Route 1" } else { "Route 2" } } else { if i == 2 { "Route 3" } else { "Route 4" } }
+    } else {
+        if i < 6 { if i == 4 { "Route 5" } else { "Route 6" } } else { if i == 6 { "Route 7" } else { "Route 8" } }
+    }
+}
+
+fn edit_controls() -> unit needs { native } {
+    let previous = edit_focus();
+    let route = transit_route(cell(204));
+    semantics_init(1000, 16, 1);
+    semantics_control(1000, 1, "map", "button", "Network map", 0, false);
+    semantics_bounds(1000, 1, 24, 88, 512, 384);
+    semantics_control(1000, 2, "stops", "button", "Place or move stops", 0, false);
+    semantics_bounds(1000, 2, 568, 128, 84, 36);
+    semantics_control(1000, 3, "connect", "button", "Connect two stops", 0, false);
+    semantics_bounds(1000, 3, 660, 128, 84, 36);
+    for i in range(8) {
+        let id = plus(4, i);
+        semantics_control(1000, id, edit_slot(i), "option", edit_label(i), if cell(204) == i { 1 } else { 0 }, false);
+        semantics_bounds(1000, id, plus(568, times(i % 4, 46)), plus(210, times(i / 4, 42)), 38, 32)
+    };
+    semantics_slider(1000, 12, "dwell", "Dwell in ticks", 0, 255, 1, cell(205), !route.active);
+    semantics_bounds(1000, 12, 568, 398, 86, 36);
+    semantics_control(1000, 13, "apply", "button", "Apply dwell", 0, !route.active);
+    semantics_bounds(1000, 13, 662, 398, 82, 36);
+    semantics_control(1000, 14, "play", "switch", "Run simulation", cell(208), false);
+    semantics_bounds(1000, 14, 556, 20, 100, 40);
+    semantics_control(1000, 15, "step", "button", "Advance one tick", 0, false);
+    semantics_bounds(1000, 15, 664, 20, 96, 40);
+    edit_focus_on(if previous == 0 { 1 } else { previous });
+    semantics_control(1000, 16, "status", "label", edit_hint(), 0, false);
+    semantics_bounds(1000, 16, 24, 487, 512, 24)
+}
+
+fn edit_submit(kind: u64, target: u64, a: u64, b: u64) -> unit needs { native } {
+    let event = TransitEvent(id: plus(transit_applied(), 1), tick: transit_tick(), kind: kind,
+                             subject: target, a: a, b: b, reserved: 0);
+    match transit_apply(event) {
+        ok(id) { set_cell(207, kind) }
+        err(e) { set_cell(207, 7) }
+    }
+}
+
+fn edit_draft() -> unit needs { native } {
+    let route = transit_route(cell(204));
+    set_cell(205, route.dwell);
+    set_cell(206, 0)
+}
+
+fn edit_setup(scale: u64) -> unit needs { native } {
+    set_cell(125, if scale == 2 { 2 } else { 1 });
+    surface(784, 552, 0);
+    for i in range(10) { set_cell(plus(200, i), 0) };
+    transit_reset();
+    edit_submit(1, 0, 4, 6);
+    edit_submit(1, 1, 12, 6);
+    edit_submit(1, 2, 19, 13);
+    edit_submit(1, 3, 27, 5);
+    edit_submit(1, 4, 27, 18);
+    edit_submit(1, 5, 7, 18);
+    edit_submit(1, 6, 12, 13);
+    edit_submit(2, 0, 0, 1);
+    edit_submit(2, 1, 1, 2);
+    edit_submit(2, 2, 2, 3);
+    edit_submit(2, 3, 2, 4);
+    edit_submit(2, 4, 5, 6);
+    edit_submit(2, 5, 6, 2);
+    edit_submit(3, 0, 12, 0);
+    ensure(transit_applied() == 14, "initial network rejected");
+    // Start between stations so every line has a visible vehicle.
+    for i in range(7) { set_cell(209, transit_step()) };
+    set_cell(200, 5);
+    set_cell(201, 10);
+    set_cell(203, 16);
+    set_cell(207, 0);
+    edit_draft();
+    edit_controls()
+}
+
+fn edit_stop_at(x: u64, y: u64) -> u64 needs { native } {
+    fold i in range(16) with found = 16 {
+        let s = transit_stop(i);
+        if s.placed && s.x == x && s.y == y { i } else { found }
+    }
+}
+
+fn edit_map() -> unit needs { native } {
+    let x = cell(200);
+    let y = cell(201);
+    let hit = edit_stop_at(x, y);
+    let first = cell(203);
+    if cell(202) == 0 {
+        if hit != 16 {
+            set_cell(203, if hit == first { 16 } else { hit })
+        } else {
+            let free = fold i in range(16) with id = first {
+                let stop = transit_stop(i);
+                if id == 16 && !stop.placed { i } else { id }
+            };
+            if free == 16 { set_cell(207, 4) } else {
+                edit_submit(1, free, x, y);
+                set_cell(203, 16)
+            }
+        }
+    } else {
+        if hit == 16 || first == hit { set_cell(207, 5) } else {
+            if first == 16 { set_cell(203, hit) } else {
+                edit_submit(2, cell(204), first, hit);
+                set_cell(203, 16);
+                edit_draft()
+            }
+        }
+    }
+}
+
+fn edit_advance(n: u64) -> unit needs { native } {
+    for i in range(minimum(n, minus(65535, transit_tick()))) { set_cell(209, transit_step()) };
+    if transit_tick() >= 65535 { set_cell(208, 0) }
+}
+
+fn edit_activate(id: u64) -> unit needs { native } {
+    set_cell(207, 0);
+    if id == 1 { edit_map() };
+    if id >= 2 && id <= 11 {
+        set_cell(202, if id == 2 { 0 } else { 1 });
+        set_cell(203, 16);
+        if id >= 4 { set_cell(204, minus(id, 4)); edit_draft() };
+        edit_focus_on(1)
+    };
+    if id == 12 || id == 13 {
+        edit_submit(3, cell(204), cell(205), 0);
+        set_cell(206, 0);
+        edit_focus_on(1)
+    };
+    if id == 14 {
+        set_cell(208, if cell(208) == 0 && transit_tick() < 65535 { 1 } else { 0 })
+    };
+    if id == 15 { set_cell(208, 0); edit_advance(1) }
+}
+
+fn edit_tap(x: u64, y: u64) -> unit needs { native } {
+    for i in range(15) {
+        let row = semantics_row(1000, i);
+        let left = cell(plus(row, 8));
+        let top = cell(plus(row, 9));
+        if x >= left && y >= top && x < plus(left, cell(plus(row, 10))) &&
+           y < plus(top, cell(plus(row, 11))) && cell(plus(row, 2)) == 0 {
+            let id = cell(row);
+            edit_focus_on(id);
+            if id == 1 {
+                set_cell(200, minus(x, left) / 16);
+                set_cell(201, minus(y, top) / 16)
+            };
+            if id == 12 { set_cell(206, 0); set_cell(207, 0) } else { edit_activate(id) }
+        }
+    }
+}
+
+fn edit_text(c: u64) -> unit needs { native } {
+    if edit_focus() == 12 {
+        let n = cell(206);
+        let value = plus(if n == 0 { 0 } else { times(10, cell(205)) }, minus(c, 48));
+        if c < 48 || c > 57 || n == 3 || value > 255 { set_cell(207, 6) } else {
+            set_cell(205, value);
+            set_cell(206, plus(n, 1));
+            set_cell(207, 0)
+        }
+    } else {
+        if c >= 49 && c <= 56 { edit_activate(minus(c, 45)) };
+        let letter = c | 32;
+        if letter == 115 { edit_activate(2) };
+        if letter == 99 { edit_activate(3) };
+        if c == 46 { edit_activate(15) };
+        if letter == 100 {
+            let route = transit_route(cell(204));
+            if route.active { edit_focus_on(12); set_cell(206, 0); set_cell(207, 0) }
+        }
+    }
+}
+
+// X keysyms for non-printable keys. Both hosts send printable input as text.
+fn edit_key(key: u64, shift: bool) -> unit needs { native } {
+    let id = edit_focus();
+    set_cell(207, 0);
+    if key == 65289 {
+        match semantics_tab(1000, shift, true) {
+            ok(next) { set_cell(206, 0) }
+            err(e) { let ignored = fault("no focus target", e); }
+        }
+    };
+    if key == 65307 {
+        edit_focus_on(1);
+        set_cell(203, 16);
+        edit_draft()
+    };
+    if key == 65293 { edit_activate(id) };
+    if key == 32 { edit_activate(if id == 1 { 14 } else { id }) };
+    let left = key == 65361;
+    let up = key == 65362;
+    let right = key == 65363;
+    let down = key == 65364;
+    if id == 1 {
+        if left { set_cell(200, minus(cell(200), 1)) };
+        if up { set_cell(201, minus(cell(201), 1)) };
+        if right { set_cell(200, minimum(31, plus(cell(200), 1))) };
+        if down { set_cell(201, minimum(23, plus(cell(201), 1))) }
+    };
+    if id == 12 {
+        if key == 65288 {
+            set_cell(205, cell(205) / 10);
+            set_cell(206, minus(cell(206), 1))
+        };
+        if left || down { set_cell(205, minus(cell(205), 1)); set_cell(206, 0) };
+        if right || up { set_cell(205, minimum(255, plus(cell(205), 1))); set_cell(206, 0) }
+    }
+}
+
+fn edit_input(kind: u64, value: u64, extra: u64) -> unit needs { native } {
+    if kind == 1 { edit_key(value, extra == 1) };
+    if kind == 2 { edit_text(value) };
+    if kind == 3 { edit_tap(value, extra) };
+    if kind == 4 && cell(208) == 1 { edit_advance(minimum(value, 20)) };
+    edit_controls()
+}
+
+fn edit_instruction() -> bytes needs { native } {
+    let notice = cell(207);
+    if transit_tick() == 65535 { "Time limit reached. Reopen to start again." } else {
+        if notice >= 4 {
+            if notice == 4 { "All 16 stops placed. Select one to move it." } else {
+                if notice == 5 { "Choose two different stops on the map." } else {
+                    if notice == 6 { "Enter up to three digits from 0 to 255." } else { "Edit rejected." }
+                }
+            }
+        } else {
+            if edit_focus() == 12 { "Type 0-255, then Enter to save or Esc to cancel." } else {
+                if cell(202) == 1 {
+                    if cell(203) == 16 { "Choose a departure stop." } else { "Choose the destination. Esc cancels." }
+                } else {
+                    if cell(203) == 16 { "Place a stop, or select one to move it." } else { "Pick an empty spot to move this stop." }
+                }
+            }
+        }
+    }
+}
+
+fn edit_hint() -> bytes needs { native } {
+    let notice = cell(207);
+    if notice == 1 { "Stop saved. Select a stop to move it." } else {
+        if notice == 2 { "Route saved. Select a new departure to reconnect." } else {
+            if notice == 3 { "Dwell saved. Changes apply on the next arrival." } else { edit_instruction() }
+        }
+    }
+}

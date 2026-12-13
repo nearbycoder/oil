@@ -1,0 +1,9 @@
+// No allocations for repeated key events. Text is one ASCII scalar per call.
+fn main() -> unit needs { native, stdout } {
+    let op = cell(60);
+    if op == 0 { edit_setup(cell(61)) };
+    if op >= 1 && op <= 4 { edit_input(op, cell(61), cell(62)) };
+    if op == 5 { edit_paint() };
+    if op == 6 { edit_snapshot() };
+    if op == 7 { edit_focus_on(cell(61)); set_cell(206, 0); set_cell(207, 0); edit_controls() }
+}

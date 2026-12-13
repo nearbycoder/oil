@@ -1,0 +1,10 @@
+[
+  ["Enter"], ["ArrowRight"], ["ArrowDown"], ["Enter"],
+  ["7"], ["Enter"], ["Enter"], ["ArrowLeft"], ["ArrowUp"], ["Enter"],
+  ["d"], ["text", "2"], ["text", "5"], ["text", "6"],
+  ["Backspace"], ["text", "0"], ["Enter"], ["Tab"], ["Shift+Tab"],
+  ["tap", 587, 226], ["tap", 96, 192], ["tap", 224, 304],
+  ["tap", 606, 414], ["text", "4"], ["text", "2"], ["tap", 707, 416],
+  ["tap", 704, 41], ["tap", 600, 145], ["tap", 224, 304], ["tap", 240, 320],
+  ["tap", 612, 40], ["tap", 612, 40], ["Escape"], ["."]
+]

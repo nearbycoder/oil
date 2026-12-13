@@ -1,0 +1,36 @@
+// Two JSON lines per checkpoint. Keep the post-step u64 as decimal text
+// so JavaScript can preserve every bit, including after a pending edit.
+fn edit_snapshot() -> unit needs { native, stdout } {
+    write("{\"tick\":"); write(transit_tick());
+    write(",\"applied\":"); write(transit_applied());
+    write(",\"lastStepHash\":\""); write(cell(209)); write("\"");
+    write(",\"cursor\":["); write(cell(200)); write(","); write(cell(201)); write("]");
+    write(",\"tool\":"); write(if cell(202) == 0 { "\"stops\"" } else { "\"connect\"" });
+    write(",\"origin\":"); if cell(203) == 16 { write("null") } else { write(cell(203)) };
+    write(",\"route\":"); write(cell(204));
+    write(",\"draft\":"); write(cell(205));
+    write(",\"digits\":"); write(cell(206));
+    write(",\"notice\":"); write(cell(207));
+    write(",\"playing\":"); write(if cell(208) == 1 { "true" } else { "false" });
+    write(",\"hint\":\""); write(edit_hint()); write("\"");
+    write(",\"stops\":[");
+    for i in range(16) {
+        let s = transit_stop(i);
+        if i != 0 { write(",") };
+        if !s.placed { write("null") } else {
+            write("["); write(s.x); write(","); write(s.y); write("]")
+        }
+    };
+    write("],\"routes\":[");
+    for j in range(8) {
+        let r = transit_route(j);
+        if j != 0 { write(",") };
+        if !r.active { write("null") } else {
+            write("["); write(r.a); write(","); write(r.b); write(",");
+            write(if r.reverse { "true" } else { "false" });
+            write(","); write(r.progress); write(","); write(r.wait); write(","); write(r.dwell); write("]")
+        }
+    };
+    print("]}");
+    semantics_dump(1000)
+}
