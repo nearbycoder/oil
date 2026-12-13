@@ -63,11 +63,12 @@ field pairs and active loans can all be live at once.
 | Cells, inclusive | Contents |
 | --- | --- |
 | 549536–549663 | 64 pairs of field origins and facts, immediately after the field bounds |
-| 1718794 | Current expression's span, position, byte length plus one, tagged fact or record row |
+| 1718794 | Current span, position, transfer interval, byte length plus one, tagged fact or record row |
 | 1718795 | Number of active loan stack entries |
 | 1718796 | Most recent decoded literal length in strict mode |
 | 1718797 | Checked profile flag, which enables strict borrows and must-use checking |
 | 1718798–1718799 | Published and tentative lower bounds of the nested slice windows |
+| 1718812 | First staged capture header, or zero |
 | 1719744–1719807 | One fact per local descriptor, immediately after the boolean exclusions |
 | 1719808–1719871 | Stack of live loan spans |
 
@@ -178,14 +179,21 @@ The low byte of the first word selects the interpretation.
   word can also hold a one-based byte value parameter above the kind.
   The other words hold the destination and the slice view. A symbolic
   destination packs a one-based parameter above a 32-bit addend.
-- A `packed_copy` row holds kind 5 with the count above the low byte,
-  then destination and source. All three operands can be symbolic.
-  The maximum parameter index is 16, so even the count with a 32-bit
-  addend fits above the kind. Both ranges must admit a nonempty copy.
+- Kinds 5, 7, 8 and 9 represent `packed_copy`, `packed_read`,
+  `packed_remove` and `bytes_to_cells`. The count sits above the low
+  byte, with bit 63 reserved for conditional execution. The other
+  words hold the destination and auxiliary operand (source, zero,
+  removal table or cell capacity). Each can hold an exact value, a
+  parameter with an addend or two inclusive 26-bit bounds marked by
+  bit 52. Values above the workspace clamp to 33,554,433.
 - Kind 6 holds the start and exclusive end of an ordered sequence of
   three-cell writes. Bit 8 marks missing information, giving 262 for an
-  incomplete row. This includes an empty sequence with an unresolved
-  destination. See [helper lifetimes](../helper-lifetimes/).
+  incomplete row. Bit 9 marks capture events so the caller does not
+  repeat output after replay. See [helper lifetimes](../helper-lifetimes/).
+- Kind 10 holds a capture event. Bits 8–33 and 34–59 encode the local and
+  incoming output counts. The mode starting at bit 60 selects a close
+  (0), a pending capture (1) or a possible close (2). The remaining
+  words hold the destination and capacity as separate transfer operands.
 - Kinds 65–68 combine two fixed-width stores. Bit 6 marks the first
   kind. Words 0 and 2 each hold a kind byte, five bits for the value
   parameter, 26 bits for the slice length and 25 bits for its start.
@@ -198,23 +206,16 @@ The low byte of the first word selects the interpretation.
   zero length means the entire argument. Otherwise the caller checks
   the relative view against the actual span. Relative spans cannot
   enter the local loan stack.
-- Kind 129 marks a helper committing a caller's capture. The low half
-  of word 1 counts bytes before the first eager end. The high half
-  can also hold a commit length for a caller entering with no capture.
-  Word 2 then holds the destination and capacity, each encoded as a
-  23-bit cell offset below a one-based parameter number or zero.
-- Kind 130 holds the known output length in word 1. A direct call or
-  a single-handler `run` can append that length to an active capture.
+- Kind 130 holds the encoded output count in word 1. A direct call or
+  a single-handler `run` can append that count to an active capture.
   A possible capture begin prevents this summary.
-- Kind 131 records only the helper's own commit. It uses the same
-  high half and bounds as kind 129, leaving the low half zero.
 
 Root words 9–11 collect pairs and word 12 masks the formals. Words 13–15
 stage the first fixed-width store. A terminating primitive can set the
 next free store kind to 255 to suppress later stores. A second store
-and the first eligible copy have separate
+and the first eligible transfer have separate
 storage in the root operand row. When the body ends, parameter pairs
-take priority over an extended sequence, followed by compact stores or a copy.
+take priority over an extended sequence, followed by compact stores or a transfer.
 Capture, output and returned slice summaries require an otherwise empty row.
 The compiler publishes only words 9–11 of a successful body.
 
@@ -279,16 +280,16 @@ The root continuation never evaluates arguments. Nested calls can use all
 
 | Cells, inclusive | Contents |
 | --- | --- |
-| 1942000–1942002 | Pending copy kind and count, destination, source |
+| 1942000–1942002 | Pending transfer kind and count, destination, auxiliary operand |
 | 1942003–1942005 | Second fixed store kind, destination, slice view |
 | 1942006–1942007 | Candidate loop length and current expression |
 | 1942008–1942009 | Initialized byte interval and its value expression |
 | 1942010–1942012 | Three recent byte stores, newest first |
-| 1942013–1942014 | First owned commit length and packed bounds |
-| 1942015 | Incoming capture prefix or first committed length |
+| 1942013–1942014 | First capture destination and capacity |
+| 1942015 | Incoming capture prefix |
 
 Each strict header clears the compact and temporary store kinds, the
-copy kind, all seven byte fact cells and the owned commit length.
+transfer kind, all seven byte fact cells and the capture header.
 Inactive payloads may remain.
 Even ordinary headers clear 1942006 because ordering can leave a stale
 loop length. A complete, unconditional fill can establish a byte interval
@@ -296,21 +297,23 @@ if every value fits. A single overwrite inside the interval invalidates
 it. A recent store packs the address plus one above its eight-bit value.
 
 The root call-loan row at 1927200–1927202 tracks a local stdout capture.
-Its first cell holds zero for idle, one for an uncertain or overflowing
-capture, two after an unconditional exit, or the exact output length
-plus three. The next two cells hold the destination and capacity in
-cells. Each strict header resets the first cell, including after
-reordering or a rejected body. An eager
-`capture_end` checks the committed length against the loans live then.
-An `if` frame uses call-loan words 1 and 2 to save the entry and then-arm
-lengths. A counted loop uses words 0 and 1 for its lower bound and entry
-length. The upper bound is in frame word 9.
+Its first cell holds zero for idle, one for uncertain state, two after
+an unconditional exit or the output length plus three. Exact counts
+saturate at 4,194,308. Bits 23 and 24 mark a possible upper bound and
+an unknown count. Bit 25 marks a linear count with a five-bit parameter,
+ten-bit step and ten-bit prefix. The next two cells hold the destination
+and capacity in cells. Each strict header resets the first cell, including
+after reordering or a rejected body. An eager `capture_end` checks the
+committed length against the loans live then. An `if` frame uses call-loan
+words 1 and 2 to save the entry and then-arm lengths. A counted loop uses
+words 0–2 for its lower bound and both entry lengths. The upper bound is
+in frame word 9.
 
 The last root operand, 1942015, counts output assuming the caller already
 has a capture open. A strict header starts at three for functions with
-the stdout effect and zero otherwise. An eager end freezes
-the length plus 2^32. A relay adds its prefix to the callee's count and
-checks the combined length against the caller's capacity.
+the stdout effect and zero otherwise. An eager end saves both counts in
+the event header and clears both active prefixes. A relay adds its prefix
+to the callee's count and checks the result against the caller's capacity.
 
 In a function descriptor, bits 0–7 of word 5 hold the argument count
 and bits 8–12 hold the extra stack words. Strict mode uses bit 13 for a
@@ -360,7 +363,7 @@ result argument. The test checks the sum and the last committed cell
 in ordinary and strict builds. Other probes combine a copy, two stores,
 a periodic fill ending at the last workspace byte, three recent stores
 and a capture commit. They also check the last two parameters as symbolic
-capture bounds, both counts in kind 129 and the highest slice base in a
+capture bounds, both counts in kind 10 and the highest slice base in a
 double store.
 
 [wide.oil](wide.oil) runs ordinary, strict and checked Linux builds.
