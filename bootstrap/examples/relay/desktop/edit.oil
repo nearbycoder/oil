@@ -1,0 +1,238 @@
+// Keep the user's draft and original card outside both rotating snapshots.
+// The two cursor offsets are UTF-8 byte boundaries. Editing first stages a
+// complete replacement so a failed paste cannot erase a selection.
+const CARET: u64 = 218;
+const ANCHOR: u64 = 219;
+const PASTING: u64 = 220;
+const ASK_REVISION: u64 = 221;
+const ORIGINAL: u64 = 1040;
+const STAGE: u64 = 1060;
+const FIRST_EDIT: u64 = 224;
+const NEXT_EDIT: u64 = 225;
+const LAST_EDIT: u64 = 226;
+
+fn editing_text() -> bool needs { native } {
+    cell(MODE) == CREATE || cell(MODE) == COMMENT || cell(MODE) == EDIT
+}
+
+fn cursor(at: u64, extend: bool) -> unit needs { native } {
+    set_cell(PASTING, 0);
+    set_cell(CARET, at);
+    if !extend { set_cell(ANCHOR, at) }
+}
+
+private fn clear_history() -> unit needs { native } {
+    set_cell(FIRST_EDIT, 0);
+    set_cell(NEXT_EDIT, 0);
+    set_cell(LAST_EDIT, 0)
+}
+
+fn reset_editor() -> unit needs { native } {
+    x_text_reset();
+    clear_history();
+    cursor(0, false);
+    set_cell(DRAFT, 0)
+}
+
+private fn same_text(a: u64, b: u64) -> bool needs { native } {
+    cell(a) == cell(b) && (fold i in range(cell(a)) with same = true {
+        same && packed_get(plus(data_at(a), i)) == packed_get(plus(data_at(b), i))
+    })
+}
+
+private fn copy_title(dest: u64, from: u64) -> unit needs { native } {
+    let n = packed_copy(data_at(dest), data_at(from), cell(from));
+    set_cell(dest, n)
+}
+
+fn resolve_card(keep: bool) -> unit needs { native } {
+    let p = selected();
+    if p == 0 {
+        // No mutation here. The user can still cancel this new card.
+        if keep { set_cell(MODE, CREATE) }
+    } else {
+        let owner = cell(plus(p, 2));
+        set_cell(ORIGINAL, lane_of(p));
+        set_cell(plus(ORIGINAL, 1), owner);
+        copy_title(plus(ORIGINAL, 2), plus(p, 3));
+        if !keep {
+            clear_history();
+            set_cell(NEW_LANE, lane_of(p));
+            set_cell(OWNER, owner);
+            copy_title(DRAFT, plus(p, 3));
+            cursor(cell(DRAFT), false)
+        }
+    };
+    set_cell(PASTING, 0);
+    set_cell(NOTICE, 0);
+    x_text_reset()
+}
+
+fn start_editor(mode: u64, lane: u64) -> unit needs { native } {
+    if cell(BOARD) != 0 && (mode == CREATE || selected() != 0) {
+        reset_editor();
+        set_cell(MODE, mode);
+        set_cell(NEW_LANE, lane);
+        set_cell(OWNER, 0);
+        if mode == EDIT { resolve_card(false) };
+        if mode == REMOVE { set_cell(ASK_REVISION, revision()) }
+    }
+}
+
+fn card_changed() -> bool needs { native } {
+    let p = selected();
+    cell(MODE) == EDIT && (p == 0 || cell(ORIGINAL) != lane_of(p) ||
+        cell(plus(ORIGINAL, 1)) != cell(plus(p, 2)) ||
+        !same_text(plus(ORIGINAL, 2), plus(p, 3)))
+}
+
+private fn text_blocked() -> u64 needs { native } {
+    let any_text = fold i in range(cell(DRAFT)) with found = false {
+        found || packed_get(plus(data_at(DRAFT), i)) > 32
+    };
+    if !any_text { 3 } else {
+        if cell(MODE) == EDIT && cell(NEW_LANE) == cell(ORIGINAL) &&
+            cell(OWNER) == cell(plus(ORIGINAL, 1)) && same_text(DRAFT, plus(ORIGINAL, 2)) {
+            11
+        } else { 0 }
+    }
+}
+
+// Unrelated pushed edits can advance the revision during typing. Require
+// explicit reconciliation if any field of this card changed. Invalidate a
+// delete confirmation on *every* revision, including a newly added comment.
+fn submit_blocked(action: u64) -> u64 needs { native } {
+    if action != CREATE && selected() == 0 { 4 } else {
+        if action == REMOVE || action == MOVE {
+            if action == REMOVE && cell(ASK_REVISION) != revision() { 10 } else { 0 }
+        } else {
+            if cell(PASTING) != 0 || x_text_pending() { 12 } else {
+                if card_changed() { 9 } else { text_blocked() }
+            }
+        }
+    }
+}
+
+fn selection_start() -> u64 needs { native } { minimum(cell(ANCHOR), cell(CARET)) }
+fn selection_end() -> u64 needs { native } { plus(selection_start(), distance(cell(ANCHOR), cell(CARET))) }
+
+// Twelve text edits in cells 1560..1955. Each snapshot holds a length,
+// 240 packed bytes and the two selection offsets. Swapping the live field
+// with a snapshot makes the same slot serve as both undo and redo.
+private fn history_slot(index: u64) -> u64 { plus(1560, times(index % 12, 33)) }
+
+private fn remember() -> unit needs { native } {
+    let slot = history_slot(cell(NEXT_EDIT));
+    for i in range(31) { set_cell(plus(slot, i), cell(plus(DRAFT, i))) };
+    set_cell(plus(slot, 31), cell(CARET));
+    set_cell(plus(slot, 32), cell(ANCHOR));
+    let next = plus(cell(NEXT_EDIT), 1);
+    set_cell(NEXT_EDIT, next);
+    set_cell(LAST_EDIT, next);
+    if next > plus(cell(FIRST_EDIT), 12) { set_cell(FIRST_EDIT, minus(next, 12)) }
+}
+
+private fn recall(forward: bool) -> unit needs { native } {
+    let at = cell(NEXT_EDIT);
+    if (forward && at < cell(LAST_EDIT)) || (!forward && at > cell(FIRST_EDIT)) {
+        let slot = history_slot(if forward { at } else { minus(at, 1) });
+        for i in range(33) {
+            let live = if i < 31 { plus(DRAFT, i) } else { if i == 31 { CARET } else { ANCHOR } };
+            let saved = plus(slot, i);
+            let value = cell(saved);
+            set_cell(saved, cell(live));
+            set_cell(live, value)
+        };
+        set_cell(NEXT_EDIT, if forward { plus(at, 1) } else { minus(at, 1) });
+        set_cell(PASTING, 0)
+    }
+}
+
+private fn replace_range(start: u64, end: u64, source: u64, count: u64) -> unit needs { native } {
+    let tail = minus(cell(DRAFT), end);
+    let capacity = if cell(MODE) == COMMENT { 240 } else { 80 };
+    let prefix = packed_copy(data_at(STAGE), data_at(DRAFT), start);
+    let available = minus(capacity, plus(prefix, tail));
+    match x_text_append(plus(data_at(STAGE), prefix), 0, available, source, count) {
+        err(code) { set_cell(NOTICE, 6) }
+        ok(inserted) {
+            if inserted != 0 || start != end { remember() };
+            let at = plus(prefix, inserted);
+            let copied = packed_copy(plus(data_at(STAGE), at), plus(data_at(DRAFT), end), tail);
+            let n = packed_copy(data_at(DRAFT), data_at(STAGE), plus(at, copied));
+            set_cell(DRAFT, n);
+            cursor(at, false)
+        }
+    }
+}
+
+private fn next_scalar(at: u64) -> u64 needs { native } {
+    if at >= cell(DRAFT) { at } else {
+        plus(at, utf8_lead_width(packed_get(plus(data_at(DRAFT), at))))
+    }
+}
+
+fn cursor_key(key: u64, extend: bool) -> unit needs { native } {
+    x_text_reset();
+    let at = cell(CARET);
+    let range_selected = at != cell(ANCHOR);
+    let prev = x_text_backspace(data_at(DRAFT), at);
+    let next = next_scalar(at);
+    if key == 65360 { cursor(0, extend) };
+    if key == 65367 { cursor(cell(DRAFT), extend) };
+    if key == 65361 { cursor(if range_selected && !extend { selection_start() } else { prev }, extend) };
+    if key == 65363 { cursor(if range_selected && !extend { selection_end() } else { next }, extend) };
+    if key == 65288 || key == 65535 {
+        let start = if !range_selected && key == 65288 { prev } else { selection_start() };
+        let end = if !range_selected && key == 65535 { next } else { selection_end() };
+        replace_range(start, end, x_text_start(), 0)
+    }
+}
+
+fn input_character() -> unit needs { native } {
+    let count = x_text_input();
+    if count > 0 { replace_range(selection_start(), selection_end(), x_text_start(), count) }
+}
+
+private fn copy_selection(cut: bool) -> unit needs { native, local } {
+    let all = cell(ANCHOR) == cell(CARET);
+    let start = if all { 0 } else { selection_start() };
+    let end = if all { cell(DRAFT) } else { selection_end() };
+    if end > start {
+        if x_clipboard_copy(plus(data_at(DRAFT), start), minus(end, start)) {
+            if cut { replace_range(start, end, x_text_start(), 0) };
+            set_cell(NOTICE, 8)
+        } else { set_cell(NOTICE, 7) }
+    }
+}
+
+fn control_key(symbol: u64, shifted: bool) -> unit needs { native, local } {
+    if editing_text() {
+        if symbol == 122 || symbol == 121 { recall(shifted || symbol == 121) };
+        if symbol == 97 { x_text_reset(); cursor(0, false); cursor(cell(DRAFT), true) };
+        if symbol == 99 || symbol == 120 { x_text_reset(); copy_selection(symbol == 120) };
+        if symbol == 118 {
+            x_text_reset();
+            if x_clipboard_paste() { set_cell(PASTING, 1) } else { set_cell(NOTICE, 7) }
+        };
+        if card_changed() && (symbol == 107 || (symbol == 108 && selected() != 0)) {
+            resolve_card(symbol == 107)
+        }
+    } else {
+        if symbol == 99 && selected() != 0 {
+            let title = plus(selected(), 3);
+            set_cell(NOTICE, if x_clipboard_copy(data_at(title), cell(title)) { 8 } else { 7 })
+        }
+    }
+}
+
+fn finish_paste(event: u64) -> unit needs { native } {
+    if cell(PASTING) != 0 && editing_text() {
+        set_cell(PASTING, 0);
+        set_cell(REPAINT, 1);
+        if cell(NOTICE) == 12 { set_cell(NOTICE, 0) };
+        if event == 256 && x_paste_size() != 0 {
+            replace_range(selection_start(), selection_end(), x_paste_start(), x_paste_size())
+        } else { set_cell(NOTICE, 7) }
+    }
+}

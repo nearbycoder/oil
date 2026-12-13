@@ -34,9 +34,8 @@ def check(compiler, folder):
         assert error in json.loads(run.stdout)["diagnostics"][0]["message"], run
 
 
-def request(peer, port, path, body, authorized):
-    method = b"GET " if body is None else b"POST "
-    expected = [method + path + b" HTTP/1.1", f"Host: 127.0.0.1:{port}".encode(),
+def request(peer, port, target, body, authorized):
+    expected = [target + b" HTTP/1.1", f"Host: 127.0.0.1:{port}".encode(),
                 b"Connection: close", b"Accept: application/json"]
     if authorized:
         expected.append(b"Authorization: Bearer " + TOKEN)
@@ -53,24 +52,27 @@ def request(peer, port, path, body, authorized):
 
 def serve(server, port):
     large = bytes(range(256)) * 256
-    for path, body, authorized, response in [
-        (b"/item?id=42", None, True, b"200 OK\r\nContent-Length: 9\r\n\r\n" + BODY),
-        (b"/item", BODY, True, b"409 Conflict\r\nTransfer-Encoding: chunked\r\n\r\n"
-                               b"2\r\nst\r\n3\r\nale\r\n0\r\n\r\n"),
-        (b"/empty", b"", False, b"204 No Content\r\n\r\n"),
-        (b"/echo", large, False, b"200 OK\r\nContent-Length: 65536\r\n\r\n" + large),
-        (b"/truncated", None, False, b"200 OK\r\nContent-Length: 4\r\n\r\nabc"),
-        (b"/duplicate", None, False, b"200 OK\r\nContent-Length: 0\r\nContent-Length: 0\r\n\r\n"),
-        (b"/interim", None, False, b"100 Continue\r\n\r\n"),
-        (b"/oversize", None, False, b"200 OK\r\nContent-Length: 65537\r\n\r\n"),
-        (b"/fields", None, False, b"200 OK\r\n" + b"X: value\r\n" * 33 + b"\r\n"),
-        (b"/metadata", None, False, b"200 OK\r\nX: " + b"a" * 8192 + b"\r\n\r\n"),
-        (b"/timeout", None, False, None),
-        (b"/again", None, False, b"404 Not Found\r\nConnection: close\r\n\r\ngone"),
+    for target, body, authorized, response in [
+        (b"GET /item?id=42", None, True, b"200 OK\r\nContent-Length: 9\r\n\r\n" + BODY),
+        (b"POST /item", BODY, True, b"409 Conflict\r\nTransfer-Encoding: chunked\r\n\r\n"
+                                    b"2\r\nst\r\n3\r\nale\r\n0\r\n\r\n"),
+        (b"PUT /item", BODY, True, b"200 OK\r\nContent-Length: 7\r\n\r\nupdated"),
+        (b"DELETE /item", BODY, True, b"204 No Content\r\n\r\n"),
+        (b"DELETE /item/42", None, False, b"404 Not Found\r\nContent-Length: 0\r\n\r\n"),
+        (b"POST /empty", b"", False, b"204 No Content\r\n\r\n"),
+        (b"POST /echo", large, False, b"200 OK\r\nContent-Length: 65536\r\n\r\n" + large),
+        (b"GET /truncated", None, False, b"200 OK\r\nContent-Length: 4\r\n\r\nabc"),
+        (b"GET /duplicate", None, False, b"200 OK\r\nContent-Length: 0\r\nContent-Length: 0\r\n\r\n"),
+        (b"GET /interim", None, False, b"100 Continue\r\n\r\n"),
+        (b"GET /oversize", None, False, b"200 OK\r\nContent-Length: 65537\r\n\r\n"),
+        (b"GET /fields", None, False, b"200 OK\r\n" + b"X: value\r\n" * 33 + b"\r\n"),
+        (b"GET /metadata", None, False, b"200 OK\r\nX: " + b"a" * 8192 + b"\r\n\r\n"),
+        (b"GET /timeout", None, False, None),
+        (b"GET /again", None, False, b"404 Not Found\r\nConnection: close\r\n\r\ngone"),
     ]:
         with server.accept()[0] as peer:
             peer.settimeout(3)
-            request(peer, port, path, body, authorized)
+            request(peer, port, target, body, authorized)
             if response is None:
                 # Leave a partial reply unreadable until the client's deadline.
                 peer.sendall(b"HTTP/1.1 200 ")

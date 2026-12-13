@@ -25,11 +25,13 @@ native() {
     "$oil" build --checked "$@" -o "$image" --target "$target"
 }
 native "$1" "$work"/src/{surface,hd_font,hd,png,x11,x11_wait}.oil \
+    "$work"/src/{x11_glyphs,x11_text,x11_clipboard,x11_viewport,x11_access}.oil \
     bootstrap/lib/{ascii,parse_u64}.oil bootstrap/lib/http/{core,request,headers,trailers,framing,chunks,parser,response}.oil \
     bootstrap/lib/codec/{common,wire,base64}.oil bootstrap/lib/utf8/{codec,validate,packed,packed_scan}.oil \
     bootstrap/lib/websocket/frame.oil bootstrap/lib/web/live/upgrade.oil bootstrap/lib/web/client/{client,socket}.oil \
     bootstrap/lib/json/{strings,parse,navigation,values,quote,builder}.oil \
-    "$desktop"/{board,sync,type,view,input,main}.oil
+    "$desktop"/{board,sync,edit,type,view,input,access,main}.oil
 if [[ -n ${RELAY_TEST_PEER:-} ]]; then
-    native "$RELAY_TEST_PEER" "$work"/src/{surface,png,x11}.oil "$work/tests/display.oil" "$desktop/tests/peer.oil"
+    native "$RELAY_TEST_PEER" "$work"/src/{surface,png,x11}.oil "$work/tests/display.oil" \
+        bootstrap/lib/{ascii,parse_u64}.oil "$desktop/tests/peer.oil"
 fi

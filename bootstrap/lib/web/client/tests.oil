@@ -85,6 +85,11 @@ private fn invalid(port: u64) -> unit needs { native, local, network, clock } {
     rejected(web_post(port, "/", value(http_span(0, 65537)), 10), 22);
     rejected(web_post(port, "/", value(http_span(8999999, 2)), 10), 22);
     rejected(web_post(port, "/", 18446744073709551615, 10), 22);
+    rejected(web_json_method(port, "GET", "/", some(0), 0, 10), 22);
+    rejected(web_json_method(port, "POST", "/", none, 0, 10), 22);
+    rejected(web_json_method(port, "PUT", "/", none, 0, 10), 22);
+    rejected(web_json_method(port, "delete", "/", some(0), 0, 10), 22);
+    rejected(web_json_method(port, "PATCH", "/", some(0), 0, 10), 22);
     let upper = value(http_text(1024, 32, "0123456789abcdef0123456789abcdeF"));
     rejected(web_json(port, "/", none, upper, 10), 22);
     rejected(web_json(port, "/", none, value(http_span(1024, 31)), 10), 22);
@@ -108,6 +113,14 @@ private fn calls(port: u64, closed: u64) -> unit needs { native, local, network,
     if !http_is(initial, "{\"id\":42}") { let failed = fault("invalid JSON reply", initial); };
     let conflict = reply_body(web_json(port, "/item", some(data), token, 2000), 409);
     if !http_is(conflict, "stale") { let failed = fault("invalid chunked reply", conflict); };
+    let edited = reply_body(web_json_method(port, "PUT", "/item", some(data), token, 2000), 200);
+    header_cleared();
+    if !http_is(edited, "updated") { let failed = fault("invalid edit reply", edited); };
+    let removed = reply_body(web_json_method(port, "DELETE", "/item", some(data), token, 2000), 204);
+    header_cleared();
+    expect(http_size(removed), 0);
+    let missing = reply_body(web_json_method(port, "DELETE", "/item/42", none, 0, 2000), 404);
+    expect(http_size(missing), 0);
     let empty = reply_body(web_post(port, "/empty", 0, 2000), 204);
     expect(http_size(empty), 0);
     for i in range(65536) { let written = packed_set(wrap_add(8192, i), i & 255); };

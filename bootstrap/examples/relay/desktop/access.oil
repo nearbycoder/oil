@@ -1,0 +1,117 @@
+// The X11 property can be read by other programs on this display. Publish
+// control names, states and shortcuts by default. Include actual board and
+// draft text only on an explicit opt-in. Never publish a token or file path.
+const SHARE_TEXT: u64 = 223;
+
+// Use the row's offset within a snapshot. Even the largest server card ID
+// fits without colliding with the reserved IDs for fixed controls.
+private fn item_id(p: u64) -> u64 needs { native } { plus(100, minus(p, board())) }
+
+private fn value_from(slot: u64) -> unit needs { native } {
+    if cell(SHARE_TEXT) != 0 && slot != 0 { x_access_value(data_at(slot), cell(slot)) }
+}
+
+private fn access_lanes(lane: u64, editing: bool) -> unit needs { native } {
+    for i in range(3) {
+        let key = if i == 0 { "1" } else { if i == 1 { "2" } else { "3" } };
+        x_access_control(plus(11, i), "radio", lane_name(i), if editing { "Tab / Shift+Tab" } else { key }, if lane == i { 4 } else { 0 });
+        x_access_bounds(plus(DETAILS, times(SEGMENT, i)), 295, SEGMENT, 42)
+    }
+}
+
+private fn access_editor() -> unit needs { native } {
+    let mode = cell(MODE);
+    if editing_text() {
+        x_access_control(3, "textbox", if mode == COMMENT { "Comment" } else { "Title" }, "Ctrl+A/C/X/V/Z/Y, Ctrl+Shift+U", 0);
+        x_access_bounds(DETAILS, field_y(), 304, field_height());
+        value_from(DRAFT);
+        if mode != COMMENT {
+            access_lanes(cell(NEW_LANE), true);
+            for i in range(plus(members(), 1)) {
+                let user = if i == 0 { 0 } else { cell(member_at(board(), minus(i, 1))) };
+                let label = if i == 0 { "Unassigned" } else { if i == 1 { "First member" } else { "Second member" } };
+                x_access_control(plus(14, i), "radio", label, "Up / Down", if user == cell(OWNER) { 4 } else { 0 });
+                x_access_bounds(DETAILS, plus(OWNER_TOP, times(i, OWNER_STEP)), 304, 35);
+                if i > 0 { value_from(member_name(user)) }
+            };
+            if card_changed() {
+                if selected() != 0 {
+                    x_access_control(17, "button", "Load latest", "Ctrl+L", 0);
+                    x_access_bounds(DETAILS, 599, 144, 36);
+                    value_from(plus(selected(), 3))
+                };
+                x_access_control(18, "button", keep_label(), "Ctrl+K", 0);
+                x_access_bounds(1032, 599, 144, 36)
+            }
+        }
+    };
+    x_access_control(4, "button", "Cancel", "Escape", 0);
+    x_access_bounds(DETAILS, 646, 114, 44);
+    x_access_control(5, "button", submit_label(), "Enter", if submit_blocked(mode) == 0 { 0 } else { 1 });
+    x_access_bounds(1000, 646, 176, 44);
+    if mode == REMOVE && selected() != 0 { value_from(plus(selected(), 3)) }
+}
+
+private fn access_board() -> unit needs { native } {
+    x_access_control(2, "button", "New card", "N", if cell(BOARD) == 0 { 1 } else { 0 });
+    x_access_bounds(1048, 15, 128, 42);
+    for lane in range(3) {
+        let x = plus(LEFT, times(lane, STEP));
+        let top = cell(plus(LANE_TOP, lane));
+        for row in range(4) {
+            let p = lane_card(lane, plus(top, row));
+            if p != 0 {
+                x_access_control(item_id(p), "option", lane_name(lane), "Tab / Shift+Tab / arrows", if p == selected() { 2 } else { 0 });
+                x_access_bounds(x, plus(TOP, times(row, ROW)), 256, 111);
+                value_from(plus(p, 3))
+            }
+        }
+    };
+    if selected() != 0 {
+        x_access_control(6, "button", "Edit card", "E", 0);
+        x_access_bounds(1016, 88, 74, 32);
+        value_from(plus(selected(), 3));
+        x_access_control(7, "button", "Delete card", "Delete", 0);
+        x_access_bounds(1098, 88, 78, 32);
+        access_lanes(lane_of(selected()), false);
+        x_access_control(8, "button", "Write a comment", "C / Enter", 0);
+        x_access_bounds(DETAILS, 644, 304, 46);
+        let n = thread_size(cell(SELECTED));
+        if n > 1 {
+            x_access_control(9, "button", "Older comment", "Page Up", if plus(cell(THREAD_TOP), 1) < n { 0 } else { 1 });
+            x_access_bounds(1048, 356, 60, 39);
+            x_access_control(10, "button", "Newer comment", "Page Down", if cell(THREAD_TOP) > 0 { 0 } else { 1 });
+            x_access_bounds(1112, 356, 64, 39)
+        };
+        if n > 0 {
+            x_access_control(20, "note", "Comment", "", 0);
+            x_access_bounds(DETAILS, 405, 304, 229);
+            value_from(plus(visible_comment(), 3))
+        }
+    }
+}
+
+private fn focused() -> u64 needs { native } {
+    if editing_text() { 3 } else {
+        if cell(MODE) == REMOVE { if submit_blocked(REMOVE) == 0 { 5 } else { 4 } } else {
+            let p = selected();
+            if p == 0 { if cell(BOARD) == 0 { 0 } else { 2 } } else {
+                let top = cell(plus(LANE_TOP, lane_of(p)));
+                let row = lane_row(p);
+                if row >= top && row < plus(top, 4) { item_id(p) } else { 6 }
+            }
+        }
+    }
+}
+
+fn publish_controls() -> unit needs { native, local } {
+    x_access_begin("Relay", focused());
+    x_access_control(1, "status", connection_label(), if cell(MODE) == 0 { "R" } else { "" }, 0);
+    x_access_bounds(170, 20, 144, 32);
+    if cell(MODE) == 0 { access_board() } else { access_editor() };
+    if feedback() != 0 {
+        x_access_control(19, "status", notice_text(feedback()), "", 0);
+        x_access_bounds(LEFT, BOTTOM, 975, 50)
+    };
+    let published = x_access_publish();
+}

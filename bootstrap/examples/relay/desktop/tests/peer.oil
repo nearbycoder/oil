@@ -1,7 +1,72 @@
 // Test-only second client. Connect exclusively to a private Xvfb using its
 // one-time display cookie. Crude's SendEvent helper targets this test window.
+private fn number(i: u64) -> u64 needs { args, native } {
+    x_result(parse_decimal_u64(arg(i)))
+}
+
+private fn read_property(window: u64, atom: u64) -> unit needs { native, local, stdout } {
+    x_begin(20, 0, 24);
+    x_put32(4, window);
+    x_put32(8, atom);
+    x_put32(20, 3250);
+    x_send();
+    let size = x_reply();
+    let n = x_word(16);
+    ensure(x_word(12) == 0 && x_pad(n) == size, "bad test property");
+    x_transfer(size, false);
+    for i in range(n) { send(x_byte(i)) };
+    flush()
+}
+
+// An independent X11 selection client with an unmapped 1x1 window. Use
+// UTF8_STRING directly so the test does not rely on Relay's own adapter.
+private fn clipboard(own: u64, action: bytes) -> unit needs { args, native, local, stdout } {
+    let clip = x_atom("CLIPBOARD");
+    let utf = x_atom("UTF8_STRING");
+    x_begin(1, 0, 32);
+    x_put32(4, own);
+    x_put32(8, cell(45));
+    x_put16(16, 1);
+    x_put16(18, 1);
+    x_put16(22, 1);
+    x_send();
+    if equal(action, "clipboard") {
+        x_begin(24, 0, 24);
+        x_put32(4, own);
+        x_put32(8, clip);
+        x_put32(12, utf);
+        x_put32(16, utf);
+        x_send();
+        ensure(x_packet() == 31 && x_word(20) == utf, "clipboard read failed");
+        read_property(own, utf)
+    } else {
+        x_begin(22, 0, 16);
+        x_put32(4, own);
+        x_put32(8, clip);
+        x_send();
+        test_modified_key(118, 4);
+        ensure(x_packet() == 30 && x_word(12) == cell(42) && x_word(20) == utf, "clipboard request failed");
+        let property = x_word(24);
+        if equal(action, "late") { test_key(65307); test_key(99); test_key(122) };
+        if equal(action, "early") { test_key(65293) };
+        let text = arg(2);
+        x_property(property, utf, 8, len(text));
+        x_string(24, text);
+        x_send();
+        x_begin(25, 0, 44);
+        x_put32(4, cell(42));
+        x_put(12, 31);
+        x_put32(20, cell(42));
+        x_put32(24, clip);
+        x_put32(28, utf);
+        x_put32(32, property);
+        x_send()
+    }
+}
+
 fn main() -> unit needs { args, native, local, stdin, stdout } {
     x_connect(arg(0), true);
+    let own = cell(42);
     x_begin(15, 0, 8);
     x_put32(4, cell(45));
     x_send();
@@ -11,11 +76,28 @@ fn main() -> unit needs { args, native, local, stdin, stdout } {
     set_cell(42, x_word(0));
     let command = arg(1);
     if equal(command, "pixels") {
-        set_cell(0, 1200);
-        set_cell(1, 760);
+        set_cell(0, if argc() == 4 { number(2) } else { 1200 });
+        set_cell(1, if argc() == 4 { number(3) } else { 760 });
         read_window()
     } else {
         x_keyboard();
+        if equal(command, "controls") { read_property(cell(42), x_atom("_CRUDE_SEMANTICS")) };
+        if equal(command, "clipboard") || equal(command, "paste") || equal(command, "late") || equal(command, "early") {
+            clipboard(own, command)
+        };
+        if equal(command, "select") {
+            test_event(4, 1, 885, 192);
+            test_event(6, 0, 1150, 192);
+            test_event(5, 1, 1150, 192)
+        };
+        if equal(command, "resize") { test_resize(number(2), number(3)) };
+        if equal(command, "tap") { test_tap(number(2), number(3)) };
+        if equal(command, "keys") {
+            for i in range(minus(argc(), 2)) {
+                let key = number(plus(i, 2));
+                test_modified_key(key & 65535, key / 65536)
+            }
+        };
         if equal(command, "drag") {
             test_event(4, 1, 96, 224);
             test_event(5, 1, 711, 224)

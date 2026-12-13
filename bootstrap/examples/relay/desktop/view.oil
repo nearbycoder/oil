@@ -7,6 +7,9 @@ const TOP: u64 = 193;
 const BOTTOM: u64 = 710;
 const DETAILS: u64 = 872;
 const SEGMENT: u64 = 101;
+const OWNER_TOP: u64 = 373;
+const OWNER_STEP: u64 = 37;
+record ThreadCursor(skip: u64, row: u64);
 
 fn lane_name(lane: u64) -> bytes {
     if lane == 0 { "Backlog" } else { if lane == 1 { "In progress" } else { "Done" } }
@@ -34,15 +37,20 @@ private fn brand() -> unit needs { native } {
     hd_text(62, 21, "Relay", 27, true, INK)
 }
 
+fn connection_label() -> bytes needs { native } {
+    let state = cell(ONLINE);
+    if state == 1 { "Synced" } else { if state == 2 { "Sign-in failed" } else {
+        if state == 3 { "Invalid reply" } else { if state == 4 { "Preview" } else { "Offline" } }
+    } }
+}
+
 private fn header() -> unit needs { native } {
     panel(0, 0, width(), 72, 0, PAPER);
     panel(0, 71, width(), 1, 0, EDGE);
     brand();
     panel(154, 24, 1, 24, 0, EDGE);
     let state = cell(ONLINE);
-    let label = if state == 1 { "Synced" } else { if state == 2 { "Sign-in failed" } else {
-        if state == 3 { "Invalid reply" } else { if state == 4 { "Preview" } else { "Offline" } }
-    } };
+    let label = connection_label();
     let tone = if state == 1 { GREEN } else { if state == 4 { IRIS } else { WARN } };
     hd_circle(181, 36, 4, tone);
     hd_text(194, 28, label, 14, true, tone);
@@ -95,7 +103,7 @@ private fn bubble(x: u64, y: u64, count: u64) -> unit needs { native } {
 }
 
 private fn card_view(x: u64, y: u64, p: u64) -> unit needs { native } {
-    let active = cell(p) == cell(SELECTED) && cell(MODE) != 1;
+    let active = cell(p) == cell(SELECTED) && cell(MODE) != CREATE;
     let inset = if active { 2 } else { 1 };
     let border = if active { IRIS } else { EDGE };
     hd_panel(x, plus(y, 2), 256, 111, 12, rgb(236, 236, 244));
@@ -149,6 +157,17 @@ private fn segments(lane: u64) -> unit needs { native } {
     }
 }
 
+fn visible_comment() -> u64 needs { native } {
+    let id = cell(SELECTED);
+    let result_at = fold i in range(comments()) with scan = ThreadCursor(skip: cell(THREAD_TOP), row: 0) {
+        let p = comment_at(board(), minus(comments(), plus(i, 1)));
+        if scan.row == 0 && cell(plus(p, 1)) == id {
+            ThreadCursor(skip: minus(scan.skip, 1), row: if scan.skip == 0 { p } else { 0 })
+        } else { scan }
+    };
+    result_at.row
+}
+
 private fn comment_view() -> unit needs { native } {
     let id = cell(SELECTED);
     let total = thread_size(id);
@@ -161,15 +180,10 @@ private fn comment_view() -> unit needs { native } {
         centered(1112, 369, 64, "Newer", 14, if skip > 0 { IRIS } else { SUB })
     };
     if total == 0 { hd_text(DETAILS, 407, "No comments yet.", 15, false, SUB) };
-    let left = fold i in range(comments()) with remaining = minus(total, skip) {
-        let p = comment_at(board(), i);
-        if cell(plus(p, 1)) == id {
-            if remaining == 1 {
-                user_line(DETAILS, 405, cell(plus(p, 2)), 300);
-                paragraph(DETAILS, 442, plus(p, 3), 304, 12, if cell(plus(p, 3)) > 160 { 12 } else { 14 }, false, INK)
-            };
-            minus(remaining, 1)
-        } else { remaining }
+    let p = visible_comment();
+    if p != 0 {
+        user_line(DETAILS, 405, cell(plus(p, 2)), 300);
+        paragraph(DETAILS, 442, plus(p, 3), 304, 12, if cell(plus(p, 3)) > 160 { 12 } else { 14 }, false, INK)
     };
     hd_panel(DETAILS, 644, 304, 46, 9, EDGE);
     hd_panel(plus(DETAILS, 1), 645, 302, 44, 8, PAPER);
@@ -178,60 +192,191 @@ private fn comment_view() -> unit needs { native } {
     hd_text(1146, 660, "C", 13, true, SUB)
 }
 
-private fn editor(creating: bool) -> unit needs { native } {
-    let y = if creating { 172 } else { 406 };
-    let h = if creating { 111 } else { 221 };
-    hd_text(DETAILS, minus(y, 32), if creating { "Title" } else { "Comment" }, 15, true, INK);
-    hd_number(1096, minus(y, 31), cell(DRAFT), 13, false, SUB);
-    hd_text(1124, minus(y, 31), if creating { "/ 80" } else { "/ 240" }, 13, false, SUB);
+fn field_y() -> u64 needs { native } { if cell(MODE) == COMMENT { 406 } else { 172 } }
+fn field_height() -> u64 needs { native } { if cell(MODE) == COMMENT { 221 } else { 111 } }
+
+fn submit_label() -> bytes needs { native } {
+    if cell(MODE) == CREATE { "Create card" } else {
+        if cell(MODE) == EDIT { "Save changes" } else {
+            if cell(MODE) == COMMENT { "Post comment" } else { "Delete card" }
+        }
+    }
+}
+
+fn keep_label() -> bytes needs { native } {
+    if selected() == 0 { "Copy to new card" } else { "Keep my edits" }
+}
+
+private fn reconcile_view() -> unit needs { native } {
+    let p = selected();
+    if p == 0 {
+        hd_text(DETAILS, 506, "This card was deleted.", 15, true, WARN);
+        hd_text(DETAILS, 534, "You can still copy this draft to a new card.", 14, false, SUB)
+    } else {
+        hd_text(DETAILS, 494, "Latest version", 13, true, WARN);
+        hd_text(979, 494, lane_name(lane_of(p)), 13, true, INK);
+        let owner = cell(plus(p, 2));
+        if owner == 0 { hd_text(1068, 494, "Unassigned", 13, false, INK) } else {
+            paragraph(1068, 494, member_name(owner), 108, 1, 13, false, INK)
+        };
+        paragraph(DETAILS, 515, plus(p, 3), 304, 4, 13, false, INK);
+        hd_panel(DETAILS, 599, 144, 36, 8, CANVAS);
+        centered(DETAILS, 610, 144, "Load latest", 14, IRIS)
+    };
+    hd_panel(1032, 599, 144, 36, 8, TINT);
+    centered(1032, 610, 144, keep_label(), 14, IRIS)
+}
+
+private fn editor() -> unit needs { native } {
+    let title = cell(MODE) != COMMENT;
+    let y = field_y();
+    let h = field_height();
+    hd_text(DETAILS, minus(y, 32), if title { "Title" } else { "Comment" }, 15, true, INK);
+    hd_number(1074, minus(y, 31), cell(DRAFT), 13, false, SUB);
+    hd_text(1101, minus(y, 31), if title { "/ 80 bytes" } else { "/ 240 bytes" }, 13, false, SUB);
     hd_panel(DETAILS, y, 304, h, 9, IRIS);
     hd_panel(plus(DETAILS, 2), plus(y, 2), 300, minus(h, 4), 8, PAPER);
-    paragraph(885, plus(y, 13), DRAFT, 276, if creating { 5 } else { 12 }, if creating { 14 } else { 12 }, false, INK);
-    if creating {
+    paragraph(885, plus(y, 13), DRAFT, 276, if title { 5 } else { 12 }, if title { 14 } else { 12 }, false, INK);
+    if title {
         segments(cell(NEW_LANE));
-        hd_text(DETAILS, 366, "Assign to", 15, true, INK);
+        hd_text(DETAILS, 350, "Assign to", 15, true, INK);
         for i in range(plus(members(), 1)) {
             let user = if i == 0 { 0 } else { cell(member_at(board(), minus(i, 1))) };
-            let row = plus(400, times(i, 46));
+            let row = plus(OWNER_TOP, times(i, OWNER_STEP));
             if cell(OWNER) == user {
-                hd_panel(DETAILS, row, 304, 43, 9, TINT);
-                hd_circle(1154, plus(row, 21), 5, IRIS)
+                hd_panel(DETAILS, row, 304, 35, 9, TINT);
+                hd_circle(1154, plus(row, 17), 5, IRIS)
             };
-            user_line(884, plus(row, 9), user, 230)
-        }
-    };
+            user_line(884, plus(row, 5), user, 230)
+        };
+        if card_changed() { reconcile_view() }
+    }
+}
+
+private fn actions() -> unit needs { native } {
+    let enabled = submit_blocked(cell(MODE)) == 0;
+    let color = if cell(MODE) == REMOVE { WARN } else { IRIS };
     centered(DETAILS, 661, 114, "Cancel", 15, SUB);
-    hd_panel(1000, 646, 176, 44, 10, if creating || selected() != 0 { IRIS } else { SUB });
-    centered(1000, 661, 176, if creating { "Create card" } else { "Post comment" }, 15, PAPER)
+    hd_panel(1000, 646, 176, 44, 10, if enabled { color } else { EDGE });
+    centered(1000, 661, 176, submit_label(), 15, if enabled { PAPER } else { SUB })
+}
+
+private fn confirm_remove(p: u64) -> unit needs { native } {
+    hd_text(DETAILS, 98, "Delete card?", 24, true, INK);
+    if p != 0 {
+        paragraph(DETAILS, 153, plus(p, 3), 304, 5, 16, true, INK);
+        hd_text(DETAILS, 278, "Deleting this card removes its comments", 15, false, SUB);
+        hd_text(DETAILS, 303, "for everyone. This cannot be undone.", 15, false, SUB)
+    } else { hd_text(DETAILS, 153, "This card was already deleted.", 15, false, SUB) }
+}
+
+private fn card_details(p: u64) -> unit needs { native } {
+    hd_text(DETAILS, 99, "CARD  #", 13, true, IRIS);
+    hd_number(923, 99, cell(p), 13, true, IRIS);
+    if cell(MODE) == 0 {
+        hd_panel(1016, 88, 74, 32, 8, TINT);
+        centered(1016, 97, 74, "Edit", 14, IRIS);
+        centered(1098, 97, 78, "Delete", 14, WARN)
+    };
+    let title = plus(p, 3);
+    paragraph(DETAILS, 128, title, 304, 5, if cell(title) > 48 { 16 } else { 21 }, true, INK);
+    hd_text(DETAILS, 234, "Assignee", 14, true, SUB);
+    user_line(955, 229, cell(plus(p, 2)), 220);
+    hd_text(DETAILS, 271, "Status", 14, true, SUB);
+    segments(lane_of(p))
 }
 
 private fn inspector() -> unit needs { native } {
     panel(SIDE, 72, 352, 638, 0, PAPER);
     panel(SIDE, 72, 1, 638, 0, EDGE);
     let p = selected();
-    if cell(MODE) == 1 {
-        hd_text(DETAILS, 96, "New card", 24, true, INK);
-        editor(true)
+    let mode = cell(MODE);
+    if mode == CREATE || mode == EDIT {
+        hd_text(DETAILS, 96, if mode == EDIT { "Edit card" } else { "New card" }, 24, true, INK)
     } else {
-        if p == 0 {
-            if cell(MODE) == 2 {
-                hd_text(DETAILS, 100, "Card deleted", 22, true, INK);
-                hd_text(DETAILS, 143, "Your comment has not been sent.", 15, false, SUB);
-                editor(false)
+        if mode == REMOVE { confirm_remove(p) } else {
+            if p == 0 {
+                if mode == COMMENT {
+                    hd_text(DETAILS, 100, "Card deleted", 22, true, INK);
+                    hd_text(DETAILS, 143, "Your comment has not been sent.", 15, false, SUB)
+                } else {
+                    hd_text(DETAILS, 100, "Card details", 22, true, INK);
+                    hd_text(DETAILS, 143, if cell(BOARD) == 0 { "Waiting for the server..." } else { "Create a card to get started." }, 15, false, SUB)
+                }
             } else {
-                hd_text(DETAILS, 100, "Card details", 22, true, INK);
-                hd_text(DETAILS, 143, if cell(BOARD) == 0 { "Waiting for the server..." } else { "Create a card to get started." }, 15, false, SUB)
+                card_details(p);
+                if mode == 0 { comment_view() }
+            }
+        }
+    };
+    if editing_text() { editor() };
+    if mode != 0 { actions() }
+}
+
+// Keep a visible composition preview while Control+Shift+U is pending.
+private fn composition() -> unit needs { native } {
+    if x_text_hex() {
+        hd_text(LEFT, 728, "U+", 14, true, IRIS);
+        let digits = x_text_digits();
+        let rest = fold i in range(digits) with code = x_text_code() {
+            let x = plus(44, times(minus(digits, plus(i, 1)), 11));
+            let digit = byte_or("0123456789ABCDEF", code % 16, 48);
+            hd_draw(x, 728, hd_glyph(digit, true), 14, 0, IRIS);
+            code / 16
+        };
+        hd_text(134, 728, "Enter   Insert Unicode character        Esc   Cancel", 14, false, SUB)
+    } else { hd_text(LEFT, 728, "Composing a character...        Esc   Cancel", 14, false, SUB) }
+}
+
+fn feedback() -> u64 needs { native } {
+    if cell(MODE) == REMOVE && submit_blocked(REMOVE) != 0 { submit_blocked(REMOVE) } else {
+        if cell(PASTING) != 0 { 12 } else {
+            if card_changed() && cell(NOTICE) == 0 { 9 } else { cell(NOTICE) }
+        }
+    }
+}
+
+fn notice_text(note: u64) -> bytes needs { native } {
+    if note <= 4 {
+        if note <= 2 {
+            if note == 1 { "Someone updated the board. Review the changes and try again." }
+            else { "Edit declined. Check your text and the board limits." }
+        } else {
+            if note == 3 { "Enter some text first." } else {
+                if cell(MODE) == EDIT { "Card deleted. Ctrl+K   Copy draft to a new card        Esc   Cancel" }
+                else { "Card deleted. Press Esc to close." }
+            }
+        }
+    } else {
+        if note <= 8 {
+            if note <= 6 {
+                if note == 5 { "No confirmation received. Check the board before trying again." }
+                else { "Text unchanged. Use one line within the byte limit." }
+            } else {
+                if note == 7 { "Clipboard unavailable or empty." } else { "Copied to clipboard." }
             }
         } else {
-            hd_text(DETAILS, 99, "CARD  #", 13, true, IRIS);
-            hd_number(923, 99, cell(p), 13, true, IRIS);
-            let title = plus(p, 3);
-            paragraph(DETAILS, 128, title, 304, 5, if cell(title) > 48 { 16 } else { 21 }, true, INK);
-            hd_text(DETAILS, 234, "Assignee", 14, true, SUB);
-            user_line(955, 229, cell(plus(p, 2)), 220);
-            hd_text(DETAILS, 271, "Status", 14, true, SUB);
-            segments(lane_of(p));
-            if cell(MODE) == 2 { editor(false) } else { comment_view() }
+            if note == 9 {
+                if selected() == 0 { "Card deleted. Ctrl+K   Copy draft to a new card        Esc   Cancel" }
+                else { "Card changed. Ctrl+L   Load latest        Ctrl+K   Keep my edits        Esc   Cancel" }
+            } else {
+                if note == 10 { "Board changed. Press Esc to review the card before deleting." }
+                else {
+                    if note == 11 { "There are no changes to save." }
+                    else { "Waiting for text input. Move the caret to cancel." }
+                }
+            }
+        }
+    }
+}
+
+private fn hints() -> bytes needs { native } {
+    if cell(MODE) == 0 {
+        "Tab   Select card        1 / 2 / 3   Move        N   New card        E   Edit        C   Comment        Del   Delete        R   Refresh"
+    } else {
+        if cell(MODE) == REMOVE { "Enter   Delete card and comments        Esc   Cancel" } else {
+            if cell(MODE) == COMMENT { "Enter   Post comment        Ctrl+C / V   Copy / Paste        Ctrl+Shift+U   Unicode        Esc   Cancel" }
+            else { "Enter   Save        Tab   Status        Up / Down   Assignee        Ctrl+C / V   Copy / Paste        Ctrl+Shift+U   Unicode        Esc   Cancel" }
         }
     }
 }
@@ -239,21 +384,11 @@ private fn inspector() -> unit needs { native } {
 private fn footer() -> unit needs { native } {
     panel(0, BOTTOM, width(), 50, 0, PAPER);
     panel(0, BOTTOM, width(), 1, 0, EDGE);
-    let note = cell(NOTICE);
-    if note == 0 {
-        let keys = if cell(MODE) == 0 {
-            "Tab   Select card        1 / 2 / 3   Move        N   New card        C   Comment        R   Refresh"
-        } else {
-            if cell(MODE) == 1 { "Enter   Create card        Tab   Status        Up / Down   Assignee        Esc   Cancel" }
-            else { "Enter   Post comment        Esc   Cancel" }
-        };
-        hd_text(LEFT, 728, keys, 14, false, SUB)
-    } else {
-        if note == 1 { hd_text(LEFT, 728, "Someone updated the board. Review the changes and try again.", 14, true, WARN) };
-        if note == 2 { hd_text(LEFT, 728, "Edit declined. Check your text and the board limits.", 14, true, WARN) };
-        if note == 3 { hd_text(LEFT, 728, "Enter some text first.", 14, true, WARN) };
-        if note == 4 { hd_text(LEFT, 728, "This card was deleted. Press Esc to discard the draft.", 14, true, WARN) };
-        if note == 5 { hd_text(LEFT, 728, "No confirmation received. Check the board before trying again.", 14, true, WARN) }
+    let note = feedback();
+    if x_text_pending() { composition() } else {
+        if note == 0 { hd_text(LEFT, 728, hints(), 14, false, SUB) } else {
+            hd_text(LEFT, 728, notice_text(note), 14, true, if note == 8 { GREEN } else { WARN })
+        }
     };
     hd_text(1012, 728, "Revision", 14, false, SUB);
     hd_number(1080, 728, revision(), 14, true, INK)

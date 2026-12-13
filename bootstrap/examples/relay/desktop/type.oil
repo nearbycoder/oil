@@ -1,6 +1,8 @@
 // Draw directly from packed UTF-8. Materializing a new Oil bytes value
 // on every frame would exhaust the string arena during a long session.
-// Crude HD has printable ASCII glyphs. Substitute one '?' per other scalar.
+// Use Crude's additional glyphs for packed text. Never rewrite the stored
+// bytes when a scalar needs a fallback glyph.
+const POSITIONS: u64 = 1300; // pen position at each draft byte boundary
 const INK: u64 = 2236982;
 const SUB: u64 = 6710910;
 const PAPER: u64 = 16777215;
@@ -13,25 +15,44 @@ const ORANGE: u64 = 13460760;
 const WARN: u64 = 11615014;
 
 private fn character(slot: u64, i: u64) -> u64 needs { native } {
-    packed_get(plus(data_at(slot), i))
+    x_text_scalar(plus(data_at(slot), i), minus(cell(slot), i))
 }
 
 private fn advance(c: u64, size: u64, bold: bool) -> u64 {
-    if c >= 128 && c < 192 { 0 } else { times(size, hd_pair(hd_glyph(c, bold), 0)) }
+    if c == 0 { 0 } else { times(size, hd_pair(x_text_glyph(c, bold), 0)) }
+}
+
+// Cursor positions share the exact advances and wrapping of the rendered
+// draft. Zero marks the interior bytes of a multibyte scalar.
+fn place_cursor(x: u64, y: u64, extend: bool) -> unit needs { native } {
+    let center = if cell(MODE) == COMMENT { 6 } else { 7 };
+    let closest = fold i in range(plus(cell(DRAFT), 1)) with best = 0 {
+        let p = cell(plus(POSITIONS, i));
+        if p == 0 { best } else {
+            let dy = distance(plus(p / 4096, center), y);
+            let score = plus(times(dy, 4096), distance(p % 4096, x));
+            if i == 0 || score < best / 256 { plus(times(score, 256), i) } else { best }
+        }
+    };
+    x_text_reset();
+    cursor(closest % 256, extend)
 }
 
 private fn line_end(slot: u64, start: u64, span: u64, size: u64, bold: bool, rows: u64) -> u64 needs { native } {
+    set_cell(301, 0);
+    let limit = times(span, 1000);
     let result_at = fold i in range(minus(cell(slot), start)) with pos = 0 {
-        let index = plus(start, i);
-        let c = character(slot, index);
-        let next = plus(pos, advance(c, size, bold));
-        if next > times(span, 1000) && pos <= times(span, 1000) { set_cell(300, index) };
-        if c == 32 && pos <= times(span, 1000) { set_cell(301, index) };
-        next
+        if pos > limit { pos } else {
+            let index = plus(start, i);
+            let c = character(slot, index);
+            let next = plus(pos, advance(c, size, bold));
+            if next > limit { set_cell(300, index) };
+            if c == 32 && next <= limit { set_cell(301, plus(index, 1)) };
+            next
+        }
     };
-    if result_at <= times(span, 1000) { cell(slot) } else {
-        // Keep whole words where possible. Prefer a character break if
-        // moving the word would truncate the tail of a long draft.
+    if result_at <= limit { cell(slot) } else {
+        // Prefer a word break when the remaining rows can fit the text.
         let needed = if rows > 0 { minus(cell(slot), start) / rows } else { 0 };
         if cell(301) > start && minus(cell(301), start) >= needed {
             cell(301)
@@ -41,33 +62,48 @@ private fn line_end(slot: u64, start: u64, span: u64, size: u64, bold: bool, row
 
 private fn draw_line(x: u64, y: u64, slot: u64, start: u64, end: u64, size: u64, bold: bool, color: u64) -> u64 needs { native } {
     let final = fold i in range(minus(end, start)) with pos = 0 {
-        let c = character(slot, plus(start, i));
+        let index = plus(start, i);
+        let c = character(slot, index);
         let width_of = advance(c, size, bold);
-        if width_of > 0 { hd_draw(plus(x, pos / 1000), y, hd_glyph(c, bold), size, pos % 1000, color) };
+        let left = plus(x, pos / 1000);
+        if slot == DRAFT {
+            set_cell(plus(POSITIONS, index), if c == 0 { 0 } else { plus(times(y, 4096), left) });
+            if c != 0 && index >= selection_start() && index < selection_end() {
+                let w = minus(plus(pos, width_of) / 1000, pos / 1000);
+                panel(left, minus(y, 1), w, plus(size, 3), 0, rgb(211, 203, 255))
+            }
+        };
+        if c != 0 { hd_draw(left, y, x_text_glyph(c, bold), size, pos % 1000, color) };
         plus(pos, width_of)
     };
     plus(x, final / 1000)
 }
 
 fn paragraph(x: u64, y: u64, slot: u64, span: u64, lines: u64, size: u64, bold: bool, color: u64) -> unit needs { native } {
-    let cursor = fold i in range(lines) with start = 0 {
+    if slot == DRAFT { set_cell(POSITIONS, plus(times(y, 4096), x)) };
+    let last = fold i in range(lines) with start = 0 {
         if start >= cell(slot) { start } else {
-            set_cell(301, 0);
-            // One- and two-line previews may be clipped with an ellipsis.
             let rows = if lines <= 2 { 0 } else { minus(lines, i) };
             let end = line_end(slot, start, span, size, bold, rows);
             let top = plus(y, times(i, plus(size, 4)));
             if end < cell(slot) && plus(i, 1) == lines {
-                let tail = draw_line(x, top, slot, start, minus(end, 3), size, bold, color);
+                let room = minus(span, hd_measure("...", size, bold));
+                let cut = line_end(slot, start, room, size, bold, 0);
+                let tail = draw_line(x, top, slot, start, cut, size, bold, color);
                 hd_text(tail, top, "...", size, bold, color)
             } else {
                 let tail = draw_line(x, top, slot, start, end, size, bold, color);
-                if slot == DRAFT && end == cell(slot) { panel(plus(tail, 1), top, 2, plus(size, 2), 0, IRIS) }
+                if slot == DRAFT && end == cell(slot) {
+                    set_cell(plus(POSITIONS, end), plus(times(top, 4096), tail))
+                }
             };
-            if end < cell(slot) && character(slot, end) == 32 { plus(end, 1) } else { end }
+            end
         }
     };
-    if slot == DRAFT && cell(slot) == 0 { panel(x, y, 2, plus(size, 2), 0, IRIS) }
+    if slot == DRAFT {
+        let p = cell(plus(POSITIONS, cell(CARET)));
+        panel(p % 4096, p / 4096, 2, plus(size, 2), 0, IRIS)
+    }
 }
 
 fn avatar(x: u64, y: u64, user: u64, r: u64) -> unit needs { native } {
@@ -91,8 +127,8 @@ fn avatar(x: u64, y: u64, user: u64, r: u64) -> unit needs { native } {
         let b = if count == 2 { advance(next, size, true) } else { 0 };
         let left = minus(x, plus(plus(a, b), 1000) / 2000);
         let top = minus(y, size / 2);
-        hd_draw(left, top, hd_glyph(first, true), size, 0, INK);
-        if count == 2 { hd_draw(plus(left, a / 1000), top, hd_glyph(next, true), size, a % 1000, INK) }
+        hd_draw(left, top, x_text_glyph(first, true), size, 0, INK);
+        if count == 2 { hd_draw(plus(left, a / 1000), top, x_text_glyph(next, true), size, a % 1000, INK) }
     }
 }
 

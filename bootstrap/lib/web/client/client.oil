@@ -46,8 +46,8 @@ private fn append(at: u64, value: bytes) -> u64 needs { native } {
     wrap_add(at, len(value))
 }
 
-private fn request_head(port: u64, path: bytes, post: bool, size: u64, token: u64) -> result needs { native } {
-    let start = append(CLIENT_HEAD, if post { "POST " } else { "GET " });
+private fn request_head(port: u64, method: bytes, path: bytes, with_body: bool, size: u64, token: u64) -> result needs { native } {
+    let start = append(append(CLIENT_HEAD, method), " ");
     let end = append(start, path);
     if !http_origin(start, len(path)) { err(22) } else {
         let host = append(end, " HTTP/1.1\r\nHost: 127.0.0.1:");
@@ -57,7 +57,7 @@ private fn request_head(port: u64, path: bytes, post: bool, size: u64, token: u6
             let copied = packed_copy(pos, http_start(token), 32);
             append(wrap_add(pos, copied), "\r\n")
         };
-        let content = if post {
+        let content = if with_body {
             let length = append(auth, "Content-Type: application/json\r\nContent-Length: ");
             append(decimal(length, size), "\r\n")
         } else { auth };
@@ -149,14 +149,18 @@ private fn transact(port: u64, head: u64, data: u64, timeout_ms: u64) -> result<
     }
 }
 
-fn web_json(port: u64, path: bytes, body: option<u64>, token: u64, timeout_ms: u64) -> result<WebReply, u64> needs { native, local, network, clock } {
-    let post = match body { some(span) { true } none { false } };
+fn web_json_method(port: u64, method: bytes, path: bytes, body: option<u64>, token: u64, timeout_ms: u64) -> result<WebReply, u64> needs { native, local, network, clock } {
+    let with_body = match body { some(span) { true } none { false } };
     let data = match body { some(span) { span } none { 0 } };
-    if port == 0 || port > 65535 || timeout_ms == 0 || timeout_ms > 60000 ||
+    // Validate before copying the method to the bounded header area.
+    let valid = equal(method, "DELETE") || (if with_body {
+        equal(method, "POST") || equal(method, "PUT")
+    } else { equal(method, "GET") });
+    if !valid || port == 0 || port > 65535 || timeout_ms == 0 || timeout_ms > 60000 ||
         len(path) > 1024 || !external(data) || http_size(data) > 65536 || !web_valid_token(token) {
         err(22)
     } else {
-        let head = try request_head(port, path, post, http_size(data), token);
+        let head = try request_head(port, method, path, with_body, http_size(data), token);
         let reply = transact(port, head, data, timeout_ms);
         // Remove temporary copies of the bearer header, including on error.
         // Neither region overlaps the reader or the caller's original token.
@@ -168,6 +172,11 @@ fn web_json(port: u64, path: bytes, body: option<u64>, token: u64, timeout_ms: u
         };
         reply
     }
+}
+
+fn web_json(port: u64, path: bytes, body: option<u64>, token: u64, timeout_ms: u64) -> result<WebReply, u64> needs { native, local, network, clock } {
+    let method = match body { some(span) { "POST" } none { "GET" } };
+    web_json_method(port, method, path, body, token, timeout_ms)
 }
 
 fn web_get(port: u64, path: bytes, timeout_ms: u64) -> result<WebReply, u64> needs { native, local, network, clock } {

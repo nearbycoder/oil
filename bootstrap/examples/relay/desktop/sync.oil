@@ -43,19 +43,19 @@ private fn request(action: u64, lane: u64) -> u64 needs { native } {
     let init = must(json_writer_init(WRITER, 1, BODY, 1024));
     let start = must(json_open_object(WRITER));
     field("revision", revision());
-    if action == 1 {
+    if action == EDIT || action == MOVE || action == REMOVE {
+        field("id", cell(SELECTED))
+    };
+    if action == CREATE || action == EDIT {
         draft_text("title");
         field("lane", lane);
         field("assignee", cell(OWNER))
     };
-    if action == 2 {
+    if action == COMMENT {
         field("card", cell(SELECTED));
         draft_text("text")
     };
-    if action == 3 {
-        field("id", cell(SELECTED));
-        field("lane", lane)
-    };
+    if action == MOVE { field("lane", lane) };
     let end = must(json_end(WRITER));
     must(http_span(BODY, must(json_writer_done(WRITER))))
 }
@@ -65,10 +65,10 @@ private fn status(value: u64) -> unit needs { native } {
     set_cell(ONLINE, value)
 }
 
-// Commit only a successful, completely decoded board. Do not retry POSTs
+// Commit only a successful, completely decoded board. Do not retry edits
 // automatically, as the server could have committed before a timeout.
-private fn sync_call(path: bytes, body: option<u64>) -> u64 needs { native, network, local, clock } {
-    match web_json(cell(PORT), path, body, must(http_span(TOKEN, 32)), 750) {
+private fn sync_call(method: bytes, path: bytes, body: option<u64>) -> u64 needs { native, network, local, clock } {
+    match web_json_method(cell(PORT), method, path, body, must(http_span(TOKEN, 32)), 750) {
         err(code) { disconnect(code); 0 }
         ok(reply) {
             if reply.status != 200 {
@@ -90,13 +90,13 @@ private fn sync_call(path: bytes, body: option<u64>) -> u64 needs { native, netw
 }
 
 fn refresh() -> unit needs { native, network, local, clock } {
-    let code = sync_call("/api/board", none);
+    let code = sync_call("GET", "/api/board", none);
     if code >= 400 && cell(ONLINE) != 2 { status(3) }
 }
 
 fn cancel_draft() -> unit needs { native } {
     set_cell(MODE, 0);
-    set_cell(DRAFT, 0);
+    reset_editor();
     set_cell(NOTICE, 0);
     if selected() == 0 {
         set_cell(SELECTED, 0);
@@ -105,21 +105,21 @@ fn cancel_draft() -> unit needs { native } {
 }
 
 fn submit(action: u64, lane: u64) -> unit needs { native, network, local, clock } {
-    if action == 2 && selected() == 0 { set_cell(NOTICE, 4) } else {
-        if action != 3 && cell(DRAFT) == 0 { set_cell(NOTICE, 3) } else {
-            let path = if action == 1 { "/api/cards" } else {
-                if action == 2 { "/api/comments" } else { "/api/move" }
-            };
-            let code = sync_call(path, some(request(action, lane)));
-            if code == 200 {
-                cancel_draft();
-                if action == 1 && cards() > 0 { choose(card_at(board(), minus(cards(), 1))) };
-                if action == 2 { set_cell(THREAD_TOP, 0) };
-                choose(selected())
-            } else {
-                set_cell(NOTICE, if code == 409 { 1 } else { if code == 0 { 5 } else { 2 } });
-                if code == 409 { refresh() }
-            }
+    let blocked = submit_blocked(action);
+    if blocked != 0 { set_cell(NOTICE, blocked) } else {
+        let method = if action == EDIT { "PUT" } else { if action == REMOVE { "DELETE" } else { "POST" } };
+        let path = if action == MOVE { "/api/move" } else {
+            if action == COMMENT { "/api/comments" } else { "/api/cards" }
+        };
+        let code = sync_call(method, path, some(request(action, lane)));
+        if code == 200 {
+            cancel_draft();
+            if action == CREATE && cards() > 0 { choose(card_at(board(), minus(cards(), 1))) };
+            if action == COMMENT { set_cell(THREAD_TOP, 0) };
+            choose(selected())
+        } else {
+            set_cell(NOTICE, if code == 409 { 1 } else { if code == 0 { 5 } else { 2 } });
+            if code == 409 { refresh() }
         }
     }
 }

@@ -56,7 +56,7 @@ wait "$pid"
 ## Call a service
 
 Include the seven HTTP parser sources above and [client.oil](client.oil).
-All three functions return `result<WebReply, u64>` and need
+All four functions return `result<WebReply, u64>` and need
 `{ native, network, local, clock }`. A reply contains `status: u64` and
 `body: u64`. Use `http_start(reply.body)` and `http_size(reply.body)`
 to read the decoded body. HTTP errors such as 401 or 409 are successful
@@ -67,13 +67,16 @@ exchanges. Always inspect the status before decoding the body.
 | `web_get(port, path, timeout_ms)` | GET |
 | `web_post(port, path, span, timeout_ms)` | POST with `Content-Type: application/json` |
 | `web_json(port, path, body, token, timeout_ms)` | GET for `none`, POST for `some(span)`, optional bearer header |
+| `web_json_method(port, method, path, body, token, timeout_ms)` | Explicit GET, POST, PUT or DELETE, optional bearer header |
 
 Use a port from 1 through 65535, a `bytes` origin-form path beginning
 with a slash (including any query, up to 1024 bytes), and a timeout
 from 1 through 60000 milliseconds. The other scalar arguments are `u64`.
-For a POST supply an `http_span` containing the serialized request.
-The client transmits the exact bytes without validating JSON. Use
-`some(0)` for a POST with no body bytes. A zero token omits authorization.
+The explicit method takes uppercase `bytes`. Pass `none` for GET and
+`some(span)` for POST or PUT. DELETE accepts either form. A present
+body sends JSON headers and the exact bytes of the supplied `http_span`
+without validating JSON. Use `some(0)` for a zero-length JSON body.
+A zero token omits authorization.
 Otherwise supply an `http_span` containing exactly 32 lowercase hexadecimal
 digits. The client writes `Authorization: Bearer` followed by a space
 and those digits. Only send tokens to a trusted local service. There is
@@ -89,7 +92,7 @@ Informational replies and protocol switches are unsupported.
 
 An error may be a positive Linux errno, 22 for invalid input, 71 for
 malformed or truncated replies, 90 for a response exceeding parser limits,
-or 110 for timeout. A failed POST may already have taken effect on the
+or 110 for timeout. A failed write may already have taken effect on the
 server. The client never automatically resends the request.
 
 ## Subscribe to a live service

@@ -59,7 +59,7 @@ def command(args, **kwargs):
 
 
 def until(proc, check, message):
-    deadline = time.monotonic() + 7
+    deadline = time.monotonic() + 15
     while proc.poll() is None:
         if check():
             return
@@ -104,6 +104,21 @@ def opening(listener, token, invalid=False):
         yield stream, wire
 
 
+def reply(listener, token, request, expected, status, board):
+    stream, _ = listener.accept()
+    stream.settimeout(5)
+    with stream, stream.makefile("rb") as wire:
+        require(wire.readline() == request + b" HTTP/1.1\r\n", "Wrong recovery request")
+        headers = http.client.parse_headers(wire)
+        require(headers["Authorization"] == "Bearer " + token.decode(), "Missing test authorization")
+        size = int(headers.get("Content-Length", 0))
+        payload = json.loads(wire.read(size)) if size else None
+        require(payload == expected, "Draft or revision lost during conflict recovery")
+        body = json.dumps(board).encode()
+        stream.sendall(b"HTTP/1.1 " + status + b"\r\nConnection: close\r\nContent-Type: application/json\r\n"
+                       b"Content-Length: " + str(len(body)).encode() + b"\r\n\r\n" + body)
+
+
 def interrupted_window(work, args, env, key, peer, board, preview):
     # A controlled peer can pause in the middle of a snapshot, independently
     # of the real Oil server. Use a disposable test credential throughout.
@@ -135,12 +150,205 @@ def interrupted_window(work, args, env, key, peer, board, preview):
             with opening(listener, token) as (stream, wire):
                 stream.sendall(frame)
                 until(app, lambda: peer("pixels") == draft, "Draft lost on reconnect")
+                # Lose an HTTP race before the push arrives. After refreshing,
+                # ignore a late frame and preserve the original draft for a
+                # deliberate second Enter, with the new revision.
+                current = dict(board, me=1, revision=board["revision"] + 1)
+                message = dict(revision=board["revision"], card=3, text="ok")
+                peer("submit")
+                reply(listener, token, b"POST /api/comments", message, b"409 Conflict", {})
+                reply(listener, token, b"GET /api/board", None, b"200 OK", current)
+                stream.sendall(frame + b"\x89\x04ping")
+                masked(wire, 10, b"ping")
                 require(not select.select([listener], [], [], 1.3)[0], "Unexpected background HTTP request")
+                peer("submit")
+                current["comments"] = [*current["comments"], dict(id=2, card=3, author=1, text="ok")]
+                message["revision"] = current["revision"]
+                current["revision"] += 1
+                reply(listener, token, b"POST /api/comments", message, b"200 OK", current)
                 stream.sendall(b"\x88\x02\x03\xf0")
                 masked(wire, 8, b"\x03\xf0")
                 require(not select.select([listener], [], [], 1.3)[0], "Retried a rejected key")
                 peer("quit")
                 require(app.wait(timeout=5) == 0, "Window could not exit after reconnect")
+
+
+def editing_window(args, env, key, peer, state):
+    # Primary X keysyms and state masks, sent by the independent Oil peer.
+    special = {"backspace": 65288, "tab": 65289, "enter": 65293, "esc": 65307, "home": 65360,
+               "left": 65361, "right": 65363, "down": 65364, "end": 65367, "delete": 65535}
+
+    def keys(*names):
+        codes = []
+        for name in names:
+            key = name.split("+")[-1]
+            symbol = ord(key) if len(key) == 1 else special[key]
+            modifiers = 4 * ("ctrl+" in name) + ("shift+" in name)
+            codes.append(modifiers * 65536 + symbol)
+        peer("keys", *codes)
+
+    def doc():
+        return json.loads(peer("controls"))
+
+    def control(label):
+        return next((item for item in doc()["controls"] if item["label"] == label), {})
+
+    def wait_control(label, **data):
+        def matches():
+            item = control(label)
+            return item and all(item.get(k) == v for k, v in data.items())
+        until(app, matches, f"Missing control {label!r} with {data!r}")
+
+    def card():
+        return next(c for c in state()["cards"] if c["id"] == 3)
+
+    def update(**changes):
+        return state(dict(card(), revision=state()["revision"], **changes), "PUT")["revision"]
+
+    def title_pixels():
+        data = rgb(command([*args, "--preview"]))
+        return b"".join(data[(y * 1200 + 872) * 3:(y * 1200 + 1176) * 3] for y in range(128, 225))
+
+    update(title="Caf? ?? ?")
+    fallback = title_pixels()
+    initial = "Café ΩЖ 🚲"
+    update(title=initial)
+    require(fallback != title_pixels(), "Supported non-ASCII glyphs rendered as question marks")
+    expected = rgb(command([*args, "--preview"]))
+    with running([*args, "--cookie"], env=dict(env, RELAY_ACCESS_TEXT="1"), stdin=subprocess.PIPE) as app:
+        app.stdin.write(key)
+        app.stdin.close()
+        until(app, lambda: peer("pixels") == expected, "Window lost the UTF-8 title")
+        wait_control("Edit card", value=initial)
+        require(Path(args[-1]).read_text().strip() not in json.dumps(doc()), "Credential in semantics")
+
+        # A 900 x 570 image centered in a 900 x 640 window. Check physical
+        # rendering, published bounds and a real click in fitted coordinates.
+        peer("resize", 900, 640)
+        until(app, lambda: doc()["width"] == 900, "Window did not resize")
+        wait_control("Edit card", bounds=[762, 101, 56, 24])
+        small = peer("pixels", 900, 640)
+        for y in range(0, 570, 13):
+            for x in range(0, 900, 17):
+                a = ((35 + y) * 900 + x) * 3
+                b = ((y * 760 // 570) * 1200 + x * 1200 // 900) * 3
+                require(small[a:a+3] == expected[b:b+3], "Resized window has incorrect pixels")
+        peer("tap", 790, 112)
+        wait_control("Title", value=initial)
+        require(control("Title")["id"] == doc()["focus"], "No keyboard focus in title editor")
+        wait_control("Save changes", disabled=True)
+        peer("resize", 1200, 760)
+        until(app, lambda: doc()["width"] == 1200, "Window did not return to original size")
+
+        # Both Enter presses below commit a scalar, without saving a card.
+        keys("ctrl+a", "shift+c", "a", "f", "ctrl+shift+u", "e", "9", "enter",
+             "ctrl+shift+u", "3", "a", "9", "enter", "shift+left", "ctrl+c")
+        wait_control("Copied to clipboard.")
+        wait_control("Title", value="CaféΩ")
+        require(peer("clipboard") == "Ω".encode(), "Wrong UTF-8 selection copied")
+        peer("paste", "Ж🚲")
+        wait_control("Title", value="CaféЖ🚲")
+        keys("backspace", "ctrl+x")
+        wait_control("Title", value="")
+        require(peer("clipboard") == "CaféЖ".encode(), "Cut or multibyte backspace damaged text")
+        keys("ctrl+v")
+        wait_control("Title", value="CaféЖ")
+        keys("home", "right", "shift+end", "delete")
+        wait_control("Title", value="C")
+        peer("early", "ôte")
+        wait_control("Title", value="Côte")
+        require(card()["title"] == initial, "Enter submitted stale text while paste was pending")
+        keys("ctrl+z")
+        wait_control("Title", value="C")
+        keys("ctrl+shift+z")
+        wait_control("Title", value="Côte")
+
+        # Keep the selection on rejection, even when the next paste fills
+        # the field to the exact UTF-8 byte limit.
+        peer("select")
+        peer("paste", "é" * 41)
+        wait_control("Text unchanged. Use one line within the byte limit.")
+        wait_control("Title", value="Côte")
+        title = "é" * 36 + "ΔЖ🚲"
+        peer("paste", title)
+        wait_control("Title", value=title)
+        keys("tab", "down", "enter")
+        until(app, lambda: card() == dict(id=3, title=title, lane=2, assignee=2), "Rename and reassign")
+        keys("ctrl+c")
+        wait_control("Copied to clipboard.")
+        require(peer("clipboard") == title.encode(), "Stored title was altered")
+
+        keys("c")
+        peer("paste", "Line 1\nLine 2")
+        wait_control("Text unchanged. Use one line within the byte limit.")
+        wait_control("Comment", value="")
+        comment = "éΩ🚲" * 30
+        peer("paste", comment)
+        wait_control("Comment", value=comment)
+        keys("enter")
+        until(app, lambda: state()["comments"][-1]["text"] == comment, "240-byte comment lost")
+
+        # An asynchronous conversion belongs only to the editor requesting it.
+        keys("e")
+        peer("late", "wrong draft")
+        wait_control("Comment", value="z")
+        keys("ctrl+c")
+        wait_control("Copied to clipboard.")
+        require(peer("clipboard") == b"z", "Paste followed the user to a different field")
+
+        # Exercise history wrap and dropping the redo branch on another edit.
+        keys("esc", "e", "ctrl+a", *"abcdefghijklmn", *(13 * ["ctrl+z"]), "ctrl+y", "x", "ctrl+y")
+        wait_control("Title", value="abcx")
+        keys("ctrl+a", "a", "b")
+        wait_control("Title", value="ab")
+        version = update(title="Changed elsewhere", assignee=1)
+        wait_control("Keep my edits")
+        wait_control("Save changes", disabled=True)
+        keys("enter", "ctrl+k")
+        wait_control("Save changes", disabled=False)
+        require(state()["revision"] == version, "Overwrote another user's edit before resolving")
+        peer("tap", 1080, 666)
+        until(app, lambda: card()["title"] == "ab" and card()["assignee"] == 2,
+              "Explicitly retained edit was lost")
+        keys("e", "home", "x")
+        wait_control("Title", value="xab")
+        update(title="Latest")
+        wait_control("Load latest", value="Latest")
+        keys("ctrl+l")
+        wait_control("Title", value="Latest")
+        wait_control("Save changes", disabled=True)
+        keys("ctrl+z", "ctrl+c")
+        wait_control("Copied to clipboard.")
+        require(peer("clipboard") == b"Latest", "Undo restored discarded text after reloading")
+
+        # Losing the target must never change another card. Saving a copy
+        # as a new card requires a separate decision and another submit.
+        version = state({"revision": state()["revision"], "id": 3}, "DELETE")["revision"]
+        wait_control("Copy to new card")
+        keys("enter", "ctrl+k")
+        wait_control("Create card", disabled=False)
+        require(state()["revision"] == version, "A deleted card edit was retargeted")
+        keys("enter")
+        until(app, lambda: state()["cards"][-1]["title"] == "Latest", "Copy to new card failed")
+        new_id = state()["cards"][-1]["id"]
+        keys("delete")
+        wait_control("Delete card", keys="Enter", disabled=False)
+        require(control("Delete card")["id"] == doc()["focus"], "Incorrect confirmation focus")
+        version = state({"revision": version + 1, "card": new_id, "text": "New comment"})["revision"]
+        wait_control("Delete card", keys="Enter", disabled=True)
+        require(control("Cancel")["id"] == doc()["focus"], "Stale confirmation still has focus")
+        keys("enter", "esc")
+        wait_control("Delete card", keys="Delete")
+        require(state()["revision"] == version, "Stale delete confirmation took effect")
+        peer("tap", 1130, 103)
+        wait_control("Delete card", keys="Enter", disabled=False)
+        peer("tap", 1090, 662)
+        until(app, lambda: state()["revision"] == version + 1, "Confirmed deletion failed")
+        final = state()
+        require(all(c["id"] != new_id for c in final["cards"]) and
+                all(c["card"] != new_id for c in final["comments"]), "Delete left card data")
+        peer("quit")
+        require(app.wait(timeout=5) == 0, "Edited window could not exit")
 
 
 def interactive(xvfb, work, port, preview, args, prefix):
@@ -152,26 +360,25 @@ def interactive(xvfb, work, port, preview, args, prefix):
               "-noreset", "-nolisten", "tcp", "-auth", auth]
     with running(server, stdout=subprocess.PIPE) as display:
         ident = number(display)
-        env = dict(os.environ, DISPLAY=f":{ident}")
+        env = dict(os.environ, DISPLAY=f":{ident}", RELAY_ACCESS_TEXT="")
         key = cookie.hex().encode()
 
-        def peer(action):
-            task = subprocess.run([*prefix, work / "peer", f"/tmp/.X11-unix/X{ident}", action],
-                                  input=key, capture_output=True, timeout=5)
+        def peer(action, *params):
+            task = subprocess.run([*prefix, work / "peer", f"/tmp/.X11-unix/X{ident}", action,
+                                   *map(str, params)], input=key, capture_output=True, timeout=10)
             if action != "pixels":
-                require(task.returncode == 0, f"Peer failed at {action}")
+                require(task.returncode == 0, f"Peer failed at {action}: {task.stderr!r}")
             return task.stdout
 
-        def state(payload=None, remove=False):
+        def state(payload=None, method="POST"):
             token = (work / "data" / "sam.key").read_text().strip()
             headers = {"Authorization": f"Bearer {token}", "Content-Type": "application/json"}
             with contextlib.closing(http.client.HTTPConnection("127.0.0.1", port, timeout=5)) as con:
                 if payload is None:
                     con.request("GET", "/api/board", headers=headers)
-                elif remove:
-                    con.request("DELETE", "/api/cards", json.dumps(payload), headers)
                 else:
-                    con.request("POST", "/api/comments", json.dumps(payload), headers)
+                    path = "/api/comments" if method == "POST" else "/api/cards"
+                    con.request(method, path, json.dumps(payload), headers)
                 reply = con.getresponse()
                 require(reply.status == 200, "Second client failed")
                 return json.load(reply)
@@ -181,6 +388,9 @@ def interactive(xvfb, work, port, preview, args, prefix):
             app.stdin.write(key)
             app.stdin.close()
             until(app, lambda: peer("pixels") == preview, "X11 disagrees with PNG preview")
+            public = json.loads(peer("controls"))
+            require(public["title"] == "Relay" and public["version"] == 1, "Missing semantics")
+            require(all("value" not in item for item in public["controls"]), "Published private text")
             rev = state()["revision"]
             state({"revision": rev, "card": 3, "text": "New draft from Sam"})
             updated = rgb(command([*args, "--preview"]))
@@ -220,12 +430,13 @@ def interactive(xvfb, work, port, preview, args, prefix):
             until(app, lambda: state()["comments"][-1] == {
                 "id": 5, "card": 7, "author": 1, "text": "ok"}, "Draft lost during refresh")
             draft()
-            state({"revision": rev + 7, "id": 7}, remove=True)
+            state({"revision": rev + 7, "id": 7}, method="DELETE")
             wait_revision()
             peer("submit")
             peer("quit")
             require(app.wait(timeout=5) == 0, "Window could not exit")
             require(state()["revision"] == rev + 8, "Draft retargeted after deletion")
+        editing_window(args, env, key, peer, state)
 
 
 def verify(work, server, require_x11):
@@ -244,6 +455,7 @@ def verify(work, server, require_x11):
     compiler = os.environ.get("OIL_COMPILER", f"bootstrap/seeds/oil-{host}")
     report = {
         "x11": bool(xvfb),
+        "crudeRevision": (HERE / "crude.rev").read_text().strip(),
         "compilerSha256": hashlib.sha256(Path(shutil.which(compiler) or compiler).read_bytes()).hexdigest(),
         "target": target,
         "emulated": bool(prefix),

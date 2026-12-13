@@ -6,7 +6,12 @@ const BOARD: u64 = 200;
 const SELECTED: u64 = 201;
 const LANE_TOP: u64 = 202; // three offsets
 const THREAD_TOP: u64 = 205; // number of comments skipped from the end
-const MODE: u64 = 206; // 0 browse, 1 create, 2 comment
+const MODE: u64 = 206;
+const CREATE: u64 = 1;
+const COMMENT: u64 = 2;
+const MOVE: u64 = 3; // action only
+const EDIT: u64 = 4;
+const REMOVE: u64 = 5;
 const DRAFT: u64 = 1000;
 const NEW_LANE: u64 = 207;
 const OWNER: u64 = 208;
@@ -181,8 +186,8 @@ fn accept_board(base: u64) -> unit needs { native } {
         set_cell(offset, minimum(cell(offset), minus(lane_count(lane), 4)))
     };
     if selected() == 0 {
-        if cell(MODE) == 2 {
-            // Do not attach a pending comment to a different card.
+        if cell(MODE) != 0 && cell(MODE) != CREATE {
+            // Keep every draft and delete confirmation tied to its card.
             set_cell(NOTICE, 4)
         } else {
             set_cell(SELECTED, 0);

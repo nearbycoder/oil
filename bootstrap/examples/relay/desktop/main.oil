@@ -19,16 +19,20 @@ private fn display_path(display: bytes) -> bytes needs { native } {
 }
 
 private fn window(cookie: bool) -> unit needs { native, local, clock, network, fs, stdin, env } {
+    set_cell(SHARE_TEXT, if equal(env("RELAY_ACCESS_TEXT"), "1") { 1 } else { 0 });
     x_connect(display_path(env("DISPLAY")), cookie);
-    x_window_limits("Relay", width(), height(), width(), height());
-    x_present();
+    x_desktop_init();
+    x_window_limits("Relay", 720, 456, 2400, 1520);
+    x_view_present();
+    publish_controls();
     while true {
-        let event = if wait_for_input() { x_packet() } else { 0 };
+        let event = if wait_for_input() { x_desktop_packet() } else { 0 };
         if x_closed(event) || (event == 2 && cell(plus(63000, x_byte(1))) == 113 &&
             (cell(MODE) == 0 || (x_short(28) & 4) != 0)) { break };
-        if event == 12 && x_short(16) == 0 { x_expose() };
+        if event == 12 && x_short(16) == 0 { x_view_expose() };
+        if event == 22 && x_view_configure() { set_cell(REPAINT, 1) };
         handle_input(event);
-        if cell(REPAINT) != 0 { paint(); x_present() }
+        if cell(REPAINT) != 0 { paint(); x_view_present(); publish_controls() }
     };
     if cell(STREAM) != 0 { let _discard_close = local_close(cell(STREAM)); };
     x_close()
