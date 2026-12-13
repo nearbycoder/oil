@@ -1,0 +1,303 @@
+#!/usr/bin/env python3
+"""Generate an Oil record, bound queries and one-step reversible schema migrations."""
+import argparse
+import hashlib
+import json
+from pathlib import Path
+import re
+from typing import NamedTuple
+
+
+TYPES = {"u64": "NUMERIC(20,0)", "text": "TEXT", "bool": "SMALLINT"}
+RESERVED = set("""as bool borrow bytes const else enum err export false fn fold for if in let
+    match needs none ok option private range record result slice some true try u64 unit
+    use while with""".split())
+EFFECTS = "needs { native, local }"
+ROWS = "result<SqlRows, u64>"
+
+
+class Field(NamedTuple):
+    name: str
+    kind: str
+    optional: bool
+
+    def oil(self, declaration=False):
+        if self.kind == "text":
+            kind = "T" if declaration and not self.optional else "bytes"
+        else:
+            kind = self.kind
+        return f"option<{kind}>" if self.optional else kind
+
+
+def unique(items):
+    obj = dict(items)
+    if len(obj) != len(items):
+        raise ValueError("duplicate JSON key")
+    return obj
+
+
+def fields(spec):
+    def identifier(name):
+        return isinstance(name, str) and re.fullmatch(r"[a-z][a-z0-9_]{0,31}", name)
+
+    if not isinstance(spec, dict) or set(spec) != {"model", "table", "versions"}:
+        raise ValueError("expected model, table and versions")
+    model, table = spec["model"], spec["table"]
+    if not isinstance(model, str) or not re.fullmatch(r"[A-Z][A-Za-z0-9]{0,31}", model) or model.startswith("Sql"):
+        raise ValueError("invalid or reserved model")
+    if not identifier(table) or table.startswith("oil_history_"):
+        raise ValueError("invalid or reserved table")
+    versions = spec["versions"]
+    if not isinstance(versions, list) or not versions:
+        raise ValueError("expected a nonempty list of versions")
+    result = []
+    for i, step in enumerate(versions, 1):
+        op = "create" if i == 1 else "add"
+        if (not isinstance(step, dict) or set(step) != {"version", op}
+                or type(step["version"]) is not int or step["version"] != i):
+            raise ValueError(f"expected version {i} with {op}")
+        additions = step[op] if i == 1 else [step[op]]
+        if not isinstance(additions, list) or not additions:
+            raise ValueError("create must be a nonempty field list")
+        for item in additions:
+            if not isinstance(item, dict) or set(item) != {"name", "type"}:
+                raise ValueError("expected field name and type")
+            name, kind = item["name"], item["type"]
+            if not identifier(name) or name in RESERVED or any(f.name == name for f in result):
+                raise ValueError(f"invalid, reserved or duplicate field {name!r}")
+            if not result and (name, kind) != ("id", "u64"):
+                raise ValueError("first field must be id of type u64")
+            optional = isinstance(kind, str) and kind.startswith("option<") and kind.endswith(">")
+            if optional:
+                kind = kind[7:-1]
+            if not isinstance(kind, str) or kind not in TYPES or (i > 1 and not optional):
+                raise ValueError(f"invalid field type or non-nullable addition for {name}")
+            result.append(Field(name, kind, optional))
+            if sum(1 + f.optional for f in result) > 7:
+                raise ValueError("model exceeds seven-word Oil result limit")
+    return result
+
+
+def canonical(value):
+    return json.dumps(value, sort_keys=True, separators=(",", ":")).encode("ascii")
+
+
+def quoted(name, pg):
+    return f'"{name}"' if pg else f"`{name}`"
+
+
+def table(name, pg):
+    return ("public." if pg else "") + quoted(name, pg)
+
+
+def column(field, pg):
+    name = quoted(field.name, pg)
+    definition = f"{name} {TYPES[field.kind]}"
+    if not field.optional:
+        definition += " NOT NULL"
+    if field.name == "id":
+        definition += " PRIMARY KEY"
+    if field.kind == "u64":
+        definition += f" CHECK ({name} BETWEEN 0 AND 18446744073709551615)"
+    if field.kind == "bool":
+        definition += f" CHECK ({name} IN (0,1))"
+    return definition
+
+
+def plan(spec, columns):
+    steps = []
+    initial = len(spec["versions"][0]["create"])
+    for i in range(1, len(spec["versions"]) + 1):
+        data = {"version": i}
+        for db in ("pg", "mysql"):
+            pg = db == "pg"
+            target = table(spec["table"], pg)
+            if i == 1:
+                create = ", ".join(column(c, pg) for c in columns[:initial])
+                up = f"CREATE TABLE {target} ({create})"
+                down = f"DROP TABLE {target}"
+                guard = f"SELECT 1 FROM {target} LIMIT 1"
+            else:
+                added = columns[initial + i - 2]
+                name = quoted(added.name, pg)
+                up = f"ALTER TABLE {target} ADD COLUMN {column(added, pg)}"
+                down = f"ALTER TABLE {target} DROP COLUMN {name}"
+                guard = f"SELECT 1 FROM {target} WHERE {name} IS NOT NULL LIMIT 1"
+            data[db] = {"up": up, "down": down, "refuseDownIfRows": guard}
+        # Freeze both dialects and the semantic input, independent of JSON formatting.
+        prefix = {**spec, "versions": spec["versions"][:i]}
+        data["sha256"] = hashlib.sha256(canonical([prefix, data])).hexdigest()
+        steps.append(data)
+    return {"format": "oil.schema.v1", "model": spec["model"], "table": spec["table"], "versions": steps}
+
+
+def query(pg, mysql, params="sql_params()"):
+    def run(sql):
+        if len(sql) > 4096:
+            raise ValueError("statement exceeds 4096 bytes")
+        return f"schema_execute(s, {json.dumps(sql)}, {params})"
+    return f"if s.engine == 1 {{ {run(pg)} }} else {{ {run(mysql)} }}"
+
+
+def model_code(data, columns):
+    model = data["model"]
+    generic = any(c.kind == "text" and not c.optional for c in columns)
+    concrete = model + ("<bytes>" if generic else "")
+    members = ", ".join(f"{c.name}: {c.oil(True)}" for c in columns)
+    row = [f"record {model}{'<T>' if generic else ''}({members});", "",
+           f"fn schema_read_{model}(rows: SqlRows, i: u64) -> result<{concrete}, u64> needs {{ native }} {{",
+           f"    if rows.columns != {len(columns)} {{ err(2004) }} else {{"]
+    insert = [f"private fn schema_bind_{model}(value: {concrete}) -> result<SqlParams, u64> needs {{ native }} {{"]
+    values = []
+    for i, c in enumerate(columns):
+        row.append(f"        let f{i} = try sql_field(rows, i, {i});")
+        read, write = f"schema_{c.kind}", f"schema_bind_{c.kind}"
+        params = f"p{i}" if i else "sql_params()"
+        bind = f"let p{i+1} = try " if i + 1 < len(columns) else ""
+        end = ";" if bind else ""
+        if c.optional:
+            row.extend([f"        let opt{i}: result<{c.oil()}, u64> = if f{i}.kind == 2 {{ ok(none) }} else {{",
+                        f"            let item = try {read}(f{i}.data); ok(some(item))", "        };",
+                        f"        let v{i} = try opt{i};"])
+            insert.extend([f"    {bind}match value.{c.name} {{",
+                           f"        none {{ sql_bind({params}, none) }}",
+                           f"        some(item) {{ {write}({params}, item) }}", "    }" + end])
+        else:
+            row.append(f"        let d{i} = try schema_required(f{i});")
+            row.append(f"        let v{i} = try {read}(d{i});")
+            insert.append(f"    {bind}{write}({params}, value.{c.name}){end}")
+        values.append(f"{c.name}: v{i}")
+    row.extend([f"        ok({model}({', '.join(values)}))", "    }", "}"])
+    writes, lists, lookups = [], [], []
+    for pg in (True, False):
+        target = table(data["table"], pg)
+        names = ", ".join(quoted(c.name, pg) for c in columns)
+        args = ", ".join(f"${i+1}" if pg else "?" for i in range(len(columns)))
+        writes.append(f"INSERT INTO {target} ({names}) VALUES ({args})")
+        lists.append(f"SELECT {names} FROM {target} ORDER BY id LIMIT 128")
+        key = "$1" if pg else "CAST(? AS DECIMAL(20,0))"
+        lookups.append(f"SELECT {names} FROM {target} WHERE id = {key}")
+    insert.extend(["}", "", f"fn schema_insert_{model}(s: SqlSession, value: {concrete}) -> {ROWS} {EFFECTS} {{",
+                   f"    let params = try schema_bind_{model}(value);", "    " + query(*writes, "params"), "}"])
+    select = [f"fn schema_list_{model}(s: SqlSession) -> {ROWS} {EFFECTS} {{", "    " + query(*lists), "}"]
+    lookup = [f"fn schema_find_{model}(s: SqlSession, id: u64) -> result<{concrete}, u64> {EFFECTS} {{",
+              "    let params = try schema_bind_u64(sql_params(), id);",
+              f"    let rows = try {query(*lookups, 'params')};",
+              f"    if rows.rows == 0 {{ err(2) }} else {{ schema_read_{model}(rows, 0) }}", "}"]
+    return "\n".join([*row, "", *insert, "", *select, "", *lookup])
+
+
+def layout(name, pg):
+    schema = "'public'" if pg else "DATABASE()"
+    key = ("EXISTS (SELECT 1 FROM information_schema.table_constraints t "
+           "JOIN information_schema.key_column_usage k USING (table_schema, table_name, constraint_name) "
+           "WHERE t.constraint_type='PRIMARY KEY' AND t.table_schema=c.table_schema "
+           "AND t.table_name=c.table_name AND k.column_name=c.column_name)" if pg else "column_key='PRI'")
+    return ("SELECT column_name, CASE WHEN data_type IN ('numeric','decimal') "
+            "AND numeric_precision=20 AND numeric_scale=0 THEN 'u64' "
+            "WHEN data_type='smallint' THEN 'bool' WHEN data_type='text' THEN 'text' ELSE '?' END, "
+            f"is_nullable, CASE WHEN {key} THEN 1 ELSE 0 END FROM information_schema.columns c "
+            f"WHERE c.table_schema={schema} AND c.table_name='{name}' ORDER BY ordinal_position")
+
+
+def status_code(data, columns):
+    name = data["table"]
+    steps = data["versions"]
+    first = len(columns) + 1 - len(steps)
+    history = "oil_history_" + name
+    key = int.from_bytes(hashlib.sha256(history.encode()).digest()[:7], "big")
+    lock = query(f"SELECT CAST(pg_try_advisory_xact_lock({key}) AS INTEGER)",
+                 f"SELECT GET_LOCK('{history}', 0)")
+    present = query(*(f"SELECT 1 FROM information_schema.tables WHERE table_schema={schema} "
+                      f"AND table_name='{history}'" for schema in ("'public'", "DATABASE()")))
+    records = query(*(f"SELECT version, digest FROM {table(history, pg)} ORDER BY version" for pg in (True, False)))
+    layout_query = query(layout(name, True), layout(name, False))
+    checks = []
+    for i, step in enumerate(steps):
+        checks.extend([f"    let verified{i} = try if rows.rows > {i} {{",
+                       f'        let v{i} = try schema_expect(rows, {i}, 0, "{i+1}", 2001);',
+                       f'        schema_expect(rows, {i}, 1, "{step["sha256"]}", 2001)',
+                       "    } else { ok(0) };"])
+    shape = []
+    for i, c in enumerate(columns):
+        nullable = "YES" if c.optional else "NO"
+        shape.extend([f"        let c{i} = try if cols.rows > {i} {{",
+                      f'            schema_column(cols, {i}, "{c.name}", "{c.kind}", "{nullable}")',
+                      "        } else { ok(0) };"])
+    return f"""fn schema_lock(s: SqlSession) -> {ROWS} {EFFECTS} {{
+    {lock}
+}}
+
+private fn schema_history(s: SqlSession) -> result {EFFECTS} {{
+    let rows = try {records};
+{chr(10).join(checks)}
+    if rows.rows > SCHEMA_LATEST {{ err(2001) }} else {{ ok(rows.rows) }}
+}}
+
+fn schema_status(s: SqlSession) -> result {EFFECTS} {{
+    let present = try {present};
+    let state = if present.rows == 0 {{ ok(0) }} else {{ schema_history(s) }};
+    let version = try state;
+    let cols = try {layout_query};
+    let count = if version == 0 {{ 0 }} else {{ wrap_add(version, {first-1}) }};
+    if cols.rows != count {{ err(2002) }} else {{
+{chr(10).join(shape)}
+        ok(version)
+    }}
+}}"""
+
+
+def steps_code(data, up):
+    name = data["table"]
+    history = "oil_history_" + name
+    direction = "up" if up else "down"
+    parts = [f"fn schema_{direction}(s: SqlSession, version: u64) -> result {EFFECTS} {{"]
+    if not up:
+        statement = f"LOCK TABLE {table(name, True)} IN ACCESS EXCLUSIVE MODE"
+        parts.append(f"    let locked = try schema_pg(s, {json.dumps(statement)});")
+    for step in data["versions"]:
+        version = step["version"]
+        parts.append(f"    if version == {version} {{")
+        if up and version == 1:
+            create = query(*(f"CREATE TABLE IF NOT EXISTS {table(history, pg)} "
+                             "(version INTEGER PRIMARY KEY, digest VARCHAR(64) NOT NULL)" for pg in (True, False)))
+            parts.append(f"        let created = try {create};")
+        ddl = query(step["pg"][direction], step["mysql"][direction])
+        if up:
+            record = query(*(f"INSERT INTO {table(history, pg)} (version, digest) "
+                             f"VALUES ({version}, '{step['sha256']}')" for pg in (True, False)))
+            parts.extend([f"        let change = try {ddl};", f"        let saved = try {record};",
+                          f"        ok({version})"])
+        else:
+            guard = query(step["pg"]["refuseDownIfRows"], step["mysql"]["refuseDownIfRows"])
+            remove = query(*(f"DELETE FROM {table(history, pg)} WHERE version={version}" for pg in (True, False)))
+            parts.extend([f"        let used = try {guard};", "        if used.rows != 0 { err(2003) } else {",
+                          f"            let change = try {ddl};", f"            let saved = try {remove};",
+                          f"            ok({version-1})", "        }"])
+        parts.append("    } else {")
+    parts.extend(["        err(22)", "    " + " ".join("}" for _ in data["versions"]), "}"])
+    return "\n".join(parts)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("manifest", type=Path)
+    parser.add_argument("-o", "--output", required=True, type=Path, help="new output directory")
+    args = parser.parse_args()
+    try:
+        spec = json.loads(args.manifest.read_text(encoding="utf-8"), object_pairs_hook=unique)
+        columns = fields(spec)
+        data = plan(spec, columns)
+        code = "\n\n".join(["// Generated by oschema. Regenerate after appending a version.",
+                            f"const SCHEMA_LATEST: u64 = {len(spec['versions'])};",
+                            model_code(data, columns), status_code(data, columns),
+                            steps_code(data, True), steps_code(data, False)])
+        args.output.mkdir()
+        (args.output / "plan.json").write_text(json.dumps(data, indent=2) + "\n", encoding="ascii")
+        (args.output / "schema.oil").write_text(code + "\n", encoding="ascii")
+    except (ValueError, OSError, RecursionError) as error:
+        parser.error(str(error))
+
+
+if __name__ == "__main__":
+    main()

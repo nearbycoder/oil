@@ -1,0 +1,65 @@
+// Queue one byte to count. Another process can run a single attempt later.
+// A missing input file schedules a retry after five seconds.
+private fn count_byte(tag: u64) -> result needs { native, fs } {
+    let n = try file_read("input.txt", 0, 262144);
+    let total = fold i in range(n) with count = 0 {
+        if cell(i) == tag { sat_add(count, 1) } else { count }
+    };
+    ok(total)
+}
+
+private fn work(now: u64) -> result needs { native, fs, clock, stdout } {
+    let event = try jobs_claim(now, 30000);
+    match event {
+        JobPoll.Idle(tick) { print("idle"); ok(0) }
+        JobPoll.Wait(at) { write("wait until "); print(at); ok(0) }
+        JobPoll.Expired(id) { write("expired "); print(id); ok(0) }
+        JobPoll.Run(claim) {
+            let state = try match count_byte(claim.tag) {
+                ok(n) {
+                    let sample = try unix_ms();
+                    jobs_finish(claim, sample, ok(n), 0)
+                }
+                err(code) {
+                    let sample = try unix_ms();
+                    jobs_finish(claim, sample, err(code), 5000)
+                }
+            };
+            let row = try jobs_get(claim.id);
+            if state == JOB_DONE { write("matches "); print(row.value) };
+            if state == JOB_PENDING { write("retry at "); print(row.at_ms) };
+            if state == JOB_FAILED { write("read error "); print(row.value) };
+            ok(0)
+        }
+    }
+}
+
+private fn command() -> result needs { native, fs, args, clock, stdout } {
+    let now = try unix_ms();
+    if argc() == 2 && equal(arg(0), "submit") && len(arg(1)) == 1 {
+        let id = try jobs_enqueue(byte_or(arg(1), 0, 0), now, 3);
+        write("queued ");
+        print(id);
+        ok(0)
+    } else {
+        if argc() == 1 && equal(arg(0), "work") { work(now) } else { err(22) }
+    }
+}
+
+private fn count_jobs() -> result needs { native, fs, args, clock, stdout } {
+    let opened = try jobs_open("count.kv");
+    match command() {
+        ok(done) { jobs_close() }
+        err(code) {
+            let closed = try jobs_close();
+            err(code)
+        }
+    }
+}
+
+fn main() -> unit needs { native, fs, args, clock, stdout } {
+    match count_jobs() {
+        ok(done) {}
+        err(code) { let failed = fault("count command", code); }
+    }
+}

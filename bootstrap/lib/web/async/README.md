@@ -1,7 +1,9 @@
 # Nonblocking PostgreSQL and MySQL for HTTP
 
 [pool.oil](pool.oil) runs up to eight independent database sessions in
-one Oil process. [http.oil](http.oil) watches them alongside the eight
+one Oil process. Reserve a session for a [transaction](#run-a-transaction)
+or submit one autocommit statement. [http.oil](http.oil) watches the
+database connections alongside the eight
 HTTP peers in [the web pool](../pool.oil). A slow login, query or read
 leaves other streams free to progress. Each ready stream gets at most
 one 4096-byte read or write per poll. The SQL clients use local Unix
@@ -81,8 +83,9 @@ across restarts.
    pool returns 16 immediately. The pool has no waiting queue.
 3. Call `db_poll()` and process `db_event(i)` exactly once for each
    zero-based index in the returned count, in order. Zero count means
-   no jobs remain. A zero event ticket means partial progress or no
-   completion. Otherwise `ticket` and `owner` identify the job.
+   no jobs are pending. An idle transaction can still hold a slot.
+   A zero event ticket means partial progress or no completion.
+   Otherwise `ticket` and `owner` identify the job.
    Check `error` before reading `rows` and `columns`. Error 110 means
    the single deadline from submission expired. See the
    [SQL error codes](../README.md#query-local-postgresql-and-mysql).
@@ -95,19 +98,61 @@ across restarts.
    ticket returns 116. Call `db_stop()` on all exits to close every
    stream and invalidate pool and result handles.
 
-Use fixed, stateless, autocommit statements and bind untrusted values.
+Use fixed SQL and bind untrusted values. For `db_submit`, use stateless
+autocommit statements. The pool rejects a transaction left open by one
+of these statements. Sessions retain other state, such as settings and
+temporary tables. Avoid SQL that changes session state.
+
 The pool prepares each statement separately and supports the existing
 limits of seven parameters, 128 rows, eight columns and 65536 result
-bytes. A job can consume up to 512 protocol packets. The pool rejects
-a transaction left open on completion. Sessions retain other state,
-such as settings and temporary tables. Avoid SQL that changes session
-state, and keep multi-statement transactions on a dedicated
-[synchronous session](../examples/session.oil).
+bytes. A job can consume up to 512 protocol packets.
 
 A failed exchange or cancellation retires that connection. A later
 submission can open a new one. The pool never automatically replays
 a job. Cancellation releases the local socket and does not guarantee
 that the database stopped executing the statement or rolled it back.
+
+## Run a transaction
+
+Every step uses the same `db_poll` and `db_event` loop. Wait for a
+successful completion before submitting the next step. Other slots
+can make progress throughout.
+
+1. Call `db_begin(pool, owner)`. Save the returned ticket as `tx`.
+   It identifies the first job and also reserves one connection for
+   this transaction. The server receives `START TRANSACTION`.
+2. Call `db_execute(tx, query, params)` for each read or write. This
+   returns a fresh job ticket with the same owner. Read results with
+   `db_field` before submitting the next statement. Keep using the
+   original `tx` as the transaction handle.
+3. Call `db_commit(tx)` or `db_rollback(tx)` and await the new ticket.
+   The pool verifies the server's transaction status before returning
+   the session to the pool. PostgreSQL must also acknowledge the expected
+   command. MySQL uses `COM_QUERY` for these three fixed controls and
+   prepared statements for application SQL.
+
+Use transactional tables and ordinary reads and writes. Keep transaction
+controls and operations that can cause an implicit commit, such as MySQL
+DDL, out of `db_execute`. The pool checks replies after execution and
+cannot undo an implicit commit. See [transactions.oil](transactions.oil)
+for two concurrent reservations, bound parameters and a separate reader.
+
+The pool timeout covers the entire transaction from `db_begin`, including
+time between statements. A pending job times out through `db_event`.
+Between jobs, the next operation on an expired transaction closes it and
+returns 110. A new `db_begin` or `db_submit` also reclaims expired idle
+reservations. No background task closes idle streams. Finish each
+transaction promptly or call `db_abort(tx)` to close it locally.
+
+* Error 16 means the pool is full or a job is already pending on this
+  transaction. Invalid bindings or an invalid query rejected locally
+  with 22 leave the transaction available for rollback.
+* A failed exchange, timeout, `db_cancel(current_ticket)` or
+  `db_abort(tx)` closes the connection and invalidates the handle.
+  A finished or unknown transaction returns 116. A lost connection
+  never causes the pool to continue the transaction on another session.
+* **Losing a commit reply leaves the outcome unknown.** Local cancellation
+  and abort do not confirm rollback. Check durable state before retrying.
 
 ## Combine HTTP and SQL
 
@@ -133,7 +178,9 @@ script checks seed hashes, builds with `--checked` and tests controlled
 PostgreSQL and MySQL peers. It holds back login and query replies while
 checking health, fills all 16 runtime streams, completes queries out of
 order, loses a write reply and tests malformed packets, cancellation,
-timeouts and session reuse. Set `QEMU_AARCH64` on Linux x64 or
+timeouts and session reuse. Transaction peers simulate incorrect status,
+an unexpected PostgreSQL rollback, a lost commit reply, a disconnect
+between statements and expired deadlines. Set `QEMU_AARCH64` on Linux x64 or
 `QEMU_X86_64` on ARM64 to compare both compilers' output and run both
 targets.
 
@@ -142,3 +189,7 @@ to run against disposable PostgreSQL and Oracle MySQL 8.4 clusters.
 The live checks include a one-second database sleep alongside a fast
 lookup, inserts and duplicate failures, and [standalone polling](rows.oil)
 with two rows, seven bindings, SQL NULL, empty strings and stale tickets.
+The [transaction checks](transactions.oil) compare server connection IDs
+before and after commit and rollback, check isolation and pool capacity,
+then force a duplicate key, an abort and a cancellation. A new connection
+verifies that only the committed row remains.

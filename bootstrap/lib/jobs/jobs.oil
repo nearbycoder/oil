@@ -1,0 +1,247 @@
+// Dedicated store. Row zero holds the version, last issued ID and latest
+// committed clock sample. Reserve packed bytes [30000000, 30000048).
+const JOBS_BUFFER: u64 = 30000000;
+const JOBS_MAGIC: u64 = 5541480783; // OILJ and little-endian version 1
+const JOBS_MAX: u64 = 9223372036854775807;
+
+const JOB_PENDING: u64 = 1;
+const JOB_RUNNING: u64 = 2;
+const JOB_DONE: u64 = 3;
+const JOB_FAILED: u64 = 4;
+const JOB_EXPIRED: u64 = 5;
+
+record JobsHeader(serial: u64, last_ms: u64);
+record Job(id: u64, tag: u64, state: u64, at_ms: u64,
+           attempt: u64, limit: u64, value: u64);
+record JobClaim(id: u64, tag: u64, attempt: u64, until_ms: u64);
+enum JobPoll { Idle(u64), Wait(u64), Run(JobClaim), Expired(u64) }
+
+private fn jobs_header() -> result<JobsHeader, u64> needs { native } {
+    match store_get(0, JOBS_BUFFER, 24) {
+        err(code) { if code == 2 || code == 27 { err(74) } else { err(code) } }
+        ok(n) {
+            let serial = packed_word(JOBS_BUFFER + 8);
+            let last = packed_word(JOBS_BUFFER + 16);
+            if n != 24 || packed_word(JOBS_BUFFER) != JOBS_MAGIC ||
+               serial > JOBS_MAX || last > JOBS_MAX { err(74) } else {
+                ok(JobsHeader(serial: serial, last_ms: last))
+            }
+        }
+    }
+}
+
+private fn jobs_valid(j: Job) -> bool {
+    if j.limit == 0 || j.limit > 65535 || j.attempt > j.limit || j.at_ms > JOBS_MAX {
+        false
+    } else {
+        if j.state == JOB_PENDING {
+            j.at_ms < JOBS_MAX && j.attempt < j.limit && (j.attempt != 0 || j.value == 0)
+        } else {
+            let reported = j.state == JOB_DONE || (j.state == JOB_FAILED && j.attempt == j.limit);
+            let leased = j.state == JOB_RUNNING || (j.state == JOB_EXPIRED && j.attempt == j.limit);
+            j.attempt > 0 && ((reported && j.at_ms < JOBS_MAX) ||
+                              (leased && j.at_ms != 0 && j.value == 0))
+        }
+    }
+}
+
+fn jobs_get(id: u64) -> result<Job, u64> needs { native } {
+    if id == 0 { err(2) } else {
+        match store_get(id, JOBS_BUFFER, 48) {
+            err(code) { if code == 27 { err(74) } else { err(code) } }
+            ok(n) {
+                let job = Job(id: id, tag: packed_word(JOBS_BUFFER),
+                    state: packed_word(JOBS_BUFFER + 8), at_ms: packed_word(JOBS_BUFFER + 16),
+                    attempt: packed_word(JOBS_BUFFER + 24), limit: packed_word(JOBS_BUFFER + 32),
+                    value: packed_word(JOBS_BUFFER + 40));
+                if n != 48 || !jobs_valid(job) { err(74) } else { ok(job) }
+            }
+        }
+    }
+}
+
+fn jobs_id(i: u64) -> result<option<u64>, u64> needs { native } {
+    store_key(sat_add(i, 1))
+}
+
+// Scan in ID order so the oldest submission wins a tie. Include running
+// jobs at their exclusive lease deadline, even after a process restart.
+private fn jobs_first(header: JobsHeader) -> result<Job, u64> needs { native } {
+    let count = try store_count();
+    let empty = Job(id: 0, tag: 0, state: 0, at_ms: 0, attempt: 0, limit: 0, value: 0);
+    let initial: result<Job, u64> = ok(empty);
+    fold i in range(sat_sub(count, 1)) with best = initial {
+        let first = try best;
+        let key = try jobs_id(i);
+        match key {
+            none { err(74) }
+            some(id) {
+                let j = try jobs_get(id);
+                if id > header.serial || (j.state >= JOB_DONE && j.at_ms > header.last_ms) {
+                    err(74)
+                } else {
+                    if j.state < JOB_DONE && (first.id == 0 || j.at_ms < first.at_ms) {
+                        ok(j)
+                    } else { ok(first) }
+                }
+            }
+        }
+    }
+}
+
+private fn jobs_save_header(h: JobsHeader) -> result needs { native } {
+    let version = packed_put_word(JOBS_BUFFER, JOBS_MAGIC);
+    let serial = packed_put_word(JOBS_BUFFER + 8, h.serial);
+    let tick = packed_put_word(JOBS_BUFFER + 16, h.last_ms);
+    store_put(0, JOBS_BUFFER, 24)
+}
+
+private fn jobs_save(h: JobsHeader, j: Job) -> result needs { native } {
+    let updated = try jobs_save_header(h);
+    let tag = packed_put_word(JOBS_BUFFER, j.tag);
+    let state = packed_put_word(JOBS_BUFFER + 8, j.state);
+    let at = packed_put_word(JOBS_BUFFER + 16, j.at_ms);
+    let attempt = packed_put_word(JOBS_BUFFER + 24, j.attempt);
+    let limit = packed_put_word(JOBS_BUFFER + 32, j.limit);
+    let value = packed_put_word(JOBS_BUFFER + 40, j.value);
+    store_put(j.id, JOBS_BUFFER, 48)
+}
+
+// The transaction stays live on either a write error or a commit error.
+// Restore the previous view before giving control back to the dispatcher.
+private fn jobs_publish(change: result) -> result needs { native, fs } {
+    let published = match change {
+        ok(size) { store_commit() }
+        err(code) { err(code) }
+    };
+    match published {
+        ok(done) { ok(0) }
+        err(code) {
+            let undone = try store_rollback();
+            err(code)
+        }
+    }
+}
+
+private fn jobs_write(h: JobsHeader, j: Job) -> result needs { native, fs } {
+    let started = try store_begin();
+    jobs_publish(jobs_save(h, j))
+}
+
+private fn jobs_load() -> result needs { native, fs } {
+    let count = try store_count();
+    if count == 0 {
+        let started = try store_begin();
+        jobs_publish(jobs_save_header(JobsHeader(serial: 0, last_ms: 0)))
+    } else {
+        let header = try jobs_header();
+        let first = try jobs_first(header);
+        ok(0)
+    }
+}
+
+fn jobs_open(name: bytes) -> result needs { native, fs } {
+    let opened = try store_open(name);
+    match jobs_load() {
+        ok(done) { ok(0) }
+        err(code) {
+            let closed = try store_close();
+            err(code)
+        }
+    }
+}
+
+fn jobs_close() -> result needs { native, fs } { store_close() }
+
+fn jobs_enqueue(tag: u64, due_ms: u64, limit: u64) -> result needs { native, fs } {
+    let h = try jobs_header();
+    if limit == 0 || limit > 65535 { err(22) } else {
+        if due_ms >= JOBS_MAX || h.serial == JOBS_MAX { err(75) } else {
+            let id = wrap_add(h.serial, 1);
+            let j = Job(id: id, tag: tag, state: JOB_PENDING, at_ms: due_ms,
+                        attempt: 0, limit: limit, value: 0);
+            let saved = try jobs_write(JobsHeader(serial: id, ..h), j);
+            ok(id)
+        }
+    }
+}
+
+private fn jobs_tick(h: JobsHeader, now_ms: u64) -> result<JobsHeader, u64> {
+    if now_ms > JOBS_MAX { err(75) } else {
+        if now_ms < h.last_ms { err(22) } else { ok(JobsHeader(last_ms: now_ms, ..h)) }
+    }
+}
+
+// A lost worker consumes one attempt. Publish its replacement before
+// handing it to the caller, or retain the final expiry for inspection.
+private fn jobs_dispatch(tick: JobsHeader, j: Job, lease_ms: u64)
+    -> result<JobPoll, u64> needs { native, fs } {
+    if j.attempt == j.limit {
+        let expired = try jobs_write(tick, Job(state: JOB_EXPIRED, ..j));
+        ok(JobPoll.Expired(j.id))
+    } else {
+        let until = sat_add(tick.last_ms, lease_ms);
+        if until > JOBS_MAX { err(75) } else {
+            let running = Job(state: JOB_RUNNING, at_ms: until,
+                              attempt: wrap_add(j.attempt, 1), value: 0, ..j);
+            let saved = try jobs_write(tick, running);
+            ok(JobPoll.Run(JobClaim(id: j.id, tag: j.tag,
+                                    attempt: running.attempt, until_ms: until)))
+        }
+    }
+}
+
+fn jobs_claim(now_ms: u64, lease_ms: u64) -> result<JobPoll, u64> needs { native, fs } {
+    let h = try jobs_header();
+    let tick = try jobs_tick(h, now_ms);
+    if lease_ms == 0 { err(22) } else {
+        let j = try jobs_first(h);
+        if j.id == 0 { ok(JobPoll.Idle(now_ms)) } else {
+            if j.at_ms > now_ms { ok(JobPoll.Wait(j.at_ms)) } else { jobs_dispatch(tick, j, lease_ms) }
+        }
+    }
+}
+
+private fn jobs_current(claim: JobClaim, now_ms: u64) -> result<Job, u64> needs { native } {
+    match jobs_get(claim.id) {
+        err(code) { if code == 2 { err(116) } else { err(code) } }
+        ok(j) {
+            if j.state != JOB_RUNNING || j.attempt != claim.attempt ||
+               j.at_ms != claim.until_ms || j.tag != claim.tag || now_ms >= j.at_ms {
+                err(116)
+            } else { ok(j) }
+        }
+    }
+}
+
+private fn jobs_record(claim: JobClaim, now_ms: u64, success: bool,
+                       value: u64, retry_ms: u64) -> result needs { native, fs } {
+    let h = try jobs_header();
+    let j = try jobs_current(claim, now_ms);
+    let tick = try jobs_tick(h, now_ms);
+    let state = if success { JOB_DONE } else {
+        if j.attempt == j.limit { JOB_FAILED } else { JOB_PENDING }
+    };
+    let at = if state == JOB_PENDING { sat_add(now_ms, retry_ms) } else { now_ms };
+    if at >= JOBS_MAX { err(75) } else {
+        let saved = try jobs_write(tick, Job(state: state, at_ms: at, value: value, ..j));
+        ok(state)
+    }
+}
+
+fn jobs_finish(claim: JobClaim, now_ms: u64, outcome: result, retry_ms: u64)
+    -> result needs { native, fs } {
+    match outcome {
+        ok(value) { jobs_record(claim, now_ms, true, value, retry_ms) }
+        err(code) { jobs_record(claim, now_ms, false, code, retry_ms) }
+    }
+}
+
+// The persistent serial survives deletion, including deletion of the last job.
+fn jobs_remove(id: u64) -> result needs { native, fs } {
+    let j = try jobs_get(id);
+    if j.state < JOB_DONE { err(16) } else {
+        let started = try store_begin();
+        jobs_publish(store_delete(id))
+    }
+}

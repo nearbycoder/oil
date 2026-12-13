@@ -5,6 +5,8 @@
 // 9 PG tag, 10 packet count, 11 query size, 12 parameter count,
 // 13 execute size, 14 statement ID, 15 prepared column count, 16 cursor,
 // 17 columns, 18 rows, 19 result bytes, 20 completed ticket, 21..28 types.
+// 29 transaction handle (the begin ticket), 30 operation. While pinned,
+// owner and deadline stay fixed even between successive statement tickets.
 // Offsets 64, 66000, 68000 and 77000 hold input cells, result spans,
 // packed result data and outgoing cells, respectively.
 record DbPool(socket: option<bytes>, generation: u64);
@@ -24,6 +26,13 @@ const DB_MY_RESULT: u64 = 8;
 const DB_MY_COLUMNS: u64 = 9;
 const DB_MY_ROWS: u64 = 10;
 const DB_MY_CLOSE: u64 = 11;
+const DB_MY_CONTROL: u64 = 12;
+
+const DB_AUTO: u64 = 0;
+const DB_EXECUTE: u64 = 1;
+const DB_BEGIN: u64 = 2;
+const DB_COMMIT: u64 = 3;
+const DB_ROLLBACK: u64 = 4;
 
 private fn db_slot(i: u64) -> u64 { wrap_add(1120000, wrap_mul(i, 120000)) }
 private fn db_output(s: u64) -> u64 { wrap_add(s, 77000) }
@@ -56,7 +65,8 @@ fn db_pool(engine: u64, path: bytes, user: bytes, database: bytes, slots: u64, t
                 let s = db_slot(i);
                 http_put(s, 0, 0);
                 http_put(s, 1, 0);
-                http_put(s, 20, 0)
+                http_put(s, 20, 0);
+                http_put(s, 29, 0)
             };
             ok(DbPool(some(path), generation))
         }
@@ -67,7 +77,8 @@ private fn db_drop(s: u64) -> unit needs { native, local } {
     if cell(s) != 0 { let _discard_close = local_close(cell(s)); };
     http_put(s, 0, 0);
     http_put(s, 1, 0);
-    http_put(s, 20, 0)
+    http_put(s, 20, 0);
+    http_put(s, 29, 0)
 }
 
 fn db_stop() -> unit needs { native, local } {
@@ -103,12 +114,15 @@ private fn db_send(s: u64, start: u64, count: u64, state: u64, seq: u64) -> unit
 
 private fn db_statement(s: u64) -> unit needs { native } {
     let pg = cell(1100002) == 1;
-    db_send(s, db_output(s), http_get(s, 11), if pg { DB_PG_QUERY } else { DB_MY_PREPARE }, if pg { 0 } else { 1 })
+    let state = if pg { DB_PG_QUERY } else {
+        if http_get(s, 30) >= DB_BEGIN { DB_MY_CONTROL } else { DB_MY_PREPARE }
+    };
+    db_send(s, db_output(s), http_get(s, 11), state, if pg { 0 } else { 1 })
 }
 
 // Copy the entire bound query now. The application may immediately
 // reuse its parameter buffers, including while login is in progress.
-private fn db_encode(s: u64, query: bytes, params: SqlParams) -> result needs { native } {
+private fn db_encode(s: u64, query: bytes, params: SqlParams, op: u64) -> result needs { native } {
     let dest = db_output(s);
     if cell(1100002) == 1 {
         let a = pg_parse_packet(query);
@@ -119,6 +133,14 @@ private fn db_encode(s: u64, query: bytes, params: SqlParams) -> result needs { 
         db_copy(wrap_add(wrap_add(dest, a), b), 1000000, c);
         ok(wrap_add(wrap_add(a, b), c) & 65535)
     } else {
+    // Oracle MySQL does not prepare START TRANSACTION. Only our three
+    // fixed control statements may take the COM_QUERY path.
+    if op >= DB_BEGIN {
+        sql_put(4, 3);
+        let size = my_packet(wrap_sub(sql_string(5, query), 1), 0);
+        db_copy(dest, 1000000, size);
+        ok(size & 65535)
+    } else {
         sql_put(4, 22);
         let a = my_packet(wrap_sub(sql_string(5, query), 1), 0);
         db_copy(dest, 1000000, a);
@@ -127,12 +149,13 @@ private fn db_encode(s: u64, query: bytes, params: SqlParams) -> result needs { 
         db_copy(wrap_add(dest, a), 1000000, my_packet(b, 0));
         http_put(s, 13, b);
         ok(a & 65535)
-    }
+    } }
 }
 
 // Idle streams with unsolicited bytes or EOF are retired before a new
 // statement is sent. There is no reconnect path once a job has started.
 private fn db_stream(s: u64, path: bytes) -> result needs { native, local } {
+    let pinned = http_get(s, 29) != 0;
     if cell(s) != 0 {
         http_put(DB_BASE, 10, cell(s));
         http_put(DB_BASE, 11, 1);
@@ -141,47 +164,110 @@ private fn db_stream(s: u64, path: bytes) -> result needs { native, local } {
             err(code) { db_drop(s) }
         }
     };
-    if cell(s) == 0 { local_try_connect(path) } else { ok(cell(s) & 9223372036854775807) }
+    if cell(s) == 0 {
+        if pinned { err(32) } else { local_try_connect(path) }
+    } else { ok(cell(s) & 9223372036854775807) }
+}
+
+private fn db_issue(s: u64, owner: u64, query: bytes, params: SqlParams, op: u64, path: bytes, deadline: u64) -> result needs { native, local } {
+    if cell(1100006) >= 9223372036854775807 { err(75) } else {
+        let valid = try sql_validate(query, params);
+        let size = try db_encode(s, query, params, op);
+        let stream = try db_stream(s, path);
+        let fresh = cell(s) == 0;
+        let ticket = wrap_add(cell(1100006), 1) & 9223372036854775807;
+        http_put(DB_BASE, 6, ticket);
+        http_put(s, 0, stream);
+        http_put(s, 1, ticket);
+        http_put(s, 2, owner);
+        http_put(s, 3, deadline);
+        http_put(s, 10, 0);
+        http_put(s, 11, size);
+        http_put(s, 12, params.count);
+        http_put(s, 17, 0);
+        http_put(s, 18, 0);
+        http_put(s, 19, 0);
+        http_put(s, 20, 0);
+        if op == DB_BEGIN { http_put(s, 29, ticket) };
+        http_put(s, 30, op);
+        if !fresh { db_statement(s) } else {
+            if cell(1100002) == 1 { db_send(s, DB_LOGIN, cell(1100005), DB_PG_START, 0) } else {
+                http_put(s, 7, DB_MY_HELLO);
+                http_put(s, 8, 0);
+                db_header(s)
+            }
+        };
+        ok(ticket)
+    }
+}
+
+private fn db_acquire(pool: DbPool, owner: u64, query: bytes, params: SqlParams, op: u64) -> result needs { native, local, clock } {
+    let path = match pool.socket { some(text) { text } none { "" } };
+    if cell(1100000) == 0 || pool.generation != cell(1100001) || !http_is(cell(1100004), path) { err(9) } else {
+        let now = try monotonic_ms();
+        let s = fold i in range(cell(1100000)) with free = 0 {
+            let slot = db_slot(i);
+            // Only reclaim expired reservations between jobs. A pending
+            // job still owes its caller a timeout event.
+            if http_get(slot, 1) != 0 { free } else {
+                if http_get(slot, 29) != 0 && now >= http_get(slot, 3) { db_drop(slot) };
+                if http_get(slot, 29) == 0 && (free == 0 || (cell(free) == 0 && cell(slot) != 0)) { slot } else { free }
+            }
+        };
+        if s == 0 { err(16) } else { db_issue(s, owner, query, params, op, path, wrap_add(now, cell(1100003))) }
+    }
 }
 
 fn db_submit(pool: DbPool, owner: u64, query: bytes, params: SqlParams) -> result needs { native, local, clock } {
-    let path = match pool.socket { some(text) { text } none { "" } };
-    if cell(1100000) == 0 || pool.generation != cell(1100001) || !http_is(cell(1100004), path) { err(9) } else {
-        let s = fold i in range(cell(1100000)) with free = 0 {
-            let slot = db_slot(i);
-            if http_get(slot, 1) == 0 && (free == 0 || (cell(free) == 0 && cell(slot) != 0)) { slot } else { free }
-        };
-        if s == 0 { err(16) } else {
-            if cell(1100006) >= 9223372036854775807 { err(75) } else {
-                let now = try monotonic_ms();
-                let valid = try sql_validate(query, params);
-                let size = try db_encode(s, query, params);
-                let stream = try db_stream(s, path);
-                let fresh = cell(s) == 0;
-                let ticket = wrap_add(cell(1100006), 1) & 9223372036854775807;
-                http_put(DB_BASE, 6, ticket);
-                http_put(s, 0, stream);
-                http_put(s, 1, ticket);
-                http_put(s, 2, owner);
-                http_put(s, 3, wrap_add(now, cell(1100003)));
-                http_put(s, 10, 0);
-                http_put(s, 11, size);
-                http_put(s, 12, params.count);
-                http_put(s, 17, 0);
-                http_put(s, 18, 0);
-                http_put(s, 19, 0);
-                http_put(s, 20, 0);
-                if !fresh { db_statement(s) } else {
-                    if cell(1100002) == 1 { db_send(s, DB_LOGIN, cell(1100005), DB_PG_START, 0) } else {
-                        http_put(s, 7, DB_MY_HELLO);
-                        http_put(s, 8, 0);
-                        db_header(s)
-                    }
-                };
-                ok(ticket)
+    db_acquire(pool, owner, query, params, DB_AUTO)
+}
+
+private fn db_control(op: u64) -> bytes {
+    if op == DB_BEGIN { "START TRANSACTION" } else { if op == DB_COMMIT { "COMMIT" } else { "ROLLBACK" } }
+}
+
+// A transaction owns this slot from submission to the final verified
+// reply. Each command still gets a distinct ticket for poll and cancel.
+fn db_begin(pool: DbPool, owner: u64) -> result needs { native, local, clock } {
+    db_acquire(pool, owner, db_control(DB_BEGIN), sql_params(), DB_BEGIN)
+}
+
+private fn db_pinned(transaction: u64) -> u64 needs { native } {
+    fold i in range(cell(1100000)) with found = 0 {
+        let s = db_slot(i);
+        if transaction != 0 && http_get(s, 29) == transaction { s } else { found }
+    }
+}
+
+private fn db_continue(transaction: u64, query: bytes, params: SqlParams, op: u64) -> result needs { native, local, clock } {
+    let s = db_pinned(transaction);
+    if s == 0 { err(116) } else {
+        if http_get(s, 1) != 0 { err(16) } else {
+            let now = try monotonic_ms();
+            let deadline = http_get(s, 3);
+            if now >= deadline { db_drop(s); err(110) } else {
+                db_issue(s, http_get(s, 2), query, params, op, "", deadline)
             }
         }
     }
+}
+
+fn db_execute(transaction: u64, query: bytes, params: SqlParams) -> result needs { native, local, clock } {
+    db_continue(transaction, query, params, DB_EXECUTE)
+}
+
+fn db_commit(transaction: u64) -> result needs { native, local, clock } {
+    db_continue(transaction, db_control(DB_COMMIT), sql_params(), DB_COMMIT)
+}
+
+fn db_rollback(transaction: u64) -> result needs { native, local, clock } {
+    db_continue(transaction, db_control(DB_ROLLBACK), sql_params(), DB_ROLLBACK)
+}
+
+// Local abandonment, including between tickets. No server acknowledgement.
+fn db_abort(transaction: u64) -> result needs { native, local } {
+    let s = db_pinned(transaction);
+    if s == 0 { err(116) } else { db_drop(s); ok(0) }
 }
 
 // Reuse the synchronous decoders for a single complete row at a time.
@@ -221,20 +307,38 @@ fn db_field(event: DbEvent, row: u64, column: u64) -> result<SqlReply, u64> need
     }
 }
 
+private fn db_in_transaction(s: u64) -> bool needs { native } {
+    let op = http_get(s, 30);
+    op == DB_BEGIN || op == DB_EXECUTE
+}
+
+// ReadyForQuery alone cannot distinguish COMMIT from ROLLBACK.
+private fn db_pg_control(op: u64, n: u64) -> bool needs { native } {
+    let expected = db_control(op);
+    n == wrap_add(len(expected), 1) && (fold i in range(len(expected)) with valid = true {
+        valid && sql_get(i) == byte_or(expected, i, 0)
+    })
+}
+
 private fn db_pg(s: u64, n: u64) -> result needs { native } {
     let login = http_get(s, 7) == DB_PG_START;
     let tag = http_get(s, 9);
-    let phase = try pg_packet(tag, n, http_get(s, 8), login, false);
+    let op = http_get(s, 30);
+    let pinned = !login && db_in_transaction(s);
+    let phase = try pg_packet(tag, n, http_get(s, 8), login, pinned);
     http_put(s, 8, phase);
     if phase == 5 {
-        if login { db_statement(s); ok(0) } else { ok(1) }
+        if login { db_statement(s); ok(0) } else {
+            if pinned && sql_get(0) != 84 { err(71) } else { ok(1) }
+        }
     } else {
+    if op >= DB_BEGIN && (tag == 84 || (tag == 67 && !db_pg_control(op, n))) { err(71) } else {
         if tag == 84 { http_put(s, 17, cell(990004)) };
         if tag == 68 { db_row(s) } else { ok(0) }
-    }
+    } }
 }
 
-private fn db_execute(s: u64) -> unit needs { native } {
+private fn db_my_execute(s: u64) -> unit needs { native } {
     let start = wrap_add(db_output(s), http_get(s, 11));
     sql_number(0, http_get(s, 14), 4, true);
     db_copy(wrap_add(start, 5), 1000000, 4);
@@ -246,7 +350,7 @@ private fn db_metadata(s: u64, state: u64) -> unit needs { native } {
     let fields = http_get(s, 15);
     http_put(s, 16, 0);
     if state == DB_MY_PREPARE && params != 0 { http_put(s, 7, DB_MY_PARAMS) } else {
-        if state != DB_MY_FIELDS && fields != 0 { http_put(s, 7, DB_MY_FIELDS) } else { db_execute(s) }
+        if state != DB_MY_FIELDS && fields != 0 { http_put(s, 7, DB_MY_FIELDS) } else { db_my_execute(s) }
     }
 }
 
@@ -286,14 +390,16 @@ private fn db_status(n: u64) -> result needs { native } {
 }
 
 private fn db_close_stmt(s: u64, flags: u64) -> result needs { native } {
-    // No transaction, autocommit enabled, no additional result sets.
-    if (flags & 11) != 2 { err(95) } else {
+    // Require autocommit mode, the expected IN_TRANS bit and no more results.
+    let expected = if db_in_transaction(s) { 3 } else { 2 };
+    if (flags & 11) != expected { err(95) } else {
+    if http_get(s, 7) == DB_MY_CONTROL { ok(1) } else {
         sql_put(4, 25);
         sql_number(5, http_get(s, 14), 4, true);
         db_copy(db_output(s), 1000000, my_packet(9, 0));
         db_send(s, db_output(s), 9, DB_MY_CLOSE, 0);
         ok(0)
-    }
+    } }
 }
 
 private fn db_mysql(s: u64, n: u64) -> result needs { native } {
@@ -312,6 +418,12 @@ private fn db_mysql(s: u64, n: u64) -> result needs { native } {
         if tag != 0 || n < 7 { err(95) } else {
             let flags = try db_status(n);
             if (flags & 11) != 2 { err(95) } else { db_statement(s); ok(0) }
+        }
+    } else {
+    if state == DB_MY_CONTROL {
+        if tag != 0 { err(71) } else {
+            let flags = try db_status(n);
+            db_close_stmt(s, flags)
         }
     } else {
     if state == DB_MY_PREPARE {
@@ -350,7 +462,7 @@ private fn db_mysql(s: u64, n: u64) -> result needs { native } {
             db_row(s)
         }
     } else { err(71) }
-    } } } } } }
+    } } } } } } }
 }
 
 private fn db_packet(s: u64, n: u64) -> result needs { native } {
@@ -467,6 +579,7 @@ fn db_event(i: u64) -> result<DbEvent, u64> needs { native, local, clock } {
                     if done == 0 { ok(idle) } else {
                         http_put(s, 1, 0);
                         http_put(s, 20, ticket);
+                        if !db_in_transaction(s) { http_put(s, 29, 0) };
                         ok(DbEvent(ticket, owner, 0, http_get(s, 18), http_get(s, 17), s))
                     }
                 }

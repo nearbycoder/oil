@@ -1,0 +1,45 @@
+// Each invocation owns a fresh connection. Closing releases the migration
+// lock and aborts any uncommitted PostgreSQL transaction on error.
+private fn migrate(s: SqlSession, action: bytes) -> result needs { native, local } {
+    let started = try schema_pg(s, "START TRANSACTION");
+    let lock = try schema_lock(s);
+    let held = try schema_expect(lock, 0, 0, "1", 2005);
+    let current = try schema_status(s);
+    let step = if equal(action, "up") && current < SCHEMA_LATEST {
+        schema_up(s, wrap_add(current, 1))
+    } else {
+        if equal(action, "down") && current > 0 { schema_down(s, current) } else { ok(current) }
+    };
+    let expected = try step;
+    let actual = if expected == current { ok(current) } else { schema_status(s) };
+    let version = try actual;
+    if version != expected { err(2001) } else {
+        let committed = try schema_pg(s, "COMMIT");
+        ok(version)
+    }
+}
+
+private fn migrate_cli() -> result needs { args, native, local } {
+    if argc() != 5 || (!equal(arg(0), "pg") && !equal(arg(0), "mysql")) ||
+        (!equal(arg(4), "status") && !equal(arg(4), "up") && !equal(arg(4), "down")) {
+        err(22)
+    } else {
+        let opened = if equal(arg(0), "pg") { pg_open(arg(1), arg(2), arg(3)) }
+            else { mysql_open(arg(1), arg(2), arg(3)) };
+        let s = try opened;
+        match migrate(s, arg(4)) {
+            ok(version) { let closed = try sql_close(s); ok(version) }
+            err(code) {
+                if sql_active(s) { let _discard_close = sql_close(s); };
+                err(code)
+            }
+        }
+    }
+}
+
+fn main() -> unit needs { args, native, local, stdout } {
+    match migrate_cli() {
+        ok(version) { print(version) }
+        err(code) { let failed = fault("migration failed", code); }
+    }
+}

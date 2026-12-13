@@ -5,21 +5,25 @@ in Oil. It runs inside the application with no external library or helper
 process. It uses its own versioned format. SQLite files and SQL queries
 are unsupported.
 
-Use a dedicated private working directory, a single process and one
-serialized stream of operations. **Reserve the filename `.oil.tmp` for the
-store.** Recovery removes that file after validating the committed image.
-There is no interprocess lock or power-loss durability guarantee.
+Use a dedicated private working directory on a local Linux filesystem.
+**Reserve `.oil.init` and `.oil.tmp` for the store.** One process can
+open the store at a time. A second opener gets error 16 immediately.
+Operations within the owner must be serialized. Restart recovery covers
+process termination while Linux and the filesystem stay up. A power
+failure can lose a reported success.
 
 ## Run a typed table
 
 [The counter example](examples/counters.oil) encodes a typed row with a
 64-bit ID, a count and an enabled flag. Start at the repository root in
-Bash. These sources work with both Linux seeds from
-[Oil v0.3.0](../../../docs/releases/v0.3.0.md) and the current checkout.
+Bash. Use the [development Linux seeds](../../../docs/releases/v0.3.1-dev.md)
+from this checkout. The v0.3.0 compilers predate directory locking.
+Existing version 1 files are compatible.
 
 ```bash
 (
   set -eu
+  (cd bootstrap && sha256sum --check SHA256SUMS)
   case "$(uname -m)" in
     x86_64) oil=bootstrap/seeds/oil-linux-x64 ;;
     aarch64) oil=bootstrap/seeds/oil-linux-arm64 ;;
@@ -44,12 +48,13 @@ The first run prints 41 and 17 on separate lines. The second opens
 Include `store.oil` before the caller. Reserve packed bytes
 `[24000000, 30000000)`, or cells `[3000000, 3750000)`, from program start.
 Keep caller buffers outside this range. No immutable string arena allocation
-is needed. Every call requires `native`. Opening and committing also require
-`fs`. Arguments use `u64` except for the filename, an Oil `bytes` value.
+is needed. Every call requires `native`. Opening, committing and closing
+also require `fs`. Arguments use `u64` except for the filename, an Oil
+`bytes` value.
 
 | Call | Successful result |
 | --- | --- |
-| `store_open(name)` | `ok(0)` after loading a checked image or creating an empty store when absent. Pass one filename component of 1–255 bytes. |
+| `store_open(name)` | `ok(0)` after acquiring the directory lock and loading a checked image or creating an empty one. Pass one filename component of 1–255 bytes. |
 | `store_count()` | Number of rows in the current view. |
 | `store_key(i)` | `ok(some(key))` in ascending order, starting at zero. `ok(none)` beyond the last row. |
 | `store_get(key, dst, cap)` | Copies the whole value to packed byte offset `dst` and returns its length. On failure the destination is unchanged. |
@@ -58,7 +63,7 @@ is needed. Every call requires `native`. Opening and committing also require
 | `store_delete(key)` | `ok(0)` after removing an existing row. |
 | `store_commit()` | `ok(0)` after publishing the entire new image by rename. |
 | `store_rollback()` | `ok(0)` after restoring the previous in-memory view. |
-| `store_close()` | `ok(0)` after releasing the singleton. Finish any transaction first. |
+| `store_close()` | `ok(0)` after releasing the directory lock and singleton. Finish any transaction first. |
 
 All calls return `result` except `store_key`, which returns
 `result<option<u64>, u64>` to preserve all key bits. Zero and the maximum
@@ -75,8 +80,8 @@ back to discard the edits. Ending the process also loses uncommitted edits.
 | --- | --- |
 | 2 | Missing key on get or delete. Filesystem operations can also report a missing file. |
 | 9 | Closed store or a mutation, commit or rollback outside a transaction. |
-| 16 | Already open, nested begin or close with a pending transaction. |
-| 17 | Temporary file without a committed base, or an exclusive creation conflict. |
+| 16 | Directory lock busy, already open, nested begin or close with a pending transaction. |
+| 17 | Temporary file without a committed base, conflicting creation marker or exclusive creation conflict. |
 | 22 | Invalid filename, nonregular target or invalid or overlapping caller buffer. |
 | 27 | Length or capacity over 4096 bytes, short destination or filesystem size limit. |
 | 28 | All 128 pages occupied on insert, or the filesystem has no space. |
@@ -84,6 +89,26 @@ back to discard the edits. Ending the process also loses uncommitted edits.
 
 Other Linux I/O errors propagate. Replacing an existing key in a full
 store succeeds. Caller spans must fit in the 32 MiB packed workspace.
+
+## Writer exclusion
+
+`store_open` calls [`dir_lock()`](../../README.md#private-data-files)
+before reading any store files. The nonblocking Linux `flock` covers
+the working directory, including other filenames and paths that resolve
+to the same directory. Locking the directory keeps the lock valid across
+renames and protects the shared replacement temporary. A different
+directory can be used concurrently by another process.
+
+Both commit and rollback keep the lock. A failed open releases any lock
+it acquired. A failed close with a pending transaction leaves the lock
+held. Otherwise close invalidates the store even if closing the descriptor
+reports an error. Linux releases the lock on process exit, including
+`SIGKILL`. No stale lock file needs removal.
+
+The lock is advisory. All writers must use this protocol. Keep older
+applications, unrelated file replacements and untrusted directory
+writers away. Do not call `dir_unlock()` directly while the store is
+open. The store needs a filesystem that supports directory locking.
 
 ## Format and recovery
 
@@ -101,16 +126,19 @@ and deleting shift later pages. Beginning a transaction copies all live
 pages. A commit rewrites the full compact image, including its checksum,
 using the runtime's same-directory `file_replace_at`.
 
-After a process interruption, opening validates the published file before
-discarding even a complete temporary. An invalid base or a temporary with
-no base fails closed and leaves the evidence in place. The initial creation
-uses `file_write_new_at`. An interruption during this first creation can
-leave a short file that requires manual intervention. Never share the
-directory with another writer or with other users of the runtime's
-replacement temporary. The Linux v0.3.0 runtime has no file or directory
-`fsync` or advisory locking operation. The restart tests cover process
-exit while Linux and the filesystem stay up. A machine failure can lose
-a reported success.
+The initial open creates `.oil.init` exclusively, containing the filename
+and its terminating zero. It then creates the empty image exclusively and
+removes the marker before returning. After interruption, reopen with the
+same name. With no base, a matching marker prefix allows a fresh start.
+With a base, recovery requires the full marker and an exact prefix of the
+20-byte empty image. It recreates a short prefix and keeps a complete
+empty image. A short file without a marker fails validation.
+
+For later transactions the rename publishes the commit. Reopening checks
+the published file before discarding even a complete `.oil.tmp`. An invalid
+base, a temporary with no base, or conflicting initialization files cause
+an error and preserve the evidence. Neither creation nor replacement
+calls `fsync`.
 
 ## Verification and local measurements
 
@@ -121,8 +149,11 @@ on ARM64 to execute both targets, compare both compilers' outputs and
 reopen each other's files. [The tests](tests/verify.py) compare against
 an independent encoder, inject malformed but checksummed images, fill all
 pages, and interrupt commits with Linux file-size limits. They cover
-rollback, process exit before and after publication, partial header, page
-and checksum writes, and a complete temporary left before rename.
+rollback, process exit before and after publication, partial marker,
+header, page and checksum writes, and a complete temporary left before
+rename. They hold a writer open while another process attempts access
+through a directory alias, verify exclusion under descriptor pressure,
+then retry after normal close and after `SIGKILL`.
 
 Run `python3 -IB bootstrap/lib/store/tests/benchmark.py NEW.json` to save a
 host measurement. [The sample](tests/linux-x64.json) used the verified
@@ -138,7 +169,8 @@ batch per operation is excluded.
 | Open, read one row and close | 32 | 17.480 |
 | Start a process, open, read one row, close and exit | 16 | 318.310 |
 
-[Oil](tests/repeat.oil) times the first three batches. Reads validate length,
+[Oil](tests/repeat.oil) times the first three batches. These historical
+measurements predate the lock and creation marker. Reads validate length,
 key and final byte. The Python harness times fresh process launches including
 output capture and checks each batch's complete file bytes. These are
 warm-cache observations with no synchronization to stable storage.

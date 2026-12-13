@@ -1,0 +1,15 @@
+{
+  "model": "Task",
+  "table": "tasks",
+  "versions": [
+    {
+      "version": 1,
+      "create": [
+        {"name": "id", "type": "u64"},
+        {"name": "title", "type": "text"},
+        {"name": "done", "type": "bool"}
+      ]
+    },
+    {"version": 2, "add": {"name": "priority", "type": "option<u64>"}}
+  ]
+}

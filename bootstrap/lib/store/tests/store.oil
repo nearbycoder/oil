@@ -39,7 +39,7 @@ fn check_data(key: u64, count: u64) -> unit needs { native } {
     for i in range(count) { require(packed_get(wrap_add(OUTPUT, i)) == (i & 255), i) }
 }
 
-fn closed() -> unit needs { native } {
+fn closed() -> unit needs { native, fs } {
     reject(store_count(), 9);
     reject(store_begin(), 9);
     reject(store_get(0, 0, 0), 9);
@@ -139,6 +139,7 @@ fn full() -> unit needs { native } {
 }
 
 fn exercise(op: bytes) -> unit needs { native, fs } {
+    if equal(op, "empty") { expect(store_count(), 0) };
     if equal(op, "seed") { seed() };
     if equal(op, "original") { original(); bounds() };
     if equal(op, "updated") { updated() };
@@ -159,14 +160,33 @@ fn exercise(op: bytes) -> unit needs { native, fs } {
     if equal(op, "after") { prepare(); expect(store_commit(), 0); process_exit(76) }
 }
 
-fn main() -> unit needs { native, args, fs } {
-    let op = arg(0);
-    let arena = bytes_remaining();
-    closed();
-    reject(store_open(""), 22);
-    reject(store_open(".oil.tmp"), 22);
-    reject(store_open("../escape"), 22);
-    for i in range(4096) { let stored = packed_set(i, i & 255); };
+// Exchange a byte with the parent so no lock test depends on a sleep.
+fn pause_writer(message: bytes) -> unit needs { native, stdout, stdin } {
+    print(message);
+    require(read_byte() == 1, 103)
+}
+
+fn locked(op: bytes) -> unit needs { native, fs, stdin, stdout, local } {
+    expect(store_open("test.kv"), 0);
+    original();
+    prepare();
+    reject(store_close(), 16);
+    if equal(op, "hold") { expect(store_rollback(), 0) };
+    // The pinned directory and listener must not share the lock slot.
+    let dot = packed_put_word(0, 46);
+    expect(packed_dir_select(0), 0);
+    match local_listen("test.sock") {
+        ok(listener) { expect(local_close(listener), 0) }
+        err(code) { let failed = fault("listener during store transaction", code); }
+    };
+    expect(dir_release(), 0);
+    reject(dir_lock(), 16);
+    pause_writer("held");
+    expect(store_close(), 0);
+    pause_writer("closed")
+}
+
+fn check_store(op: bytes) -> unit needs { native, fs } {
     let opened = store_open("test.kv");
     if equal(op, "corrupt") { reject(opened, 74) } else {
         if equal(op, "ambiguous") { reject(opened, 17) } else {
@@ -176,6 +196,38 @@ fn main() -> unit needs { native, args, fs } {
                 exercise(op);
                 expect(store_close(), 0)
             }
+        }
+    };
+    // Recovery errors must release the runtime slot in this same process.
+    expect(dir_lock(), 0);
+    reject(dir_lock(), 16);
+    expect(dir_unlock(), 0);
+    reject(dir_unlock(), 9)
+}
+
+fn main() -> unit needs { native, args, fs, stdin, stdout, local } {
+    let op = arg(0);
+    let arena = bytes_remaining();
+    closed();
+    reject(store_open(""), 22);
+    reject(store_open(".oil.tmp"), 22);
+    reject(store_open(".oil.init"), 22);
+    reject(store_open("."), 22);
+    reject(store_open(".."), 22);
+    reject(store_open("../escape"), 22);
+    for i in range(4096) { let stored = packed_set(i, i & 255); };
+    if equal(op, "busy") {
+        for i in range(64) {
+            reject(dir_lock(), 11);
+            reject(store_open("test.kv"), 16);
+            reject(store_open("another"), 16)
+        };
+        reject(dir_unlock(), 9)
+    } else {
+        if equal(op, "hold") || equal(op, "kill") {
+            locked(op)
+        } else {
+            check_store(op)
         }
     };
     closed();

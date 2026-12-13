@@ -1,8 +1,11 @@
 """Check the Linux preview using an independent encoder and real file failures."""
+import fcntl
 import hashlib
+import json
 import os
 import platform
 import resource
+import select
 import signal
 import struct
 import subprocess
@@ -32,6 +35,21 @@ def image(rows, version=1, suffix=b""):
     return data + struct.pack("<I", zlib.crc32(data))
 
 
+def diagnostics(work, compiler):
+    for name in ("dir_lock", "dir_unlock"):
+        for effect, call, message in [
+            ("native", f"let held = {name}();", "missing effect"),
+            ("fs", f"let held = {name}(0);", "invalid arguments"),
+            ("fs", f"{name}();", "discarded result"),
+        ]:
+            bad = work / "bad.oil"
+            bad.write_text(f"fn main() -> unit needs {{ {effect} }} {{ {call} }}")
+            p = subprocess.run([*compiler, "check", "--json", "--checked", bad],
+                               capture_output=True, timeout=10)
+            assert p.returncode == 2, p
+            assert message in json.loads(p.stdout)["diagnostics"][0]["message"], p
+
+
 def build(work, test, runners):
     images, programs = {}, {}
     sums = {Path(path).name: sha for sha, path in
@@ -41,6 +59,8 @@ def build(work, test, runners):
         assert hashlib.sha256(seed.read_bytes()).hexdigest() == sums[seed.name]
         sources = [ROOT / "store.oil", test]
         compiler = [*prefix, seed]
+        if test == HERE / "store.oil":
+            diagnostics(work, compiler)
         subprocess.run([*compiler, "check", "--json", "--checked", *sources],
                        check=True, timeout=60)
         for target in ("x64", "arm64"):
@@ -57,16 +77,112 @@ def build(work, test, runners):
 def invoke(program, cwd, op, status=0, limit=None):
     def setup():
         os.umask(0o077)
+        if op == "busy":
+            # Force the lock fd to move above stderr. Repeated failed opens
+            # must close both the low fd and its private duplicate.
+            os.close(0)
+            resource.setrlimit(resource.RLIMIT_NOFILE, (12, 12))
         if limit is not None:
             if op == "fail":
                 signal.signal(signal.SIGXFSZ, signal.SIG_IGN)
             resource.setrlimit(resource.RLIMIT_FSIZE, (limit, limit))
 
-    p = subprocess.run([*program, op], cwd=cwd, capture_output=True,
+    p = subprocess.run([*program, op], cwd=cwd, stdin=subprocess.DEVNULL, capture_output=True,
                        timeout=30, preexec_fn=setup)
     assert p.returncode == status and not p.stdout, p
     if status >= 0:
         assert not p.stderr, p
+
+
+def creation(directory, writer, reader):
+    directory.mkdir()
+    target = directory / "test.kv"
+    marker = directory / ".oil.init"
+    empty = image([])
+    name = b"test.kv\0"
+    # Kill at the marker, header and checksum. Continue in a fresh process.
+    for limit in (0, 3, len(name), 16, len(empty) - 1):
+        invoke(writer, directory, "empty", status=-signal.SIGXFSZ, limit=limit)
+        assert marker.read_bytes() == name[:limit]
+        if limit < len(name):
+            assert not target.exists()
+        else:
+            assert target.read_bytes() == empty[:limit]
+        invoke(reader, directory, "empty")
+        assert target.read_bytes() == empty and not marker.exists()
+        target.unlink()
+
+    # Interrupt after the full write but before marker removal.
+    marker.write_bytes(name)
+    target.write_bytes(empty)
+    inode = target.stat().st_ino
+    invoke(reader, directory, "empty")
+    assert target.stat().st_ino == inode and not marker.exists()
+    for tag, data, error in (
+        (b"other\0", empty[:11], "ambiguous"),
+        (name[:-1], empty[:11], "corrupt"),
+        (name, b"X" + empty[1:11], "corrupt"),
+        (name, image(ORIGINAL), "ambiguous"),
+    ):
+        marker.write_bytes(tag)
+        target.write_bytes(data)
+        invoke(reader, directory, error)
+        assert marker.read_bytes() == tag and target.read_bytes() == data
+    marker.unlink()
+    target.write_bytes(empty[:11])
+    invoke(reader, directory, "corrupt")
+    assert target.read_bytes() == empty[:11]
+
+
+def exclusion(directory, writer, reader):
+    directory.mkdir()
+    target = directory / "test.kv"
+    temp = directory / ".oil.tmp"
+    alias = directory.with_name(directory.name + "-alias")
+    alias.symlink_to(directory)
+    invoke(writer, directory, "seed")
+    old = image(ORIGINAL)
+    partial = image(UPDATED)[:127]
+    other = directory / "independent"
+    other.mkdir()
+    fd = os.open(directory, os.O_DIRECTORY)
+
+    def expect_line(process, value):
+        assert select.select([process.stdout], [], [], 10)[0], value
+        assert process.stdout.readline() == value + b"\n"
+
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        invoke(writer, directory, "busy")
+        fcntl.flock(fd, fcntl.LOCK_UN)
+        for mode in ("hold", "kill"):
+            with subprocess.Popen([*writer, mode], cwd=directory, stdin=subprocess.PIPE,
+                                  stdout=subprocess.PIPE, stderr=subprocess.PIPE) as child:
+                try:
+                    expect_line(child, b"held")
+                    # A contender must never discard the owner's temporary.
+                    temp.write_bytes(partial)
+                    invoke(reader, alias, "busy")
+                    assert temp.read_bytes() == partial and target.read_bytes() == old
+                    assert not (directory / "another").exists()
+                    invoke(reader, other, "empty")
+                    if mode == "hold":
+                        child.stdin.write(b"\x01")
+                        child.stdin.flush()
+                        expect_line(child, b"closed")
+                        invoke(reader, directory, "original")
+                        assert child.communicate(b"\x01", timeout=10) == (b"", b"")
+                        assert child.returncode == 0
+                    else:
+                        child.kill()
+                        assert child.wait(timeout=10) == -signal.SIGKILL
+                        invoke(reader, directory, "original")
+                    assert not temp.exists() and target.read_bytes() == old
+                finally:
+                    if child.poll() is None:
+                        child.kill()
+    finally:
+        os.close(fd)
 
 
 def lifecycle(directory, writer, reader):
@@ -117,12 +233,15 @@ def malformed(directory, program):
     good = image(UPDATED)
     # Also re-checksum syntactically malformed input to reach structural checks.
     invalid = [
-        b"", good[:19], good[:-1], good[:-1] + bytes([good[-1] ^ 1]),
+        b"", good[:19], good[:-1],
         good[:128] + bytes([good[128] ^ 1]) + good[129:], image([], version=2),
         image([(2, b"a"), (2, b"b")]), image([(2, b"a"), (1, b"b")]),
         image([(1, DATA + b"!")]), image([(i, b"") for i in range(129)]),
         image([], suffix=b"garbage"), bytes(526357),
     ]
+    # Damage each byte of the little-endian checksum independently.
+    for index in range(len(good) - 4, len(good)):
+        invalid.append(good[:index] + bytes([good[index] ^ 1]) + good[index + 1:])
     for body in (
         good[:16],  # declared pages with no data
         good[:24] + struct.pack("<Q", MAX) + good[32:-4],
@@ -148,6 +267,8 @@ def verify(work):
     examples = build(work, ROOT / "examples" / "counters.oil", RUNNERS)
     for arch, writer in programs.items():
         reader = next((p for k, p in programs.items() if k != arch), writer)
+        creation(work / f"{arch}-create", writer, reader)
+        exclusion(work / f"{arch}-lock", writer, reader)
         lifecycle(work / arch, writer, reader)
         malformed(work / f"{arch}-invalid", writer)
         full = work / f"{arch}-capacity"

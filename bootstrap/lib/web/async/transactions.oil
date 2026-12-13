@@ -1,0 +1,135 @@
+// Live tests use an empty oil_tx(k varchar(64) PRIMARY KEY) table.
+// Interleave two reservations with at most one outstanding job at a time.
+private fn collect(ticket: u64, owner: u64) -> result<DbEvent, u64> needs { native, local, clock } {
+    let initial: result<DbEvent, u64> = ok(DbEvent(0, 0, 0, 0, 0, 0));
+    let outcome = fold i in range(5000) with state = initial {
+        let event = try state;
+        if event.ticket != 0 { state } else {
+            let count = try db_poll();
+            if count == 1 { db_event(0) } else { err(201) }
+        }
+    };
+    let done = try outcome;
+    if done.ticket != ticket || done.owner != owner { err(202) } else {
+        if done.error != 0 { err(done.error) } else { ok(done) }
+    }
+}
+
+private fn command(submission: result, owner: u64) -> result needs { native, local, clock } {
+    let ticket = try submission;
+    let event = try collect(ticket, owner);
+    if event.rows == 0 && event.columns == 0 { ok(ticket) } else { err(203) }
+}
+
+private fn number(submission: result, owner: u64) -> result needs { native, local, clock } {
+    let ticket = try submission;
+    let event = try collect(ticket, owner);
+    let field = try db_field(event, 0, 0);
+    if event.rows != 1 || event.columns != 1 || field.kind != 3 { err(204) } else {
+        http_number(field.data, false)
+    }
+}
+
+private fn fails(outcome: result, expected: u64) -> bool {
+    match outcome { ok(n) { false } err(code) { code == expected } }
+}
+
+private fn insert(tx: u64, owner: u64, pg: bool, key: bytes) -> result needs { native, local, clock } {
+    let span = try http_text(0, 64, key);
+    let params = try sql_bind(sql_params(), some(span));
+    let query = if pg { "INSERT INTO oil_tx VALUES ($1)" } else { "INSERT INTO oil_tx VALUES (?)" };
+    command(db_execute(tx, query, params), owner)
+}
+
+// The second transaction cannot see the first one's uncommitted row.
+// Check both reservations block unrelated work even when idle.
+private fn rollback(pool: DbPool, pg: bool, identity: bytes, first: u64) -> result needs { native, local, clock } {
+    let tx = try command(db_begin(pool, 22), 22);
+    let id = try number(db_execute(tx, identity, sql_params()), 22);
+    let before = try number(db_execute(tx, "SELECT COUNT(*) FROM oil_tx", sql_params()), 22);
+    let wrote = try insert(tx, 22, pg, "rolled back");
+    let count = try number(db_execute(tx, "SELECT COUNT(*) FROM oil_tx", sql_params()), 22);
+    let full = fails(db_submit(pool, 33, identity, sql_params()), 16) && fails(db_begin(pool, 33), 16);
+    let ended = try command(db_rollback(tx), 22);
+    let reused = try number(db_submit(pool, 33, identity, sql_params()), 33);
+    if id != first && before == 0 && count == 1 && full && reused == id && fails(db_abort(tx), 116) {
+        ok(0)
+    } else { err(205) }
+}
+
+private fn commit(pool: DbPool, pg: bool, identity: bytes) -> result needs { native, local, clock } {
+    let tx = try db_begin(pool, 11);
+    let busy = fails(db_commit(tx), 16);
+    let started = try command(ok(tx), 11);
+    let id = try number(db_execute(tx, identity, sql_params()), 11);
+    let invalid = fails(db_execute(tx, "", sql_params()), 22);
+    let wrote = try insert(tx, 11, pg, "Oil's commit");
+    let other = try rollback(pool, pg, identity, id);
+    let count = try number(db_execute(tx, "SELECT COUNT(*) FROM oil_tx", sql_params()), 11);
+    let held = try number(db_execute(tx, identity, sql_params()), 11);
+    let ended = try command(db_commit(tx), 11);
+    let reused = try number(db_submit(pool, 33, identity, sql_params()), 33);
+    if busy && invalid && tx != wrote && count == 1 && held == id && reused == id && fails(db_commit(tx), 116) {
+        ok(0)
+    } else { err(206) }
+}
+
+// A duplicate key retires the whole transaction, including a prior write.
+// Neither local abort nor cancel leaves the reservation in circulation.
+private fn failures(pool: DbPool, pg: bool) -> result needs { native, local, clock } {
+    let tx = try command(db_begin(pool, 44), 44);
+    let first = try insert(tx, 44, pg, "failed");
+    let duplicate = fails(insert(tx, 44, pg, "Oil's commit"), if pg { 74 } else { 101062 });
+    let stale = fails(db_rollback(tx), 116);
+    let idle = try command(db_begin(pool, 55), 55);
+    let second = try insert(idle, 55, pg, "aborted");
+    let closed = try db_abort(idle);
+    let pending = try command(db_begin(pool, 66), 66);
+    let third = try insert(pending, 66, pg, "canceled");
+    let job = try db_execute(pending, "SELECT 1", sql_params());
+    let n = try db_poll();
+    let canceled = try db_cancel(job);
+    let ignored = try db_event(0);
+    let none_left = try db_poll();
+    let total = try number(db_submit(pool, 77, "SELECT COUNT(*) FROM oil_tx", sql_params()), 77);
+    if duplicate && stale && fails(db_commit(idle), 116) && fails(db_abort(pending), 116) &&
+        n == 1 && ignored.ticket == 0 && none_left == 0 && total == 1 { ok(0) } else { err(207) }
+}
+
+private fn live(pool: DbPool, pg: bool) -> result needs { native, local, clock } {
+    let identity = if pg { "SELECT pg_backend_pid()" } else { "SELECT CONNECTION_ID()" };
+    let completed = try commit(pool, pg, identity);
+    failures(pool, pg)
+}
+
+// The controlled peers can stall or corrupt individual control replies.
+private fn probe(pool: DbPool, mode: bytes) -> result needs { native, local, clock, stdin, stdout } {
+    let tx = try command(db_begin(pool, 11), 11);
+    if equal(mode, "idle") || equal(mode, "closed") {
+        print("waiting");
+        let wake = read_byte();
+    };
+    let ended = if equal(mode, "rollback") { db_rollback(tx) } else { db_commit(tx) };
+    let outcome = command(ended, 11);
+    let stale = fails(db_abort(tx), 116);
+    match outcome {
+        ok(done) { if stale { ok(done) } else { err(208) } }
+        err(code) { if stale { err(code) } else { err(208) } }
+    }
+}
+
+private fn run_transactions() -> result needs { args, native, local, clock, stdin, stdout } {
+    let pg = equal(arg(0), "pg");
+    let testing = argc() == 5;
+    let pool = try db_pool(if pg { 1 } else { 2 }, arg(1), arg(2), arg(3), 2, if testing { 1000 } else { 5000 });
+    let outcome = if testing { probe(pool, arg(4)) } else { live(pool, pg) };
+    db_stop();
+    outcome
+}
+
+fn main() -> unit needs { args, native, local, clock, stdin, stdout } {
+    match run_transactions() {
+        ok(done) { print("async transactions passed") }
+        err(code) { let failed = fault("async transactions failed", code); }
+    }
+}

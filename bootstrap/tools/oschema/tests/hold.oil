@@ -1,0 +1,19 @@
+// Coordinate two migration processes without timing assumptions.
+private fn hold() -> result needs { args, native, local, stdout, stdin } {
+    let opened = if equal(arg(0), "pg") { pg_open(arg(1), arg(2), arg(3)) }
+        else { mysql_open(arg(1), arg(2), arg(3)) };
+    let s = try opened;
+    let started = try schema_pg(s, "START TRANSACTION");
+    let lock = try schema_lock(s);
+    let held = try schema_expect(lock, 0, 0, "1", 2005);
+    print("held");
+    let release = read_byte();
+    sql_close(s)
+}
+
+fn main() -> unit needs { args, native, local, stdout, stdin } {
+    match hold() {
+        ok(done) { }
+        err(code) { let failed = fault("lock failed", code); }
+    }
+}

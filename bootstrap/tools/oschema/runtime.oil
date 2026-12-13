@@ -1,0 +1,94 @@
+// oschema uses seven 4096-byte bind slots at packed byte 8700000.
+// Text reads use cells [1092000, 1096096) to make immutable copies.
+fn schema_execute(s: SqlSession, query: bytes, params: SqlParams) -> result<SqlRows, u64> needs { native, local } {
+    if s.engine == 1 { pg_execute(s, query, params) } else { mysql_execute(s, query, params) }
+}
+
+fn schema_query(s: SqlSession, query: bytes) -> result<SqlRows, u64> needs { native, local } {
+    schema_execute(s, query, sql_params())
+}
+
+fn schema_expect(rows: SqlRows, i: u64, j: u64, text: bytes, problem: u64) -> result needs { native } {
+    let value = try sql_field(rows, i, j);
+    if value.kind != 3 || !http_is(value.data, text) { err(problem) } else { ok(0) }
+}
+
+fn schema_column(rows: SqlRows, i: u64, name: bytes, kind: bytes, nullable: bytes) -> result needs { native } {
+    let label = try schema_expect(rows, i, 0, name, 2002);
+    let datatype = try schema_expect(rows, i, 1, kind, 2002);
+    let nulls = try schema_expect(rows, i, 2, nullable, 2002);
+    schema_expect(rows, i, 3, if i == 0 { "1" } else { "0" }, 2002)
+}
+
+// The SQL session invalidates previous spans at the next execution.
+// Materialize the text now so the record can outlive its session.
+fn schema_text(data: u64) -> result<bytes, u64> needs { native } {
+    let n = http_size(data);
+    let at = http_start(data);
+    if !http_valid_span(data) || n > 4096 || packed_find(at, n, 0) != wrap_add(at, n) { err(2004) } else {
+        if n >= bytes_remaining() { err(28) } else {
+            for i in range(n) { http_put(1092000, i, http_byte(at, i)) };
+            ok(bytes_from_cells(1092000, n))
+        }
+    }
+}
+
+fn schema_bool(data: u64) -> result<bool, u64> needs { native } {
+    if http_is(data, "0") { ok(false) } else {
+        if http_is(data, "1") { ok(true) } else { err(2004) }
+    }
+}
+
+// NUMERIC(20,0) can represent more than a u64. Check each digit.
+fn schema_u64(data: u64) -> result needs { native } {
+    let n = http_size(data);
+    if !http_valid_span(data) || n == 0 || n > 20 { err(2004) } else {
+        fold i in range(n) with state = ok(0) {
+            let prior = try state;
+            let digit = wrap_sub(http_byte(http_start(data), i), 48);
+            if digit > 9 || prior > 1844674407370955161 || (prior == 1844674407370955161 && digit > 5) {
+                err(2004)
+            } else { ok(wrap_add(wrap_mul(prior, 10), digit)) }
+        }
+    }
+}
+
+private fn schema_slot(params: SqlParams) -> u64 {
+    wrap_add(8700000, wrap_mul(params.count, 4096))
+}
+
+fn schema_bind_u64(params: SqlParams, n: u64) -> result<SqlParams, u64> needs { native } {
+    if params.count >= 7 { err(22) } else {
+        let end = wrap_add(schema_slot(params), 20);
+        let digits = fold i in range(20) with state = [n, 0] {
+            if i > 0 && state[0] == 0 { state } else {
+                let at = wrap_sub(end, wrap_add(i, 1));
+                let stored = packed_set(at, wrap_add(48, state[0] % 10));
+                [state[0] / 10, wrap_add(i, 1)]
+            }
+        };
+        sql_bind(params, some(http_pack(wrap_sub(end, digits[1]), digits[1])))
+    }
+}
+
+fn schema_bind_bool(params: SqlParams, value: bool) -> result<SqlParams, u64> needs { native } {
+    schema_bind_u64(params, if value { 1 } else { 0 })
+}
+
+fn schema_bind_text(params: SqlParams, value: bytes) -> result<SqlParams, u64> needs { native } {
+    if params.count >= 7 { err(22) } else {
+        let span = try http_text(schema_slot(params), 4096, value);
+        sql_bind(params, some(span))
+    }
+}
+
+fn schema_required(field: SqlReply) -> result {
+    if field.kind != 3 { err(2004) } else { ok(field.data) }
+}
+
+fn schema_pg(s: SqlSession, command: bytes) -> result needs { native, local } {
+    if s.engine != 1 { ok(0) } else {
+        let ran = try schema_query(s, command);
+        ok(0)
+    }
+}

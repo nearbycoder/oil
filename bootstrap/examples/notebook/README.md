@@ -78,10 +78,11 @@ is visible to other local processes and there is no authentication or TLS.
 Each connection has five seconds for one request and reply. The server
 handles commits synchronously. A slow disk can stall all eight peers.
 
-Only one writer may own the directory, including `notes.oilkv` and
-`.oil.tmp`. The store has 128 rows, of which one holds the sequence.
-A full store returns 503 on insertion. There is no file locking or
-power-loss guarantee. Decoded text uses an 8 MiB process-lifetime arena.
+The [store](../../lib/store/#writer-exclusion) holds an advisory lock on
+the working directory. Reserve `notes.oilkv`, `.oil.init` and `.oil.tmp`
+for it. Of 128 rows, one holds the sequence. A full store returns 503
+on insertion. There is no power-loss guarantee. Decoded text uses an
+8 MiB process-lifetime arena.
 Restart the service if that space runs out. Keep backups.
 
 Run `python3 -IB bootstrap/examples/notebook/verify.py`. It checks the

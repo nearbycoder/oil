@@ -7,6 +7,7 @@ import struct
 import subprocess
 import sys
 import tempfile
+import time
 from contextlib import ExitStack, contextmanager
 from pathlib import Path
 from urllib.parse import quote
@@ -206,7 +207,83 @@ def fixture(notes, engine):
     print(engine, "slow login/query, pool reuse, admission, cancellation and no replay passed", flush=True)
 
 
-def live(notes, query, rows, database):
+def control(peer, pg, query):
+    if pg:
+        assert pg_read(peer, b"P") == b"\0" + query + bytes(3)
+        assert pg_read(peer, b"B") == bytes(8)
+        assert pg_read(peer, b"D") == b"P\0"
+        assert pg_read(peer, b"E") == bytes(5)
+        assert pg_read(peer, b"S") == b""
+    else:
+        assert my_read(peer, 0) == b"\x03" + query
+
+
+def control_reply(peer, pg, query, active):
+    if pg:
+        pg_message(peer, b"1")
+        pg_message(peer, b"2")
+        pg_message(peer, b"n")
+        pg_message(peer, b"C", query + b"\0")
+        if active is not None:
+            pg_message(peer, b"Z", b"T" if active else b"I")
+    else:
+        flags = 3 if active else 2
+        my_message(peer, 1, struct.pack("<BBBHH", 0, 0, 0, flags, 0))
+
+
+def transaction_fixture(program, engine):
+    pg = engine == "pg"
+    wrong = 71 if pg else 95
+    cases = {"commit": 0, "rollback": 0, "bad-start": wrong, "bad-end": wrong,
+             "closed": 32, "lost": 32, "idle": 110, "timeout": 110}
+    if pg:
+        cases["wrong-tag"] = 71
+    with tempfile.TemporaryDirectory(dir="/tmp") as tmp, socket.socket(socket.AF_UNIX) as listener:
+        path = tmp + "/db"
+        listener.bind(path)
+        listener.listen(1)
+        listener.settimeout(8)
+        for mode, expected in cases.items():
+            command = [*program, engine, path, "test", "db", mode]
+            proc = subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+            try:
+                with accept(listener, pg) as peer:
+                    control(peer, pg, b"START TRANSACTION")
+                    control_reply(peer, pg, b"START TRANSACTION", mode != "bad-start")
+                    if mode in ("closed", "idle"):
+                        assert select.select([proc.stdout], [], [], 5)[0]
+                        assert proc.stdout.readline() == b"waiting\n"
+                        if mode == "closed":
+                            peer.close()
+                        else:
+                            time.sleep(1.1)  # The deadline includes idle time between jobs.
+                        proc.stdin.write(b"1")
+                        proc.stdin.flush()
+                    elif mode != "bad-start":
+                        end = b"ROLLBACK" if mode == "rollback" else b"COMMIT"
+                        control(peer, pg, end)
+                        if mode == "lost":
+                            peer.close()
+                        elif mode == "wrong-tag":
+                            control_reply(peer, pg, b"ROLLBACK", None)
+                        elif mode != "timeout":
+                            control_reply(peer, pg, end, mode == "bad-end")
+                    output, _ = proc.communicate(timeout=5)
+                    if expected:
+                        assert proc.returncode and output.strip() == f"async transactions failed {expected}".encode(), (mode, output)
+                    else:
+                        assert proc.returncode == 0 and output == b"async transactions passed\n", (mode, output)
+                    if peer.fileno() != -1:
+                        assert peer.recv(1) == b"", "unexpected additional command"
+                    assert not select.select([listener], [], [], 0)[0], "reconnected during transaction"
+            finally:
+                if proc.poll() is None:
+                    proc.kill()
+                proc.wait()
+    print(engine, "control status, deadlines, lost commit and no reconnect passed", flush=True)
+
+
+def live(notes, query, rows, transactions, database):
     pg = database[0] == "pg"
 
     def command(sql):
@@ -217,6 +294,13 @@ def live(notes, query, rows, database):
     grid = f"SELECT {fields}, n FROM (SELECT -19 AS n UNION ALL SELECT 42) AS nums ORDER BY n"
     result = subprocess.run([*rows, *database, grid], check=True, capture_output=True, timeout=15)
     assert result.stdout == b"async rows passed\n", result
+    command("CREATE TABLE oil_tx(k varchar(64) PRIMARY KEY)")
+    result = subprocess.run([*transactions, *database], capture_output=True, timeout=15)
+    assert result.returncode == 0 and result.stdout == b"async transactions passed\n", result
+    # An independent, freshly connected reader must see only the committed row.
+    result = subprocess.run([*query, *database, "SELECT k FROM oil_tx"], capture_output=True, timeout=15)
+    assert result.returncode == 0 and result.stdout == b"Oil's commit", result
+    print(database[0], "live transaction isolation, commit, rollback, reuse and failure recovery passed", flush=True)
     command("CREATE TABLE oil_notes(title varchar(256) primary key, body text)")
     title = "/notes/" + quote("a/b' OR 1=1 --", safe="")
     value = "Oil ✓".encode()
@@ -247,15 +331,18 @@ def verify(directory):
                                         HERE / "pool.oil", HERE / "http.oil", HERE / "notes.oil"])
     query = build(directory, "query", [HTTP / "core.oil", *SQL, WEB / "examples/query.oil"])
     rows = build(directory, "rows", [HTTP / "core.oil", *SQL, HERE / "pool.oil", HERE / "rows.oil"])
+    transactions = build(directory, "transactions",
+                         [HTTP / "core.oil", *SQL, HERE / "pool.oil", HERE / "transactions.oil"])
     for cpu, program in notes.items():
         print("Testing async SQL on Linux", cpu, flush=True)
         for engine in ("pg", "mysql"):
             fixture(program, engine)
+            transaction_fixture(transactions[cpu], engine)
         for name, server in (("OIL_TEST_POSTGRES", postgres), ("OIL_TEST_MYSQL", mysql)):
             if os.environ.get(name):
                 base = Path(os.environ[name]).resolve()
                 with tempfile.TemporaryDirectory(dir="/tmp") as tmp, server(base, Path(tmp)) as database:
-                    live(program, query[cpu], rows[cpu], database)
+                    live(program, query[cpu], rows[cpu], transactions[cpu], database)
             else:
                 print(name, "unset, live test skipped")
 

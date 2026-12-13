@@ -1,0 +1,51 @@
+// Feed a single row through the same result arena as the protocol decoders.
+// No server or socket is needed for these checks.
+private fn sample(title: u64, done: u64, priority: u64) -> result<SqlRows, u64> needs { native, local } {
+    http_put(990000, 5, 0);
+    http_put(990000, 6, 0);
+    let cols = try sql_columns(4);
+    let key = try http_text(0, 20, "18446744073709551615");
+    let a = try sql_append(key);
+    let b = try sql_append(title);
+    let c = try sql_append(done);
+    let d = try sql_append(priority);
+    sql_finish(SqlSession(stream: 0, engine: 0), ok(0))
+}
+
+private fn rejected(rows: SqlRows) -> bool needs { native } {
+    match schema_read_Task(rows, 0) { err(code) { code == 2004 } ok(task) { false } }
+}
+
+private fn rows_test() -> result needs { native, local } {
+    let title = try http_text(20, 20, "title");
+    let empty = try http_text(40, 20, "");
+    let zero = try http_text(60, 20, "0");
+    let one = try http_text(80, 20, "1");
+    let two = try http_text(100, 20, "2");
+    let too_big = try http_text(120, 20, "18446744073709551616");
+    let first = try sample(title, zero, SQL_NULL);
+    let a = try schema_read_Task(first, 0);
+    let absent = match a.priority { none { true } some(x) { false } };
+    let second = try sample(empty, one, zero);
+    let b = try schema_read_Task(second, 0);
+    let present = match b.priority { none { false } some(x) { x == 0 } };
+    let stale = match schema_read_Task(first, 0) { err(code) { code == 9 } ok(task) { false } };
+    let missing = try sample(SQL_NULL, one, zero);
+    let null_error = rejected(missing);
+    let invalid = try sample(title, two, zero);
+    let bool_error = rejected(invalid);
+    let overflow = try sample(title, zero, too_big);
+    let number_error = rejected(overflow);
+    let params = try schema_bind_u64(sql_params(), a.id);
+    let value = try sql_parameter(params, 0);
+    if a.id == 18446744073709551615 && http_is(value, "18446744073709551615") &&
+        equal(a.title, "title") && equal(b.title, "") && !a.done && b.done && absent && present &&
+        stale && null_error && bool_error && number_error { ok(0) } else { err(2010) }
+}
+
+fn main() -> unit needs { native, local, stdout } {
+    match rows_test() {
+        ok(done) { print("typed rows passed") }
+        err(code) { let failed = fault("typed rows failed", code); }
+    }
+}

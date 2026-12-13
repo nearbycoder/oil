@@ -1,0 +1,76 @@
+// tasks pg|mysql SOCKET USER DATABASE list
+// tasks pg|mysql SOCKET USER DATABASE find ID
+// tasks pg|mysql SOCKET USER DATABASE add ID TITLE 0|1 PRIORITY|-
+private fn add(s: SqlSession) -> result needs { native, args, local } {
+    let key = try http_text(0, 20, arg(5));
+    let id = try schema_u64(key);
+    let flag = try http_text(0, 1, arg(7));
+    let done = try schema_bool(flag);
+    let parsed: result<option<u64>, u64> = if equal(arg(8), "-") { ok(none) } else {
+        let number = try http_text(0, 20, arg(8));
+        let value = try schema_u64(number);
+        ok(some(value))
+    };
+    let priority = try parsed;
+    let task = Task(id: id, title: arg(6), done: done, priority: priority);
+    let inserted = try schema_insert_Task(s, task);
+    ok(0)
+}
+
+private fn show(task: Task<bytes>) -> unit needs { stdout } {
+    write(task.id);
+    write(" ");
+    write(if task.done { "done " } else { "open " });
+    match task.priority { none { write("-") } some(value) { write(value) } };
+    write(" ");
+    print(task.title)
+}
+
+private fn list(s: SqlSession) -> result needs { native, local, stdout } {
+    let rows = try schema_list_Task(s);
+    fold i in range(rows.rows) with state = ok(0) {
+        let prior = try state;
+        let task = try schema_read_Task(rows, i);
+        show(task);
+        ok(0)
+    }
+}
+
+private fn run_tasks(s: SqlSession) -> result needs { args, native, local, stdout } {
+    let current = try schema_status(s);
+    if current != SCHEMA_LATEST { err(2001) } else {
+        if equal(arg(4), "find") {
+            let key = try http_text(0, 20, arg(5));
+            let id = try schema_u64(key);
+            let task = try schema_find_Task(s, id);
+            show(task);
+            ok(0)
+        } else {
+            if equal(arg(4), "list") { list(s) } else { add(s) }
+        }
+    }
+}
+
+private fn tasks() -> result needs { args, native, local, stdout } {
+    if !((argc() == 5 && equal(arg(4), "list")) || (argc() == 6 && equal(arg(4), "find")) ||
+        (argc() == 9 && equal(arg(4), "add"))) ||
+        (!equal(arg(0), "pg") && !equal(arg(0), "mysql")) { err(22) } else {
+        let opened = if equal(arg(0), "pg") { pg_open(arg(1), arg(2), arg(3)) }
+            else { mysql_open(arg(1), arg(2), arg(3)) };
+        let s = try opened;
+        match run_tasks(s) {
+            ok(count) { sql_close(s) }
+            err(code) {
+                if sql_active(s) { let _discard_close = sql_close(s); };
+                err(code)
+            }
+        }
+    }
+}
+
+fn main() -> unit needs { args, native, local, stdout } {
+    match tasks() {
+        ok(done) { }
+        err(code) { let failed = fault("tasks failed", code); }
+    }
+}

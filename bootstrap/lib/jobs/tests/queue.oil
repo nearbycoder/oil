@@ -1,0 +1,208 @@
+const HIGH: u64 = 18446744073709551615;
+
+private fn require(test: bool, line: u64) -> unit needs { native } {
+    if !test { let failed = fault("jobs assertion", line); }
+}
+
+private fn expect(r: result, n: u64) -> unit needs { native } {
+    match r {
+        ok(value) { require(value == n, n) }
+        err(code) { let failed = fault("unexpected jobs error", code); }
+    }
+}
+
+private fn reject(r: result, n: u64) -> unit needs { native } {
+    match r {
+        ok(value) { let failed = fault("expected jobs error", n); }
+        err(code) { require(code == n, n) }
+    }
+}
+
+private fn no_claim(now: u64, lease: u64, n: u64) -> unit needs { native, fs } {
+    match jobs_claim(now, lease) {
+        err(code) { require(code == n, n) }
+        ok(event) { let failed = fault("expected claim error", n); }
+    }
+}
+
+private fn poll(now: u64, lease: u64) -> JobPoll needs { native, fs } {
+    match jobs_claim(now, lease) {
+        ok(event) { event }
+        err(code) {
+            let failed = fault("claim error", code);
+            JobPoll.Idle(0)
+        }
+    }
+}
+
+private fn claim(now: u64, lease: u64, id: u64, attempt: u64) -> JobClaim needs { native, fs } {
+    match poll(now, lease) {
+        JobPoll.Run(c) {
+            require(c.id == id && c.attempt == attempt && c.until_ms == sat_add(now, lease), id);
+            c
+        }
+        _ {
+            let failed = fault("expected a lease", id);
+            JobClaim(id: 0, tag: 0, attempt: 0, until_ms: 0)
+        }
+    }
+}
+
+private fn waiting(now: u64, until: u64) -> unit needs { native, fs } {
+    match poll(now, 10) {
+        JobPoll.Wait(at) { require(at == until, at) }
+        _ { let failed = fault("expected wait", until); }
+    }
+}
+
+private fn idle(now: u64) -> unit needs { native, fs } {
+    match poll(now, 10) {
+        JobPoll.Idle(at) { require(at == now, now) }
+        _ { let failed = fault("expected idle", now); }
+    }
+}
+
+private fn row(id: u64, state: u64, at: u64, attempt: u64, value: u64) -> unit needs { native } {
+    match jobs_get(id) {
+        err(code) { let failed = fault("get job", code); }
+        ok(j) {
+            require(j.id == id && j.state == state && j.at_ms == at &&
+                    j.attempt == attempt && j.value == value, id)
+        }
+    }
+}
+
+// Exit after the claim commits and before reporting any outcome.
+private fn abandon() -> unit needs { native, fs } {
+    expect(jobs_enqueue(10, 20, 1), 1);
+    expect(jobs_enqueue(HIGH, 10, 3), 2);
+    expect(jobs_enqueue(0, 20, 1), 3);
+    reject(jobs_remove(2), 16);
+    waiting(9, 10);
+    let c = claim(10, 5, 2, 1);
+    require(c.tag == HIGH, 101);
+    process_exit(77)
+}
+
+private fn resume_jobs() -> unit needs { native, fs } {
+    row(2, JOB_RUNNING, 15, 1, 0);
+    no_claim(9, 1, 22);
+    waiting(14, 15);
+    let lost = JobClaim(id: 2, tag: HIGH, attempt: 1, until_ms: 15);
+    reject(jobs_finish(lost, 15, ok(7), 0), 116);
+    let next = claim(15, 7, 2, 2);
+    reject(jobs_finish(lost, 15, err(10), 0), 116);
+    reject(jobs_finish(JobClaim(attempt: 1, ..next), 15, ok(0), 0), 116);
+    reject(jobs_finish(JobClaim(tag: 0, ..next), 15, ok(0), 0), 116);
+    reject(jobs_finish(JobClaim(until_ms: 23, ..next), 15, ok(0), 0), 116);
+    reject(jobs_finish(next, 14, ok(1), 0), 22);
+    reject(jobs_finish(next, 16, err(1), HIGH), 75);
+    row(2, JOB_RUNNING, 22, 2, 0);
+    expect(jobs_finish(next, 16, err(5), 5), JOB_PENDING);
+    reject(jobs_finish(next, 17, ok(1), 0), 116);
+    row(2, JOB_PENDING, 21, 2, 5);
+    waiting(19, 20)
+}
+
+private fn drain() -> unit needs { native, fs } {
+    let first = claim(20, 10, 1, 1);
+    reject(jobs_remove(1), 16);
+    let second = claim(20, 11, 3, 1);
+    expect(jobs_finish(second, 20, ok(HIGH), HIGH), JOB_DONE);
+    reject(jobs_finish(second, 20, err(0), 0), 116);
+    let last = claim(21, 12, 2, 3);
+    expect(jobs_finish(last, 22, err(110), HIGH), JOB_FAILED);
+    waiting(29, 30);
+    match poll(30, 1) {
+        JobPoll.Expired(id) { require(id == 1, 102) }
+        _ { let failed = fault("expected final timeout", 103); }
+    };
+    reject(jobs_finish(first, 30, ok(1), 0), 116);
+    idle(30)
+}
+
+private fn cleanup() -> unit needs { native, fs } {
+    row(1, JOB_EXPIRED, 30, 1, 0);
+    row(2, JOB_FAILED, 22, 3, 110);
+    row(3, JOB_DONE, 20, 1, HIGH);
+    expect(jobs_remove(1), 0);
+    match jobs_id(0) {
+        ok(id) { match id { some(n) { require(n == 2, 104) } none { require(false, 105) } } }
+        err(code) { let failed = fault("job index", code); }
+    };
+    expect(jobs_remove(2), 0);
+    expect(jobs_remove(3), 0);
+    reject(jobs_remove(1), 2);
+    match jobs_id(HIGH) {
+        ok(id) { match id { some(n) { require(false, 106) } none {} } }
+        err(code) { let failed = fault("job end", code); }
+    }
+}
+
+private fn bounds() -> unit needs { native, fs } {
+    reject(jobs_enqueue(0, 0, 0), 22);
+    reject(jobs_enqueue(0, 0, 65536), 22);
+    reject(jobs_enqueue(0, JOBS_MAX, 1), 75);
+    expect(jobs_enqueue(0, 0, 65535), 4);
+    no_claim(29, 1, 22);
+    no_claim(30, 0, 22);
+    no_claim(30, HIGH, 75);
+    no_claim(HIGH, 1, 75);
+    let a = claim(30, 1, 4, 1);
+    reject(jobs_finish(JobClaim(id: 1, ..a), 30, err(1), 1), 116);
+    expect(jobs_finish(a, 30, err(HIGH), 0), JOB_PENDING);
+    row(4, JOB_PENDING, 30, 1, HIGH);
+    let b = claim(30, 1, 4, 2);
+    reject(jobs_finish(a, 30, ok(9), 0), 116);
+    expect(jobs_finish(b, 30, ok(0), 0), JOB_DONE);
+    row(4, JOB_DONE, 30, 2, 0);
+    expect(jobs_enqueue(0, JOBS_MAX - 1, 1), 5);
+    no_claim(JOBS_MAX - 1, 2, 75);
+    let c = claim(JOBS_MAX - 1, 1, 5, 1);
+    match poll(JOBS_MAX, 1) {
+        JobPoll.Expired(id) { require(id == 5, 107) }
+        _ { let failed = fault("expire at max", 108); }
+    };
+    idle(JOBS_MAX)
+}
+
+private fn full() -> unit needs { native, fs } {
+    reject(jobs_enqueue(0, 0, 1), 28);
+    let c = claim(0, 3, 1, 1);
+    expect(jobs_finish(c, 2, ok(9), 0), JOB_DONE);
+    expect(jobs_remove(1), 0);
+    expect(jobs_enqueue(0, 0, 1), 128)
+}
+
+private fn fail_write() -> unit needs { native, fs } {
+    let current = JobClaim(id: 2, tag: HIGH, attempt: 1, until_ms: 15);
+    reject(jobs_finish(current, 14, ok(99), 0), 27);
+    row(2, JOB_RUNNING, 15, 1, 0);
+    no_claim(15, 10, 27);
+    row(2, JOB_RUNNING, 15, 1, 0);
+    reject(jobs_enqueue(69, 0, 1), 27);
+    reject(jobs_remove(4), 2);
+    waiting(14, 15)
+}
+
+fn main() -> unit needs { args, native, fs } {
+    let op = arg(0);
+    let opened = jobs_open("test.kv");
+    if equal(op, "bad") {
+        reject(opened, 74);
+        expect(jobs_open("valid.kv"), 0)
+    } else {
+        expect(opened, 0);
+        reject(jobs_open("test.kv"), 16);
+        if equal(op, "abandon") { abandon() };
+        if equal(op, "recover") { resume_jobs() };
+        if equal(op, "drain") { drain() };
+        if equal(op, "cleanup") { cleanup() };
+        if equal(op, "bounds") { bounds() };
+        if equal(op, "full") { full() };
+        if equal(op, "fail") { fail_write() };
+        if equal(op, "exhausted") { reject(jobs_enqueue(0, 0, 1), 75) }
+    };
+    expect(jobs_close(), 0);
+    reject(jobs_enqueue(0, 0, 1), 9)
+}
