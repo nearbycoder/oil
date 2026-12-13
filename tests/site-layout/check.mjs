@@ -129,6 +129,7 @@ async function measure(context, url, selectors) {
     return paint && performance.now() - paint.startTime >= 600;
   });
   const archive = url.includes("?suite=pure");
+  const slowCompiler = url.endsWith("#relay") && page.viewportSize().width === 320;
   const required = [
     "dm-sans.woff2", "instrument-serif.woff2", "geist-mono.woff2",
     "current.webp", "logo.svg", "oil.wasm",
@@ -148,6 +149,9 @@ async function measure(context, url, selectors) {
   const before = await page.evaluate(frame, selectors);
   let delta = 0, changed = "";
   for (const [kind, gate] of gates) {
+    // A slow compiler download must not consume the program's four seconds.
+    if (kind === "data" && slowCompiler)
+      await new Promise(resolve => setTimeout(resolve, 4500));
     gate.resolve();
     if (kind === "font") {
       const loaded = await page.evaluate(async () =>
@@ -215,6 +219,14 @@ async function measure(context, url, selectors) {
           a.contains(document.elementFromPoint(b.left + b.width / 2, b.top + b.height / 2));
       }), await action.textContent());
     }
+  }
+  if (slowCompiler) {
+    // Reuse the loaded worker for formatting and the automatic rerun.
+    await page.fill("#source", "fn demo()->u64{6*7}");
+    await page.click("#format");
+    await page.waitForFunction(() => document.querySelector("#value").textContent === "42");
+    assert.match(await page.inputValue("#source"), /6 \* 7/);
+    assert.match(await page.textContent("#status"), /Checked/);
   }
   if (url.includes("?suite=apple")) await checkAppleRuns(page);
   assert.deepEqual(errors, []);

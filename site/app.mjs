@@ -76,28 +76,39 @@ function show() {
 }
 function resetWorker() {
   clearTimeout(timer);
-  worker?.terminate();
+  if (worker) {
+    worker.onmessage = worker.onerror = null;
+    worker.terminate();
+  }
   worker = null;
+  timer = null;
 }
 function run(action = "eval", initial = false) {
-  clearTimeout(timer);
   if (timer) resetWorker();
-  if (!worker) worker = new Worker("./worker.mjs", { type: "module" });
+  const loading = !worker;
+  if (loading) worker = new Worker("./worker.mjs", { type: "module" });
   if (!initial) $("status").textContent = "Checking…";
   const fail = (message) => {
     resetWorker();
-    timer = null;
     latest = { ok: false, diagnostics: [{ code: "Web", message }] };
     show();
   };
-  timer = setTimeout(
+  const executionTimer = () => setTimeout(
     () => fail("Time limit reached. Try a smaller program."),
     4000,
   );
+  // On the first run the worker has to fetch and instantiate the compiler.
+  timer = loading
+    ? setTimeout(() => fail("Oil took too long to load. Run again to retry."), 30000)
+    : executionTimer();
   worker.onerror = () =>
     fail("Unable to load Oil. Reload the page and try again.");
   worker.onmessage = ({ data }) => {
     clearTimeout(timer);
+    if (data.loaded) {
+      timer = executionTimer();
+      return;
+    }
     timer = null;
     if (data.failure) return fail(data.failure);
     if (action === "format" && data.ok) {
@@ -109,7 +120,7 @@ function run(action = "eval", initial = false) {
     latest = data;
     show();
   };
-  worker.postMessage({ source: editor.value, action });
+  worker.postMessage({ source: editor.value, action, notifyLoaded: loading });
 }
 function load() {
   const [, hint, source] = samples[example()];
@@ -136,10 +147,7 @@ $("output").onclick = () => {
 };
 editor.onscroll = scrollCode;
 editor.oninput = () => {
-  if (timer) {
-    resetWorker();
-    timer = null;
-  }
+  if (timer) resetWorker();
   latest = null;
   color();
   show();

@@ -33,14 +33,18 @@ action and hit test the visible link.
   the requested platform, pressed button and visible install commands.
 
 Fonts, data (including the playground worker's Wasm) and images stay pending
-until at least 600 ms after first contentful paint. The test releases each
-group in that order, checks completion and samples the visible boxes after
-two animation frames. It reports the maximum change in position or size from
-the pending frame. Missing requests, broken loads, missing targets or changes
-over one CSS pixel fail the test.
+until at least 600 ms after first contentful paint. At 320 px on the Relay
+section the test delays the compiler download by an extra 4.5 seconds.
+The playground must still run its example, format an edit and rerun it.
+A cold worker allows 30 seconds for startup and each program has four
+seconds for execution.
+The test releases each group in order, checks completion and samples the
+visible boxes after two animation frames. It reports the maximum change
+in position or size from the pending frame. Missing requests, broken
+loads, missing targets or changes over one CSS pixel fail the test.
 
 The observer starts before page scripts on reload. It prints all shift entries
 and fails on nonzero cumulative layout shift (CLS). CLS ignores recent input
 and uses the largest session sum, with a one-second gap and five-second limit.
-The measurement ends after the last group settles. It covers Chromium load
-behavior only, with no clicks, scrolling or long-running interaction tests.
+The measurement ends after the last group settles. Scrolling, link checks
+and changes to the selected benchmark run happen after the measurement.
