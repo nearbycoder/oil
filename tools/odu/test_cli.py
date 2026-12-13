@@ -183,7 +183,7 @@ def verify():
             assert name in help_text.stdout
         version = run(["file", "-h", "--version", "--unknown"], fail_finish=True)
         assert version.returncode == 0 and version.stdout == (
-            b"input:file\0--human-readable=\0odu (Oil) 0.2.0\n"
+            b"input:file\0--human-readable=\0odu (Oil) 0.3.0\n"
         )
         checked += 2
         check(["--", "--help", "--version"], b"input:--help", b"input:--version")

@@ -202,7 +202,7 @@ fn flag(state: Cli, name: bytes) -> Cli needs { native, stdout } {
             help()
         } else {
             if equal(name, "version") {
-                print("ofd 0.2.0");
+                print("ofd 0.3.0");
                 stop(0)
             } else {
                 stop(2)

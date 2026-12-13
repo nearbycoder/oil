@@ -510,7 +510,7 @@ fn du_long(text: bytes) -> unit needs { native, fs, stdin, stdout, stderr } {
         } else {
             if key == 262 { du_help() };
             if key == 263 {
-                print("odu (freestanding Oil) 0.2.0");
+                print("odu (freestanding Oil) 0.3.0");
                 process_exit(0)
             };
             du_switch(key, text)

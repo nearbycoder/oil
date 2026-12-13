@@ -33,10 +33,10 @@ class CommandReport(unittest.TestCase):
             self.assertEqual(baseline.stderr.count("archived source verified"), 4)
             path = copy / "tools/ogrep/main.oil"
             original = path.read_bytes()
-            for changed in (original + b"\n", original.replace(b"0.2.0", b"0.2.1")):
+            for changed in (original + b"\n", original.replace(b"0.3.0", b"0.3.1")):
                 path.write_bytes(changed)
                 self.assertIn("Measured program changed: ogrep", report().stderr)
-            path.write_bytes(original.replace(b"0.2.0", b"0.1.0"))
+            path.write_bytes(original.replace(b"0.3.0", b"0.1.0"))
             restored = report()
             self.assertEqual(restored.returncode, 0, restored.stderr)
             self.assertEqual(restored.stdout, baseline.stdout)

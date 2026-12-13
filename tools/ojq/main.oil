@@ -30,7 +30,7 @@ fn info(name: bytes) -> unit needs { stdout } {
         help()
     } else {
         if equal(name, "version") {
-            print("ojq (Oil 0.2.0, libjq)")
+            print("ojq (Oil 0.3.0, libjq)")
         } else {
             print("ojq: Oil native POSIX host, linked with libjq")
         }
