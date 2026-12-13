@@ -42,10 +42,10 @@ def wrapper(view):
     return f"fn wrap({params})->Event{{Event.H({view})}}"
 
 
-def paired_row(pairs, readers, writers, index, param=0):
+def paired_row(pairs, readers, writers, index, param=0, *, incomplete=False):
     # Independently scatter the 64 fact bits into the complement of
     # the pair matrix, skipping the low byte reserved for store kinds.
-    facts = 1 | (index << 1) | (param << 26) | (readers << 32) | (writers << 48)
+    facts = 1 | (index << 1) | (param << 26) | (incomplete << 31) | (readers << 32) | (writers << 48)
     row = list(pairs)
     for bit in range(8, 192):
         word, shift = divmod(bit, 64)
@@ -79,6 +79,8 @@ class LayoutTests(unittest.TestCase):
                 ("current loan fact", 1718794, 1718795),
                 ("live loan count", 1718795, 1718796),
                 ("decoded literal length", 1718796, 1718797),
+                ("checked profile", 1718797, 1718798),
+                ("nested view cursors", 1718798, 1718800),
                 ("local facts", 1719744, 1719808),
                 ("loan spans", 1719808, 1719872),
                 ("call loans", 1927200, 1928736),
@@ -92,11 +94,15 @@ class LayoutTests(unittest.TestCase):
                 ("template decoder", 1930000, 2000000),
                 ("strict template decoder", 1930000, 1942000),
                 ("argument origins", 1942000, 1950192),
+                ("extended store state", 1950193, 1950200),
+                ("store and window arena", 1950200, 1950799),
                 ("loan pairs", 1950800, 1999952),
                 ("callback receiver initials", 1950256, 1950512),
             ]:
                 area = areas[name]
                 self.assertEqual((area.start, area.end), (first * CELL, end * CELL), (target, name))
+                if name in ("extended store state", "store and window arena"):
+                    self.assertEqual(area.phases, {"strict"})
         self.assertEqual(linux["source and overflow probe"].end, 4_204_305)
         self.assertEqual(tables["macos-arm64"]["signed image"].end, (200000 + 1048576 + 8464) * CELL)
         self.assertEqual(tables["macos-x64"]["signed image"].end, (200000 + 2097152 + 16656) * CELL)
@@ -131,9 +137,12 @@ class LayoutTests(unittest.TestCase):
             # The loan table may touch either edge of its available gap.
             file = root / "oil.oil"
             original = file.read_text()
-            for start in ("1950192", "1950848"):
+            for start in ("1950799", "1950848"):
                 file.write_text(original.replace("1950800", start))
                 check(root)
+            file.write_text(original.replace("1950799", "1950800"))
+            linux = check(root)[0].regions
+            self.assertEqual(linux["store and window arena"].end, linux["loan pairs"].start)
             # Leave the local spans in place and move all loan stack
             # accesses up to the last possible start before the locals.
             file.write_text(original.replace("1719808", "1719936"))
@@ -173,7 +182,55 @@ class LayoutTests(unittest.TestCase):
             mutate(oil, "1718784) != 0 { 12000", "1718784) == 0 { 12000", "code: expected")
             mutate(oil, "1942000", "1941999", "argument origins.*overlaps strict template")
             mutate(oil, "1950800", "1950191", "loan pairs.*overlaps argument origins")
+            mutate(oil, "1950800", "1950192", "loan pairs.*overlaps extended store state")
+            mutate(oil, "1950800", "1950798", "loan pairs.*overlaps store and window arena")
             mutate(oil, "1950800", "1950849", "loan pairs.*outside scratch")
+            mutate(oil, "1950200", "1950199", "store and window arena.*overlaps extended store state")
+            mutate(oil, "1950799", "1950801", "loan pairs.*overlaps store and window arena")
+            mutate(oil, "1718797", "1718796", "checked profile.*overlaps decoded literal length")
+            mutate(oil, "1718797", "1718798", "nested view cursors.*overlaps checked profile")
+            for fn, old, new in [
+                ("driver_option", "inc(1718797)", "inc(1718798)"),
+                ("driver_options", "set(1718800, 1)", "set(1718799, 1)"),
+                ("header", "set(1718799, cell(1718798))", "set(1718799, cell(1718799))"),
+                ("header", "set(1950193, 0)", "set(1950192, 0)"),
+                ("header", "set(1950197, cell(1950196))", "set(1950197, cell(1950197))"),
+                ("header", "set(1950198, 0)", "set(1950199, 0)"),
+                ("store_slot", "1950193", "1950194"),
+                ("remember_store", "stage_write(cell(row), dest, view)", "stage_write(cell(row), view, dest)"),
+                ("remember_copy", "stage_write(5 | mul(count, 256)", "stage_write(5 | mul(count, 128)"),
+                ("stage_write", "cell(1950197)", "cell(1950196)"),
+                ("stage_write", "flags >= 24", "flags > 24"),
+                ("stage_write", "add(p, 3) > cell(1718799)", "add(p, 3) >= cell(1718799)"),
+                ("stage_write", "add(p, 3) > cell(1718799)", "add(p, 2) > cell(1718799)"),
+                ("stage_write", "cell(1950198) | 2", "cell(1950198) | 1"),
+                ("stage_write", "put(p, 2, tail)", "put(p, 3, tail)"),
+                ("stage_write", "set(1950197, add(p, 3))", "set(1950197, add(p, 2))"),
+                ("store_window", "sub(cell(1718799), 2)", "sub(cell(1718799), 1)"),
+                ("store_window", "p < cell(1950197)", "p <= cell(1950197)"),
+                ("store_window", "p < cell(1950197)", "p < cell(1950196)"),
+                ("store_window", "put(p, 1, limit)", "put(p, 2, limit)"),
+                ("store_window", "mul(p, 4294967296)", "mul(p, 2147483648)"),
+                ("window_span", "slice_parameter(view) != 0", "slice_parameter(view) == 0"),
+                ("window_minimum", "getn(view / 4294967296, 1)", "getn(view / 4294967296, 2)"),
+                ("fixed_write", "window_minimum(original)", "window_minimum(span)"),
+                ("finish_body", "pair_facts(1721025, 2147483648)", "pair_facts(1721025, 1073741824)"),
+                ("finish_body", "6 | mul(cell(1950198) & 2, 128)", "6 | mul(cell(1950198) & 2, 64)"),
+                ("finish_body", "save(10, cell(1950196))", "save(10, cell(1950197))"),
+                ("finish_body", "set(1950196, f(11))", "set(1950196, f(10))"),
+                ("finish_body", "set(1718798, cell(1718799))", "set(1718798, cell(1718798))"),
+                ("helper_write", "set(1950199, 0)", "set(1950198, 0)"),
+                ("helper_write", "tag == 6 && extended_write", "tag == 5 && extended_write"),
+                ("extended_write", "sub(getn(row, 2), first) / 3", "sub(getn(row, 2), first) / 2"),
+                ("extended_write", "add(first, mul(i, 3))", "add(first, mul(i, 4))"),
+                ("extended_write", "getn(p, 2)", "getn(p, 3)"),
+                ("extended_write", "cell(row) & 256", "cell(row) & 128"),
+                ("uncertain_write", "set(1950199, 1)", "set(1950200, 1)"),
+                ("unresolved_overlap", "getn(1719808, i)", "getn(1719809, i)"),
+                ("statements", "set(1718794, 33554433)", "set(1718794, 33554432)"),
+                ("overlaps_loan", "span != 33554433", "span != 33554432"),
+            ]:
+                mutate(oil, old, new, f"{fn}: expected", fn=fn)
             mutate(oil, "if n >= 16 ||", "if n > 16 ||", "argument: expected")
             mutate(oil, "put(argument_origins(), n,", "put(argument_origins(), add(n, 1),", "argument: expected")
             mutate(oil, "sub(d, fnbase(0)) / 7, 3", "sub(d, fnbase(0)) / 7, 4", "loan_pairs: expected")
@@ -434,7 +491,38 @@ class LayoutTests(unittest.TestCase):
                 ("checked_element", "discard(value_width(ty))", "discard(n)"),
                 ("checked_element", "pop_updated(value_width(ty))", "pop_updated(n)"),
                 ("payload_annotation", "value_width(t) <= 7", "value_width(t) <= 8"),
+                ("payload_annotation", "value_width(t) <= 15", "value_width(t) <= 16"),
+                ("array_parameter", "t <= 61", "t <= 62"),
+                ("field_parameter", "sub(t, 46) / 4", "sub(t, 46) / 3"),
+                ("fixed_annotation", "mul(sub(item, 10), 4)", "mul(sub(item, 10), 5)"),
+                ("field_words", "sub(t, 46) % 4", "sub(t, 46) % 5"),
+                ("specialize_field", "sub(field, 46) % 4", "sub(field, 46) % 3"),
+                ("record_declaration", "mul(16, field_words(t))", "mul(16, 1)"),
+                ("record_declaration", "packed <= 256", "packed <= 272"),
+                ("record_declaration", "count <= 8", "count <= 9"),
+                ("field_register", "sub(last, j)", "sub(last, i)"),
+                ("constructor_argument", "push_fields(field_words(field))", "push_fields(2)"),
+                ("labeled_fields", "add(add(dest, 1), j)", "add(dest, j)"),
+                ("project_field", "move_field(add(src, j), j)", "move_field(add(src, j), 0)"),
+                ("result_pair", "mul(error ^ record_base(error), 65536)", "mul(error ^ record_base(error), 32768)"),
+                ("payload_type", "(t / 512) & 511", "t / 512"),
+                ("payload_type", "args & 65535", "args & 4095"),
+                ("type_width", "add(1, if a > b", "add(1, if a < b"),
+                ("shift_payload", "move_field(sub(dest, 1), dest)", "move_field(dest, sub(dest, 1))"),
+                ("arm_field", "r < 9", "r <= 9"),
+                ("stack_field", "arm_field(r)", "r"),
+                ("stack_field", "mul(sub(r, 9), 8)", "mul(sub(r, 8), 8)"),
+                ("move_field", "arm_field(dest)", "dest"),
+                ("move_field", "mul(sub(dest, 9), 8)", "mul(sub(dest, 8), 8)"),
+                ("update_frame_copy", "word(4162785257)", "stack_field(9, true)"),
+                ("header", "add(128, count)", "add(128, n)"),
+                ("header", "words <= add(16, cell(99))", "words <= add(17, cell(99))"),
                 ("header", "reserve_slots(sub(words, n))", "reserve_slots(n)"),
+                ("indexed_argument", "push_fields(type_width(t))", "push_fields(value_width(t))"),
+                ("push_fields", "sub(sub(n, 1), i)", "sub(n, i)"),
+                ("pop_fields", "stack_field(add(i, 1), false)", "stack_field(i, false)"),
+                ("load_product", "local(add(slot, sub(sub(n, 1), i))", "local(add(slot, sub(n, i))"),
+                ("store_product", "range(type_width(d))", "range(value_width(d))"),
             ]:
                 mutate(oil, old, new, f"{fn}: expected", fn=fn)
             mutate(oil, "mul(scale, origin_bit(i)", "mul(scale, origin_bit(slot)", "bind_fields: expected")
@@ -610,6 +698,8 @@ class LayoutTests(unittest.TestCase):
             mutate(session, "if strict { restart_check() }", "if strict { clear_request() }", "check_one: expected")
             mutate(session, "remember_runtime();", "inc(1718784); remember_runtime();", "review strict scratch reuse")
             mutate(session, "remember_runtime();", "set(1718788, 1); remember_runtime();", "review strict scratch reuse")
+            mutate(session, "remember_runtime();", "set(1718797, 1); remember_runtime();", "review strict scratch reuse")
+            mutate(stream, "set(117, 1)", "set(117, 1); set(1950196, 0)", "review strict scratch reuse")
             mutate(stream, "if cell(117) == 1", "if cell(117) == 2", "diagnostic_end: expected")
             mutate(stream, "if cell(RETRY) != 0", "if cell(RETRY) == 0", "diagnostic: expected")
             mutate(session, "if retry {", "if !retry {", "finish_capture: expected")
@@ -669,8 +759,8 @@ class LayoutTests(unittest.TestCase):
 @unittest.skipUnless(platform.system() == "Linux" and platform.machine() in ("x86_64", "aarch64"),
                      "runtime probes require a Linux seed host")
 class EmitterTests(unittest.TestCase):
-    def guarded_source(self, d, run, test, source, strict, root):
-        mode = ("strict-" if strict else "ordinary-") + test
+    def guarded_source(self, d, run, test, source, strict, root, *, checked=False):
+        mode = "--checked" if checked else ("strict-" if strict else "ordinary-") + test
         proc = run(d / "linux", mode, source=source.encode())
         # Even an ordinary header must disable a stale loop candidate.
         *cells, data = proc.stdout.split(b"\n", 18)
@@ -769,11 +859,12 @@ class EmitterTests(unittest.TestCase):
         empty = (0, 0, 0)
         builtins = len(c.builtins)
 
-        def probe(program, strict, *, root=(0, 42, 42), source=None, **operands):
+        def probe(program, strict, *, root=(0, 42, 42), source=None, checked=False, cursors=(1950799, 1950799),
+                  state=None, stores=(), windows=(), **operands):
             if source is None:
                 source = "".join(body for body, _ in program)
-            output = self.guarded_source(d, run, "rows", source, strict, root_words(root, **operands))
-            count, order, first, guard, data = output.split(b"\n", 4)
+            output = self.guarded_source(d, run, "rows", source, strict, root_words(root, **operands), checked=checked)
+            count, order, first, guard, profile, saved, tentative, must_use, data = output.split(b"\n", 8)
             rows = [untouched] * c.functions
             start = 0
             if strict:
@@ -784,7 +875,18 @@ class EmitterTests(unittest.TestCase):
                         rows[i] = row
             self.assertEqual(list(map(int, (count, order, first, guard))),
                              [builtins + len(program), 2 if start else 0, start, 42])
-            words = struct.unpack(f"<{3 * c.functions + 2}Q", data)
+            self.assertEqual((int(profile), int(must_use)), (int(checked), int(checked)))
+            self.assertEqual((int(saved), int(tentative)), cursors if strict else (42, 42))
+            # 1950192..1950798, followed by the guard at 1950799,
+            # all function rows and the upper guard at 1999952.
+            arena = struct.unpack_from("<607Q", data)
+            self.assertEqual(arena[0], 0 if start else 42)
+            if state is not None:
+                self.assertEqual(arena[1:8], state)
+            cells = tuple(word for store in stores for word in store)
+            self.assertEqual(arena[8:8 + len(cells)], cells)
+            self.assertEqual(arena[len(arena) - len(windows):], windows)
+            words = struct.unpack(f"<{3 * c.functions + 2}Q", memoryview(data)[len(arena) * CELL:])
             self.assertEqual((words[0], words[-1]), (42, 42))
             for i, expected in enumerate(rows):
                 offset = 1 + 3 * i
@@ -854,6 +956,9 @@ class EmitterTests(unittest.TestCase):
                   f"let _discard_x=slice_put(p15,{WORKSPACE - 1},1);let _discard_y=slice_put(p13,0,1);}}")
         probe([("fn main()->unit{}", empty), (compare, empty),
                (marked, paired_row(ALL_PAIRS, 1 << 14, 1 << 15, WORKSPACE - 1))], True, second=(4, 0, 14 << 32))
+        probe([("fn main()->unit{}", empty), (compare, empty),
+               (marked, paired_row(ALL_PAIRS, 1 << 14, 1 << 15, WORKSPACE - 1, incomplete=True))],
+              True, checked=True, second=(4, 0, 14 << 32))
         # Reverse the endpoints in a forwarding call. The pair stays
         # fixed but the reader and writer masks must trade places.
         flip = "fn flip(b:slice,a:slice,i:u64)->result needs{native}{edge(a,b,i)}"
@@ -893,25 +998,98 @@ class EmitterTests(unittest.TestCase):
         plan = "recover(" * 31 + "defer(fire,31)" + ",fire)" * 31
         probe([handler, (prefix + f"let p={plan};let _discard_r=run(p,29,1);}}", (1, 31, 0))], True)
 
-        # An ineligible copy must leave the row available. A second
-        # eligible copy must not replace the first, even after nested calls.
+        # An ineligible copy leaves the row available. Two eligible
+        # writes publish a transcript while the root keeps its first copy.
         invalid = (f"let a=packed_copy(7,{WORKSPACE - 1},2);let b=packed_copy({WORKSPACE},9,1);"
                    f"let c=packed_copy(7,9,0);if true {{{direct}}};")
         probe([(prefix + invalid + "}", empty)], True)
         entire = copy_row(0, 0, WORKSPACE)
         probe([(prefix + f"let x=packed_copy(0,0,{WORKSPACE});}}", entire)], True, root=entire)
         twice = prefix + invalid + direct + "let y=packed_copy(21,39,4);}"
-        probe([(twice, copy)], True, root=copy)
+        probe([(twice, (6, 1950200, 1950206))], True, root=copy, stores=[copy, copy_row(21, 39, 4)])
         fixed = "let y=packed_set(17,1);"
         recent = [byte_entry(17, 1)]
-        probe([(prefix + direct + fixed + "}", (1, 17, 0))], True, root=copy, recent=recent)
-        probe([(prefix + fixed + direct + "}", (1, 17, 0))], True)
+        probe([(prefix + direct + fixed + "}", (6, 1950200, 1950206))], True, root=copy, recent=recent,
+              stores=[copy, (1, 17, 0)])
+        probe([(prefix + fixed + direct + "}", (6, 1950200, 1950206))], True, stores=[(1, 17, 0), copy])
+        # Replaying a mixed row appends after the published end. A checked
+        # relay must preserve uncertainty even with no triples of its own.
+        mixed = "fn mixed()->unit needs{native}{" + direct + fixed + "}"
+        probe([(mixed, (6, 1950200, 1950206)), (prefix + "mixed()}", (6, 1950206, 1950212))],
+              True, checked=True, root=copy, stores=[copy, (1, 17, 0)] * 2)
+        opaque = "fn opaque()->unit needs{native}{let n=packed_set(cell(0),1);}"
+        incomplete = (262, 1950200, 1950200)
+        probe([(opaque, incomplete), (prefix + "opaque()}", incomplete)], True, checked=True,
+              state=(0, 0, 0, 1950200, 1950200, 3, 1))
         # Only the third word has a pair. It wins even with both candidates
         # staged, and the root operand row still holds the original copy.
         for store in ("", fixed):
             paired = f"fn paired({params})->unit needs{{native}}{{{direct}{store}compare(p14,p15)}}"
             probe([("fn main()->unit{}", empty), (compare, empty), (paired, (0, 0, 1 << 62))],
                   True, root=copy, recent=recent if store else [])
+
+        # 199 triples and one nested bound use all 599 cells. The
+        # sixteenth formal needs bit 30 beside the pointer marker in bit 31.
+        # Both allocation orders must allow equality of the cursors.
+        start, end = 1950200, 1950797
+        pointer = (end << 32) | (1 << 31) | (16 * PARAM)
+        bound = ((2 << 32) | (16 * PARAM) | 2, 6)
+        view = "subslice(subslice(p15,1,5),1,2)"
+        last_write = f"slice_put({view},0,35)"
+        writer = f"fn window({params})->result needs{{native}}{{"
+        step = (1, 7, 0)
+        single = (4, 0, pointer)
+        step_fn = "fn step()->unit needs{native}{let n=packed_set(7,1);}"
+        base = [("fn main()->unit{}", empty), (step_fn, step)]
+        full_window = writer + "step();" * 198 + last_write + "}"
+        stores = [step] * 198 + [single]
+        probe(base + [(full_window, (6, start, end))], True, second=step, stores=stores, windows=bound,
+              cursors=(end, end), state=(0, 0, pointer, end, end, 199 * 8 | 5, 0))
+        # Neither a 200th triple nor a second descending pair can displace
+        # the last write. Bit 8 records the missing effect for checked calls.
+        for extra, stage, flags, unknown in [
+            ("step();", (0, 7, 0), 200 * 8 | 7, 0),
+            (f"let _discard_y={last_write};", (0, 0, pointer), 199 * 8 | 7, 1),
+        ]:
+            over = writer + "step();" * 198 + f"let _discard_x={last_write};" + extra + "ok(1)}"
+            probe(base + [(over, (262, start, end))], True, checked=True, second=step, stores=stores,
+                  windows=bound, cursors=(end, end), state=(*stage, end, end, flags, unknown))
+        bulk = ("fn bulk()->unit needs{native}{" + "step();" * 199 + "}", (6, start, end))
+        window = (writer + last_write + "}", single)
+        # A compact row commits only the bound. Its tentative triple can
+        # be overwritten, or fail to fit when the triple list is already full.
+        probe(base + [window, bulk], True, second=step, stores=[step] * 199, windows=bound,
+              cursors=(end, end), state=(0, 7, 0, end, end, 199 * 8 | 1, 0))
+        probe(base + [bulk, window], True, checked=True, second=(0, 7, 0), stores=[step] * 199, windows=bound,
+              cursors=(end, end), state=(0, 7, 0, end, end, 8 | 4 | 2, 1))
+        # A header after a tentative window without a published write
+        # rewinds both cursors but need not clear the old payload.
+        unused = f"fn unused({params})->unit needs{{native}}{{let v={view};}}"
+        probe(base + [(unused, empty)], True, cursors=(1950799, end), windows=bound,
+              state=(0, 0, 0, start, start, 0, 0))
+        probe(base + [(unused, empty), (idle, empty)], True, cursors=(1950799, 1950799), windows=bound,
+              state=(0, 0, 0, start, start, 0, 0))
+
+        # Replay the final triple at the exact boundary. A five-byte
+        # source fits the composed window but fails its original request.
+        path = d / "window.oil"
+        overlap = "write overlaps borrowed slice"
+        unknown = "cannot prove helper write disjoint from borrowed slice"
+        for loan, size, strict_error, checked_error in [
+            ("14,1", 6, overlap, overlap),
+            ("14,1", 5, None, None),
+            ("14,0", 6, None, None),
+            ("cell(0),1", 6, None, unknown),
+        ]:
+            source = (step_fn + full_window + prefix + f"borrow v=packed_slice({loan});"
+                      "let _discard_n=window(" + "packed_slice(0,1)," * 15 + f"packed_slice(12,{size}));}}")
+            path.write_text(source)
+            for compiler in ("stage", "darwin"):
+                for flags, error in [(("--must-use", "--strict-borrows"), strict_error), (("--checked",), checked_error)]:
+                    proc = run(d / compiler, "check", "--json", *flags, path, status=2 if error else 0)
+                    issues = json.loads(proc.stdout)["diagnostics"]
+                    self.assertEqual([(issue["message"], issue["byte"]) for issue in issues],
+                                     [(error, source.rindex("window("))] if error else [], (compiler, flags, loan, size))
 
         # The penultimate descriptor uses the last three formal positions.
         # Substitution in main puts nonzero values in all three final cells.
@@ -960,7 +1138,7 @@ class EmitterTests(unittest.TestCase):
                     if flags:
                         expected.append(("write overlaps borrowed slice", recovery.rindex("good")))
                     self.assertEqual([(issue["message"], issue["byte"]) for issue in issues], expected)
-        print(f"Verified {c.functions} summary rows, 120 pairs with directed writes, fixed stores, packed_copy and recovery")
+        print(f"Verified {c.functions} summary rows, 120 pairs, fixed stores, copies, shared arena limits and recovery")
 
     def check_spans(self, d, run):
         # Mirror the guarded dumps in linux.oil. Untouched entries retain
@@ -1053,6 +1231,22 @@ class EmitterTests(unittest.TestCase):
             bound[2 * i] |= 1 << (8 + i)
         probe(source, True, rows[:8] + [549552] + [42] * 55, fields=[42] * 16 + bound,
               last_call=[0] * 3, caller=pairs[:16], incoming=0)
+
+        # Two array fields consume ten lanes but only two logical pairs.
+        # Put the 16-word record in slots 48..63 and its eight pairs
+        # in frame 511. The slice in physical word 15 uses logical field 7.
+        board = ("record Board<T,U>(a:[option<T>;4],b:[u64;2],c:u64,d:u64,e:u64,f:u64,g:u64,h:U);"
+                 "fn main()->unit needs{native}{let a=[some(1),none,some(3),none];let b=[10,11];"
+                 "let s=packed_slice(31,1);" + "".join(f"let pad{i}=0;" for i in range(37)))
+        construct = "Board(h:s,g:7,f:6,e:5,d:4,c:3,b:b,a:a)"
+        grouped_board = "(" * 508 + construct + ")" * 508
+        at_edge = "let r=" + grouped_board + ";}"
+        args = [0, 0, 0, 0, 0, 4, 0, 5, 0, 6, 0, 7, 0, 8, 1 << 10, rows[31]]
+        bound = args.copy()
+        bound[14] |= 1 << 55
+        probe(board + at_edge, False, [42] * 10 + [0] + [42] * 53)
+        probe(board + at_edge, True, [42] * 10 + [rows[31]] + [0] * 37 + [549632] + [42] * 15,
+              fields=[42] * 96 + bound, caller=args, incoming=0)
 
         # Also fill the same row with 16 store operands after ordering.
         # The final argument runs in the last frame and must leave its row clear.
@@ -1167,11 +1361,15 @@ class EmitterTests(unittest.TestCase):
         via_try = ("fn via_try()->result needs{native}{let r:result<slice,u64>=ok(packed_slice(7,1));"
                    "let v=try r;borrow a=v;ok(packed_set(7,1))}fn main()->unit{}")
         limit = "too many local slots (limit 64)"
+        double = "record Double(a:[u64;8],b:[u64;8]);"
         options = "let items:[option<bool>;4]=[none,some(false),none,some(true)];"
         selected = ("record Pos(at:u64,len:u64);" + main +
                     "let a=Pos(9,1);let b=if false {a} else {Pos(at:7,..a)};"
                     "let i=b.at;borrow v=packed_slice(i,b.len);")
         cases = [
+            (board + at_edge, None, None),
+            (board + "let extra=0;" + at_edge, limit, limit),
+            (board + "let r=(" + grouped_board + ");}", "nesting limit", "nesting limit"),
             (main + pad + options + "}", None, None),
             (main + pad + "let extra=0;" + options + "}", limit, limit),
             (wrapped + f"print(packed_set({WORKSPACE - 1},1))" + "}_{}}}", None, overlap),
@@ -1195,6 +1393,13 @@ class EmitterTests(unittest.TestCase):
             (row + main + inputs + "let r=Row(" + "s0," * 8 + "s7);}",
              "too many record fields", "too many record fields"),
         ]
+        for program, error in [
+            ("record Extra(a:[u64;8],b:[u64;8],c:u64);", "too many record words"),
+            (double + "fn f(x:Double,y:u64)->unit{}", "too many argument slots"),
+            (double + "fn f(x:result<Double,u64>)->unit{}", "invalid result payload type"),
+            (double + "fn f(x:result<u64,Double>)->unit{}", "invalid result payload type"),
+        ]:
+            cases.append((program + "fn main()->unit{}", error, error))
         for test, error in [("i==7", None), ("i==8", overlap)]:
             program = (EVENT + main + "let e=Event.G(7);borrow v=packed_slice(7,1);match e{Event.G(i) if " +
                        test + " || packed_set(i,1)==0 {} _{}}}")
@@ -1224,6 +1429,23 @@ class EmitterTests(unittest.TestCase):
                         self.assertEqual([issue["message"] for issue in issues], [error] if error else [])
 
         print("Verified 64 loans and field pairs, enum guards and returned spans, 512 frames, try and decoded lengths")
+
+    def check_wide(self, d, run):
+        # Observe all 16 lanes and both 15-word payloads. A live addend
+        # across the 17-word calls checks the caller's stack adjustment.
+        expected = [(1 << 64) - 1, *range(1, 15), 99,
+                    0, "-", 1 << 63, 4, *range(21, 28), 101,
+                    "-", "F", "T", "-", *range(31, 38), 102]
+        source = HERE / "wide.oil"
+        for mode, flags in [("ordinary", ("--must-use",)), ("strict", ("--must-use", "--strict-borrows")),
+                            ("checked", ("--checked",))]:
+            app = d / f"wide-{mode}"
+            run(d / "stage", "check", "--json", *flags, source)
+            run(d / "stage", "build", *flags, source, "-o", app)
+            result = run(app)
+            self.assertEqual(result.stdout, "".join(f"{word}\n" for word in expected).encode(), mode)
+            self.assertEqual(result.stderr, b"", mode)
+        print("Verified 16 product lanes, 17-word calls and both result arms through local slot 63")
 
     def test_measured_sizes(self):
         host = {"x86_64": "x64", "aarch64": "arm64"}[platform.machine()]
@@ -1276,6 +1498,7 @@ class EmitterTests(unittest.TestCase):
             self.check_capture(d, run)
             self.check_spans(d, run)
             self.check_summaries(c, d, run)
+            self.check_wide(d, run)
             tiny = run(d / "darwin", source=b"fn main()->unit{}")
             prefix, names, count, site, end, saved = map(int, tiny.stdout.split())
             self.assertTrue(0 < site == saved < prefix < end <= 32768)

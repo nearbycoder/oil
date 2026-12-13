@@ -64,8 +64,10 @@ field pairs and active loans can all be live at once.
 | --- | --- |
 | 549536–549663 | 64 pairs of field origins and facts, immediately after the field bounds |
 | 1718794 | Current expression's span, position, byte length plus one, tagged fact or record row |
-| 1718795 | Number of active exact loans |
+| 1718795 | Number of active loan stack entries |
 | 1718796 | Most recent decoded literal length in strict mode |
+| 1718797 | Checked profile flag, which enables strict borrows and must-use checking |
+| 1718798–1718799 | Published and tentative lower bounds of the nested slice windows |
 | 1719744–1719807 | One fact per local descriptor, immediately after the boolean exclusions |
 | 1719808–1719871 | Stack of live loan spans |
 
@@ -74,8 +76,12 @@ clears the entry in both modes. Strict checking also clears it for bytes,
 unsigned words, booleans, options, results, enums and records before
 storing a fact.
 
-- A slice span packs the byte start above a 32-bit length. Zero means
-  unknown or empty. For bytes, `simple` saves the decoded length
+- An absolute slice span packs the byte start above its length. Zero means
+  unknown. Bit 31 without a parameter marks an empty or invalid view,
+  cleared on borrowing. In `--checked` mode a borrow of unknown extent
+  without a formal origin uses 33,554,433. This sentinel exceeds the
+  workspace by one byte. Only the uncertainty check uses it as evidence
+  against a write. For bytes, `simple` saves the decoded length
   plus one, so a known empty literal is distinct from an unknown length.
   Immutable aliases and selected branches preserve this fact.
 - A selected unsigned position uses the value plus one through the
@@ -92,14 +98,35 @@ storing a fact.
   cells `549536 + 2 * (s + i)` and the next cell. An unsigned field
   holds zero origins and a position. Other non-slice fields clear both
   words. The whole record must fit before binding, and each
-  field consumes at least one slot. An option consumes two slots but
-  advances the logical field index by one. Anonymous slots have no name.
+  field consumes at least one slot. An option consumes two slots and an
+  array can consume eight. Each advances the logical field index by one.
+  Anonymous slots have no name.
 
 Fixed array IDs 21–28 hold one through eight unsigned words. IDs 29–40
 hold one through four options of a single scalar type. An option uses two
 slots even when absent. The local and argument limits count both words.
 A checked update reserves a result tag as well, leaving space for at most
 three options. Only unsigned arrays can use the single-word frame lookup.
+
+### Array records and frames
+
+IDs 46–61 encode four lengths of `[option<T>; N]` for each of four type
+parameters. An array record can use 16 words across at most eight fields.
+The nominal width table stores the word count multiplied by 16, up to
+256. A record without an array still has an eight-word limit. A result
+reserves one lane for its tag, leaving 15 for an array record or seven
+for an ordinary record. Its frame uses the larger of the two payload
+widths plus one. A specialized result keeps both nine-bit type IDs, four
+substitution nibbles per arm in bits 21–36 and 37–52, and bit 53 as a marker.
+
+The last word occupies lane zero. Projection counts the words of all
+following fields and moves the selected lanes in ascending order. The
+result tag goes in lane one. On x64, lane eight uses r11 and lanes 9–15
+use the low words of xmm0–xmm6. On ARM64, lanes 0–8 use x0–x8 and lanes
+9–15 use x10–x16. This leaves x9 free for far frame addresses and the
+unsigned array update path. Calls allow 16 argument words plus one extra
+word per outer option or result tag. Every word counts toward the
+64-slot local limit.
 
 Word 6 of a local descriptor can forward a parameter through immutable
 unsigned or slice bindings. Strict binding clears this word before reuse.
@@ -135,9 +162,11 @@ The low byte of the first word selects the interpretation.
   8-bit masks and eight 16-bit masks cover all 120 possible pairs.
   The unused bits above those masks, excluding the low byte, hold 64
   more bits. For a paired `slice_put`, these encode a marker, a 25-bit
-  index, a five-bit optional parameter, a spare bit and two 16-bit
-  masks naming readers and writers. The marker occupies bit 9 of
-  the first word. Writer 15 occupies bit 63 of the third word.
+  index, a five-bit optional parameter, an uncertainty bit and two
+  16-bit masks naming readers and writers. Checked calls use bit 31 of
+  the unpacked facts when a pair row cannot retain a simultaneous write.
+  The marker occupies bit 9 of the first word. Writer 15 occupies bit
+  63 of the third word.
 - A [straight-line store](../helper-overlap/) uses kinds 1–4 for
   `packed_set`, `packed_put_word`, `put_cell` and `slice_put`. The first
   word can also hold a one-based byte value parameter above the kind.
@@ -147,6 +176,10 @@ The low byte of the first word selects the interpretation.
   then destination and source. All three operands can be symbolic.
   The maximum parameter index is 16, so even the count with a 32-bit
   addend fits above the kind. Both ranges must admit a nonempty copy.
+- Kind 6 holds the start and exclusive end of an ordered sequence of
+  three-cell writes. Bit 8 marks missing information, giving 262 for an
+  incomplete row. This includes an empty sequence with an unresolved
+  destination. See [helper lifetimes](../helper-lifetimes/).
 - Kinds 65–68 combine two fixed-width stores. Bit 6 marks the first
   kind. Words 0 and 2 each hold a kind byte, five bits for the value
   parameter, 26 bits for the slice length and 25 bits for its start.
@@ -175,9 +208,39 @@ stage the first fixed-width store. A terminating primitive can set the
 next free store kind to 255 to suppress later stores. A second store
 and the first eligible copy have separate
 storage in the root operand row. When the body ends, parameter pairs
-take priority over fixed-width stores, which take priority over a copy.
+take priority over an extended sequence, followed by compact stores or a copy.
 Capture, output and returned slice summaries require an otherwise empty row.
 The compiler publishes only words 9–11 of a successful body.
+
+### Shared store and window arena
+
+In strict mode cells 1950192 and 1950799 separate the extended storage
+from the last argument row and the first function summary, respectively.
+Ordering may reuse these cells and the arena before publication.
+
+| Cells, inclusive | Contents |
+| --- | --- |
+| 1950193–1950195 | Reusable triple for the third and later fixed stores |
+| 1950196–1950197 | Published and tentative next store addresses |
+| 1950198 | Attempt count above three flags for a required sequence, missing information and a wide operand |
+| 1950199 | Uncertainty for the current call |
+| 1950200–1950798 | 599 cells shared by ascending store triples and descending nested window pairs |
+
+Each triple contains the header, destination and view or copy source.
+Three fixed stores require an extended sequence. Two writes also need
+one if either is a copy or uses a relative slice window. A nested view
+whose end shrinks still requires the whole earlier request to fit.
+Its pair stores the composed span and the minimum parent length. The
+view encodes the pair address in its high word, the one-based parameter
+in bits 26–30 and the pointer marker in bit 31.
+
+The cursors may meet. A complete arena can hold 199 triples and one
+window pair. Each strict header restores the tentative cursors from the
+published ones, initializing both ends when no row has been published.
+Kind 6 commits both cursors. Kind 4 commits only the window cursor.
+Unpublished triples can be overwritten by the next body. A checked call
+can report an unresolved write when a sequence is truncated. A known
+overlap takes priority. The legacy strict profile can miss an omitted write.
 
 ## Caller scratch
 
@@ -218,8 +281,9 @@ The root continuation never evaluates arguments. Nested calls can use all
 | 1942013–1942014 | First owned commit length and packed bounds |
 | 1942015 | Incoming capture prefix or first committed length |
 
-Each strict header clears both store kinds, the copy kind, all seven byte
-fact cells and the owned commit length. Inactive payloads may remain.
+Each strict header clears the compact and temporary store kinds, the
+copy kind, all seven byte fact cells and the owned commit length.
+Inactive payloads may remain.
 Even ordinary headers clear 1942006 because ordering can leave a stale
 loop length. A complete, unconditional fill can establish a byte interval
 if every value fits. A single overwrite inside the interval invalidates
@@ -293,6 +357,14 @@ and a capture commit. They also check the last two parameters as symbolic
 capture bounds, both counts in kind 129 and the highest slice base in a
 double store.
 
+[wide.oil](wide.oil) runs ordinary, strict and checked Linux builds.
+It reads all 16 lanes after a labeled update and fills slots 48–63 with
+a final copy. A live addend survives a 17-word call. Both arms unpack
+15-word generic records in slots 49–63. A separate reverse-labeled
+constructor puts eight logical fields totaling 16 words in frame 511,
+with its last argument in frame 512. The tests reject an extra argument
+word, local slot, record word, payload word or nesting level.
+
 It checks all 64 loans, byte lengths, scalar slots and field pairs in
 ordinary and strict mode. It distinguishes zero, the last byte, the end
 of the workspace, an out-of-range value and an unknown position. It
@@ -328,6 +400,14 @@ The Linux compiler rejects one extra function in both modes. A forward
 call tests restart after staging a copy. Both drivers check that a
 rejected store or copy leaves the next descriptor clean and that a later
 valid writer still reports overlap at its call site.
+
+The arena probe checks mixed writes in both orders, replay into a second
+sequence, an empty incomplete row, and checked pair facts. It fills all
+599 cells in both allocation orders and checks the raw payloads, guards
+and cursors after one more write or nested bound. The final write uses
+the sixteenth formal. The Linux and Darwin drivers check its call site
+with a six-byte parent, a five-byte parent, an empty loan and a loan of
+unknown extent.
 
 Both drivers check the 65th slot, excess fields, the 512-frame nesting
 limit, sibling scopes, a successful `try` payload and an update of two

@@ -232,7 +232,14 @@ class Compiler:
             s.expect("read_outcome", f"getn({address}, slot)")
             m.cells(name, address, slots)
         self.span_tables(m, slots)
+        checked = s.number("driver_options", "if cell(#) != 0 { set(1718784, 1)")
+        m.cells("checked profile", checked)
+        m.cells("nested view cursors", 1718798, 2)
+        s.expect("driver_option", f'inc({checked}); true }} else {{ if equal(flag, "") {{ inc(1718784)')
+        s.expect("driver_options", f"require(cell({checked}) <= 1,", f"if cell({checked}) != 0 {{"
+                 "set(1718784, 1); if !must_use() { set(1718800, 1) }")
         self.option_arrays()
+        self.array_records()
         s.expect("variable", "wrap_add(1720000, wrap_mul(i, 7))")
         m.cells("locals", 1720000, slots * 7)
         s.expect("variant_branches", f"add(1720448, mul(slot, {fields}))")
@@ -302,8 +309,73 @@ class Compiler:
                  "for i in range(value_width(ty)) { if i < dest || i >= end { stack_field(i, false) } }")
         s.expect("checked_element", "let n = fixed_length(ty)", "pop_updated(value_width(ty))",
                  "discard(value_width(ty))")
-        s.expect("payload_annotation", "is_array_value(t) || is_option(t)", "value_width(t) <= 7")
-        s.expect("header", "add(count, type_width(getn(v, 1)))", "if words > n { reserve_slots(sub(words, n)) }")
+
+    def array_records(self):
+        s = self.source
+        # Four lengths for each of four generic option-array parameters.
+        # A field still has one descriptor even if it contributes eight lanes.
+        s.expect("array_parameter", "t >= 46 && t <= 61")
+        s.expect("field_parameter", "if array_parameter(t) { add(10, sub(t, 46) / 4) }",
+                 "if t >= 42 && t <= 45 { sub(t, 32) }")
+        s.expect("fixed_annotation", "if type_variable(item) { add(add(45, mul(sub(item, 10), 4)), n) }")
+        s.expect("field_words", "if t < 17 { 1 }", "if t < 42 { value_width(t) }",
+                 "if array_parameter(t) { mul(2, add(1, sub(t, 46) % 4)) } else { 2 }")
+        s.expect("specialize_field", "if array_parameter(field)", "fixed_type(add(16, arg), add(1, sub(field, 46) % 4))")
+        s.expect("array_record", "let d = record_base(t)", "is_record(t) && !is_enum(t)", "range(getn(d, 1))",
+                 "is_array_value(field) || array_parameter(field)")
+        s.expect("record_declaration", "fixed_annotation(true)",
+                 "let packed = wrap_add(cell(layout), mul(16, field_words(t)))",
+                 "require(packed <= 256,", "put_cell(layout, packed)", "put(d, 1, add(n, 1))",
+                 "if cell(layout) > 128 && !array_record(d)", "add(total, field_words(getn(p, 1)))",
+                 "require(count <= 8,")
+        s.expect("value_width", "if is_record(t)", "let d = record_base(t)",
+                 "let width = getn(548000, sub(d, 530000) / 34)", "if width < 16 { width } else { width / 16 }")
+
+        # Two 9-bit nominal IDs and two 16-bit substitution lists.
+        # The wider arm determines the payload, and the tag needs one lane.
+        s.expect("is_result", f"t >= {1 << 53} && t < {1 << 54}")
+        s.expect("payload_id", "add(256, sub(record_base(t), 530000) / 34)")
+        s.expect("result_pair", "add(mul(payload_id(success), 512), payload_id(error))",
+                 f"if success < {1 << 21} && error < {1 << 21} {{ pair }}",
+                 f"{1 << 53} | pair | (success ^ record_base(success)) | mul(error ^ record_base(error), 65536)")
+        s.expect("payload_type", "if success { (t / 512) & 511 } else { t & 511 }",
+                 f"if success {{ t / {1 << 21} }} else {{ t / {1 << 37} }}",
+                 "record_instance(record_slot(sub(id, 256)), args & 65535)")
+        s.expect("payload_annotation", "is_array_value(t) || is_option(t)",
+                 "value_width(t) <= 7 || (array_record(t) && value_width(t) <= 15)")
+        s.expect("type_width", "let a = value_width(payload_type(t, true))",
+                 "let b = value_width(payload_type(t, false))", "add(1, if a > b { a } else { b })",
+                 "else { value_width(t) }")
+        s.expect("shift_payload", "let n = value_width(t)", "for i in range(sub(n, 1))",
+                 "let dest = sub(n, i); move_field(sub(dest, 1), dest)", "move_field(add(i, 2), add(i, 1))")
+        s.expect("field_register", "let after = sub(last, i)", "if record_words(d) == count { after }",
+                 "fold j in range(after) with index = 0", "add(index, field_words(getn(field_slot(d, sub(last, j)), 1)))")
+        s.expect("constructor_argument", "field_words(field) != value_width(cell(9))",
+                 "if field >= 17 { push_fields(field_words(field)) }")
+        s.expect("labeled_fields", "let options = record_words(d) != n", "field_register(d, label)",
+                 "range(sub(field_words(getn(field_slot(d, label), 1)), 1))", "stack_field(add(add(dest, 1), j), false)")
+        s.expect("project_field", "let src = field_register(d, i)",
+                 "for j in range(field_words(field)) { move_field(add(src, j), j) }")
+
+        # Sixteen lanes. ARM skips x9 for far frame addressing. On x64
+        # lanes 9..15 use the low words of xmm0..6 above the integer lanes.
+        s.expect("arm_field", "if r < 9 { r } else { add(r, 1) }")
+        s.expect("record_reg", "if r < 3 { r } else { add(r, 3) }")
+        s.expect("stack_field", "| arm_field(r)", "if r > 8", "emit(4 | mul(sub(r, 9), 8))",
+                 "if !push { discard(1) }", "let reg = record_reg(r)")
+        s.expect("move_field", "mul(arm_field(src), 32) | arm_field(dest)", "if src > 8 || dest > 8",
+                 "if src > 8 && dest > 8", "emit(192 | mul(sub(dest, 9), 8) | sub(src, 9))",
+                 "let vector = sub(if src > 8 { src } else { dest }, 9)")
+        s.expect("update_frame_copy", "arm_slot(add(base, i), false, 9); word(4162785257)")
+        s.expect("header", "if t >= 5 && (is_result(t) || is_option(t)) { inc(99) }",
+                 "put(v, 2, add(128, count))", "add(count, type_width(getn(v, 1)))",
+                 "must(words <= add(16, cell(99)),", "if words > n { reserve_slots(sub(words, n)) }")
+        s.expect("indexed_argument", "product_argument(expected, t); push_fields(type_width(t))")
+        s.expect("push_fields", "range(sub(n, 1)) { stack_field(sub(sub(n, 1), i), true) }")
+        s.expect("pop_fields", "range(sub(n, 1)) { stack_field(add(i, 1), false) }")
+        s.expect("load_product", "let n = type_width(d)", "range(sub(n, 1))",
+                 "local(add(slot, sub(sub(n, 1), i)), false)", "push_value()", "local(slot, false)", "pop_fields(n)")
+        s.expect("store_product", "range(type_width(d))", "read_field(i)", "local(add(slot, i), true)")
 
     def span_tables(self, m, slots):
         s = self.source
@@ -338,7 +410,7 @@ class Compiler:
                  f"if loan_record(cell(9)) {{ bind_fields(slot) }} else {{ put({local}, slot, cell({span})) }} }}",
                  "if is_product(cell(9)) { reserve_fields(cell(9))")
         s.expect("overlaps_loan", f"fold i in range(cell({count})) with found = false {{"
-                 f"let span = getn({loans}, i)")
+                 f"let span = getn({loans}, i)", f"span != {WORKSPACE + 1} && base < end")
 
         # Restarts discard the whole frame chain. A block restores both
         # counts before the next arm can reuse the slots.
@@ -372,11 +444,7 @@ class Compiler:
     def field_facts(self, span, local):
         s = self.source
         # Every logical field consumes at least one checked local slot.
-        # Extra words for options are anonymous and need no additional pair.
-        s.expect("record_declaration", "let packed = wrap_add(cell(layout), if t >= 17 { 32 } else { 16 })",
-                 "require(packed <= 128,", "put_cell(layout, packed)", "put(d, 1, add(n, 1))")
-        s.expect("type_width", "else { value_width(t) }")
-        s.expect("value_width", "if is_record(t)", "if width < 16 { width } else { width / 16 }")
+        # Extra words for options and arrays are anonymous and need no additional pair.
         s.expect("reserve_fields", "reserve_slots(sub(type_width(t), 1))")
         s.expect("reserve_slots", "let start = cell(7)", "set(variable(add(start, i)), 0)", "set(7, add(start, n))")
         # The upper seven bits of a temporary span point to earlier
@@ -414,7 +482,7 @@ class Compiler:
         # Up to 25 address bits above a 32-bit length. Six high bits
         # accommodate a one-based enum or option tag above a result tag.
         tag = 1 << 58
-        s.expect("slice_span", f"span_fits(a, b, {WORKSPACE})", "mul(a, 4294967296) | b")
+        s.expect("slice_span", f"if b == 0 {{ {1 << 31} }}", f"span_fits(a, b, {WORKSPACE})", "mul(a, 4294967296) | b")
         s.expect("loan_tag", f"fact / {tag}")
         s.expect("tagged_loan", f"let fact = cell({span})", "let nested = is_enum(payload) || is_option(payload)",
                  "if nested { mul(loan_tag(fact), 4) }", f"if payload == 6 || nested {{ fact & {tag - 1} }}",
@@ -796,6 +864,80 @@ class Compiler:
                  "let view = if formal { getn(args, sub(saved / 4294967296, 1)) } else { saved }",
                  "if remember_store(kind, dest, view, value) { 2 }", "store_overlap(d, args,", "store_overlap(d, args,")
 
+    def extended_stores(self, m):
+        s = self.source
+        # Above the 512 operand rows, a reusable triple and four control
+        # words precede one pool. It has no fixed split between writes and
+        # window bounds. Each allocator checks the other's tentative cursor.
+        stage = s.number("remember_store", "if row == # { set(row, 0) }")
+        saved, next_store, flags, unknown = range(stage + 3, stage + 7)
+        start = s.number("header", f"set({saved}, #)")
+        end = s.number("header", "set(1718798, #)")
+        m.cells("extended store state", stage, 7, "strict")
+        m.cells("store and window arena", start, end - start, "strict")
+        s.expect("header", "if cell(1718784) != 0 { if cell(1718788) == 0 {"
+                 f"set({saved}, {start}); set(1718798, {end}) }};"
+                 f"set(1718799, cell(1718798)); set({stage}, 0); set({next_store}, cell({saved})); set({flags}, 0)")
+        first, second = self.root + 13, self.origins + 3
+        s.expect("store_slot", f"if cell({first}) != 0 && cell({first}) != 255 &&"
+                 f"cell({second}) != 0 && cell({second}) != 255 {{ {stage} }}")
+        s.expect("remember_store", "put(row, 2, view); stage_write(cell(row), dest, view);"
+                 f"if row == {stage} {{ set(row, 0) }}")
+        s.expect("remember_copy", "if cell(store_slot()) != 255 && count != 0 && straight_store()",
+                 "stage_write(5 | mul(count, 256), dest, source)")
+        s.expect("stage_write", f"let p = cell({next_store})",
+                 "let wide = (header & 255) == 5 || ((header & 255) == 4 && slice_parameter(tail) != 0)",
+                 f"let flags = add(cell({flags}), 8) | if wide {{ 4 }} else {{ 0 }}",
+                 "let full = flags >= 24 || (flags >= 16 && (flags & 4) != 0)",
+                 f"set({flags}, if full {{ flags | 1 }} else {{ flags }})",
+                 f"if add(p, 3) > cell(1718799) {{ set({flags}, cell({flags}) | 2) }} else {{"
+                 "set(p, header); put(p, 1, dest); put(p, 2, tail);"
+                 f"set({next_store}, add(p, 3)) }}")
+        s.expect("finish_body", f"if cell(1718797) != 0 && (f(9) | f(10) | f(11)) != 0 && cell({flags}) != 0",
+                 f"pair_facts({self.root + 9}, {1 << 31})",
+                 "if cell(1718784) != 0 && (f(9) | f(10) | f(11)) == 0 &&"
+                 f"(cell({flags}) & 1) != 0 {{ save(9, 6 | mul(cell({flags}) & 2, 128));"
+                 f"save(10, cell({saved})); save(11, cell({next_store})) }}",
+                 "request_order()", "for i in range(3) { put(pairs, i, f(add(9, i))) };"
+                 f"if (f(9) & 255) == 6 {{ set({saved}, f(11)) }};"
+                 "if (f(9) & 255) == 6 || (f(9) & 255) == 4 { set(1718798, cell(1718799)) }")
+        s.expect("helper_write", f"set({unknown}, 0)", "if cell(1718797) != 0 && cell(1718788) != 0",
+                 f"(pair_facts(pairs, 0) & {1 << 31}) != 0 {{ uncertain_write() }}",
+                 "tag == 6 && extended_write(d, args, row)")
+        s.expect("extended_write", "let first = getn(row, 1); let n = sub(getn(row, 2), first) / 3",
+                 "fold i in range(n)", "let p = add(first, mul(i, 3));"
+                 "let header = cell(p); let address = getn(p, 1); let tail = getn(p, 2)",
+                 "if status != 0 { status } else { if (header & 255) == 5",
+                 "remember_copy(dest, source, count)", "fixed_write(d, args, header, address, tail, 0)",
+                 "if outcome == 0 && (cell(row) & 256) != 0 { uncertain_write() }")
+        s.expect("uncertain_write", f"if cell(1718797) != 0 {{ set({flags}, cell({flags}) | 3); set({unknown}, 1) }}")
+        loans = m.regions["loan spans"].start // CELL
+        count = m.regions["live loan count"].start // CELL
+        span = m.regions["current loan fact"].start // CELL
+        s.expect("unresolved_overlap", "if cell(1718797) == 0 { false }", f"let unknown = cell({unknown}) != 0",
+                 f"fold i in range(cell({count}))", f"getn({loans}, i) == {WORKSPACE + 1}",
+                 f"digits % 10 == 9 && (view == 0 || view == {WORKSPACE + 1})")
+        s.expect("statements", f"if cell(1718797) != 0 && cell({span}) == 0 && (cell(1718785) & cell({self.root + 12})) == 0"
+                 f"{{ set({span}, {WORKSPACE + 1}) }}; if cell({span}) == {1 << 31} {{ set({span}, 0) }}")
+
+        # Bit 31 denotes a pointer only with a nonzero formal. Otherwise
+        # it is the empty-view sentinel and must never be dereferenced.
+        pointer = f"if (view & {1 << 31}) != 0 && slice_parameter(view) != 0"
+        s.expect("window_span", pointer + " { cell(view / 4294967296) } else { view }")
+        s.expect("window_minimum", pointer + " { getn(view / 4294967296, 1) }",
+                 "add(view / 4294967296, view & 67108863)")
+        s.expect("narrow_span", "store_window(parent, start, count, add(start, count))")
+        s.expect("store_window", "window_span(parent)", "let param = slice_parameter(base)",
+                 f"if minimum > {WORKSPACE} || (length != 0 && minimum > length)",
+                 "let span = mul(offset, 4294967296) | mul(param, 67108864) | count",
+                 "let limit = if length == 0 { minimum } else { window_minimum(parent) }",
+                 "if param == 0 || limit == add(offset, count) { span }",
+                 f"let p = sub(cell(1718799), 2); if p < cell({next_store}) {{ 0 }} else {{"
+                 "set(1718799, p); set(p, span); put(p, 1, limit);"
+                 f"mul(p, 4294967296) | mul(param, 67108864) | {1 << 31}")
+        s.expect("fixed_write", "let param = slice_parameter(original)", "let span = window_span(original)",
+                 "store_window(getn(args, sub(param, 1)), span / 4294967296, span & 67108863, window_minimum(original))")
+
     def paired_stores(self, span):
         s = self.source
         pairs = self.root + 9
@@ -929,6 +1071,7 @@ class Compiler:
         pairs = s.number("loan_pairs", "add(#, mul(sub(d, fnbase(0)) / 7, 3))")
         m.cells("strict template decoder", self.scratch, self.strict_capacity, "strict")
         m.cells("argument origins", self.origins, frames * 16, "strict")
+        self.extended_stores(m)
         m.cells("loan pairs", pairs, self.functions * 3, "strict")
         self.store_summaries(self.origins)
         self.paired_stores(span)
@@ -942,7 +1085,8 @@ class Compiler:
         scratch = []
         if not single or m.target == "ocheck+olsp":
             self.strict_tables(m, frames)
-            scratch.extend(["strict template decoder", "argument origins", "loan pairs"])
+            scratch.extend(["strict template decoder", "argument origins", "extended store state",
+                            "store and window arena", "loan pairs"])
         if not single:
             depth = s.number("module_delimiter", "require(depth < #,")
             stack = s.number("module_delimiter", "put(#, depth, index)")

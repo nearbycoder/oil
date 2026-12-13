@@ -234,7 +234,8 @@ def stream(c, root):
     for adapter in (s, single, reuse, listener):
         calls = re.findall(r"\bdriver_options?\s*\(", adapter.code)
         require(len(calls) == (1 if adapter is listener else 0) and not re.search(
-                r"\b(?:set|inc|dec|put|put_cell)\s*\(\s*(?:1718784|1718788)\b", adapter.code),
+                r"\b(?:set|inc|dec|put|put_cell)\s*\(\s*(?:1718784|1718788|171879[789]|195019[3-9])\b",
+                adapter.code),
                 f"{adapter.path}: review strict scratch reuse")
     require(re.search(r'\blet\s+strict\s*=\s*argc\(\)\s*==\s*add\(option,\s*1\)\s*&&\s*'
                       r'equal\(arg\(option\),\s*"--strict-borrows"\)\s*;', listener.clean),
