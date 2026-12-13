@@ -1,0 +1,43 @@
+{
+  "schema": "oil.edit.plan.v1",
+  "study": "oil-03-prospective-01",
+  "target": "linux-x64",
+  "flags": ["--must-use", "--strict-borrows"],
+  "baseline": {
+    "tag": "v0.2.0",
+    "revision": "7f8c078f3cdfca4fc3184e1ba5fbecab2998840d",
+    "seedSha256": "fd403784d217ab00fcf4ed60a5c6856694eb61b95d876a1178a4286945b2bc0e",
+    "llmsSha256": "5f8a155907511e5c6f757408433e38b32a2832ddb005b4fb63638b7348bfdec4",
+    "agentsGuideSha256": "7b92895898918c84355adb15dc4c8064f9fe4af061e4f49184428a7454b5de34"
+  },
+  "exclude": {
+    "tasks": ["batches", "frames", "parcel", "slug", "stamp"],
+    "suiteSha256": "9df6c0a688510961e532bce6b9b0adea34c31204f4463da94128f1a1f90ae2bc",
+    "pilotSha256": "57dc2ece759b40e5c7743a346006925982d00b8f6fabb02f89d99a98df769eb0"
+  },
+  "agents": {
+    "a": {"maxReadBatch": 1, "maxMutationsPerTurn": 1},
+    "b": {"maxReadBatch": 4, "maxMutationsPerTurn": 1}
+  },
+  "conditions": ["baseline", "candidate"],
+  "tasks": {"common": 30, "new": 2},
+  "attemptsPerCell": 3,
+  "orderSeed": "oil-edit-order-v1",
+  "budget": {
+    "elapsedMs": 900000,
+    "totalTokens": 96000,
+    "outputTokens": 16000,
+    "toolCalls": 80,
+    "edits": 12
+  },
+  "observation": {"stageSeconds": 5, "streamBytes": 1048576},
+  "analysis": {
+    "primary": "common",
+    "cluster": "task",
+    "draws": 10000,
+    "seed": "oil-edit-paired-bootstrap-v1",
+    "confidence": 0.95,
+    "maxCostRatio": 0.75,
+    "minCompletionDifference": 0
+  }
+}
