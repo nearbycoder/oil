@@ -1,0 +1,21 @@
+// A generated Unix HTTP client performs a read, edit and verified removal.
+fn visit(path: bytes) -> result needs { native, local, stdout } {
+    let health = try api_health(path);
+    if !health.ok { err(503) } else {
+        let created = try api_save(path, Save(7, "Try Oil", false, none));
+        let loaded = try api_lookup(path, Lookup(7));
+        let saved = try api_save(path, Save(7, loaded.title, true, some(loaded.revision)));
+        let removed = try api_remove(path, Remove(7, saved.revision));
+        if !removed.done || removed.revision <= created.revision { err(74) } else {
+            print(removed.title);
+            ok(0)
+        }
+    }
+}
+
+fn main() -> unit needs { native, args, local, stdout } {
+    match visit(arg(0)) {
+        ok(done) {}
+        err(code) { let failed = fault("client failed", code); }
+    }
+}

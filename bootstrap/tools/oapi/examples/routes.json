@@ -1,0 +1,8 @@
+{
+  "title": "Readings",
+  "version": "1.0.0",
+  "routes": [
+    {"name": "submit", "method": "POST", "path": "/readings", "request": "Reading", "response": "Receipt", "status": 201},
+    {"name": "latest", "method": "GET", "path": "/readings", "response": "Reading"}
+  ]
+}

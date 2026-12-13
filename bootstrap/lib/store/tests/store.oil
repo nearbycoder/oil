@@ -1,0 +1,183 @@
+const LAST_KEY: u64 = 18446744073709551615;
+const END_OF_MEMORY: u64 = 33554432;
+const OUTPUT: u64 = 30000000;
+
+fn require(yes: bool, where: u64) -> unit needs { native } {
+    if !yes { let failed = fault("store assertion", where); }
+}
+
+fn expect(value: result, expected: u64) -> unit needs { native } {
+    match value {
+        ok(n) { require(n == expected, n) }
+        err(code) { let failed = fault("unexpected store error", code); }
+    }
+}
+
+fn reject(value: result, expected: u64) -> unit needs { native } {
+    match value {
+        ok(n) { let failed = fault("expected store error", expected); }
+        err(code) { require(code == expected, code) }
+    }
+}
+
+fn key_at(i: u64, expected: option<u64>) -> unit needs { native } {
+    match store_key(i) {
+        err(code) { let failed = fault("key lookup", code); }
+        ok(key) {
+            match key {
+                some(n) { require(match expected { some(v) { n == v } none { false } }, i) }
+                none { require(match expected { some(v) { false } none { true } }, i) }
+            }
+        }
+    }
+}
+
+fn check_data(key: u64, count: u64) -> unit needs { native } {
+    let sentinel = packed_set(wrap_add(OUTPUT, count), 97);
+    expect(store_get(key, OUTPUT, 4096), count);
+    require(packed_get(wrap_add(OUTPUT, count)) == 97, 100);
+    for i in range(count) { require(packed_get(wrap_add(OUTPUT, i)) == (i & 255), i) }
+}
+
+fn closed() -> unit needs { native } {
+    reject(store_count(), 9);
+    reject(store_begin(), 9);
+    reject(store_get(0, 0, 0), 9);
+    reject(store_close(), 9)
+}
+
+fn original() -> unit needs { native } {
+    expect(store_count(), 3);
+    key_at(0, some(0));
+    key_at(1, some(42));
+    key_at(2, some(LAST_KEY));
+    key_at(3, none);
+    key_at(LAST_KEY, none);
+    check_data(0, 0);
+    check_data(42, 5);
+    check_data(LAST_KEY, 4096);
+    reject(store_get(1, OUTPUT, 4096), 2);
+    let keep = packed_set(OUTPUT, 10);
+    reject(store_get(42, OUTPUT, 4), 27);
+    require(packed_get(OUTPUT) == 10, 101)
+}
+
+fn updated() -> unit needs { native } {
+    expect(store_count(), 3);
+    key_at(0, some(0));
+    key_at(1, some(1));
+    key_at(2, some(42));
+    check_data(0, 1);
+    check_data(1, 4096);
+    check_data(42, 3);
+    reject(store_get(LAST_KEY, OUTPUT, 4096), 2)
+}
+
+fn prepare() -> unit needs { native } {
+    original();
+    expect(store_begin(), 0);
+    expect(store_delete(LAST_KEY), 0);
+    reject(store_delete(LAST_KEY), 2);
+    expect(store_put(0, 0, 1), 1);
+    expect(store_put(1, 0, 4096), 4096);
+    expect(store_put(42, 0, 3), 3);
+    updated()
+}
+
+fn seed() -> unit needs { native, fs } {
+    expect(store_count(), 0);
+    reject(store_commit(), 9);
+    reject(store_rollback(), 9);
+    reject(store_delete(0), 9);
+    reject(store_put(0, 0, 1), 9);
+    expect(store_begin(), 0);
+    reject(store_begin(), 16);
+    reject(store_close(), 16);
+    expect(store_put(LAST_KEY, 0, 4096), 4096);
+    expect(store_put(0, END_OF_MEMORY, 0), 0);
+    expect(store_put(42, 0, 5), 5);
+    original();
+    expect(store_commit(), 0);
+    prepare();
+    expect(store_rollback(), 0);
+    original()
+}
+
+fn bounds() -> unit needs { native } {
+    expect(store_begin(), 0);
+    reject(store_get(0, END_OF_MEMORY, 1), 22);
+    reject(store_put(0, LAST_KEY, 1), 22);
+    reject(store_get(0, 23999999, 2), 22);
+    reject(store_put(0, 29999999, 1), 22);
+    reject(store_put(0, 0, 4097), 27);
+    reject(store_get(0, 0, 4097), 27);
+    expect(store_get(0, END_OF_MEMORY, 0), 0);
+    expect(store_put(1, 23999999, 1), 1);
+    expect(store_get(1, END_OF_MEMORY - 1, 1), 1);
+    expect(store_rollback(), 0);
+    original()
+}
+
+fn full() -> unit needs { native } {
+    expect(store_count(), 128);
+    for i in range(128) {
+        key_at(i, some(i));
+        check_data(i, 4096)
+    };
+    expect(store_begin(), 0);
+    reject(store_put(128, 0, 1), 28);
+    reject(store_put(LAST_KEY, 0, 1), 28);
+    expect(store_put(0, 0, 1), 1);
+    check_data(0, 1);
+    expect(store_delete(0), 0);
+    expect(store_put(LAST_KEY, 0, 1), 1);
+    key_at(127, some(LAST_KEY));
+    check_data(LAST_KEY, 1);
+    expect(store_rollback(), 0);
+    check_data(0, 4096);
+    key_at(127, some(127))
+}
+
+fn exercise(op: bytes) -> unit needs { native, fs } {
+    if equal(op, "seed") { seed() };
+    if equal(op, "original") { original(); bounds() };
+    if equal(op, "updated") { updated() };
+    if equal(op, "fill") {
+        expect(store_begin(), 0);
+        for i in range(128) { expect(store_put(127 - i, 0, 4096), 4096) };
+        expect(store_commit(), 0)
+    };
+    if equal(op, "full") { full() };
+    if equal(op, "fail") {
+        prepare();
+        reject(store_commit(), 27);
+        updated();
+        expect(store_rollback(), 0);
+        original()
+    };
+    if equal(op, "before") { prepare(); process_exit(75) };
+    if equal(op, "after") { prepare(); expect(store_commit(), 0); process_exit(76) }
+}
+
+fn main() -> unit needs { native, args, fs } {
+    let op = arg(0);
+    let arena = bytes_remaining();
+    closed();
+    reject(store_open(""), 22);
+    reject(store_open(".oil.tmp"), 22);
+    reject(store_open("../escape"), 22);
+    for i in range(4096) { let stored = packed_set(i, i & 255); };
+    let opened = store_open("test.kv");
+    if equal(op, "corrupt") { reject(opened, 74) } else {
+        if equal(op, "ambiguous") { reject(opened, 17) } else {
+            if equal(op, "nonregular") { reject(opened, 22) } else {
+                expect(opened, 0);
+                reject(store_open("another"), 16);
+                exercise(op);
+                expect(store_close(), 0)
+            }
+        }
+    };
+    closed();
+    require(bytes_remaining() == arena, 102)
+}

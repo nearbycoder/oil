@@ -1,0 +1,167 @@
+// Decoder workspace. Cells hold the JSON document, a seen bit per token,
+// one value (or decoded length) per field and the total bytes to allocate.
+// Text stays packed until the whole record has passed validation.
+const API_DOC: u64 = 250000;
+const API_SEEN: u64 = 250400;
+const API_VALUES: u64 = 250470;
+const API_COST: u64 = 250480;
+const API_ISSUE_SIZE: u64 = 250481;
+const API_NAME: u64 = 2003904;
+const API_TEXT: u64 = 2008000;
+const API_UNPACK: u64 = 255000;
+const API_WRITER: u64 = 259100;
+const API_BODY: u64 = 2073000;
+
+private fn api_issue(name: bytes, code: u64) -> u64 needs { native } {
+    match http_text(API_NAME, 4096, name) {
+        ok(field) { let saved = put_cell(API_ISSUE_SIZE, http_size(field)); code }
+        err(problem) { problem }
+    }
+}
+
+private fn api_reject(name: bytes, code: u64) -> result needs { native } {
+    err(api_issue(name, code))
+}
+
+private fn api_parse(body: u64) -> result needs { native } {
+    let start = http_start(body);
+    let n = http_size(body);
+    if !http_valid_span(body) || http_overlaps(start, n, 2000000, 73000) {
+        err(22)
+    } else {
+        if n > 32768 { api_reject("$", 1001) } else {
+            match json_parse(API_DOC, 64, 8, start, n) {
+                err(code) {
+                    let limit = json_error_code(code) == 11 || json_error_code(code) == 12;
+                    api_reject("$", if limit { 1001 } else { 1000 })
+                }
+                ok(count) {
+                    if json_kind(API_DOC, 1) != 7 { api_reject("$", 1002) } else {
+                        for i in range(wrap_add(count, 1)) { http_put(API_SEEN, i, 0) };
+                        let saved = put_cell(API_COST, 0);
+                        ok(count)
+                    }
+                }
+            }
+        }
+    }
+}
+
+private fn api_string_at(slot: u64) -> u64 {
+    wrap_add(API_TEXT, wrap_mul(4096, slot))
+}
+
+private fn api_read_string(name: bytes, slot: u64, token: u64) -> result needs { native } {
+    let at = api_string_at(slot);
+    if json_kind(API_DOC, token) != 5 { api_reject(name, 1008) } else {
+        match json_decode(API_DOC, token, at, 4096) {
+            err(code) { api_reject(name, 1009) }
+            ok(n) {
+                if packed_find(at, n, 0) != wrap_add(at, n) { api_reject(name, 1010) } else {
+                    http_put(API_VALUES, slot, n);
+                    let saved = put_cell(API_COST, wrap_add(cell(API_COST), wrap_add(n, 1)));
+                    ok(token)
+                }
+            }
+        }
+    }
+}
+
+// kind 2 is boolean, 4 is unsigned integer, 5 is text.
+private fn api_read_field(name: bytes, slot: u64, kind: u64, optional: bool) -> result needs { native } {
+    match json_member(API_DOC, 1, name) {
+        err(code) {
+            if code == 15 {
+                if optional { ok(0) } else { api_reject(name, 1003) }
+            } else { api_reject(name, 1004) }
+        }
+        ok(token) {
+            http_put(API_SEEN, token, 1);
+            if optional && json_kind(API_DOC, token) == 1 { ok(0) } else {
+                if kind == 2 {
+                    match json_bool(API_DOC, token) {
+                        ok(n) { http_put(API_VALUES, slot, n); ok(token) }
+                        err(code) { api_reject(name, 1006) }
+                    }
+                } else {
+                    if kind == 4 {
+                        let at = wrap_add(API_VALUES, slot);
+                        match json_scaled(API_DOC, token, 0, at) {
+                            err(code) { api_reject(name, 1007) }
+                            ok(sign) {
+                                if sign == 1 && cell(at) != 0 { api_reject(name, 1007) } else { ok(token) }
+                            }
+                        }
+                    } else { api_read_string(name, slot, token) }
+                }
+            }
+        }
+    }
+}
+
+private fn api_validate() -> result needs { native } {
+    let count = try json_children(API_DOC, 1);
+    let unknown = fold i in range(count) with found = 0 {
+        if found != 0 { found } else {
+            match json_child(API_DOC, 1, i) {
+                err(code) { 0 }
+                ok(token) { if http_get(API_SEEN, token) == 0 { token } else { 0 } }
+            }
+        }
+    };
+    if unknown != 0 {
+        let key = try json_key(API_DOC, unknown);
+        match json_decode(API_DOC, key, API_NAME, 4096) {
+            ok(n) { let saved = put_cell(API_ISSUE_SIZE, n); err(1005) }
+            err(code) { api_reject("$", 1005) }
+        }
+    } else {
+        if cell(API_COST) > bytes_remaining() { api_reject("$", 1500) } else { ok(count) }
+    }
+}
+
+private fn api_take_string(slot: u64) -> bytes needs { native } {
+    let n = http_get(API_VALUES, slot);
+    let at = api_string_at(slot);
+    for i in range(n) { http_put(API_UNPACK, i, http_byte(at, i)) };
+    bytes_from_cells(API_UNPACK, n)
+}
+
+private fn api_begin() -> result needs { native } {
+    let initialized = try json_writer_init(API_WRITER, 1, API_BODY, 32768);
+    json_open_object(API_WRITER)
+}
+
+private fn api_end() -> result needs { native } {
+    let closed = try json_end(API_WRITER);
+    let n = try json_writer_done(API_WRITER);
+    http_span(API_BODY, n)
+}
+
+private fn api_reason(code: u64) -> bytes {
+    if code == 1000 { "invalid JSON" } else {
+    if code == 1001 { "document limit" } else {
+    if code == 1002 { "expected object" } else {
+    if code == 1003 { "required" } else {
+    if code == 1004 { "duplicate" } else {
+    if code == 1005 { "unknown" } else {
+    if code == 1006 { "expected boolean" } else {
+    if code == 1007 { "expected u64" } else {
+    if code == 1008 { "expected string" } else {
+    if code == 1009 { "string too long" } else {
+    if code == 1010 { "embedded NUL" } else {
+    if code == 1011 { "out of range" } else {
+    if code == 1500 { "text arena exhausted" } else { "invalid input" }
+    } } } } } } } } } } } }
+}
+
+// Call immediately after the failed decode. The problem shares the
+// encoder output span. A later decode replaces the field name.
+fn api_problem(code: u64) -> result needs { native } {
+    let opened = try api_begin();
+    let field = try json_write_key(API_WRITER, "field");
+    let name = try json_write_string_packed(API_WRITER, API_NAME, cell(API_ISSUE_SIZE));
+    let issue = try json_write_key(API_WRITER, "error");
+    let message = try json_write_string(API_WRITER, api_reason(code));
+    api_end()
+}

@@ -1,10 +1,14 @@
 // MySQL classic protocol with prepared statements and binary rows.
 // Each command restarts the packet sequence at zero.
-private fn my_send(stream: u64, size: u64, seq: u64) -> result needs { native, local } {
+fn my_packet(size: u64, seq: u64) -> u64 needs { native } {
     sql_number(0, wrap_sub(size, 4), 3, true);
     sql_put(3, seq);
+    size
+}
+
+private fn my_send(stream: u64, size: u64, seq: u64) -> result needs { native, local } {
     http_put(990000, 10, wrap_add(seq, 1) & 255);
-    sql_send(stream, size)
+    sql_send(stream, my_packet(size, seq))
 }
 
 private fn my_read(stream: u64) -> result needs { native, local } {
@@ -19,7 +23,7 @@ private fn my_read(stream: u64) -> result needs { native, local } {
     }
 }
 
-private fn my_capabilities(n: u64) -> bool needs { native } {
+fn my_capabilities(n: u64) -> bool needs { native } {
     let stop = fold i in range(n) with offset = 1 {
         if i == offset && sql_get(i) != 0 { wrap_add(i, 1) } else { offset }
     };
@@ -32,20 +36,24 @@ private fn my_capabilities(n: u64) -> bool needs { native } {
     }
 }
 
+fn my_login_packet(user: bytes, db: bytes) -> u64 needs { native } {
+    // Protocol 4.1, initial database, plugin name and empty auth response.
+    sql_number(4, 557581, 4, true);
+    sql_number(8, 65536, 4, true);
+    sql_put(12, 45);
+    for i in range(23) { sql_put(wrap_add(13, i), 0) };
+    let a = sql_string(36, user);
+    sql_put(a, 0);
+    let b = sql_string(wrap_add(a, 1), db);
+    let end = sql_string(b, "caching_sha2_password");
+    end
+}
+
 private fn my_login(stream: u64, user: bytes, db: bytes) -> result needs { native, local } {
     http_put(990000, 10, 0);
     let hello = try my_read(stream);
     if !my_capabilities(hello) { err(95) } else {
-        // Protocol 4.1, initial database, plugin name and empty auth response.
-        sql_number(4, 557581, 4, true);
-        sql_number(8, 65536, 4, true);
-        sql_put(12, 45);
-        for i in range(23) { sql_put(wrap_add(13, i), 0) };
-        let a = sql_string(36, user);
-        sql_put(a, 0);
-        let b = sql_string(wrap_add(a, 1), db);
-        let end = sql_string(b, "caching_sha2_password");
-        let sent = try my_send(stream, end, 1);
+        let sent = try my_send(stream, my_login_packet(user, db), 1);
         let size = try my_read(stream);
         if sql_get(0) == 0 && size >= 7 { ok(0) } else { err(95) }
     }
@@ -65,8 +73,7 @@ private fn my_field(at: u64, n: u64) -> result needs { native } {
     }
 }
 
-private fn my_column(stream: u64) -> result needs { native, local } {
-    let n = try my_read(stream);
+fn my_column_packet(n: u64) -> result needs { native } {
     let head = fold i in range(6) with state = ok(0) {
         match state {
             ok(pos) {
@@ -91,7 +98,8 @@ private fn my_columns(stream: u64, count: u64) -> result needs { native, local }
     if count == 0 { ok(0) } else {
         let metadata = fold i in range(count) with state = ok(0) {
             let prior = try state;
-            let kind = try my_column(stream);
+            let size = try my_read(stream);
+            let kind = try my_column_packet(size);
             http_put(990020, i, kind);
             ok(0)
         };
@@ -122,12 +130,12 @@ private fn my_bit(index: u64) -> u64 {
     fold i in range(index) with bit = 1 { wrap_mul(bit, 2) }
 }
 
-private fn my_execute(stream: u64, id: u64, params: SqlParams) -> result needs { native, local } {
+fn my_execute_packet(id: u64, params: SqlParams) -> result needs { native } {
     sql_put(4, 23);
     sql_number(5, id, 4, true);
     sql_put(9, 0);
     sql_number(10, 1, 4, true);
-    if params.count == 0 { my_send(stream, 14, 0) } else {
+    if params.count == 0 { ok(14) } else {
         // Seven parameters fit one NULL bitmap. Send new type codes each time.
         sql_put(14, 0);
         sql_put(15, 1);
@@ -150,7 +158,7 @@ private fn my_execute(stream: u64, id: u64, params: SqlParams) -> result needs {
             }
         };
         let size = try data;
-        my_send(stream, size, 0)
+        ok(size)
     }
 }
 
@@ -193,7 +201,7 @@ private fn my_value(column: u64, pos: u64, n: u64) -> result needs { native } {
     }
 }
 
-private fn my_data(count: u64, n: u64) -> result needs { native } {
+fn my_data(count: u64, n: u64) -> result needs { native } {
     // Binary result rows reserve the first two bits of the NULL bitmap.
     let width = wrap_add(count, 9) / 8;
     if n <= width || sql_get(0) != 0 { err(71) } else {
@@ -234,7 +242,8 @@ private fn my_response(stream: u64) -> result needs { native, local } {
 
 private fn my_exchange(stream: u64, query: bytes, params: SqlParams, reuse: bool) -> result needs { native, local } {
     let id = try my_prepare(stream, query, params.count);
-    let sent = try my_execute(stream, id, params);
+    let size = try my_execute_packet(id, params);
+    let sent = try my_send(stream, size, 0);
     let done = try my_response(stream);
     if !reuse { ok(0) } else {
         // COM_STMT_CLOSE does not produce a response.

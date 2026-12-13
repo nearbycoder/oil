@@ -1,0 +1,86 @@
+// Verify result ownership, parameter lifetime, admission and cancellation
+// through the standalone poll loop. Supply a two-row query and SELECT 42.
+private fn parameters() -> result<SqlParams, u64> needs { native } {
+    let value = try http_text(0, 64, "Oil's row");
+    let a = try sql_bind(sql_params(), some(value));
+    let b = try sql_bind(a, none);
+    let c = try sql_bind(b, some(0));
+    let d = try sql_bind(c, some(value));
+    let e = try sql_bind(d, some(0));
+    let f = try sql_bind(e, some(value));
+    sql_bind(f, none)
+}
+
+private fn next_event() -> result<DbEvent, u64> needs { native, local, clock } {
+    let count = try db_poll();
+    if count != 1 { err(201) } else { db_event(0) }
+}
+
+private fn collect(ticket: u64, owner: u64) -> result<DbEvent, u64> needs { native, local, clock } {
+    let initial: result<DbEvent, u64> = ok(DbEvent(0, 0, 0, 0, 0, 0));
+    let outcome = fold i in range(5000) with state = initial {
+        let event = try state;
+        if event.ticket != 0 { state } else { next_event() }
+    };
+    let done = try outcome;
+    if done.ticket != ticket || done.owner != owner { err(202) } else {
+        if done.error != 0 { err(done.error) } else { ok(done) }
+    }
+}
+
+private fn fields(done: DbEvent) -> result needs { native } {
+    if done.rows != 2 || done.columns != 8 { err(203) } else {
+        fold i in range(16) with state = ok(0) {
+            let prior = try state;
+            let col = i % 8;
+            let field = try db_field(done, i / 8, col);
+            let valid = if col == 1 || col == 6 { field.kind == 2 } else {
+                field.kind == 3 && (if col == 2 || col == 4 { http_size(field.data) == 0 } else {
+                    if col == 7 { http_is(field.data, if i == 7 { "-19" } else { "42" }) } else {
+                        http_is(field.data, "Oil's row")
+                    }
+                })
+            };
+            if valid { ok(0) } else { err(wrap_add(210, i)) }
+        }
+    }
+}
+
+private fn check(pool: DbPool, query: bytes) -> result needs { native, local, clock } {
+    let params = try parameters();
+    let a = try db_submit(pool, 11, query, params);
+    let changed = try http_text(0, 64, "other data");
+    let full = match db_submit(pool, 12, query, params) { ok(n) { false } err(code) { code == 16 } };
+    let first = try collect(a, 11);
+    let valid = try fields(first);
+    let bounds = match db_field(first, 2, 0) { ok(v) { false } err(code) { code == 22 } };
+    let b = try db_submit(pool, 13, "SELECT 42", sql_params());
+    let expired = match db_field(first, 0, 0) { ok(v) { false } err(code) { code == 9 } };
+    let stale = match db_cancel(a) { ok(v) { false } err(code) { code == 116 } };
+    let second = try collect(b, 13);
+    let answer = try db_field(second, 0, 0);
+    let correct = http_is(answer.data, "42");
+    let canceled = try db_submit(pool, 14, "SELECT 0", sql_params());
+    let ready = try db_poll();
+    let closed = try db_cancel(canceled);
+    let ignored = try db_event(0);
+    let empty = try db_poll();
+    if full && bounds && expired && stale && ready == 1 && ignored.ticket == 0 && empty == 0 && correct { ok(0) } else { err(204) }
+}
+
+private fn run_rows() -> result needs { args, native, local, clock } {
+    let engine = if equal(arg(0), "pg") { 1 } else { 2 };
+    let pool = try db_pool(engine, arg(1), arg(2), arg(3), 1, 5000);
+    let outcome = check(pool, arg(4));
+    db_stop();
+    let stale = match db_submit(pool, 14, "SELECT 0", sql_params()) { ok(v) { false } err(code) { code == 9 } };
+    let done = try outcome;
+    if stale { ok(done) } else { err(205) }
+}
+
+fn main() -> unit needs { args, native, local, clock, stdout } {
+    match run_rows() {
+        ok(done) { print("async rows passed") }
+        err(code) { let failed = fault("async rows failed", code); }
+    }
+}

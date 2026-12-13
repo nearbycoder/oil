@@ -1,0 +1,21 @@
+// A failed exchange must release the singleton local stream.
+fn check_replies(path: bytes) -> result needs { native, local } {
+    let conflict = match api_latest(path) { err(code) { code == 2409 } ok(value) { false } };
+    let invalid = match api_latest(path) { err(code) { code == 1003 } ok(value) { false } };
+    let stream = try local_connect(path);
+    let reply = api_stream_latest(stream);
+    match local_close(stream) {
+        ok(done) {
+            let reading = try reply;
+            if conflict && invalid && reading.total == 42 { ok(1) } else { err(22) }
+        }
+        err(code) { match reply { err(prior) { err(prior) } ok(value) { err(code) } } }
+    }
+}
+
+fn main() -> unit needs { native, local, args } {
+    match check_replies(arg(0)) {
+        ok(done) { }
+        err(code) { let bad = fault("reply check failed", code); }
+    }
+}

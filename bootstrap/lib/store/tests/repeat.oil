@@ -1,0 +1,50 @@
+// Measure validated batches against the same 16-key input each run.
+// The first word of every value identifies its key.
+fn read_item(i: u64) -> result needs { native } {
+    let key = i & 15;
+    let n = try store_get(key, 0, 256);
+    if n != 256 || packed_word(0) != key || packed_get(255) != 255 {
+        err(74)
+    } else { ok(0) }
+}
+
+fn write_item(i: u64) -> result needs { native, fs } {
+    let begin = try store_begin();
+    let changed = packed_put_word(8, i);
+    let n = try store_put(15, 0, 256);
+    if n != 256 { err(74) } else { store_commit() }
+}
+
+fn reopen() -> result needs { native, fs } {
+    let opened = try store_open("bench.kv");
+    let read = try read_item(15);
+    store_close()
+}
+
+fn measure(mode: bytes) -> result needs { native, fs, clock } {
+    let initialized = try reopen();
+    let reading = equal(mode, "read");
+    let writing = equal(mode, "write");
+    let ready = try if reading || writing {
+        let opened = try store_open("bench.kv");
+        read_item(15)
+    } else { ok(0) };
+    let start = try monotonic_ns();
+    let batch = fold i in range(if reading { 16384 } else { 32 }) with state = ok(0) {
+        let prev = try state;
+        if reading { read_item(i) } else { if writing { write_item(i) } else { reopen() } }
+    };
+    let finished = try batch;
+    let end = try monotonic_ns();
+    let closed = try if reading || writing { store_close() } else { ok(0) };
+    ok(sat_sub(end, start))
+}
+
+fn main() -> unit needs { native, fs, args, clock, stdout } {
+    let mode = arg(0);
+    let outcome = if equal(mode, "restart") { reopen() } else { measure(mode) };
+    match outcome {
+        ok(ns) { print(ns) }
+        err(code) { let failed = fault("store measurement", code); }
+    }
+}

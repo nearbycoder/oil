@@ -1,0 +1,10 @@
+{
+  "title": "Oil notebook",
+  "version": "1.0.0",
+  "routes": [
+    {"name": "save", "method": "POST", "path": "/notes", "request": "Save", "response": "Note", "status": 200},
+    {"name": "lookup", "method": "POST", "path": "/lookup", "request": "Lookup", "response": "Note", "status": 200},
+    {"name": "remove", "method": "POST", "path": "/remove", "request": "Remove", "response": "Note", "status": 200},
+    {"name": "health", "method": "GET", "path": "/health", "response": "Health", "status": 200}
+  ]
+}

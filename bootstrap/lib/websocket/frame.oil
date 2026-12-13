@@ -140,8 +140,10 @@ fn _ws_write_header(dst: u64, opcode: u64, fin: bool, masked: bool, key: u64, n:
     let first = packed_set(dst, if fin { opcode | 128 } else { opcode });
     let second = packed_set(wrap_add(dst, 1), if masked { marker | 128 } else { marker });
     let extension = wrap_add(dst, 2);
-    if width != 0 { let length = codec_int_write(n, extension, width, true, false); };
-    if masked { let mask = codec_u32_write(key, wrap_add(extension, width), 4, true); }
+    // ws_encode checked the full header span, canonical length width
+    // and 32-bit mask before committing either prefix byte.
+    if width != 0 { let _discard_length = codec_int_write(n, extension, width, true, false); };
+    if masked { let _discard_mask = codec_u32_write(key, wrap_add(extension, width), 4, true); }
 }
 
 fn ws_encode(opcode: u64, fin: bool, masked: bool, key: u64, src: u64, n: u64, dst: u64, cap: u64) -> result needs { native } {

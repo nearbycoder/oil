@@ -1,5 +1,5 @@
 // PostgreSQL v3.0, one unnamed statement and one portal per execution.
-private fn pg_start(stream: u64, user: bytes, db: bytes) -> result needs { native, local } {
+fn pg_start_packet(user: bytes, db: bytes) -> u64 needs { native } {
     sql_number(4, 196608, 4, false);
     let a = sql_string(8, "user");
     let b = sql_string(a, user);
@@ -10,17 +10,20 @@ private fn pg_start(stream: u64, user: bytes, db: bytes) -> result needs { nativ
     sql_put(f, 0);
     let size = wrap_add(f, 1);
     sql_number(0, size, 4, false);
-    sql_send(stream, size)
+    size
 }
 
-private fn pg_statement(stream: u64, text: bytes, params: SqlParams) -> result needs { native, local } {
+fn pg_parse_packet(text: bytes) -> u64 needs { native } {
     // Parse, inferred parameter types.
     sql_put(0, 80);
     sql_put(5, 0);
     let end = sql_string(6, text);
     sql_number(end, 0, 2, false);
     sql_number(1, wrap_add(end, 1), 4, false);
-    let parsed = try sql_send(stream, wrap_add(end, 2));
+    wrap_add(end, 2)
+}
+
+fn pg_bind_packet(params: SqlParams) -> result needs { native } {
     // Bind in text format. Data is never spliced into SQL.
     sql_put(0, 66);
     sql_number(5, 0, 4, false);
@@ -40,7 +43,10 @@ private fn pg_statement(stream: u64, text: bytes, params: SqlParams) -> result n
     let formats = try written;
     sql_number(formats, 0, 2, false);
     sql_number(1, wrap_add(formats, 1), 4, false);
-    let bound = try sql_send(stream, wrap_add(formats, 2));
+    ok(wrap_add(formats, 2) & 65535)
+}
+
+fn pg_execute_packet() -> u64 needs { native } {
     // Describe portal, Execute to completion, Sync.
     sql_put(0, 68);
     sql_number(1, 6, 4, false);
@@ -51,7 +57,14 @@ private fn pg_statement(stream: u64, text: bytes, params: SqlParams) -> result n
     sql_number(12, 0, 5, false);
     sql_put(17, 83);
     sql_number(18, 4, 4, false);
-    sql_send(stream, 22)
+    22
+}
+
+private fn pg_statement(stream: u64, text: bytes, params: SqlParams) -> result needs { native, local } {
+    let parsed = try sql_send(stream, pg_parse_packet(text));
+    let size = try pg_bind_packet(params);
+    let bound = try sql_send(stream, size);
+    sql_send(stream, pg_execute_packet())
 }
 
 private fn pg_row(n: u64) -> result needs { native } {
@@ -100,30 +113,33 @@ private fn pg_columns(n: u64) -> result needs { native } {
 
 // Phase 0 expects AuthenticationOk or ParseComplete, phase 1 BindComplete,
 // phase 2 metadata, phase 3 rows or CommandComplete, phase 4 ReadyForQuery.
+fn pg_packet(tag: u64, n: u64, phase: u64, startup: bool, transaction: bool) -> result needs { native } {
+    if tag == 69 { err(74) } else {
+    if tag == 78 || tag == 83 || (startup && tag == 75) { ok(phase) } else {
+    if tag == 90 && phase == 4 && n == 1 && (sql_get(0) == 73 || (transaction && sql_get(0) == 84)) { ok(5) } else {
+    if startup {
+        if tag == 82 && n >= 4 && phase == 0 {
+            if sql_uint(0, 4, false) == 0 { ok(4) } else { err(95) }
+        } else { err(71) }
+    } else {
+    if phase == 0 && tag == 49 && n == 0 { ok(1) } else {
+    if phase == 1 && tag == 50 && n == 0 { ok(2) } else {
+    if phase == 2 && tag == 110 && n == 0 { ok(3) } else {
+    if phase == 2 && tag == 84 && n >= 2 {
+        pg_columns(n)
+    } else {
+    if phase == 3 && tag == 68 { let row = try pg_row(n); ok(3) } else {
+    if phase == 3 && tag == 67 && n > 0 && sql_get(wrap_sub(n, 1)) == 0 { ok(4) } else { err(71) }
+    } } } } } } } } }
+}
+
 private fn pg_step(stream: u64, startup: bool, transaction: bool) -> result needs { native, local } {
     let header = try sql_receive(stream, 0, 5);
     let tag = sql_get(0);
     let size = sql_uint(1, 4, false);
     if size < 4 { err(71) } else {
         let n = try sql_receive(stream, 0, wrap_sub(size, 4));
-        let phase = cell(990003);
-        if tag == 69 { err(74) } else {
-        if tag == 78 || tag == 83 || (startup && tag == 75) { ok(phase) } else {
-        if tag == 90 && phase == 4 && n == 1 && (sql_get(0) == 73 || (transaction && sql_get(0) == 84)) { ok(5) } else {
-        if startup {
-            if tag == 82 && n >= 4 && phase == 0 {
-                if sql_uint(0, 4, false) == 0 { ok(4) } else { err(95) }
-            } else { err(71) }
-        } else {
-        if phase == 0 && tag == 49 && n == 0 { ok(1) } else {
-        if phase == 1 && tag == 50 && n == 0 { ok(2) } else {
-        if phase == 2 && tag == 110 && n == 0 { ok(3) } else {
-        if phase == 2 && tag == 84 && n >= 2 {
-            pg_columns(n)
-        } else {
-        if phase == 3 && tag == 68 { let row = try pg_row(n); ok(3) } else {
-        if phase == 3 && tag == 67 && n > 0 && sql_get(wrap_sub(n, 1)) == 0 { ok(4) } else { err(71) }
-        } } } } } } } } }
+        pg_packet(tag, n, cell(990003), startup, transaction)
     }
 }
 
@@ -145,7 +161,7 @@ private fn pg_drain(stream: u64, startup: bool, transaction: bool) -> result nee
 }
 
 private fn pg_login(stream: u64, user: bytes, database: bytes) -> result needs { native, local } {
-    let init = try pg_start(stream, user, database);
+    let init = try sql_send(stream, pg_start_packet(user, database));
     pg_drain(stream, true, false)
 }
 

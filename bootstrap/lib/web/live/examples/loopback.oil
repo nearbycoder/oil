@@ -1,0 +1,91 @@
+// loopback PORT CONNECTIONS TIMEOUT_MS INTERVAL_MS
+private fn number(text: bytes) -> result needs { native } {
+    let span = try http_text(0, 19, text);
+    http_number(span, false)
+}
+
+private fn reply(e: LiveEvent, status: u64) -> result needs { native } {
+    let started = try http_response_init(1000, status, true, http_is_head(e.request), 512);
+    let content = try http_header_text(1000, "Content-Type", "text/plain");
+    let path = try http_path(e.request);
+    let version = try if status == 400 && http_is(path, "/ws") {
+        http_header_text(1000, "Sec-WebSocket-Version", "13")
+    } else { ok(0) };
+    let body = try http_text(0, 64, if status == 200 { "ok\n" } else { "" });
+    let wire = try http_finish(1000, body);
+    live_reply(e, wire)
+}
+
+private fn handle(e: LiveEvent) -> result needs { native } {
+    if e.kind == LIVE_WS { live_send(e, e.opcode, e.data) } else {
+        if e.kind == LIVE_SSE {
+            let message = try http_text(0, 64, "hello\nfrom Oil");
+            live_push(e, "tick", message)
+        } else {
+            let method = try http_method(e.request);
+            let path = try http_path(e.request);
+            if !http_is(method, "GET") { reply(e, 400) } else {
+                if http_is(path, "/health") { reply(e, 200) } else {
+                    if !http_is(path, "/ws") && !http_is(path, "/events") { reply(e, 404) } else {
+                        let opened = if http_is(path, "/ws") { live_websocket(e) } else { live_events(e) };
+                        match opened {
+                            ok(n) { ok(n) }
+                            err(code) { reply(e, 400) }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+private fn turn() -> result needs { native, local, clock } {
+    let count = try live_poll();
+    let served = fold i in range(count) with state = ok(0) {
+        let previous = try state;
+        let e = try live_next(i);
+        if e.kind == 0 { ok(0) } else { handle(e) }
+    };
+    let done = try served;
+    ok(count)
+}
+
+private fn run_server(listener: u64) -> result needs { native, local, clock, network, stdout } {
+    let port = try loopback_port(listener);
+    print(port);
+    http_put(900, 0, 1);
+    http_put(900, 1, 0);
+    while cell(900) != 0 {
+        match turn() {
+            ok(n) { http_put(900, 0, n) }
+            err(code) { http_put(900, 0, 0); http_put(900, 1, code) }
+        }
+    };
+    if cell(901) == 0 { ok(0) } else { err(cell(901)) }
+}
+
+private fn serve() -> result needs { args, native, local, clock, network, stdout } {
+    if argc() != 4 { err(22) } else {
+        let port = try number(arg(0));
+        let limit = try number(arg(1));
+        let timeout = try number(arg(2));
+        let interval = try number(arg(3));
+        let listener = try loopback_listen(port);
+        match live_start(listener, limit, timeout, interval) {
+            err(code) { let _discard_close = local_close(listener); err(code) }
+            ok(started) {
+                match run_server(listener) {
+                    err(code) { let _discard_close = live_stop(); err(code) }
+                    ok(done) { live_stop() }
+                }
+            }
+        }
+    }
+}
+
+fn main() -> unit needs { args, native, local, clock, network, stdout } {
+    match serve() {
+        ok(done) {}
+        err(code) { let failed = fault("live loopback failed", code); }
+    }
+}

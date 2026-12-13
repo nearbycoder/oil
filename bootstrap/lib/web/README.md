@@ -2,8 +2,14 @@
 
 These experimental libraries ship as source on `main` after
 [Oil v0.3.0](../../../docs/releases/v0.3.0.md). Use the checkout with the
-0.3.0 Linux x64 or ARM64 seed. The tagged tree and the compiler downloads
-do not include these sources.
+matching Linux x64 or ARM64 seed. The [nonblocking SQL pool](async/)
+requires the development compiler. The tagged tree and the compiler
+downloads do not include these sources.
+
+For a complete service, try the [typed notebook](../../examples/notebook/).
+It combines [generated contracts](../../tools/oapi/) with a
+[single-writer store](../store/). The [live transport example](live/)
+serves WebSocket, server-sent event and health endpoints together.
 
 Use the [router](router.oil) with the HTTP parser, or embed the [cache](cache.oil)
 without a server. The [loopback example](#serve-eight-loopback-clients)
@@ -82,6 +88,9 @@ Always finish with `web_stop()`, including on error.
 Each poll gives a ready peer at most one 4096-byte read or write. Handlers
 run on the event loop. Blocking work, including SQL calls, can delay all
 other peers. The [SQL lookup](examples/lookup.oil) runs separately.
+To overlap database and HTTP I/O, use [the async notes example](async/).
+It polls up to eight SQL sessions alongside eight HTTP connections.
+Explicit transactions still use the synchronous session API.
 
 ## Route a parsed request
 
@@ -299,19 +308,19 @@ misleading. No concurrent throughput or production latency claim is implied.
 
 ## Separate pure-Oil storage engine plan
 
-SQLite support remains unimplemented. Keep embedded storage in a separate
-Oil library. Applications must not require libsqlite, a shell command or
-a helper process. The first engine should use its own versioned format.
+The [standalone store preview](../store/) uses a versioned binary
+format, bounded pages, checksums, transactions and indexed lookup.
+[The notebook](../../examples/notebook/) checks revision conflicts and
+restart behavior. The library has no SQLite dependency or compatibility.
+The remaining storage work is separate from the HTTP stack.
 
-1. Implement a single-writer binary key/value store with bounded pages,
-   checksums and explicit absence, corruption and capacity results. Test
-   reopening the same files on x64 and ARM64.
-2. Add the filesystem synchronization and locking operations needed for a
+1. Add the filesystem synchronization and locking operations needed for a
    durable commit. Test interrupted writes and recovery at every commit
    boundary. Require recovery to produce the previous or new complete state.
-3. Add transactions, indexed lookup and a typed table interface. Exercise
-   the same notes workflow and measure read, write and restart costs.
-4. Track [SQLite file compatibility](https://www.sqlite.org/fileformat.html)
+2. Extend the [typed counter example](../store/examples/counters.oil)
+   into a reusable typed table API. Measure the same workload on disk
+   with synchronization enabled.
+3. Track [SQLite file compatibility](https://www.sqlite.org/fileformat.html)
    separately. Start with read-only fixtures. Verify SQL semantics and
    [transaction recovery](https://www.sqlite.org/atomiccommit.html) independently
    before advertising compatibility. Use SQLite only as a test oracle.

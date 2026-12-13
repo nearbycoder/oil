@@ -1,0 +1,87 @@
+// A single writer, one HTTP request per connection. The reading is updated
+// only after the entire request validates, before socket output.
+fn respond(status: u64, body: u64) -> result needs { native } {
+    let initialized = try http_response_init(5000, status, true, http_is_head(0), 33792);
+    let kind = try http_header_text(5000, "Content-Type", "application/json");
+    let allow = try if status == 405 { http_header_text(5000, "Allow", "GET, HEAD, POST") } else { ok(0) };
+    http_finish(5000, body)
+}
+
+fn handle(last: Reading<bytes>) -> result<Reading<bytes>, u64> needs { native } {
+    let route = try api_routes(0);
+    if route.id == 0 {
+        let wire = try respond(web_status(route), 0);
+        ok(last)
+    } else {
+        if route.id == 2 {
+            let body = try api_encode_Reading(last);
+            let wire = try respond(200, body);
+            ok(last)
+        } else {
+            let input = try http_body(0);
+            let remaining = bytes_remaining();
+            match api_decode_Reading(input) {
+                err(code) {
+                    if bytes_remaining() != remaining { err(22) } else {
+                        let issue = try api_problem(code);
+                        let wire = try respond(if code == 1500 { 503 } else { 400 }, issue);
+                        ok(last)
+                    }
+                }
+                ok(reading) {
+                    let receipt = Receipt(total: reading.total, message: some(reading.source));
+                    let body = try api_encode_Receipt(receipt);
+                    let wire = try respond(201, body);
+                    ok(reading)
+                }
+            }
+        }
+    }
+}
+
+fn serve_one(stream: u64, last: Reading<bytes>) -> result<Reading<bytes>, u64> needs { native, local } {
+    let initialized = try http_request_init(0, 32, 4096, 32768);
+    let received = try http_receive(stream, 0, 80000, 32768);
+    let next = try handle(last);
+    let wire = try http_response(5000);
+    let sent = try http_send(stream, wire, 80000, 32768);
+    ok(next)
+}
+
+fn finish_session(handle: u64, response: result<Reading<bytes>, u64>) -> result<Reading<bytes>, u64> needs { local } {
+    match local_close(handle) {
+        ok(done) { response }
+        err(code) { match response { ok(value) { err(code) } err(prior) { err(prior) } } }
+    }
+}
+
+fn serve(listener: u64, limit: u64) -> result<Reading<bytes>, u64> needs { native, local, stdout } {
+    let empty = Reading(source: "", total: 0, valid: false, retry: none, cached: none);
+    let initial: result<Reading<bytes>, u64> = ok(empty);
+    print("ready");
+    fold i in range(limit) with state = initial {
+        let last = try state;
+        let stream = try local_accept(listener);
+        let response = serve_one(stream, last);
+        finish_session(stream, response)
+    }
+}
+
+fn run_readings() -> result<Reading<bytes>, u64> needs { native, local, args, stdout } {
+    let arg_span = try http_text(0, 6, arg(1));
+    let limit = try http_number(arg_span, false);
+    let listener = try local_listen(arg(0));
+    let response = serve(listener, limit);
+    finish_session(listener, response)
+}
+
+fn main() -> unit needs { native, local, args, stdout } {
+    if argc() != 2 {
+        let bad = fault("expected socket path and connection count", argc());
+    } else {
+        match run_readings() {
+            ok(last) { }
+            err(code) { let bad = fault("reading server failed", code); }
+        }
+    }
+}

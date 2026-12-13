@@ -1,0 +1,3 @@
+// An omitted flag has a distinct meaning from an explicit false.
+record Reading<T>(source: T, total: u64, valid: bool, retry: option<u64>, cached: option<bool>);
+record Receipt(total: u64, message: option<bytes>);

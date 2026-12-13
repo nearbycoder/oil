@@ -1,0 +1,39 @@
+// One request per connection. The contract supplies a constant prefix,
+// ending in Content-Length. Decimal digits and CRLF follow it.
+const API_HEAD: u64 = 2106000;
+const API_REPLY: u64 = 263750;
+const API_IO: u64 = 2150000;
+
+private fn api_header(prefix: bytes, n: u64) -> result needs { native } {
+    let line = try http_text(API_HEAD, 2048, prefix);
+    let start = wrap_add(API_HEAD, http_size(line));
+    let ready = try json_writer_init(API_WRITER, 0, start, 20);
+    let count = try json_write_uint(API_WRITER, n);
+    let digits = try json_writer_done(API_WRITER);
+    let end = try http_text(wrap_add(start, digits), 4, "\r\n\r\n");
+    http_span(API_HEAD, wrap_add(http_size(line), wrap_add(digits, 4)))
+}
+
+private fn api_exchange(stream: u64, prefix: bytes, body: u64, expected: u64) -> result needs { native, local } {
+    let header = try api_header(prefix, http_size(body));
+    let initialized = try http_reply_init(API_REPLY, 32, 4096, 32768, false);
+    let sent = try http_send(stream, header, API_IO, 32768);
+    let payload = try http_send(stream, body, API_IO, 32768);
+    let received = try http_receive(stream, API_REPLY, API_IO, 32768);
+    let status = try http_reply_status(API_REPLY);
+    if status != expected { err(wrap_add(2000, status)) } else { http_body(API_REPLY) }
+}
+
+private fn api_unix(path: bytes, prefix: bytes, body: u64, expected: u64) -> result needs { native, local } {
+    let stream = try local_connect(path);
+    let response = api_exchange(stream, prefix, body, expected);
+    match local_close(stream) {
+        ok(done) { response }
+        err(code) {
+            match response {
+                ok(span) { err(code) }
+                err(error) { err(error) }
+            }
+        }
+    }
+}

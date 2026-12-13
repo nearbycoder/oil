@@ -1,0 +1,70 @@
+// notebook tcp PORT CONNECTIONS or notebook unix PATH CONNECTIONS.
+// Zero selects an ephemeral port or an unlimited connection count.
+private fn decimal_arg(text: bytes) -> result needs { native } {
+    let field = try http_text(0, 10, text);
+    http_number(field, false)
+}
+
+private fn poll_notes() -> result needs { native, local, clock, fs } {
+    let count = try web_poll();
+    let batch = fold i in range(count) with state = ok(0) {
+        let prior = try state;
+        let event = try web_event(i);
+        if event.slot == 0 { ok(0) } else {
+            let span = try if event.error == 0 { handle_note(event.request) } else { handle_parse_error(event.error) };
+            web_respond(event, span)
+        }
+    };
+    let sent = try batch;
+    ok(count)
+}
+
+private fn serve_notes(listener: u64, tcp: bool) -> result needs { native, local, network, clock, fs, stdout } {
+    let port = try if tcp { loopback_port(listener) } else { ok(0) };
+    if tcp { print(port) } else { print("ready") };
+    let active = put_cell(100, 1);
+    let initial = put_cell(101, 0);
+    while cell(100) != 0 {
+        match poll_notes() {
+            ok(count) { let more = put_cell(100, count); }
+            err(code) { let stop = put_cell(100, 0); let failure = put_cell(101, code); }
+        }
+    };
+    if cell(101) == 0 { ok(0) } else { err(cell(101)) }
+}
+
+private fn start_notes(tcp: bool, path: bytes, limit: u64) -> result needs { native, local, network, clock, fs, stdout } {
+    let listener = try if tcp {
+        let port = try decimal_arg(path);
+        loopback_listen(port)
+    } else { local_listen(path) };
+    match web_pool(listener, limit, 5000) {
+        err(code) { let _discard_close = local_close(listener); err(code) }
+        ok(started) {
+            let outcome = serve_notes(listener, tcp);
+            match outcome {
+                ok(done) { web_stop() }
+                err(code) { let _discard_close = web_stop(); err(code) }
+            }
+        }
+    }
+}
+
+private fn notebook() -> result needs { native, args, local, network, clock, fs, stdout } {
+    if argc() != 3 || (!equal(arg(0), "tcp") && !equal(arg(0), "unix")) { err(22) } else {
+        let limit = try decimal_arg(arg(2));
+        let opened = try store_open("notes.oilkv");
+        let outcome = start_notes(equal(arg(0), "tcp"), arg(1), limit);
+        match outcome {
+            ok(done) { store_close() }
+            err(code) { let _discard_close = store_close(); err(code) }
+        }
+    }
+}
+
+fn main() -> unit needs { native, args, local, network, clock, fs, stdout } {
+    match notebook() {
+        ok(done) {}
+        err(code) { let failed = fault("notebook failed", code); }
+    }
+}

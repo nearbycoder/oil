@@ -1,0 +1,142 @@
+// notes PORT LIMIT HTTP_MS DB_SLOTS DB_MS pg|mysql SOCKET USER DATABASE
+private fn number(text: bytes) -> result needs { native } {
+    let value = try http_text(0, 10, text);
+    http_number(value, false)
+}
+
+private fn respond(event: WebEvent, status: u64, head: bool, data: u64) -> result needs { native } {
+    let size = try http_response_init(2048, status, true, head, 8192);
+    let headers = if status == 405 {
+        let route = try http_path(event.request);
+        http_header_text(2048, "Allow", if http_is(route, "/health") { "GET, HEAD" } else { "GET, HEAD, POST" })
+    } else { ok(0) };
+    let extra = try headers;
+    let span = try http_finish(2048, data);
+    web_respond(event, span)
+}
+
+private fn submit(pool: DbPool, event: WebEvent, pg: bool, insert: bool, key: u64) -> result needs { native, local, clock } {
+    let params = try sql_bind(sql_params(), some(key));
+    if insert {
+        let body = try http_body(event.request);
+        let both = try sql_bind(params, some(body));
+        let query = if pg { "INSERT INTO oil_notes(title,body) VALUES($1,$2)" } else {
+            "INSERT INTO oil_notes(title,body) VALUES(?,?)"
+        };
+        web_db_submit(pool, event, query, both)
+    } else {
+        let query = if pg { "SELECT body FROM oil_notes WHERE title = $1" } else {
+            "SELECT body FROM oil_notes WHERE title = ?"
+        };
+        web_db_submit(pool, event, query, params)
+    }
+}
+
+private fn dispatch(pool: DbPool, event: WebEvent, pg: bool) -> result needs { native, local, clock } {
+    if event.error != 0 { respond(event, if event.error == 9 { 413 } else { 400 }, false, 0) } else {
+        let empty = try web_router(event.request);
+        let read = try web_route(empty, "GET", "/notes/:title", 1);
+        let write_note = try web_route(read, "POST", "/notes/:title", 2);
+        let route = try web_route(write_note, "GET", "/health", 3);
+        let head = route.method == 2;
+        if route.id == 0 { respond(event, web_status(route), head, 0) } else {
+            if route.id == 3 {
+                let body = try http_text(32768, 3, "ok\n");
+                respond(event, 200, head, body)
+            } else {
+                let raw = try web_param(route, "title");
+                match http_decode(raw, 32768, 256, false) {
+                    err(code) { respond(event, 400, head, 0) }
+                    ok(key) {
+                        match submit(pool, event, pg, route.id == 2, key) {
+                            err(code) { respond(event, 503, head, 0) }
+                            ok(ticket) { ok(ticket) }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+private fn finish(done: DbEvent) -> result needs { native } {
+    let event = try web_resume(done.owner, done.ticket);
+    let method = try http_method(event.request);
+    let head = http_is(method, "HEAD");
+    if done.error != 0 { respond(event, 503, head, 0) } else {
+        if http_is(method, "POST") { respond(event, if done.columns == 0 { 201 } else { 503 }, false, 0) } else {
+            if done.columns != 1 || done.rows > 1 { respond(event, 503, head, 0) } else {
+                if done.rows == 0 { respond(event, 404, head, 0) } else {
+                    let field = try db_field(done, 0, 0);
+                    if field.kind == 2 { respond(event, 404, head, 0) } else {
+                        if http_size(field.data) > 8000 { respond(event, 503, head, 0) } else {
+                            respond(event, 200, head, field.data)
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+private fn turn(pool: DbPool, pg: bool) -> result needs { native, local, clock } {
+    let count = try web_db_poll();
+    let requests = fold i in range(count.web) with state = ok(0) {
+        let prior = try state;
+        let event = try web_db_event(i);
+        if event.slot == 0 { ok(0) } else { dispatch(pool, event, pg) }
+    };
+    let served = try requests;
+    let replies = fold i in range(count.sql) with state = ok(0) {
+        let prior = try state;
+        let done = try db_event(i);
+        if done.ticket == 0 { ok(0) } else { finish(done) }
+    };
+    let delivered = try replies;
+    ok(wrap_add(count.web, count.sql) & 31)
+}
+
+private fn serve(listener: u64, pool: DbPool, pg: bool) -> result needs { native, local, network, clock, stdout } {
+    let port = try loopback_port(listener);
+    print(port);
+    http_put(20000, 0, 1);
+    http_put(20000, 1, 0);
+    while cell(20000) != 0 {
+        match turn(pool, pg) {
+            ok(n) { http_put(20000, 0, n) }
+            err(code) { http_put(20000, 0, 0); http_put(20000, 1, code) }
+        }
+    };
+    if cell(20001) == 0 { ok(0) } else { err(cell(20001)) }
+}
+
+private fn notes() -> result needs { args, native, local, network, clock, stdout } {
+    if argc() != 9 || (!equal(arg(5), "pg") && !equal(arg(5), "mysql")) { err(22) } else {
+        let port = try number(arg(0));
+        let limit = try number(arg(1));
+        let timeout = try number(arg(2));
+        let slots = try number(arg(3));
+        let budget = try number(arg(4));
+        let pg = equal(arg(5), "pg");
+        let pool = try db_pool(if pg { 1 } else { 2 }, arg(6), arg(7), arg(8), slots, budget);
+        let listener = try loopback_listen(port);
+        match web_pool(listener, limit, timeout) {
+            err(code) { let _discard_close = local_close(listener); err(code) }
+            ok(started) {
+                let outcome = serve(listener, pool, pg);
+                db_stop();
+                match outcome {
+                    err(code) { let _discard_stop = web_stop(); err(code) }
+                    ok(done) { web_stop() }
+                }
+            }
+        }
+    }
+}
+
+fn main() -> unit needs { args, native, local, network, clock, stdout } {
+    match notes() {
+        ok(done) { }
+        err(code) { let failed = fault("notes failed", code); }
+    }
+}

@@ -1,0 +1,19 @@
+fn verify_reading(path: bytes) -> result needs { native, local } {
+    let reading = Reading(source: "meter \"A\"\n", total: 0, valid: false, retry: some(0), cached: some(false));
+    let receipt = try api_submit(path, reading);
+    let latest = try api_latest(path);
+    let source = match receipt.message { some(text) { equal(text, reading.source) } none { false } };
+    let retry_zero = match latest.retry { some(n) { n == 0 } none { false } };
+    let cached_false = match latest.cached { some(flag) { !flag } none { false } };
+    if receipt.total == 0 && source && equal(latest.source, reading.source) &&
+        latest.total == 0 && !latest.valid && retry_zero && cached_false {
+        ok(1)
+    } else { err(22) }
+}
+
+fn main() -> unit needs { native, local, args, stdout } {
+    match verify_reading(arg(0)) {
+        ok(done) { print("reading verified") }
+        err(code) { let bad = fault("client failed", code); }
+    }
+}

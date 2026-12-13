@@ -1,0 +1,31 @@
+// Read a second contract to exercise integer intervals and generic options.
+fn inspect_gauge() -> result needs { native, stdin, stdout } {
+    let n = try packed_read(0, 32769);
+    let input = try http_span(0, n);
+    let reply = match api_decode_Gauge(input) {
+        ok(value) { api_encode_Gauge(value) }
+        err(code) { api_problem(code) }
+    };
+    let span = try reply;
+    packed_write(http_start(span), http_size(span))
+}
+
+// Leave exactly two bytes. Decoding a label and an owner must fail
+// before either is copied, even when the label alone would fit.
+fn limit_arena() -> unit needs { native } {
+    for i in range(4096) { let saved = put_cell(wrap_add(50000, i), 97); };
+    while bytes_remaining() > 4098 {
+        let page = bytes_from_cells(50000, 4096);
+    };
+    let tail = bytes_from_cells(50000, wrap_sub(bytes_remaining(), 3));
+}
+
+fn main() -> unit needs { native, stdin, stdout, args } {
+    if argc() == 1 { limit_arena() };
+    match inspect_gauge() {
+        ok(done) {
+            if argc() == 1 && bytes_remaining() != 2 { let bad = fault("partial allocation", bytes_remaining()); }
+        }
+        err(code) { let bad = fault("gauge failed", code); }
+    }
+}

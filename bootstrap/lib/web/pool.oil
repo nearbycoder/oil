@@ -1,6 +1,6 @@
 // One HTTP request per nonblocking stream. Reserve cells [130000, 152184).
 // Header = listener, limit, accepted, active, timeout, poll count, timestamp.
-// Nine poll triples and their slot addresses precede a shared I/O page.
+// Room for 18 poll triples (9 HTTP plus extensions) and their slot addresses.
 // Per slot = handle, deadline, reply length, progress, request, reply bytes.
 record WebEvent(slot: u64, stream: u64, request: u64, error: u64);
 const WEB_PEERS: u64 = 8;
@@ -44,13 +44,12 @@ private fn web_watch(i: u64, s: u64, stream: u64, mask: u64) -> unit needs { nat
     http_put(entry, 0, stream);
     http_put(entry, 1, mask);
     http_put(entry, 2, 0);
-    http_put(130040, i, s)
+    http_put(130070, i, s)
 }
 
 // Only watch the listener when a slot and connection budget remain.
 // A zero count signals that every accepted response finished or timed out.
-fn web_poll() -> result needs { native, local, clock } {
-    let now = try monotonic_ms();
+fn web_prepare() -> u64 needs { native } {
     let accepting = cell(130001) == 0 || cell(130002) < cell(130001);
     let watch = accepting && cell(130003) < WEB_PEERS;
     if watch { web_watch(0, 0, cell(130000), 1) };
@@ -63,21 +62,38 @@ fn web_poll() -> result needs { native, local, clock } {
         }
     };
     http_put(130000, 5, entries);
-    if entries == 0 { ok(0) } else {
-        let wait = fold i in range(WEB_PEERS) with ms = 60000 {
-            let s = web_slot(i);
-            let remaining = sat_sub(http_get(s, 1), now);
-            if cell(s) != 0 && remaining < ms { remaining } else { ms }
-        };
-        let ready = match local_poll(WEB_TABLE, entries, wait) {
-            ok(n) { ok(n) }
-            err(code) { if code == 4 { ok(0) } else { err(code) } }
-        };
-        let count = try ready;
-        let stamp = try monotonic_ms();
-        http_put(130000, 6, stamp);
-        ok(entries)
+    entries
+}
+
+fn web_wait(now: u64, cap: u64) -> u64 needs { native } {
+    fold i in range(WEB_PEERS) with ms = cap {
+        let s = web_slot(i);
+        let remaining = sat_sub(http_get(s, 1), now);
+        if cell(s) != 0 && remaining < ms { remaining } else { ms }
     }
+}
+
+// Extensions may append streams after web_prepare() and shorten the wait.
+fn web_dispatch(extra: u64, wait: u64) -> result needs { native, local, clock } {
+    let entries = wrap_add(cell(130005), extra);
+    if extra > 9 { err(22) } else {
+        if entries == 0 { ok(0) } else {
+            let ready = match local_poll(WEB_TABLE, entries, wait) {
+                ok(n) { ok(n) }
+                err(code) { if code == 4 { ok(0) } else { err(code) } }
+            };
+            let count = try ready;
+            let stamp = try monotonic_ms();
+            http_put(130000, 6, stamp);
+            ok(entries)
+        }
+    }
+}
+
+fn web_poll() -> result needs { native, local, clock } {
+    let entries = web_prepare();
+    let now = try monotonic_ms();
+    web_dispatch(0, web_wait(now, 60000))
 }
 
 private fn web_accept(now: u64) -> result needs { local, native } {
@@ -101,12 +117,44 @@ private fn web_accept(now: u64) -> result needs { local, native } {
     }
 }
 
+// Until a reply is queued, the send-progress field can hold a ticket
+// for deferred work. A pending request keeps its stream and deadline.
+private fn web_current(event: WebEvent) -> bool needs { native } {
+    let s = event.slot;
+    s >= 135000 && s < 152184 && sat_sub(s, 135000) % 2148 == 0 &&
+        cell(s) != 0 && cell(s) == event.stream && event.request == wrap_add(s, 4) && http_get(s, 2) == 0
+}
+
+fn web_defer(event: WebEvent, ticket: u64) -> result needs { native } {
+    if ticket == 0 || !web_current(event) || http_get(event.slot, 3) != 0 { err(22) } else {
+        http_put(event.slot, 3, ticket);
+        ok(0)
+    }
+}
+
+fn web_ticket(i: u64) -> u64 needs { native } {
+    if i >= cell(130005) { 0 } else {
+        let s = http_get(130070, i);
+        if s == 0 || cell(s) == 0 || http_get(s, 2) != 0 { 0 } else { http_get(s, 3) }
+    }
+}
+
+fn web_resume(stream: u64, ticket: u64) -> result<WebEvent, u64> needs { native } {
+    let s = fold i in range(WEB_PEERS) with found = 0 {
+        let slot = web_slot(i);
+        if cell(slot) == stream && http_get(slot, 2) == 0 && http_get(slot, 3) == ticket { slot } else { found }
+    };
+    if s == 0 || stream == 0 || ticket == 0 { err(116) } else {
+        http_put(s, 3, 0);
+        ok(WebEvent(s, stream, wrap_add(s, 4), 0))
+    }
+}
+
 // Copy before returning to the poll loop. Later requests may reuse the
 // handler's response buffer and may replace cached data.
 fn web_respond(event: WebEvent, span: u64) -> result needs { native } {
     let s = event.slot;
-    if s < 135000 || s >= 152184 || sat_sub(s, 135000) % 2148 != 0 ||
-        cell(s) == 0 || cell(s) != event.stream || event.request != wrap_add(s, 4) || http_get(s, 2) != 0 ||
+    if !web_current(event) || http_get(s, 3) != 0 ||
         !http_valid_span(span) || http_size(span) == 0 || http_size(span) > 8192 { err(22) } else {
         let copied = packed_copy(web_output(s), http_start(span), http_size(span));
         http_put(s, 2, http_size(span));
@@ -151,7 +199,7 @@ private fn web_receive(s: u64) -> WebEvent needs { native, local } {
 fn web_event(i: u64) -> result<WebEvent, u64> needs { native, local } {
     if i >= cell(130005) { err(22) } else {
         let entry = wrap_add(WEB_TABLE, wrap_mul(i, 3));
-        let s = http_get(130040, i);
+        let s = http_get(130070, i);
         let now = cell(130006);
         let ready = http_get(entry, 2) != 0;
         let idle = WebEvent(0, 0, 0, 0);
@@ -161,7 +209,11 @@ fn web_event(i: u64) -> result<WebEvent, u64> needs { native, local } {
         } else {
             if now >= http_get(s, 1) { web_release(s); ok(idle) } else {
                 if !ready { ok(idle) } else {
-                    if http_get(s, 2) != 0 { web_send(s); ok(idle) } else { ok(web_receive(s)) }
+                    if http_get(s, 2) != 0 { web_send(s); ok(idle) } else {
+                        // Pending work accepts no further input. A peer FIN,
+                        // reset or second request cancels this one-shot stream.
+                        if http_get(s, 3) != 0 { web_release(s); ok(idle) } else { ok(web_receive(s)) }
+                    }
                 }
             }
         }

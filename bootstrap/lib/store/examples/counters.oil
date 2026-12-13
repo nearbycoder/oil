@@ -1,0 +1,60 @@
+// A typed table with a u64 primary key. Reserve packed bytes [0, 9)
+// for a little-endian u64 followed by a canonical boolean.
+record Counter(id: u64, value: u64, enabled: bool);
+
+fn counter_save(row: Counter) -> result needs { native } {
+    let value = packed_put_word(0, row.value);
+    let flag = packed_set(8, if row.enabled { 1 } else { 0 });
+    store_put(row.id, 0, 9)
+}
+
+fn counter_load(id: u64) -> result<Counter, u64> needs { native } {
+    let size = try store_get(id, 0, 9);
+    if size != 9 || packed_get(8) > 1 { err(74) } else {
+        ok(Counter(id: id, value: packed_word(0), enabled: packed_get(8) == 1))
+    }
+}
+
+fn advance(id: u64) -> result needs { native } {
+    let row = try counter_load(id);
+    if row.enabled {
+        counter_save(Counter(id: id, value: sat_add(row.value, 1), enabled: true))
+    } else { ok(0) }
+}
+
+fn change() -> result needs { native, fs } {
+    let count = try store_count();
+    let initialized = try if count == 0 {
+        let first = try counter_save(Counter(id: 1, value: 40, enabled: true));
+        counter_save(Counter(id: 2, value: 17, enabled: false))
+    } else { ok(0) };
+    let a = try advance(1);
+    let b = try advance(2);
+    store_commit()
+}
+
+fn run_counters() -> result needs { native, fs, stdout } {
+    let opened = try store_open("counters.kv");
+    let started = try store_begin();
+    match change() {
+        err(code) {
+            let undone = try store_rollback();
+            let closed = try store_close();
+            err(code)
+        }
+        ok(done) {
+            let first = try counter_load(1);
+            let second = try counter_load(2);
+            print(first.value);
+            print(second.value);
+            store_close()
+        }
+    }
+}
+
+fn main() -> unit needs { native, fs, stdout } {
+    match run_counters() {
+        ok(done) {}
+        err(code) { let failed = fault("counter table", code); }
+    }
+}

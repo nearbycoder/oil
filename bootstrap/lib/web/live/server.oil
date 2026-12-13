@@ -1,0 +1,368 @@
+// One outstanding output per peer. Modes are HTTP, WebSocket, SSE and
+// drain-then-close. Each peer gets at most one read, write or buffered
+// frame per turn. Reserve cells [160000, 189000) including upgrade scratch.
+record LiveEvent(slot: u64, stream: u64, kind: u64, request: u64, opcode: u64, data: u64, id: u64);
+const LIVE_HTTP: u64 = 1;
+const LIVE_WS: u64 = 2;
+const LIVE_SSE: u64 = 3;
+const LIVE_DRAIN: u64 = 4;
+const LIVE_PEERS: u64 = 8;
+const LIVE_POOL: u64 = 160100;
+const LIVE_TABLE: u64 = 160120;
+const LIVE_INDEX: u64 = 160150;
+const LIVE_PAGE: u64 = 160200;
+const LIVE_CONTROL: u64 = 1314400;
+
+// Slot fields 0..9 = stream, wake time, mode, output length, bytes sent,
+// unread bytes, fragmented opcode, assembled length, last id, parse now.
+// Followed by a request (608 cells), 4112 wire bytes, 4096 assembled
+// bytes and 8192 bytes for the current reply.
+private fn live_slot(i: u64) -> u64 { wrap_add(165000, wrap_mul(i, 3000)) }
+private fn live_input(s: u64) -> u64 { wrap_mul(wrap_add(s, 624), 8) }
+private fn live_payload(s: u64) -> u64 { wrap_mul(wrap_add(s, 1138), 8) }
+private fn live_output(s: u64) -> u64 { wrap_mul(wrap_add(s, 1650), 8) }
+private fn live_idle() -> LiveEvent { LiveEvent(0, 0, 0, 0, 0, 0, 0) }
+
+// The pool owns the listener after a successful start. Header fields
+// are listener, limit, accepted, active, timeout, interval, count, now.
+fn live_start(listener: u64, limit: u64, timeout: u64, interval: u64) -> result needs { native } {
+    if listener == 0 || timeout == 0 || timeout > 60000 || interval == 0 || interval > 60000 {
+        err(22)
+    } else {
+        http_put(LIVE_POOL, 0, listener);
+        http_put(LIVE_POOL, 1, limit);
+        http_put(LIVE_POOL, 2, 0);
+        http_put(LIVE_POOL, 3, 0);
+        http_put(LIVE_POOL, 4, timeout);
+        http_put(LIVE_POOL, 5, interval);
+        http_put(LIVE_POOL, 6, 0);
+        for i in range(LIVE_PEERS) { http_put(live_slot(i), 0, 0) };
+        ok(0)
+    }
+}
+
+private fn live_release(s: u64) -> unit needs { native, local } {
+    if cell(s) != 0 {
+        let _discard_close = local_close(cell(s));
+        http_put(s, 0, 0);
+        http_put(LIVE_POOL, 3, sat_sub(http_get(LIVE_POOL, 3), 1))
+    }
+}
+
+fn live_stop() -> result needs { native, local } {
+    for i in range(LIVE_PEERS) { live_release(live_slot(i)) };
+    let listener = cell(LIVE_POOL);
+    http_put(LIVE_POOL, 0, 0);
+    http_put(LIVE_POOL, 6, 0);
+    local_close(listener)
+}
+
+private fn live_wake(s: u64, delay: u64) -> unit needs { native } {
+    http_put(s, 1, wrap_add(http_get(LIVE_POOL, 7), delay))
+}
+
+private fn live_accept() -> result needs { local, native } {
+    let s = fold i in range(LIVE_PEERS) with slot = 0 {
+        if slot == 0 && cell(live_slot(i)) == 0 { live_slot(i) } else { slot }
+    };
+    if s == 0 { ok(0) } else {
+        let req = try http_request_init(wrap_add(s, 16), 32, 4096, 0);
+        match local_try_accept(cell(LIVE_POOL)) {
+            ok(stream) {
+                for i in range(10) { http_put(s, i, 0) };
+                http_put(s, 0, stream);
+                live_wake(s, http_get(LIVE_POOL, 4));
+                http_put(s, 2, LIVE_HTTP);
+                http_put(LIVE_POOL, 2, wrap_add(http_get(LIVE_POOL, 2), 1));
+                http_put(LIVE_POOL, 3, wrap_add(http_get(LIVE_POOL, 3), 1));
+                ok(0)
+            }
+            err(code) { if code == 4 || code == 11 || code == 103 { ok(0) } else { err(code) } }
+        }
+    }
+}
+
+private fn live_queue(s: u64, mode: u64, n: u64) -> result needs { native } {
+    http_put(s, 2, mode);
+    http_put(s, 3, n);
+    http_put(s, 4, 0);
+    live_wake(s, http_get(LIVE_POOL, 4));
+    ok(n)
+}
+
+private fn live_active(e: LiveEvent, kind: u64) -> bool needs { native } {
+    let s = e.slot;
+    s >= 165000 && s < 189000 && wrap_sub(s, 165000) % 3000 == 0 && e.kind == kind &&
+    e.stream != 0 && cell(s) == e.stream && http_get(s, 2) == kind && http_get(s, 3) == 0 &&
+    e.request == wrap_add(s, 16) && http_request_ready(e.request)
+}
+
+fn live_reply(e: LiveEvent, span: u64) -> result needs { native } {
+    if !live_active(e, LIVE_HTTP) || !http_valid_span(span) ||
+       http_size(span) == 0 || http_size(span) > 8192 { err(22) } else {
+        let n = packed_copy(live_output(e.slot), http_start(span), http_size(span));
+        live_queue(e.slot, LIVE_DRAIN, n)
+    }
+}
+
+fn live_websocket(e: LiveEvent) -> result needs { native } {
+    if !live_active(e, LIVE_HTTP) { err(22) } else {
+        let reply = try live_upgrade(e.request, live_output(e.slot), 8192);
+        live_queue(e.slot, LIVE_WS, http_size(reply))
+    }
+}
+
+fn live_events(e: LiveEvent) -> result needs { native } {
+    if !live_active(e, LIVE_HTTP) { err(22) } else {
+        let method = try http_method(e.request);
+        let upgrade = match http_header(e.request, "Upgrade") { ok(value) { true } err(code) { false } };
+        let id = try sse_last_id(e.request);
+        if !http_is(method, "GET") || upgrade || id == 9223372036854775807 { err(10) } else {
+            let header = try sse_begin(live_output(e.slot), 8192);
+            http_put(e.slot, 8, id);
+            live_queue(e.slot, LIVE_SSE, http_size(header))
+        }
+    }
+}
+
+fn live_push(e: LiveEvent, name: bytes, data: u64) -> result needs { native } {
+    if !live_active(e, LIVE_SSE) || e.id != wrap_add(http_get(e.slot, 8), 1) { err(22) } else {
+        let event = try sse_event(e.id, name, data, live_output(e.slot), 8192);
+        http_put(e.slot, 8, e.id);
+        let mode = if e.id == 9223372036854775807 { LIVE_DRAIN } else { LIVE_SSE };
+        live_queue(e.slot, mode, http_size(event))
+    }
+}
+
+private fn live_frame(s: u64, opcode: u64, src: u64, n: u64) -> result needs { native } {
+    let size = try ws_encode(opcode, true, false, 0, src, n, live_output(s), 8192);
+    live_queue(s, if opcode == 8 { LIVE_DRAIN } else { LIVE_WS }, size)
+}
+
+fn live_send(e: LiveEvent, opcode: u64, span: u64) -> result needs { native } {
+    if !live_active(e, LIVE_WS) || (opcode != 1 && opcode != 2) ||
+       !http_valid_span(span) || http_size(span) > 4096 { err(22) } else {
+        live_frame(e.slot, opcode, http_start(span), http_size(span))
+    }
+}
+
+private fn live_close_frame(s: u64, status: u64) -> result needs { native } {
+    let written = try codec_u32_write(status, LIVE_CONTROL, 2, true);
+    live_frame(s, 8, LIVE_CONTROL, 2)
+}
+
+private fn live_flush(s: u64) -> unit needs { native, local } {
+    let sent = http_get(s, 4);
+    let left = wrap_sub(http_get(s, 3), sent);
+    let n = if left > 4096 { 4096 } else { left };
+    let at = wrap_add(live_output(s), sent);
+    for i in range(n) { http_put(LIVE_PAGE, i, http_byte(at, i)) };
+    match local_write(cell(s), LIVE_PAGE, n) {
+        err(code) { if code != 4 && code != 11 { live_release(s) } }
+        ok(size) {
+            if size == 0 || (size == left && http_get(s, 2) == LIVE_DRAIN) { live_release(s) } else {
+                if size < left { http_put(s, 4, wrap_add(sent, size)) } else {
+                    http_put(s, 3, 0);
+                    let delay = if http_get(s, 2) == LIVE_SSE { http_get(LIVE_POOL, 5) }
+                                else { http_get(LIVE_POOL, 4) };
+                    live_wake(s, delay)
+                }
+            }
+        }
+    }
+}
+
+// An incomplete frame waits for more input. A following buffered frame
+// schedules an immediate turn, even when the kernel socket is empty.
+private fn live_consume(s: u64, n: u64) -> unit needs { native } {
+    let left = wrap_sub(http_get(s, 5), n);
+    let src = live_input(s);
+    let moved = packed_copy(src, wrap_add(src, n), left);
+    http_put(s, 5, left);
+    http_put(s, 9, if left > 0 { 1 } else { 0 })
+}
+
+private fn live_control(s: u64, opcode: u64, n: u64) -> result needs { native } {
+    if opcode == 10 { ok(0) } else {
+        if opcode == 9 { live_frame(s, 10, LIVE_CONTROL, n) } else {
+            // Status 1010 is client-only.
+            if n >= 2 && codec_int_bits(LIVE_CONTROL, 2, true, false) == 1010 {
+                live_close_frame(s, 1000)
+            } else { live_frame(s, 8, LIVE_CONTROL, n) }
+        }
+    }
+}
+
+private fn live_decode(s: u64) -> result<LiveEvent, u64> needs { native } {
+    let src = live_input(s);
+    let n = http_get(s, 5);
+    let header = try ws_header(src, n, true, 4096);
+    let previous = http_get(s, 6);
+    let control = header.opcode >= 8;
+    if !control && ((previous != 0) != (header.opcode == 0)) { err(5) } else {
+        let used = http_get(s, 7);
+        let dst = if control { LIVE_CONTROL } else { wrap_add(live_payload(s), used) };
+        let cap = if control { 125 } else { wrap_sub(4096, used) };
+        let frame = try ws_decode(src, n, true, dst, cap);
+        live_consume(s, frame.frame_size);
+        live_wake(s, http_get(LIVE_POOL, 4));
+        if control {
+            let sent = try live_control(s, frame.opcode, frame.payload_size);
+            ok(live_idle())
+        } else {
+            let opcode = if previous == 0 { frame.opcode } else { previous };
+            let size = wrap_add(used, frame.payload_size);
+            if !frame.fin {
+                http_put(s, 6, opcode);
+                http_put(s, 7, size);
+                ok(live_idle())
+            } else {
+                http_put(s, 6, 0);
+                http_put(s, 7, 0);
+                let valid = if opcode == 1 && previous != 0 {
+                    match utf8_packed_validate(live_payload(s), size) {
+                        ok(count) { true }
+                        err(at) { false }
+                    }
+                } else { true };
+                if !valid { err(9) } else {
+                    let span = try http_span(live_payload(s), size);
+                    ok(LiveEvent(s, cell(s), LIVE_WS, wrap_add(s, 16), opcode, span, 0))
+                }
+            }
+        }
+    }
+}
+
+private fn live_parse(s: u64) -> result<LiveEvent, u64> needs { native } {
+    http_put(s, 9, 0);
+    if http_get(s, 2) == LIVE_HTTP {
+        let req = wrap_add(s, 16);
+        match live_feed(req, live_input(s), http_get(s, 5)) {
+            err(code) {
+                let error = try http_text(live_output(s), 8192, "HTTP/1.1 400 Bad Request\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
+                let sent = try live_queue(s, LIVE_DRAIN, http_size(error));
+                ok(live_idle())
+            }
+            ok(n) {
+                live_consume(s, n);
+                if http_ready(req) { ok(LiveEvent(s, cell(s), LIVE_HTTP, req, 0, 0, 0)) }
+                else { ok(live_idle()) }
+            }
+        }
+    } else {
+        match live_decode(s) {
+            ok(event) { ok(event) }
+            err(code) {
+                if code == 4 { ok(live_idle()) } else {
+                    let status = if code == 2 { 1009 } else { if code == 9 { 1007 } else { 1002 } };
+                    let closed = try live_close_frame(s, status);
+                    ok(live_idle())
+                }
+            }
+        }
+    }
+}
+
+private fn live_receive(s: u64) -> result<LiveEvent, u64> needs { native, local } {
+    let used = http_get(s, 5);
+    let left = wrap_sub(4112, used);
+    match local_read(cell(s), LIVE_PAGE, if left < 4096 { left } else { 4096 }) {
+        err(code) {
+            if code != 4 && code != 11 { live_release(s) };
+            ok(live_idle())
+        }
+        ok(n) {
+            if n == 0 || http_get(s, 2) == LIVE_SSE { live_release(s); ok(live_idle()) } else {
+                let at = wrap_add(live_input(s), used);
+                for i in range(n) { let saved = packed_set(wrap_add(at, i), http_get(LIVE_PAGE, i)); };
+                http_put(s, 5, wrap_add(used, n));
+                live_parse(s)
+            }
+        }
+    }
+}
+
+private fn live_watch(i: u64, s: u64, stream: u64, mask: u64) -> unit needs { native } {
+    let at = wrap_add(LIVE_TABLE, wrap_mul(i, 3));
+    http_put(at, 0, stream);
+    http_put(at, 1, mask);
+    http_put(at, 2, 0);
+    http_put(LIVE_INDEX, i, s)
+}
+
+private fn live_wait(s: u64, now: u64) -> u64 needs { native } {
+    if http_get(s, 2) == LIVE_WS && http_get(s, 3) == 0 && http_get(s, 9) == 1 {
+        0
+    } else { sat_sub(http_get(s, 1), now) }
+}
+
+fn live_poll() -> result needs { native, local, clock } {
+    let now = try monotonic_ms();
+    let limit = http_get(LIVE_POOL, 1);
+    let accepting = limit == 0 || http_get(LIVE_POOL, 2) < limit;
+    let watch = accepting && http_get(LIVE_POOL, 3) < LIVE_PEERS;
+    if watch { live_watch(0, 0, cell(LIVE_POOL), 1) };
+    let initial = if watch { 1 } else { 0 };
+    let count = fold i in range(LIVE_PEERS) with n = initial {
+        let s = live_slot(i);
+        if cell(s) == 0 { n } else {
+            live_watch(n, s, cell(s), if http_get(s, 3) == 0 { 1 } else { 4 });
+            wrap_add(n, 1)
+        }
+    };
+    http_put(LIVE_POOL, 6, count);
+    if count == 0 { ok(0) } else {
+        let wait = fold i in range(LIVE_PEERS) with ms = 60000 {
+            let s = live_slot(i);
+            let remaining = live_wait(s, now);
+            if cell(s) != 0 && remaining < ms { remaining } else { ms }
+        };
+        let ready = match local_poll(LIVE_TABLE, count, wait) {
+            ok(n) { ok(n) }
+            err(code) { if code == 4 { ok(0) } else { err(code) } }
+        };
+        let polled = try ready;
+        let stamp = try monotonic_ms();
+        http_put(LIVE_POOL, 7, stamp);
+        ok(count)
+    }
+}
+
+private fn live_timeout(s: u64) -> result<LiveEvent, u64> needs { native, local } {
+    if http_get(s, 3) != 0 || http_get(s, 2) == LIVE_HTTP {
+        live_release(s);
+        ok(live_idle())
+    } else {
+        if http_get(s, 2) == LIVE_SSE {
+            live_wake(s, http_get(LIVE_POOL, 5));
+            let id = wrap_add(http_get(s, 8), 1);
+            ok(LiveEvent(s, cell(s), LIVE_SSE, wrap_add(s, 16), 0, 0, id))
+        } else {
+            let sent = try live_close_frame(s, 1001);
+            ok(live_idle())
+        }
+    }
+}
+
+fn live_next(i: u64) -> result<LiveEvent, u64> needs { native, local } {
+    if i >= http_get(LIVE_POOL, 6) { err(22) } else {
+        let s = http_get(LIVE_INDEX, i);
+        let ready = http_get(LIVE_TABLE, wrap_add(wrap_mul(i, 3), 2)) != 0;
+        if s == 0 {
+            let accepted = try if ready { live_accept() } else { ok(0) };
+            ok(live_idle())
+        } else {
+            if http_get(LIVE_POOL, 7) >= http_get(s, 1) { live_timeout(s) } else {
+                if http_get(s, 3) != 0 {
+                    if ready { live_flush(s) };
+                    ok(live_idle())
+                } else {
+                    if http_get(s, 2) == LIVE_WS && http_get(s, 9) == 1 { live_parse(s) } else {
+                        if ready { live_receive(s) } else { ok(live_idle()) }
+                    }
+                }
+            }
+        }
+    }
+}

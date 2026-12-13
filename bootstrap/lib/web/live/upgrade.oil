@@ -1,0 +1,158 @@
+// RFC 6455 opening handshake only. SHA-1 always sees exactly 60 bytes
+// (24-byte canonical nonce text and 36-byte GUID), followed by padding
+// in two blocks. Reserve cells [160000, 160096) for blocks and schedule.
+record LiveHash(a: u64, b: u64, c: u64, d: u64, e: u64);
+record LiveTokens(begin: u64, flags: u64);
+const LIVE_BLOCKS: u64 = 1280000;
+const LIVE_WORDS: u64 = 160016;
+
+// HTTP's normal policy rejects Upgrade. This adapter reuses its request
+// line, fields and framing rules, replacing only the policy at the empty
+// line. A request here always has an empty body.
+private fn live_connection(value: u64) -> result needs { native } {
+    let start = http_start(value);
+    let n = http_size(value);
+    let end = fold i in range(wrap_add(n, 1)) with state = LiveTokens(0, 0) {
+        if i == n || http_byte(start, i) == 44 {
+            let item = http_trim(wrap_add(start, state.begin), wrap_sub(i, state.begin));
+            let flag = if http_ci(item, "upgrade") { 1 } else {
+                if http_ci(item, "close") { 2 } else { if http_ci(item, "keep-alive") { 0 } else { 3 } }
+            };
+            LiveTokens(wrap_add(i, 1), state.flags | flag)
+        } else { state }
+    };
+    if end.flags == 3 { err(10) } else { ok(end.flags) }
+}
+
+private fn live_policy(req: u64) -> unit needs { native } {
+    let fields = http_get(req, 11);
+    // Bit 0 records Connection, bit 1 its Upgrade token and bit 2 the
+    // Upgrade field. Require the last two together, in either order.
+    let seen = fold i in range(fields) with flags = 0 {
+        let slot = http_field_slot(i);
+        let name = http_get(req, slot);
+        let value = http_get(req, wrap_add(slot, 1));
+        if http_get(req, 6) == 9 { flags } else {
+            if http_ci(name, "connection") {
+                match live_connection(value) {
+                    ok(mode) {
+                        if (flags & 1) != 0 { http_fail(req, 13) };
+                        if mode == 2 { http_put(req, 21, 1) };
+                        flags | (if mode == 1 { 3 } else { 1 })
+                    }
+                    err(code) { http_fail(req, code); flags }
+                }
+            } else {
+                if http_ci(name, "upgrade") {
+                    if (flags & 4) != 0 || !http_ci(value, "websocket") { http_fail(req, 10) };
+                    flags | 4
+                } else {
+                    http_policy(req, name, value);
+                    flags
+                }
+            }
+        }
+    };
+    if http_get(req, 6) != 9 {
+        if ((seen & 2) != 0) != ((seen & 4) != 0) || http_get(req, 17) == 2 || http_get(req, 18) != 0 {
+            http_fail(req, 10)
+        } else { http_check_framing(req) }
+    }
+}
+
+// Same initialization, byte counts and accessors as http_feed. Stop
+// exactly at the first CRLF CRLF. Bytes after it may already be frames.
+fn live_feed(req: u64, start: u64, size: u64) -> result needs { native } {
+    if !http_request_valid(req) || !http_request_separate(req, start, size) ||
+       http_get(req, 26) != 0 || http_get(req, 6) > 1 { err(1) } else {
+        http_put(req, 10, 0);
+        while http_get(req, 6) < 8 && http_get(req, 10) < size {
+            let i = http_get(req, 10);
+            let c = http_byte(start, i);
+            let used = http_get(req, 8);
+            if http_get(req, 6) == 1 && c == 10 && http_get(req, 25) == 1 &&
+               used == wrap_add(http_get(req, 9), 1) && used < http_get(req, 2) {
+                let saved = packed_set(wrap_add(http_get(req, 4), used), c);
+                http_put(req, 8, wrap_add(used, 1));
+                http_put(req, 25, 0);
+                live_policy(req)
+            } else { http_metadata_byte(req, c) };
+            http_put(req, 10, wrap_add(i, 1));
+            http_put(req, 7, wrap_add(http_get(req, 7), 1))
+        };
+        if http_get(req, 6) == 9 { err(http_get(req, 22) & 255) } else {
+            ok(http_get(req, 10) & 67108863)
+        }
+    }
+}
+
+private fn live_sha_block(h: LiveHash, src: u64) -> LiveHash needs { native } {
+    for i in range(16) {
+        http_put(LIVE_WORDS, i, codec_int_bits(wrap_add(src, wrap_mul(i, 4)), 4, true, false))
+    };
+    for i in range(64) {
+        let x = http_get(LIVE_WORDS, i) ^ http_get(LIVE_WORDS, wrap_add(i, 2)) ^
+                http_get(LIVE_WORDS, wrap_add(i, 8)) ^ http_get(LIVE_WORDS, wrap_add(i, 13));
+        http_put(LIVE_WORDS, wrap_add(i, 16), (wrap_mul(x, 2) | (x / 2147483648)) & 4294967295)
+    };
+    let v = fold i in range(80) with p = h {
+        let f = if i < 20 { (p.b & p.c) | ((p.b ^ 4294967295) & p.d) } else {
+            if i >= 40 && i < 60 { (p.b & p.c) | (p.b & p.d) | (p.c & p.d) }
+            else { p.b ^ p.c ^ p.d }
+        };
+        let k = if i < 40 { if i < 20 { 1518500249 } else { 1859775393 } }
+                else { if i < 60 { 2400959708 } else { 3395469782 } };
+        let a = wrap_mul(p.a, 32) | (p.a / 134217728);
+        let b = wrap_mul(p.b, 1073741824) | (p.b / 4);
+        let word = wrap_add(wrap_add(a, f), wrap_add(wrap_add(p.e, k), http_get(LIVE_WORDS, i)));
+        LiveHash(word & 4294967295, p.a, b & 4294967295, p.c, p.d)
+    };
+    LiveHash(wrap_add(h.a, v.a) & 4294967295, wrap_add(h.b, v.b) & 4294967295,
+             wrap_add(h.c, v.c) & 4294967295, wrap_add(h.d, v.d) & 4294967295,
+             wrap_add(h.e, v.e) & 4294967295)
+}
+
+private fn live_nonce(key: u64) -> bool needs { native } {
+    if http_size(key) != 24 { false } else {
+        match codec_base64_decoded_size(http_start(key), 24, false, true) {
+            ok(n) { n == 16 }
+            err(code) { false }
+        }
+    }
+}
+
+// Return the packed span of the complete 101 reply. Only use requests
+// completed by live_feed, which checks the Connection token list.
+fn live_upgrade(req: u64, dst: u64, cap: u64) -> result needs { native } {
+    let method = try http_method(req);
+    let upgrade = try http_header(req, "Upgrade");
+    let version = try http_header(req, "Sec-WebSocket-Version");
+    let key = try http_header(req, "Sec-WebSocket-Key");
+    let prefix = "HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: ";
+    let n = wrap_add(len(prefix), 32);
+    if !http_request_separate(req, dst, cap) || !http_request_separate(req, LIVE_BLOCKS, 768) ||
+       http_overlaps(dst, cap, LIVE_BLOCKS, 768) { err(1) } else {
+        if !http_is(method, "GET") || !http_ci(upgrade, "websocket") ||
+           !http_is(version, "13") || !live_nonce(key) { err(10) } else {
+            if cap < n { err(19) } else {
+                let copied = packed_copy(LIVE_BLOCKS, http_start(key), 24);
+                let guid = try http_text(1280024, 36, "258EAFA5-E914-47DA-95CA-C5AB0DC85B11");
+                let pad = packed_set(1280060, 128);
+                for i in range(65) { let zero = packed_set(wrap_add(1280061, i), 0); };
+                let bits = try codec_u32_write(480, 1280126, 2, true);
+                let initial = LiveHash(1732584193, 4023233417, 2562383102, 271733878, 3285377520);
+                let h = live_sha_block(live_sha_block(initial, LIVE_BLOCKS), 1280064);
+                let a = try codec_u32_write(h.a, LIVE_BLOCKS, 4, true);
+                let b = try codec_u32_write(h.b, 1280004, 4, true);
+                let c = try codec_u32_write(h.c, 1280008, 4, true);
+                let d = try codec_u32_write(h.d, 1280012, 4, true);
+                let e = try codec_u32_write(h.e, 1280016, 4, true);
+                let head = try http_text(dst, cap, prefix);
+                let at = wrap_add(dst, len(prefix));
+                let encoded = try codec_base64_encode(LIVE_BLOCKS, 20, at, 28, false, true);
+                let tail = try http_text(wrap_add(at, 28), 4, "\r\n\r\n");
+                http_span(dst, n)
+            }
+        }
+    }
+}

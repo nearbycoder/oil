@@ -1,0 +1,90 @@
+{
+  "schema": "oil.store.local.v1",
+  "target": "linux-x64",
+  "kernel": "7.2.10-1-cachyos",
+  "affinity": [
+    12
+  ],
+  "python": "3.14.8",
+  "compiler": "oil-linux-x64",
+  "seedSha256": "9d170bb3cf6ca7c0ce54491c93477d49f28b9bd3886fb7f5c93c371fd31a3362",
+  "flags": [
+    "--checked"
+  ],
+  "sources": {
+    "store.oil": "22ecdb9e55d6073b6afdb2d22675c8bc217ddd2560eb39f494ea0096b0461b4a",
+    "repeat.oil": "7edb601c23bab9c2ada7f02fbd5b12ff99ba27635da9dd02a8e4f1025a936e78"
+  },
+  "imageSha256": "2353fc6c791374e50a0fa4d0ab1b8cfa3283b63c833ba01bbe2ea617b603689b",
+  "inputSha256": "aee5d4992d80a3dc9216776e0d1673d549ea6353385c3c1aee5846897aff26cd",
+  "writeOutputSha256": "b71a90973b5161578322f8d07c297ada70d718a2d27a9160e6d941ccf119511e",
+  "keys": 16,
+  "bytesPerValue": 256,
+  "warmupBatches": 1,
+  "samples": {
+    "read": {
+      "operations": 16384,
+      "batchNs": [
+        705243,
+        688034,
+        712164,
+        694114,
+        706414,
+        694954,
+        703474,
+        716553,
+        712814,
+        777072
+      ],
+      "medianUsPerOp": 0.043
+    },
+    "write": {
+      "operations": 32,
+      "batchNs": [
+        4941686,
+        2153130,
+        3652145,
+        2305507,
+        2244118,
+        2360055,
+        2183409,
+        3838111,
+        2485383,
+        2431354
+      ],
+      "medianUsPerOp": 74.866
+    },
+    "reopen": {
+      "operations": 32,
+      "batchNs": [
+        557087,
+        590047,
+        553658,
+        562327,
+        558917,
+        550457,
+        562067,
+        559827,
+        557407,
+        565067
+      ],
+      "medianUsPerOp": 17.48
+    },
+    "restart": {
+      "operations": 16,
+      "batchNs": [
+        8231780,
+        4031127,
+        5067003,
+        6173357,
+        2889853,
+        5118921,
+        9196487,
+        5173960,
+        2978271,
+        4069086
+      ],
+      "medianUsPerOp": 318.31
+    }
+  }
+}

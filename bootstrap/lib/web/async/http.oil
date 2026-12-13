@@ -1,0 +1,26 @@
+// A combined poll snapshots HTTP entries first, then SQL entries. Always
+// consume them in that order so a disconnect wins over a late SQL reply.
+record DbPoll(web: u64, sql: u64);
+
+fn web_db_poll() -> result<DbPoll, u64> needs { native, local, clock } {
+    let web = web_prepare();
+    let sql = db_watch(wrap_add(WEB_TABLE, wrap_mul(web, 3)));
+    let now = try monotonic_ms();
+    let ready = try web_dispatch(sql, web_wait(now, db_wait(now, 60000)));
+    ok(DbPoll(web, sql))
+}
+
+fn web_db_event(i: u64) -> result<WebEvent, u64> needs { native, local } {
+    let ticket = web_ticket(i);
+    let event = try web_event(i);
+    if ticket != 0 && web_ticket(i) == 0 { let _discard_cancel = db_cancel(ticket); };
+    ok(event)
+}
+
+fn web_db_submit(pool: DbPool, event: WebEvent, query: bytes, params: SqlParams) -> result needs { native, local, clock } {
+    let ticket = try db_submit(pool, event.stream, query, params);
+    match web_defer(event, ticket) {
+        ok(done) { ok(ticket) }
+        err(code) { let _discard_cancel = db_cancel(ticket); err(code) }
+    }
+}

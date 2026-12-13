@@ -1,0 +1,39 @@
+private fn upgrade_tests() -> unit needs { native } {
+    let req = 2048;
+    let allocated = value(http_request_init(req, 32, 4096, 0));
+    let page = fixture(0, "GET /ws HTTP/1.1\r\nHost: localhost\r\nUpgrade: WebSocket\r\nConnection: keep-alive, Upgrade\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\nSec-WebSocket-Version: 13\r\n\r\nxyz");
+    let used = wrap_sub(http_size(page), 3);
+    for split in range(used) {
+        let reset = value(http_reset(req));
+        expect(value(live_feed(req, 0, split)), split);
+        require_true(!http_ready(req));
+        expect(value(live_feed(req, split, wrap_sub(http_size(page), split))), wrap_sub(used, split));
+        require_true(http_ready(req));
+        expect(http_offset(req), used)
+    };
+    reject(live_upgrade(req, 1024, 32), 19);
+    reject(live_upgrade(req, 1280000, 256), 1);
+    reject(live_upgrade(req, 16384, 256), 1);
+    let reply = value(live_upgrade(req, 1024, 256));
+    require_true(http_is(reply, "HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: s3pPLMBiTxaQ9kYGzzhZRbK+xOo=\r\n\r\n"))
+}
+
+private fn event_tests() -> unit needs { native } {
+    let data = fixture(0, " a\r\ndata: not a field\rb\n");
+    let expected = "id: 42\nevent: tick\ndata:  a\ndata: data: not a field\ndata: b\ndata: \n\n";
+    let event = value(sse_event(42, "tick", data, 1024, len(expected)));
+    require_true(http_is(event, expected));
+    reject(sse_event(43, "tick", data, 1024, wrap_sub(len(expected), 1)), 19);
+    reject(sse_event(43, "tick\n", data, 1024, 128), 1);
+    reject(sse_event(43, "tick", data, 1, 128), 1);
+    let bad = packed_set(0, 255);
+    reject(sse_event(43, "tick", data, 1024, 128), 9);
+    require_true(http_is(event, expected));
+    let empty = value(sse_event(0, "a", 0, 1024, 128));
+    require_true(http_is(empty, "id: 0\nevent: a\ndata: \n\n"))
+}
+
+fn main() -> unit needs { native } {
+    upgrade_tests();
+    event_tests()
+}

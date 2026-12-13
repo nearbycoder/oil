@@ -1,0 +1,476 @@
+// One nonblocking connection pool. Reserve SQL scratch and cells
+// [1100000, 2080000). Each slot owns both its partial input and output.
+// 0 stream, 1 ticket, 2 owner, 3 deadline, 4 transfer (header/body/send),
+// 5 next cell, 6 remaining, 7 protocol state, 8 PG phase or MySQL sequence,
+// 9 PG tag, 10 packet count, 11 query size, 12 parameter count,
+// 13 execute size, 14 statement ID, 15 prepared column count, 16 cursor,
+// 17 columns, 18 rows, 19 result bytes, 20 completed ticket, 21..28 types.
+// Offsets 64, 66000, 68000 and 77000 hold input cells, result spans,
+// packed result data and outgoing cells, respectively.
+record DbPool(socket: option<bytes>, generation: u64);
+record DbEvent(ticket: u64, owner: u64, error: u64, rows: u64, columns: u64, slot: u64);
+
+const DB_BASE: u64 = 1100000;
+const DB_TABLE: u64 = 1100100;
+const DB_LOGIN: u64 = 1100200;
+const DB_PG_START: u64 = 1;
+const DB_PG_QUERY: u64 = 2;
+const DB_MY_HELLO: u64 = 3;
+const DB_MY_AUTH: u64 = 4;
+const DB_MY_PREPARE: u64 = 5;
+const DB_MY_PARAMS: u64 = 6;
+const DB_MY_FIELDS: u64 = 7;
+const DB_MY_RESULT: u64 = 8;
+const DB_MY_COLUMNS: u64 = 9;
+const DB_MY_ROWS: u64 = 10;
+const DB_MY_CLOSE: u64 = 11;
+
+private fn db_slot(i: u64) -> u64 { wrap_add(1120000, wrap_mul(i, 120000)) }
+private fn db_output(s: u64) -> u64 { wrap_add(s, 77000) }
+
+private fn db_copy(dest: u64, src: u64, count: u64) -> unit needs { native } {
+    let copied = packed_copy(wrap_mul(dest, 8), wrap_mul(src, 8), wrap_mul(count, 8));
+}
+
+// The pool has a fixed socket and identity. Build the shared startup
+// message once so submission does not retain borrowed credential bytes.
+fn db_pool(engine: u64, path: bytes, user: bytes, database: bytes, slots: u64, timeout: u64) -> result<DbPool, u64> needs { native } {
+    if cell(1100000) != 0 { err(16) } else {
+        if (engine != 1 && engine != 2) || slots == 0 || slots > 8 || timeout == 0 ||
+            timeout > 60000 || len(path) == 0 || len(path) > 107 { err(22) } else {
+            let identity = try sql_identity(user, database);
+            let socket = try http_text(8806400, 107, path);
+            let size = if engine == 1 { pg_start_packet(user, database) } else {
+                my_packet(my_login_packet(user, database), 1)
+            };
+            db_copy(DB_LOGIN, 1000000, size);
+            let generation = wrap_add(cell(1100001), 1);
+            http_put(DB_BASE, 0, slots);
+            http_put(DB_BASE, 1, generation);
+            http_put(DB_BASE, 2, engine);
+            http_put(DB_BASE, 3, timeout);
+            http_put(DB_BASE, 4, socket);
+            http_put(DB_BASE, 5, size);
+            http_put(DB_BASE, 7, 0);
+            for i in range(slots) {
+                let s = db_slot(i);
+                http_put(s, 0, 0);
+                http_put(s, 1, 0);
+                http_put(s, 20, 0)
+            };
+            ok(DbPool(some(path), generation))
+        }
+    }
+}
+
+private fn db_drop(s: u64) -> unit needs { native, local } {
+    if cell(s) != 0 { let _discard_close = local_close(cell(s)); };
+    http_put(s, 0, 0);
+    http_put(s, 1, 0);
+    http_put(s, 20, 0)
+}
+
+fn db_stop() -> unit needs { native, local } {
+    for i in range(cell(1100000)) { db_drop(db_slot(i)) };
+    http_put(DB_BASE, 0, 0);
+    http_put(DB_BASE, 7, 0)
+}
+
+// A ticket never refers to a later occupant of the same slot. Closing
+// a pending session discards all partial data, including any late reply.
+fn db_cancel(ticket: u64) -> result needs { native, local } {
+    let s = fold i in range(cell(1100000)) with found = 0 {
+        if ticket != 0 && http_get(db_slot(i), 1) == ticket { db_slot(i) } else { found }
+    };
+    if s == 0 { err(116) } else { db_drop(s); ok(0) }
+}
+
+private fn db_transfer(s: u64, mode: u64, start: u64, count: u64) -> unit needs { native } {
+    http_put(s, 4, mode);
+    http_put(s, 5, start);
+    http_put(s, 6, count)
+}
+
+private fn db_header(s: u64) -> unit needs { native } {
+    db_transfer(s, 1, wrap_add(s, 64), if cell(1100002) == 1 { 5 } else { 4 })
+}
+
+private fn db_send(s: u64, start: u64, count: u64, state: u64, seq: u64) -> unit needs { native } {
+    http_put(s, 7, state);
+    http_put(s, 8, seq);
+    db_transfer(s, 4, start, count)
+}
+
+private fn db_statement(s: u64) -> unit needs { native } {
+    let pg = cell(1100002) == 1;
+    db_send(s, db_output(s), http_get(s, 11), if pg { DB_PG_QUERY } else { DB_MY_PREPARE }, if pg { 0 } else { 1 })
+}
+
+// Copy the entire bound query now. The application may immediately
+// reuse its parameter buffers, including while login is in progress.
+private fn db_encode(s: u64, query: bytes, params: SqlParams) -> result needs { native } {
+    let dest = db_output(s);
+    if cell(1100002) == 1 {
+        let a = pg_parse_packet(query);
+        db_copy(dest, 1000000, a);
+        let b = try pg_bind_packet(params);
+        db_copy(wrap_add(dest, a), 1000000, b);
+        let c = pg_execute_packet();
+        db_copy(wrap_add(wrap_add(dest, a), b), 1000000, c);
+        ok(wrap_add(wrap_add(a, b), c) & 65535)
+    } else {
+        sql_put(4, 22);
+        let a = my_packet(wrap_sub(sql_string(5, query), 1), 0);
+        db_copy(dest, 1000000, a);
+        // Patch the server-assigned statement ID after prepare completes.
+        let b = try my_execute_packet(0, params);
+        db_copy(wrap_add(dest, a), 1000000, my_packet(b, 0));
+        http_put(s, 13, b);
+        ok(a & 65535)
+    }
+}
+
+// Idle streams with unsolicited bytes or EOF are retired before a new
+// statement is sent. There is no reconnect path once a job has started.
+private fn db_stream(s: u64, path: bytes) -> result needs { native, local } {
+    if cell(s) != 0 {
+        http_put(DB_BASE, 10, cell(s));
+        http_put(DB_BASE, 11, 1);
+        match local_poll(1100010, 1, 0) {
+            ok(ready) { if ready != 0 { db_drop(s) } }
+            err(code) { db_drop(s) }
+        }
+    };
+    if cell(s) == 0 { local_try_connect(path) } else { ok(cell(s) & 9223372036854775807) }
+}
+
+fn db_submit(pool: DbPool, owner: u64, query: bytes, params: SqlParams) -> result needs { native, local, clock } {
+    let path = match pool.socket { some(text) { text } none { "" } };
+    if cell(1100000) == 0 || pool.generation != cell(1100001) || !http_is(cell(1100004), path) { err(9) } else {
+        let s = fold i in range(cell(1100000)) with free = 0 {
+            let slot = db_slot(i);
+            if http_get(slot, 1) == 0 && (free == 0 || (cell(free) == 0 && cell(slot) != 0)) { slot } else { free }
+        };
+        if s == 0 { err(16) } else {
+            if cell(1100006) >= 9223372036854775807 { err(75) } else {
+                let now = try monotonic_ms();
+                let valid = try sql_validate(query, params);
+                let size = try db_encode(s, query, params);
+                let stream = try db_stream(s, path);
+                let fresh = cell(s) == 0;
+                let ticket = wrap_add(cell(1100006), 1) & 9223372036854775807;
+                http_put(DB_BASE, 6, ticket);
+                http_put(s, 0, stream);
+                http_put(s, 1, ticket);
+                http_put(s, 2, owner);
+                http_put(s, 3, wrap_add(now, cell(1100003)));
+                http_put(s, 10, 0);
+                http_put(s, 11, size);
+                http_put(s, 12, params.count);
+                http_put(s, 17, 0);
+                http_put(s, 18, 0);
+                http_put(s, 19, 0);
+                http_put(s, 20, 0);
+                if !fresh { db_statement(s) } else {
+                    if cell(1100002) == 1 { db_send(s, DB_LOGIN, cell(1100005), DB_PG_START, 0) } else {
+                        http_put(s, 7, DB_MY_HELLO);
+                        http_put(s, 8, 0);
+                        db_header(s)
+                    }
+                };
+                ok(ticket)
+            }
+        }
+    }
+}
+
+// Reuse the synchronous decoders for a single complete row at a time.
+// Copy only that row into the owning slot before switching connections.
+private fn db_row(s: u64) -> result needs { native } {
+    let row = http_get(s, 18);
+    let count = http_get(s, 17);
+    let used = http_get(s, 19);
+    if row >= SQL_MAX_ROWS || count == 0 || cell(990005) != count { err(7) } else {
+        if cell(990006) > wrap_sub(65536, used) { err(90) } else {
+            let dest = wrap_add(wrap_mul(wrap_add(s, 68000), 8), used);
+            let copied = packed_copy(dest, 8600000, cell(990006));
+            let first = wrap_add(wrap_add(s, 66000), wrap_mul(count, row));
+            for i in range(count) {
+                let data = http_get(991000, i);
+                let span = if data == SQL_NULL { SQL_NULL } else {
+                    http_pack(wrap_add(dest, wrap_sub(http_start(data), 8600000)), http_size(data))
+                };
+                http_put(first, i, span)
+            };
+            http_put(s, 18, wrap_add(row, 1));
+            http_put(s, 19, wrap_add(used, cell(990006)));
+            ok(0)
+        }
+    }
+}
+
+fn db_field(event: DbEvent, row: u64, column: u64) -> result<SqlReply, u64> needs { native } {
+    let s = event.slot;
+    if s < 1120000 || s >= db_slot(cell(1100000)) || wrap_sub(s, 1120000) % 120000 != 0 ||
+        event.ticket == 0 || event.ticket != http_get(s, 20) { err(9) } else {
+        if row >= http_get(s, 18) || column >= http_get(s, 17) { err(22) } else {
+            let index = wrap_add(wrap_mul(row, http_get(s, 17)), column);
+            let value = http_get(wrap_add(s, 66000), index);
+            if value == SQL_NULL { ok(SqlReply(2, 0)) } else { ok(SqlReply(3, value)) }
+        }
+    }
+}
+
+private fn db_pg(s: u64, n: u64) -> result needs { native } {
+    let login = http_get(s, 7) == DB_PG_START;
+    let tag = http_get(s, 9);
+    let phase = try pg_packet(tag, n, http_get(s, 8), login, false);
+    http_put(s, 8, phase);
+    if phase == 5 {
+        if login { db_statement(s); ok(0) } else { ok(1) }
+    } else {
+        if tag == 84 { http_put(s, 17, cell(990004)) };
+        if tag == 68 { db_row(s) } else { ok(0) }
+    }
+}
+
+private fn db_execute(s: u64) -> unit needs { native } {
+    let start = wrap_add(db_output(s), http_get(s, 11));
+    sql_number(0, http_get(s, 14), 4, true);
+    db_copy(wrap_add(start, 5), 1000000, 4);
+    db_send(s, start, http_get(s, 13), DB_MY_RESULT, 1)
+}
+
+private fn db_metadata(s: u64, state: u64) -> unit needs { native } {
+    let params = http_get(s, 12);
+    let fields = http_get(s, 15);
+    http_put(s, 16, 0);
+    if state == DB_MY_PREPARE && params != 0 { http_put(s, 7, DB_MY_PARAMS) } else {
+        if state != DB_MY_FIELDS && fields != 0 { http_put(s, 7, DB_MY_FIELDS) } else { db_execute(s) }
+    }
+}
+
+private fn db_column(s: u64, n: u64, state: u64) -> result needs { native } {
+    let index = http_get(s, 16);
+    let count = if state == DB_MY_PARAMS { http_get(s, 12) } else {
+        if state == DB_MY_FIELDS { http_get(s, 15) } else { http_get(s, 17) }
+    };
+    if index < count {
+        let tag = try my_column_packet(n);
+        http_put(s, wrap_add(21, index), tag);
+        http_put(s, 16, wrap_add(index, 1));
+        ok(0)
+    } else {
+        if n != 5 || sql_get(0) != 254 { err(71) } else {
+            if state == DB_MY_COLUMNS { http_put(s, 7, DB_MY_ROWS) } else { db_metadata(s, state) };
+            ok(0)
+        }
+    }
+}
+
+// Both affected rows and last insert id are length-encoded integers.
+private fn db_skip_int(at: u64, n: u64) -> result needs { native } {
+    if at >= n { err(71) } else {
+        let tag = sql_get(at);
+        let width = if tag < 251 { 1 } else {
+            if tag == 252 { 3 } else { if tag == 253 { 4 } else { if tag == 254 { 9 } else { 0 } } }
+        };
+        if width == 0 || wrap_add(at, width) > n { err(71) } else { ok(wrap_add(at, width) & 131071) }
+    }
+}
+
+private fn db_status(n: u64) -> result needs { native } {
+    let affected = try db_skip_int(1, n);
+    let flags = try db_skip_int(affected, n);
+    if wrap_add(flags, 4) > n { err(71) } else { ok(sql_uint(flags, 2, true) & 65535) }
+}
+
+private fn db_close_stmt(s: u64, flags: u64) -> result needs { native } {
+    // No transaction, autocommit enabled, no additional result sets.
+    if (flags & 11) != 2 { err(95) } else {
+        sql_put(4, 25);
+        sql_number(5, http_get(s, 14), 4, true);
+        db_copy(db_output(s), 1000000, my_packet(9, 0));
+        db_send(s, db_output(s), 9, DB_MY_CLOSE, 0);
+        ok(0)
+    }
+}
+
+private fn db_mysql(s: u64, n: u64) -> result needs { native } {
+    let state = http_get(s, 7);
+    let tag = sql_get(0);
+    if tag == 255 {
+        if n < 3 { err(71) } else { err(wrap_add(100000, sql_uint(1, 2, true))) }
+    } else {
+    if state == DB_MY_HELLO {
+        if !my_capabilities(n) { err(95) } else {
+            db_send(s, DB_LOGIN, cell(1100005), DB_MY_AUTH, 2);
+            ok(0)
+        }
+    } else {
+    if state == DB_MY_AUTH {
+        if tag != 0 || n < 7 { err(95) } else {
+            let flags = try db_status(n);
+            if (flags & 11) != 2 { err(95) } else { db_statement(s); ok(0) }
+        }
+    } else {
+    if state == DB_MY_PREPARE {
+        if n < 12 || tag != 0 { err(71) } else {
+            let columns = sql_uint(5, 2, true);
+            if sql_uint(7, 2, true) != http_get(s, 12) || columns > SQL_MAX_COLUMNS { err(7) } else {
+                http_put(s, 14, sql_uint(1, 4, true));
+                http_put(s, 15, columns);
+                db_metadata(s, state);
+                ok(0)
+            }
+        }
+    } else {
+    if state == DB_MY_PARAMS || state == DB_MY_FIELDS || state == DB_MY_COLUMNS {
+        db_column(s, n, state)
+    } else {
+    if state == DB_MY_RESULT {
+        if tag == 0 {
+            let flags = try db_status(n);
+            db_close_stmt(s, flags)
+        } else {
+            if n != 1 { err(71) } else {
+                let columns = try sql_columns(tag);
+                http_put(s, 17, columns);
+                http_put(s, 16, 0);
+                http_put(s, 7, DB_MY_COLUMNS);
+                ok(0)
+            }
+        }
+    } else {
+    if state == DB_MY_ROWS {
+        if tag == 254 && n == 5 { db_close_stmt(s, sql_uint(3, 2, true)) } else {
+            let columns = http_get(s, 17);
+            db_copy(990020, wrap_add(s, 21), columns);
+            let row = try my_data(columns, n);
+            db_row(s)
+        }
+    } else { err(71) }
+    } } } } } }
+}
+
+private fn db_packet(s: u64, n: u64) -> result needs { native } {
+    let packets = wrap_add(http_get(s, 10), 1);
+    if packets > 512 { err(7) } else {
+        http_put(s, 10, packets);
+        db_header(s);
+        http_put(990000, 4, http_get(s, 17));
+        http_put(990000, 5, 0);
+        http_put(990000, 6, 0);
+        http_put(990000, 8, 0);
+        if cell(1100002) == 1 { db_pg(s, n) } else { db_mysql(s, n) }
+    }
+}
+
+private fn db_payload(s: u64) -> result needs { native } {
+    let pg = cell(1100002) == 1;
+    let size = if pg { sql_uint(1, 4, false) } else { sql_uint(0, 3, true) };
+    if (pg && size < 4) || (!pg && (size == 0 || sql_get(3) != http_get(s, 8))) { err(71) } else {
+        if pg { http_put(s, 9, sql_get(0)) } else { http_put(s, 8, wrap_add(http_get(s, 8), 1) & 255) };
+        let n = if pg { wrap_sub(size, 4) } else { size };
+        if n > 65536 { err(90) } else {
+            if n == 0 { db_packet(s, 0) } else {
+                db_transfer(s, 2, wrap_add(s, 64), n);
+                ok(0)
+            }
+        }
+    }
+}
+
+// One ready turn performs at most one read or write of 4096 bytes.
+private fn db_step(s: u64) -> result needs { native, local } {
+    let remaining = http_get(s, 6);
+    let chunk = if remaining > 4096 { 4096 } else { remaining };
+    let mode = http_get(s, 4);
+    let at = http_get(s, 5);
+    let transferred = if mode == 4 { local_write(cell(s), at, chunk) } else { local_read(cell(s), at, chunk) };
+    match transferred {
+        err(code) { if code == 4 || code == 11 { ok(0) } else { err(code) } }
+        ok(count) {
+            if count == 0 { err(32) } else {
+                if count < remaining {
+                    db_transfer(s, mode, wrap_add(at, count), wrap_sub(remaining, count));
+                    ok(0)
+                } else {
+                    if mode == 4 {
+                        if http_get(s, 7) == DB_MY_CLOSE { ok(1) } else { db_header(s); ok(0) }
+                    } else {
+                        let base = wrap_add(s, 64);
+                        let n = wrap_sub(wrap_add(at, count), base);
+                        db_copy(1000000, base, n);
+                        if mode == 1 { db_payload(s) } else { db_packet(s, n) }
+                    }
+                }
+            }
+        }
+    }
+}
+
+// Append to the application's poll table. Snapshot tickets so cancelling
+// or reusing a slot between two events cannot deliver stale readiness.
+fn db_watch(table: u64) -> u64 needs { native } {
+    let count = fold i in range(cell(1100000)) with entries = 0 {
+        let s = db_slot(i);
+        if http_get(s, 1) == 0 { entries } else {
+            let entry = wrap_add(table, wrap_mul(entries, 3));
+            http_put(entry, 0, cell(s));
+            http_put(entry, 1, if http_get(s, 4) == 4 { 4 } else { 1 });
+            http_put(entry, 2, 0);
+            http_put(1100020, entries, s);
+            http_put(1100030, entries, http_get(s, 1));
+            wrap_add(entries, 1)
+        }
+    };
+    http_put(DB_BASE, 7, count);
+    http_put(DB_BASE, 8, table);
+    count
+}
+
+fn db_wait(now: u64, cap: u64) -> u64 needs { native } {
+    fold i in range(cell(1100000)) with ms = cap {
+        let s = db_slot(i);
+        let remaining = sat_sub(http_get(s, 3), now);
+        if http_get(s, 1) != 0 && remaining < ms { remaining } else { ms }
+    }
+}
+
+fn db_poll() -> result needs { native, local, clock } {
+    let n = db_watch(DB_TABLE);
+    if n == 0 { ok(0) } else {
+        let now = try monotonic_ms();
+        match local_poll(DB_TABLE, n, db_wait(now, 60000)) {
+            ok(ready) { ok(n & 15) }
+            err(code) { if code == 4 { ok(n & 15) } else { err(code) } }
+        }
+    }
+}
+
+fn db_event(i: u64) -> result<DbEvent, u64> needs { native, local, clock } {
+    if i >= cell(1100007) { err(22) } else {
+        let s = http_get(1100020, i);
+        let ticket = http_get(1100030, i);
+        let owner = http_get(s, 2);
+        let idle = DbEvent(0, 0, 0, 0, 0, 0);
+        let now = try monotonic_ms();
+        if ticket != http_get(s, 1) { ok(idle) } else {
+            let entry = wrap_add(cell(1100008), wrap_mul(i, 3));
+            let progress = if now >= http_get(s, 3) { err(110) } else {
+                if http_get(entry, 2) == 0 { ok(0) } else { db_step(s) }
+            };
+            match progress {
+                err(code) { db_drop(s); ok(DbEvent(ticket, owner, code, 0, 0, 0)) }
+                ok(done) {
+                    if done == 0 { ok(idle) } else {
+                        http_put(s, 1, 0);
+                        http_put(s, 20, ticket);
+                        ok(DbEvent(ticket, owner, 0, http_get(s, 18), http_get(s, 17), s))
+                    }
+                }
+            }
+        }
+    }
+}

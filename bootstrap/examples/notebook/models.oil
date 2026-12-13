@@ -1,0 +1,5 @@
+record Save<T>(id: u64, title: T, done: bool, revision: option<u64>);
+record Note<T>(id: u64, title: T, done: bool, revision: u64);
+record Lookup(id: u64);
+record Remove(id: u64, revision: u64);
+record Health(ok: bool);

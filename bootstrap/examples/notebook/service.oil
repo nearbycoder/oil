@@ -1,0 +1,169 @@
+// Key zero holds a little-endian sequence number. Commit it with the note.
+// Deleting and re-creating an ID never makes an old revision current again.
+const SEQUENCE: u64 = 80;
+const STORED: u64 = 8192;
+const RESPONSE: u64 = 2048;
+
+fn accepts_revision(current: u64, expected: option<u64>) -> bool {
+    match expected {
+        none { current == 0 }
+        some(v) { current != 0 && v == current }
+    }
+}
+
+fn test_create_only() -> bool {
+    accepts_revision(0, none) && !accepts_revision(0, some(0)) && !accepts_revision(1, none)
+}
+
+fn test_compare_revision() -> bool {
+    accepts_revision(3, some(3)) && !accepts_revision(4, some(3))
+}
+
+private fn note_next() -> result needs { native } {
+    match store_get(0, SEQUENCE * 8, 8) {
+        ok(n) {
+            let prior = cell(SEQUENCE);
+            if n != 8 || prior == 0 || prior == 18446744073709551615 { err(74) }
+            else { ok(wrap_add(prior, 1)) }
+        }
+        err(code) {
+            let count = try store_count();
+            if code == 2 && count == 0 { ok(1) } else { err(74) }
+        }
+    }
+}
+
+private fn note_read(id: u64) -> result needs { native } {
+    if id == 0 { err(400) } else {
+        match store_get(id, STORED, STORE_MAX_VALUE) {
+            ok(n) { http_span(STORED, n) }
+            err(code) { err(if code == 2 { 404 } else { 503 }) }
+        }
+    }
+}
+
+private fn note_version(id: u64) -> result needs { native } {
+    match note_read(id) {
+        ok(raw) {
+            match api_decode_Note(raw) {
+                ok(note) {
+                    if note.id == id && note.revision != 0 { ok(note.revision) } else { err(74) }
+                }
+                err(code) { err(503) }
+            }
+        }
+        err(code) { if code == 404 { ok(0) } else { err(code) } }
+    }
+}
+
+private fn note_write(id: u64, body: u64, revision: u64) -> result needs { native, fs } {
+    if revision == 0 {
+        let removed = try store_delete(id);
+        store_commit()
+    } else {
+        let counter = put_cell(SEQUENCE, revision);
+        let updated = try store_put(0, SEQUENCE * 8, 8);
+        let written = try store_put(id, http_start(body), http_size(body));
+        store_commit()
+    }
+}
+
+// All validation, including construction of the response, precedes publication.
+private fn note_commit(id: u64, body: u64, revision: u64) -> result needs { native, fs } {
+    let started = try store_begin();
+    match note_write(id, body, revision) {
+        ok(done) { ok(body) }
+        err(code) {
+            let rolled_back = try store_rollback();
+            err(503)
+        }
+    }
+}
+
+private fn note_save(request: Save<bytes>) -> result needs { native, fs } {
+    if len(request.title) == 0 || len(request.title) > 512 { err(422) } else {
+        let current = try note_version(request.id);
+        if !accepts_revision(current, request.revision) { err(409) } else {
+            let next = try note_next();
+            let body = try api_encode_Note(Note(request.id, request.title, request.done, next));
+            note_commit(request.id, body, next)
+        }
+    }
+}
+
+private fn note_remove(request: Remove) -> result needs { native, fs } {
+    let current = try note_version(request.id);
+    if current == 0 { err(404) } else {
+        if current != request.revision { err(409) } else {
+            let previous = try note_read(request.id);
+            note_commit(request.id, previous, 0)
+        }
+    }
+}
+
+private fn dispatch(id: u64, body: u64) -> result needs { native, fs } {
+    if id == 1 {
+        let request = try api_decode_Save(body);
+        note_save(request)
+    } else {
+        if id == 2 {
+            let key = try api_decode_Lookup(body);
+            note_read(key.id)
+        } else {
+            if id == 3 {
+                let remove = try api_decode_Remove(body);
+                note_remove(remove)
+            } else {
+                api_encode_Health(Health(true))
+            }
+        }
+    }
+}
+
+private fn respond(status: u64, head: bool, allow: u64, body: u64) -> result needs { native } {
+    let response = try http_response_init(RESPONSE, status, true, head, 8192);
+    let json = try http_header_text(RESPONSE, "Content-Type", "application/json");
+    let cache = try http_header_text(RESPONSE, "Cache-Control", "no-store");
+    let methods = try if allow == 0 { ok(0) } else { http_header_span(RESPONSE, "Allow", allow) };
+    http_finish(RESPONSE, body)
+}
+
+private fn problem(status: u64, head: bool, allow: u64, text: bytes) -> result needs { native } {
+    let body = try http_text(32768, 256, text);
+    respond(status, head, allow, body)
+}
+
+private fn rejected(code: u64, head: bool) -> result needs { native } {
+    if code >= 1000 && code < 1500 {
+        let reason = try api_problem(code);
+        respond(400, head, 0, reason)
+    } else {
+        if code == 409 { problem(409, head, 0, "{\"field\":\"revision\",\"error\":\"conflict\"}") } else {
+            if code == 404 { problem(404, head, 0, "{\"error\":\"missing\"}") } else {
+                if code == 400 { problem(400, head, 0, "{\"field\":\"id\",\"error\":\"positive id required\"}") } else {
+                    if code == 422 { problem(400, head, 0, "{\"field\":\"title\",\"error\":\"expected 1 to 512 bytes\"}") }
+                    else { problem(503, head, 0, "{\"error\":\"unavailable\"}") }
+                }
+            }
+        }
+    }
+}
+
+fn handle_note(req: u64) -> result needs { native, fs } {
+    let route = try api_routes(req);
+    let head = route.method == 2;
+    if route.id == 0 {
+        let allow = try if route.allow == 0 { ok(0) } else { web_allow(route, 33024, 64) };
+        problem(web_status(route), head, allow, "{\"error\":\"no matching route\"}")
+    } else {
+        let body = try http_body(req);
+        match dispatch(route.id, body) {
+            ok(span) { respond(200, head, 0, span) }
+            err(code) { rejected(code, head) }
+        }
+    }
+}
+
+fn handle_parse_error(code: u64) -> result needs { native } {
+    problem(if code == 9 { 413 } else { 400 }, false, 0, "{\"error\":\"invalid request\"}")
+}

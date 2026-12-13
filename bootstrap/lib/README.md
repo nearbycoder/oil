@@ -16,6 +16,8 @@ is local to its file. For other targets, check the
 | Build commands and manage failures | [CLI options](cli/), [Deferred effects and retries](effect/) |
 | Track state | [Owned storage and loans](owned/), [Arenas](arena/), [Scoped byte regions](regions/), [Collections and vectors](collections/), [Bit sets](bitset/), [Binary key map](keymap/) |
 | Serve requests and cache data on main after 0.3.0 | [HTTP router and loopback pool](web/#serve-eight-loopback-clients), [RESP2 cache](web/#connect-a-redis-client), [PostgreSQL and MySQL transactions](web/#reuse-a-session) |
+| Serve concurrent requests on Linux | [Nonblocking SQL pool](web/async/), [WebSockets and server-sent events](web/live/), [Generated typed API](../tools/oapi/) |
+| Persist small applications | [Single-writer key/value store](store/), [Notebook service with revision checks](../examples/notebook/) |
 | Coordinate workers | [Stream reactor](reactor/), [Cooperative tasks](tasks/), [Binary channels](channel/), [One local request and reply](session/), [UTF-8 workers](../examples/workers/), [Concurrent key/value service](../examples/kv/) |
 | Track time and schedule work | [Dates and times](time/), [Monotonic deadlines](deadline/), [Task scheduling](schedule/) |
 | Work with integers | [Unsigned parsing](#parsing), [Checked arithmetic](checked/), [Native signed integers](../tests/signed-native/), [Signed arithmetic on bit patterns](int/), [Signed statistics](statistics/) |

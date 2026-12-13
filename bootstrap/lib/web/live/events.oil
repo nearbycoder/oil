@@ -1,0 +1,80 @@
+// Close-delimited HTTP/1.1. Flush the header and each event separately.
+fn sse_begin(dst: u64, cap: u64) -> result needs { native } {
+    http_text(dst, cap, "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream; charset=utf-8\r\nCache-Control: no-cache\r\nConnection: close\r\n\r\n")
+}
+
+fn sse_last_id(req: u64) -> result needs { native } {
+    match http_header(req, "Last-Event-ID") {
+        ok(span) { http_number(span, false) }
+        err(code) { if code == 12 { ok(0) } else { err(code) } }
+    }
+}
+
+private fn sse_skip_lf(start: u64, i: u64, c: u64) -> bool needs { native } {
+    c == 10 && i != 0 && http_byte(start, wrap_sub(i, 1)) == 13
+}
+
+// Prefix each new line, including a trailing empty one. CR, LF and CRLF
+// represent one line break each. Count first to keep failed writes atomic.
+private fn sse_data_size(data: u64) -> u64 needs { native } {
+    let start = http_start(data);
+    fold i in range(http_size(data)) with n = 0 {
+        let c = http_byte(start, i);
+        if sse_skip_lf(start, i, c) { n } else {
+            wrap_add(n, if c == 10 || c == 13 { 7 } else { 1 })
+        }
+    }
+}
+
+private fn sse_write_data(data: u64, dst: u64) -> result needs { native } {
+    let start = http_start(data);
+    let end = fold i in range(http_size(data)) with state = ok(dst) {
+        let at = try state;
+        let c = http_byte(start, i);
+        if sse_skip_lf(start, i, c) { state } else {
+            if c == 10 || c == 13 {
+                let prefix = try http_text(at, 7, "\ndata: ");
+                ok(wrap_add(at, 7))
+            } else {
+                let stored = packed_set(at, c);
+                ok(wrap_add(at, 1))
+            }
+        }
+    };
+    let at = try end;
+    http_text(at, 2, "\n\n")
+}
+
+// name is a short ASCII token. data is a packed HTTP span and may
+// contain arbitrary UTF-8 including NUL. The result is a packed span.
+fn sse_event(id: u64, name: bytes, data: u64, dst: u64, cap: u64) -> result needs { native } {
+    let valid = len(name) > 0 && len(name) <= 64 && id <= 9223372036854775807;
+    let token = if valid {
+        fold i in range(len(name)) with clean = true { clean && http_token_byte(byte_or(name, i, 0)) }
+    } else { false };
+    if !token || !http_valid_span(data) || !http_fits(dst, cap) ||
+       http_overlaps(dst, cap, http_start(data), http_size(data)) { err(1) } else {
+        let width = http_digits(id, false);
+        let n = wrap_add(wrap_add(21, width), wrap_add(len(name), sse_data_size(data)));
+        let text = match utf8_packed_validate(http_start(data), http_size(data)) {
+            ok(count) { true }
+            err(at) { false }
+        };
+        if !text { err(9) } else {
+            if n > cap { err(19) } else {
+                let prefix = try http_text(dst, 4, "id: ");
+                let end = wrap_add(dst, wrap_add(4, width));
+                let digits = fold i in range(width) with remaining = id {
+                    let stored = packed_set(wrap_sub(end, wrap_add(i, 1)), wrap_add(48, remaining % 10));
+                    remaining / 10
+                };
+                let field = try http_text(end, 8, "\nevent: ");
+                let event = try http_text(wrap_add(end, 8), len(name), name);
+                let pos = wrap_add(wrap_add(end, 8), len(name));
+                let line = try http_text(pos, 7, "\ndata: ");
+                let done = try sse_write_data(data, wrap_add(pos, 7));
+                http_span(dst, n)
+            }
+        }
+    }
+}
