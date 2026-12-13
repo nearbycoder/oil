@@ -1,0 +1,238 @@
+// Four poll triples, then one bounded frame per connection. Each slot
+// starts with stream handle (0 if free), deadline, bytes read and last
+// snapshot size (0 for requests, 1 before the first push). The reactor
+// writer follows. Its wire buffer doubles as the request reader.
+const PEERS: u64 = 4;
+const TABLE: u64 = 1700000;
+const LIMIT: u64 = 5 + 65536 * 8; // Full hash transcript including tag and tick count.
+const BUDGET: u64 = 10000;
+const STOP: u64 = TABLE - 1;
+const EDIT: u64 = 69; // E
+const ACK: u64 = 65; // A
+const GET: u64 = 71; // G
+const HASH: u64 = 72; // H
+const SUBSCRIBE: u64 = 83; // S
+const CANCEL: u64 = 67; // C
+const REJECT: u64 = 33; // !
+
+private fn slot(i: u64[0..=3]) -> u64 {
+    TABLE + PEERS * 3 + i * (12 + LIMIT)
+}
+
+private fn get(s: u64, offset: u64) -> u64 needs { native } {
+    cell(wrap_add(s, offset))
+}
+
+private fn set(s: u64, offset: u64, value: u64) -> unit needs { native } {
+    let saved = put_cell(wrap_add(s, offset), value);
+}
+
+private fn writer(s: u64) -> u64 { wrap_add(s, 4) }
+
+private fn release(s: u64) -> result needs { native, local } {
+    let peer = cell(s);
+    if peer == 0 { ok(0) } else {
+        set(s, 0, 0);
+        reactor_discard(writer(s));
+        local_close(peer)
+    }
+}
+
+private fn little(dst: u64, n: u64, value: u64) -> unit needs { native } {
+    let rest = fold i in range(n) with x = value {
+        set(dst, i, x & 255);
+        x / 256
+    };
+}
+
+private fn reply(dst: u64, tag: u64, value: u64) -> u64 needs { native } {
+    set(dst, 0, tag);
+    little(wrap_add(dst, 1), 4, value);
+    5
+}
+
+// Recompute from the current complete file. A later edit in the same
+// tick can change a hash already seen by a client.
+private fn hashes(dst: u64) -> result needs { native } {
+    let ticks = try transit_load(server_size());
+    let header = reply(dst, HASH, ticks);
+    fold i in range(ticks) with length = ok(header) {
+        let start = try length;
+        let hash = try transit_next_checked();
+        little(wrap_add(dst, start), 8, hash);
+        ok(wrap_add(start, 8))
+    }
+}
+
+// A generation-tagged handle cannot cancel a new occupant of this slot.
+// Return both the unsent suffix and the snapshot it belonged to.
+private fn cancel(dst: u64) -> result needs { native, local } {
+    let token = fold i in range(8) with x = 0 {
+        wrap_mul(x, 256) | get(dst, 8 - i)
+    };
+    let target = fold i in range(PEERS) with found = 0 {
+        let s = slot(i);
+        if token != 0 && cell(s) == token && get(s, 3) != 0 { s } else { found }
+    };
+    if target == 0 { err(116) } else {
+        let remaining = reactor_remaining(writer(target));
+        let size = get(target, 3);
+        let closed = try release(target);
+        let first = reply(dst, CANCEL, remaining);
+        little(wrap_add(dst, first), 4, size);
+        ok(9)
+    }
+}
+
+private fn request(s: u64, dst: u64, n: u64) -> result needs { native, fs, local } {
+    let op = if n == 0 { 0 } else { cell(dst) };
+    if op == EDIT && n > 1 {
+        let id = try server_submit(wrap_add(dst, 1), sat_sub(n, 1));
+        ok(reply(dst, ACK, id))
+    } else {
+        if op == GET && n == 1 { ok(server_snapshot(dst)) } else {
+            if op == HASH && n == 1 { hashes(dst) } else {
+                if op == SUBSCRIBE && n == 1 {
+                    set(s, 3, 1);
+                    little(wrap_add(dst, 1), 8, cell(s));
+                    ok(9)
+                } else {
+                    if op == CANCEL && n == 9 { cancel(dst) } else { err(22) }
+                }
+            }
+        }
+    }
+}
+
+private fn accept_peer(s: u64, listener: u64, now: u64) -> result needs { native, local } {
+    let due = try reactor_deadline(now, BUDGET);
+    let initialized = try reactor_writer(writer(s), LIMIT);
+    match local_try_accept(listener) {
+        ok(stream) {
+            set(s, 0, stream);
+            set(s, 1, due);
+            set(s, 2, 0);
+            set(s, 3, 0);
+            ok(1)
+        }
+        err(code) {
+            if code == 4 || code == 11 || code == 103 { ok(0) } else { err(code) }
+        }
+    }
+}
+
+private fn receive(s: u64, now: u64) -> result needs { native, local, fs } {
+    let w = writer(s);
+    let dst = reactor_out(w);
+    let h = sat_sub(dst, 4);
+    let used = try reactor_read(cell(s), h, LIMIT, get(s, 2), now, get(s, 1));
+    set(s, 2, used);
+    if reactor_complete(h, used) {
+        let count = match request(s, dst, sat_sub(used, 4)) {
+            ok(n) { n }
+            err(code) { reply(dst, REJECT, code) }
+        };
+        reactor_queue(w, count, get(s, 1))
+    } else { ok(0) }
+}
+
+private fn transfer(s: u64, now: u64) -> result needs { native, local, fs } {
+    if reactor_pending(writer(s)) {
+        let sent = try reactor_write(writer(s), cell(s), now);
+        let due = try reactor_deadline(now, BUDGET);
+        if sent == 1 {
+            set(s, 1, due);
+            set(s, 2, 0)
+        };
+        ok(sent)
+    } else {
+        // Subscription sockets are output-only after S. EOF or any
+        // further input on an idle subscription ends it.
+        if get(s, 3) != 0 { err(125) } else { receive(s, now) }
+    }
+}
+
+// A slow reader keeps one immutable frame. When it drains, the latest
+// snapshot includes all intermediate commits. No per-event backlog.
+private fn prepare(s: u64, entry: u64, listener: u64, now: u64) -> result needs { native } {
+    let stream = cell(s);
+    let last = get(s, 3);
+    let w = writer(s);
+    let queued = try if stream != 0 && last != 0 && last != server_size() && !reactor_pending(w) {
+        let due = try reactor_deadline(now, BUDGET);
+        let n = server_snapshot(reactor_out(w));
+        set(s, 1, due);
+        set(s, 3, n);
+        reactor_queue(w, n, due)
+    } else { ok(0) };
+    set(entry, 0, if stream == 0 { listener } else { stream });
+    set(entry, 1, if stream != 0 && reactor_pending(w) { 4 } else { 1 });
+    ok(0)
+}
+
+private fn dispatch(s: u64, entry: u64, listener: u64, now: u64) -> result needs { native, local, fs } {
+    let ready = get(entry, 2) != 0;
+    if cell(s) == 0 {
+        // A preceding cancellation may have invalidated this poll entry.
+        if ready && cell(entry) == listener { accept_peer(s, listener, now) } else { ok(0) }
+    } else {
+        let idle = get(s, 3) != 0 && !reactor_pending(writer(s));
+        if !idle && reactor_expired(now, get(s, 1)) { release(s) } else {
+            if ready {
+                match transfer(s, now) {
+                    ok(done) { ok(done) }
+                    err(code) { release(s) }
+                }
+            } else { ok(0) }
+        }
+    }
+}
+
+// Poll all peers, then give every ready peer at most one 4096-byte turn.
+private fn step(listener: u64) -> result needs { native, local, fs, clock } {
+    let start = try monotonic_ms();
+    let prepared = try fold i in range(PEERS) with status = ok(0) {
+        let previous = try status;
+        prepare(slot(i), TABLE + i * 3, listener, start)
+    };
+    match local_poll(TABLE, PEERS, 500) {
+        ok(ready) {
+            let now = try monotonic_ms();
+            fold i in range(PEERS) with status = ok(0) {
+                let previous = try status;
+                dispatch(slot(i), TABLE + i * 3, listener, now)
+            }
+        }
+        err(code) { if code == 4 { ok(0) } else { err(code) } }
+    }
+}
+
+private fn serve(listener: u64) -> unit needs { native, local, fs, clock, network, stdout } {
+    match loopback_port(listener) {
+        ok(port) {
+            print(port);
+            while cell(STOP) == 0 {
+                match step(listener) {
+                    ok(done) {}
+                    err(code) { set(STOP, 0, code) }
+                }
+            }
+        }
+        err(code) { set(STOP, 0, code) }
+    };
+    for i in range(PEERS) { let _discard_stopping = release(slot(i)); };
+    let _discard_stopping = local_close(listener);
+    let failed = fault("transit service failed", cell(STOP));
+}
+
+fn main() -> unit needs { native, local, fs, clock, network, stdout } {
+    match server_open() {
+        ok(size) {
+            match loopback_listen(0) {
+                ok(listener) { serve(listener) }
+                err(code) { let failed = fault("transit listen failed", code); }
+            }
+        }
+        err(code) { let failed = fault("cannot recover transit.bin", code); }
+    }
+}

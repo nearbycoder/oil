@@ -1,0 +1,138 @@
+// Packed byte 0 holds the codec's candidate. One disjoint record starts
+// at INPUT + 16. File operations use one cell per byte starting at DISK.
+const SERVER_BYTES: u64 = 524288;
+const SERVER_MAX_ID: u64 = SERVER_BYTES / TRANSIT_WIDTH - 1;
+const INPUT: u64 = TRANSIT_BYTES;
+const NAME: u64 = 199900;
+const TEMP: u64 = 199920;
+const CURRENT: u64 = 199940;
+const DISK: u64 = 200000;
+
+private fn filename(start: u64, name: bytes) -> unit needs { native } {
+    for i in range(len(name)) {
+        let saved = put_cell(wrap_add(start, i), byte_or(name, i, 0));
+    };
+    let end = put_cell(wrap_add(start, len(name)), 0);
+}
+
+private fn publish(p: TransitPrefix) -> unit needs { native } {
+    let count = put_cell(CURRENT, p.count);
+    let tick = put_cell(CURRENT + 1, p.tick);
+    let stops = put_cell(CURRENT + 2, p.stops);
+    let routes = put_cell(CURRENT + 3, p.routes);
+}
+
+fn server_size() -> u64 needs { native } {
+    ((cell(CURRENT) & SERVER_MAX_ID) + 1) * TRANSIT_WIDTH
+}
+
+fn server_snapshot(dst: u64) -> u64 needs { native } {
+    let n = server_size();
+    for i in range(n) { let copied = put_cell(wrap_add(dst, i), packed_get(i)); };
+    n
+}
+
+private fn write_candidate(n: u64, create: bool) -> result needs { native, fs } {
+    for i in range(n) { let copied = put_cell(wrap_add(DISK, i), packed_get(i)); };
+    if create { file_write_new_at(NAME, DISK, n) } else { file_replace_at(NAME, DISK, n) }
+}
+
+// A temp file without its committed base is ambiguous. Preserve it and
+// refuse to initialize a different history in the same directory.
+private fn initialize() -> result needs { native, fs } {
+    match file_info_at(TEMP, DISK, false) {
+        ok(info) { err(17) }
+        err(code) {
+            if code != 2 { err(code) } else {
+                let size = try transit_begin(42);
+                let written = try write_candidate(size, true);
+                publish(transit_empty());
+                ok(written)
+            }
+        }
+    }
+}
+
+// A killed file_replace_at can leave .oil.tmp. Never promote it, even
+// if it happens to contain a complete, valid candidate.
+private fn recover_file(n: u64) -> result needs { native, fs } {
+    let size = sat_sub(n, n % TRANSIT_WIDTH);
+    for i in range(size) { let copied = packed_set(i, cell(wrap_add(DISK, i))); };
+    let p = try transit_prefix(size);
+    let removed = try match file_remove_at(TEMP) {
+        ok(done) { ok(done) }
+        err(code) { if code == 2 { ok(0) } else { err(code) } }
+    };
+    // Only an extra fragment after the entire declared file can be
+    // discarded. A missing declared event fails transit_prefix above.
+    let repaired = try if n != size { file_replace_at(NAME, DISK, size) } else { ok(size) };
+    publish(p);
+    ok(size)
+}
+
+fn server_open() -> result needs { native, fs } {
+    filename(NAME, "transit.bin");
+    filename(TEMP, ".oil.tmp");
+    match file_read_at(NAME, DISK, SERVER_BYTES + 15) {
+        ok(n) { recover_file(n) }
+        err(code) { if code == 2 { initialize() } else { err(code) } }
+    }
+}
+
+// The first record can be a retry anywhere in the history. Each later
+// record must follow the preceding ID, even in the already committed part.
+private fn stage(start: u64, records: u64) -> result<TransitPrefix, u64> needs { native } {
+    let old = TransitPrefix(count: cell(CURRENT), tick: cell(CURRENT + 1),
+                            stops: cell(CURRENT + 2), routes: cell(CURRENT + 3));
+    fold i in range(records) with state = ok(old) {
+        let p = try state;
+        let previous = packed_word(INPUT + 16) % TRANSIT_U32;
+        let src = wrap_add(start, wrap_mul(i, TRANSIT_WIDTH));
+        for j in range(TRANSIT_WIDTH) {
+            let copied = packed_set(INPUT + 16 + j, cell(wrap_add(src, j)));
+        };
+        let event = transit_event_at(INPUT, 1);
+        if event.id == 0 || event.id > SERVER_MAX_ID ||
+           (i != 0 && event.id != wrap_add(previous, 1)) {
+            err(9)
+        } else {
+            if event.id <= old.count {
+                let pos = (event.id & SERVER_MAX_ID) * TRANSIT_WIDTH;
+                if packed_word(pos) == packed_word(INPUT + 16) &&
+                   packed_word(pos + 8) == packed_word(INPUT + 24) {
+                    ok(p)
+                } else { err(19) }
+            } else { transit_append(p, event) }
+        }
+    }
+}
+
+private fn commit(start: u64, records: u64) -> result needs { native, fs } {
+    let next = try stage(start, records);
+    let written = try if next.count != cell(CURRENT) {
+        let n = ((next.count & SERVER_MAX_ID) + 1) * TRANSIT_WIDTH;
+        match write_candidate(n, false) {
+            ok(size) { publish(next); ok(size) }
+            err(code) { err(wrap_add(256, code)) }
+        }
+    } else { ok(0) };
+    ok(packed_word(INPUT + 16) % TRANSIT_U32)
+}
+
+// A batch is one synchronous transaction. transit_append changes only
+// the header and the uncommitted suffix. On failure restore the header
+// before another reader can run. No observer reads past the saved count.
+fn server_submit(start: u64, n: u64) -> result needs { native, fs } {
+    if n == 0 || n % TRANSIT_WIDTH != 0 || n >= SERVER_BYTES { err(22) } else {
+        let signature = packed_word(0);
+        let meta = packed_word(8);
+        match commit(start, n / TRANSIT_WIDTH) {
+            ok(id) { ok(id) }
+            err(code) {
+                let restore = packed_put_word(0, signature);
+                let reset = packed_put_word(8, meta);
+                err(code)
+            }
+        }
+    }
+}
