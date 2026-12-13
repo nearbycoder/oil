@@ -1474,7 +1474,8 @@ fn field_index(d: u64, name: u64) -> u64 needs { native } {
 // descriptors and plans. IDs 256..511 refer to the 256 nominal slots.
 // Keep type 5 for both spellings of the original result<u64, u64>.
 fn is_result(t: u64) -> bool {
-    t == 5 || (t >= 512 && t < 262144)
+    t == 5 || (t >= 512 && t < 262144) ||
+        (t >= 9007199254740992 && t < 18014398509481984)
 }
 
 // Optional must-use check. Bit zero marks reachability, and bit i+1
@@ -1694,8 +1695,11 @@ fn is_product(t: u64) -> bool {
 
 fn payload_type(t: u64, success: bool) -> u64 {
     if t == 5 { 1 } else {
-        let id = if success { t / 512 } else { t & 511 };
-        if id < 256 { id } else { record_slot(sub(id, 256)) }
+        let id = if success { (t / 512) & 511 } else { t & 511 };
+        if id < 256 { id } else {
+            let args = if success { t / 2097152 } else { t / 137438953472 };
+            record_instance(record_slot(sub(id, 256)), args & 65535)
+        }
     }
 }
 
@@ -2126,13 +2130,25 @@ fn endpoint(signed: bool, lo: u64, hi: u64) -> u64 needs { native, args, stdout 
     n
 }
 
-// Parse only a concrete scalar here. Re-entering typename would allow
-// unbounded nesting in a type position that cannot contain another array.
-fn fixed_annotation() -> u64 needs { native, args, stdout } {
+// IDs 46..61 are field descriptors, four lengths per type parameter.
+// They become ordinary array IDs at a concrete constructor or projection.
+fn array_parameter(t: u64) -> bool { t >= 46 && t <= 61 }
+
+fn field_parameter(t: u64) -> u64 {
+    if array_parameter(t) { add(10, sub(t, 46) / 4) } else {
+        if t >= 42 && t <= 45 { sub(t, 32) } else { 0 }
+    }
+}
+
+fn fixed_annotation(field: bool) -> u64 needs { native, args, stdout } {
     let item = if eat("option") {
         need("<");
         let at = offset();
-        let ty = if eat("u64") { 17 } else { if eat("bool") { 18 } else { if eat("bytes") { 19 } else { 0 } } };
+        let ty = if eat("u64") { 17 } else { if eat("bool") { 18 } else { if eat("bytes") { 19 } else {
+            let v = if field { variable_type(cursor()) } else { 0 };
+            if v != 0 { inc(5) };
+            v
+        } } };
         require(ty != 0 && !at_word("["), "invalid option payload type", at);
         need(">");
         ty
@@ -2149,7 +2165,7 @@ fn fixed_annotation() -> u64 needs { native, args, stdout } {
     } else {
         require(n >= 1 && n <= 4, "option array length must be 1..4", at)
     };
-    fixed_type(item, n)
+    if type_variable(item) { add(add(45, mul(sub(item, 10), 4)), n) } else { fixed_type(item, n) }
 }
 
 // 70 and 71 hold the last type's inclusive endpoints. Preserve them in
@@ -2181,7 +2197,7 @@ fn typename() -> u64 needs { native, args, stdout } {
         if signed { 8 } else { 1 }
     } else { if c == 91 {
         inc(5);
-        fixed_annotation()
+        fixed_annotation(false)
     } else {
         // Nominal types and type parameters must start with an uppercase letter.
         if c >= 65 && c <= 90 {
@@ -2204,11 +2220,20 @@ fn typename() -> u64 needs { native, args, stdout } {
 }
 
 fn payload_id(t: u64) -> u64 {
-    if is_record(t) { add(256, sub(t, 530000) / 34) } else { t }
+    if is_record(t) { add(256, sub(record_base(t), 530000) / 34) } else { t }
 }
 
 fn result_pair(success: u64, error: u64) -> u64 {
-    if success == 1 && error == 1 { 5 } else { add(mul(payload_id(success), 512), payload_id(error)) }
+    if success == 1 && error == 1 { 5 } else {
+        // Preserve both 9-bit IDs. A specialized pair carries each
+        // record's four nibbles in bits 21..36 and 37..52. Bit 53
+        // distinguishes these pairs from nominal and callback types.
+        let pair = add(mul(payload_id(success), 512), payload_id(error));
+        if success < 2097152 && error < 2097152 { pair } else {
+            9007199254740992 | pair | (success ^ record_base(success)) |
+                mul(error ^ record_base(error), 65536)
+        }
+    }
 }
 
 // Payload IDs have no range slot. Reject both bracketed ranges and single
@@ -2266,7 +2291,15 @@ fn option_annotation(field: bool) -> u64 needs { native, args, stdout } {
 
 fn option_parameter(d: u64, v: u64) -> bool needs { native } {
     fold i in range(getn(d, 1)) with found = false {
-        found || getn(field_slot(d, i), 1) == add(32, v)
+        found || field_parameter(getn(field_slot(d, i), 1)) == v
+    }
+}
+
+fn array_record(t: u64) -> bool needs { native } {
+    let d = record_base(t);
+    is_record(t) && !is_enum(t) && fold i in range(getn(d, 1)) with found = false {
+        let field = getn(field_slot(d, i), 1);
+        found || is_array_value(field) || array_parameter(field)
     }
 }
 
@@ -2279,14 +2312,18 @@ fn payload_annotation(optional: bool) -> u64 needs { native, args, stdout } {
             let item = option_annotation(false);
             need(">");
             add(16, item)
-        } else { head };
-        // The tag takes one of the eight product registers.
-        // A 9-bit nominal payload ID cannot carry record type arguments.
-        // Arrays and options require a u64 error. Its own annotation
-        // still rejects a bracketed range after the u64 token.
+        } else { if record_arity(head) != 0 && at_word("<") {
+            record_annotation(head, false)
+        } else { head } };
+        // Restrict result instances to concrete, non-borrowing types.
+        // Bare generic names have no substitutions and fail here too.
+        let concrete = fold i in range(record_arity(t)) with valid = true {
+            valid && option_scalar(record_argument(t, add(10, i)))
+        };
         let success = (is_array_value(t) || is_option(t)) && at_word(",") && is_at(add(cursor(), 1), "u64");
-        require(t != 4 && t != 5 && t != 8 && record_arity(t) == 0 &&
-            value_width(t) <= 7 && (plain_payload(start) || success),
+        require(t != 4 && t != 5 && t != 8 && concrete &&
+            (value_width(t) <= 7 || (array_record(t) && value_width(t) <= 15)) &&
+            (plain_payload(start) || success || record_arity(t) != 0),
             "invalid result payload type", sub(pos(start), 10000));
         t
     }
@@ -2387,6 +2424,14 @@ fn enum_declaration() -> unit needs { native, args, stdout } {
     inc(97)
 }
 
+fn field_words(t: u64) -> u64 needs { native } {
+    if t < 17 { 1 } else {
+        if t < 42 { value_width(t) } else {
+            if array_parameter(t) { mul(2, add(1, sub(t, 46) % 4)) } else { 2 }
+        }
+    }
+}
+
 fn record_declaration() -> unit needs { native, args, stdout } {
     let d = nominal_declaration(false);
     // Make the record name visible to the type parameter shadowing check.
@@ -2402,21 +2447,24 @@ fn record_declaration() -> unit needs { native, args, stdout } {
         require(n < 8, "too many record fields", position);
         require(field_index(d, key) == 8, "duplicate field", position);
         need(":");
-        let raw = typename();
+        let raw = if eat("[") {
+            set(70, 0);
+            set(71, 18446744073709551615);
+            fixed_annotation(true)
+        } else { typename() };
+        require(raw != d, "recursive record layout", position);
         let t = if raw == 16 {
             need("<");
             let payload = option_annotation(true);
             need(">");
             add(if type_variable(payload) { 32 } else { 16 }, payload)
         } else {
-            require(integer_type(raw) || raw == 2 || type_variable(raw),
+            require(integer_type(raw) || raw == 2 || type_variable(raw) || is_array_value(raw) || array_parameter(raw),
                 "expected integer, bool, option or type parameter field", position);
             raw
         };
-        // Of the field types admitted above, only option IDs are >= 17.
-        // Count one or two words directly in the record width nibble.
-        let packed = wrap_add(cell(layout), if t >= 17 { 32 } else { 16 });
-        require(packed <= 128, "too many record words", position);
+        let packed = wrap_add(cell(layout), mul(16, field_words(t)));
+        require(packed <= 256, "too many record words", position);
         let width = put_cell(layout, packed);
         let p = field_slot(d, n);
         set(p, key);
@@ -2429,11 +2477,21 @@ fn record_declaration() -> unit needs { native, args, stdout } {
     must(getn(d, 1) > 0, "empty record");
     need(")");
     need(";");
+    // A later array can widen a record whose prefix already occupies
+    // more than eight words. Retain the original diagnostic otherwise.
+    if cell(layout) > 128 && !array_record(d) {
+        let words = fold i in range(getn(d, 1)) with total = 0 {
+            let p = field_slot(d, i);
+            let count = add(total, field_words(getn(p, 1)));
+            require(count <= 8, "too many record words", sub(pos(cell(p)), 10000));
+            count
+        };
+    };
     // Either a bare field or an option payload can bind each parameter.
     for i in range(cell(106)) {
         let used = fold j in range(getn(d, 1)) with seen = false {
             let field = getn(field_slot(d, j), 1);
-            seen || field == add(10, i) || field == add(42, i)
+            seen || field == add(10, i) || field_parameter(field) == add(10, i)
         };
         require(used, "unused type parameter", sub(pos(getn(107, i)), 10000))
     };
@@ -2453,8 +2511,8 @@ fn field_register(d: u64, i: u64) -> u64 needs { native } {
     let last = sub(count, 1);
     let after = sub(last, i);
     if record_words(d) == count { after } else {
-        fold j in range(after) with index = after {
-            if getn(field_slot(d, sub(last, j)), 1) >= 17 { add(index, 1) } else { index }
+        fold j in range(after) with index = 0 {
+            add(index, field_words(getn(field_slot(d, sub(last, j)), 1)))
         }
     }
 }
@@ -2466,26 +2524,51 @@ fn record_reg(r: u64) -> u64 {
     if r < 3 { r } else { add(r, 3) }
 }
 
+// Larger records use x8 and x10..x16 on ARM (x9 addresses far
+// locals). On x64 lane 8 uses r11, then lanes 9..15 use the low
+// 64 bits of xmm0..xmm6. All product lanes are call-clobbered.
+fn arm_field(r: u64) -> u64 {
+    if r < 9 { r } else { add(r, 1) }
+}
+
 fn stack_field(r: u64, push: bool) -> unit needs { native, args, stdout } {
     if arm() {
-        word((if push { 4162785248 } else { 4165011424 }) | r)
+        word((if push { 4162785248 } else { 4165011424 }) | arm_field(r))
+    } else { if r > 8 {
+        if push { code("4883ec08660fd6") } else { code("f30f7e") };
+        emit(4 | mul(sub(r, 9), 8));
+        emit(36);
+        if !push { discard(1) }
     } else {
         let reg = record_reg(r);
         if reg >= 8 { emit(65) };
         emit((if push { 80 } else { 88 }) | (reg & 7))
-    }
+    } }
 }
 
 fn move_field(src: u64, dest: u64) -> unit needs { native, args, stdout } {
     if arm() {
-        word(2432696320 | mul(src, 32) | dest)
+        word(2432696320 | mul(arm_field(src), 32) | arm_field(dest))
+    } else { if src > 8 || dest > 8 {
+        if src > 8 && dest > 8 {
+            code("f30f7e");
+            emit(192 | mul(sub(dest, 9), 8) | sub(src, 9))
+        } else {
+            let reg = record_reg(if src > 8 { dest } else { src });
+            let vector = sub(if src > 8 { src } else { dest }, 9);
+            emit(102);
+            emit(72 | (reg / 8));
+            emit(15);
+            emit(if src > 8 { 126 } else { 110 });
+            emit(192 | mul(vector, 8) | (reg & 7))
+        }
     } else {
         let from = record_reg(src);
         let to = record_reg(dest);
         emit(72 | (if from >= 8 { 4 } else { 0 }) | (to / 8));
         emit(137);
         emit(192 | mul(from & 7, 8) | (to & 7))
-    }
+    } }
 }
 
 fn read_field(r: u64) -> unit needs { native, args, stdout } {
@@ -3069,9 +3152,9 @@ fn special_call(t: u64) -> unit needs { native, args, stdout } {
     };
     if cell(8) != 0 {
         state(50);
-        // A success can supply the context for none or an array of options.
-        let ty = if is_result(f(15)) && is_at(t, "ok") { payload_type(f(15), true) } else { 0 };
-        expr(1, if is_option(ty) || is_option_array(ty) { ty } else { 0 })
+        // Either arm can supply a concrete record context for none.
+        let ty = if is_result(f(15)) { payload_type(f(15), is_at(t, "ok")) } else { 0 };
+        expr(1, if is_option(ty) || is_option_array(ty) || is_record(ty) { ty } else { 0 })
     }
 }
 
@@ -3763,6 +3846,12 @@ fn signed_remainder(a: u64, b: u64, lo: u64, hi: u64) -> unit needs { native } {
     }
 }
 
+fn specialize_field(field: u64, arg: u64) -> u64 {
+    if array_parameter(field) {
+        if arg == 0 { 0 } else { fixed_type(add(16, arg), add(1, sub(field, 46) % 4)) }
+    } else { add(16, arg) }
+}
+
 fn project_field() -> unit needs { native, args, stdout } {
     let t = cell(9);
     let d = record_base(t);
@@ -3773,10 +3862,12 @@ fn project_field() -> unit needs { native, args, stdout } {
     let p = field_slot(d, i);
     let field = getn(p, 1);
     let src = field_register(d, i);
-    // Payload first, in case it lives in the destination tag register.
-    read_field(src);
-    if src != 0 && field >= 17 { move_field(add(src, 1), 1) };
-    let ty = if field >= 32 { add(16, record_argument(t, sub(field, 32))) } else {
+    // The source may overlap the destination. Copy low words first.
+    if src != 0 {
+        for j in range(field_words(field)) { move_field(add(src, j), j) }
+    };
+    let v = field_parameter(field);
+    let ty = if v != 0 { specialize_field(field, record_argument(t, v)) } else {
         if type_variable(field) { record_argument(t, field) } else { field }
     };
     if cell(1718784) != 0 && (ty == 1 || slice_payload(ty)) {
@@ -3833,7 +3924,8 @@ fn infix() -> unit needs { native, args, stdout } {
         if c == 91 { project_element() };
         if c == 46 && cell(97) != 0 {
             let next = put_cell(5, wrap_add(t, 1));
-            project_field()
+            project_field();
+            if is_array_value(cell(9)) && at_word("[") { project_element() }
         }
     };
     let priority = prec();
@@ -4660,25 +4752,27 @@ fn write_value_type(t: u64, d: u64) -> unit needs { native, stdout } {
     } } } }
 }
 
+fn write_payload_type(t: u64, d: u64) -> unit needs { native, stdout } {
+    write_value_type(t, d);
+    if record_arity(t) != 0 {
+        write("<");
+        for i in range(record_arity(t)) {
+            if i != 0 { write(",") };
+            write_value_type(record_argument(t, add(10, i)), d)
+        };
+        write(">")
+    }
+}
+
 fn json_type(t: u64, d: u64) -> unit needs { native, stdout } {
     json_emit(34);
     if is_result(t) && t != 5 {
         write("result<");
-        write_value_type(payload_type(t, true), d);
+        write_payload_type(payload_type(t, true), d);
         write(",");
-        write_value_type(payload_type(t, false), d);
+        write_payload_type(payload_type(t, false), d);
         write(">")
-    } else {
-        write_value_type(t, d);
-        if record_arity(t) != 0 {
-            write("<");
-            for i in range(record_arity(t)) {
-                if i != 0 { write(",") };
-                write_value_type(record_argument(t, add(10, i)), d)
-            };
-            write(">")
-        }
-    };
+    } else { write_payload_type(t, d) };
     json_emit(34)
 }
 
@@ -6046,7 +6140,7 @@ fn emit_known(d: u64, slots: u64, at: u64) -> unit needs { native, args, stdout 
         discard(add(f(4), (slots / 256) & 31))
     };
     result_type(if ret >= 10 && ret < 14 { substitution(ret) } else {
-        if ret >= 512 && ret < 262144 { resolve_pair(ret) } else {
+        if ret >= 512 && is_result(ret) { resolve_pair(ret) } else {
             if ret >= 2097152 { resolve_record(ret) } else { ret }
         }
     });
@@ -6126,7 +6220,11 @@ fn labeled_fields(d: u64, update: bool) -> unit needs { native, args, stdout } {
         if i == 0 && !update {
             if dest != 0 { move_field(0, dest) }
         } else { stack_field(dest, false) };
-        if options && getn(field_slot(d, label), 1) >= 17 { stack_field(add(dest, 1), false) };
+        if options {
+            for j in range(sub(field_words(getn(field_slot(d, label), 1)), 1)) {
+                stack_field(add(add(dest, 1), j), false)
+            }
+        };
         order / 8
     };
 }
@@ -6279,10 +6377,10 @@ fn argument_expr(record_type: u64) -> unit needs { native, args, stdout } {
             } else { 0 };
             let row = put_cell(wrap_add(frame, 12), p);
             let field = if p == 0 { 0 } else { cell(wrap_add(p, 1)) };
-            let expected = if field >= 32 {
-                let v = sub(field, 32);
+            let v = field_parameter(field);
+            let expected = if v != 0 {
                 let bound = substitution(v);
-                add(16, if bound != 0 { bound } else { record_argument(f(3), v) })
+                specialize_field(field, if bound != 0 { bound } else { record_argument(f(3), v) })
             } else { if field == 8 || field >= 17 { field } else { 0 } };
             expr(1, expected)
         }
@@ -6389,10 +6487,18 @@ fn constructor_argument() -> unit needs { native, args, stdout } {
         }
     };
     let field = cell(wrap_add(p, 1));
-    if field >= 32 {
-        if cell(9) != 16 {
-            if !is_option(cell(9)) { stop("record field type mismatch", argument_offset()) };
-            infer_argument(sub(field, 32), option_payload(cell(9)))
+    let v = field_parameter(field);
+    if v != 0 {
+        if array_parameter(field) {
+            if !is_option_array(cell(9)) || field_words(field) != value_width(cell(9)) {
+                stop("record field type mismatch", argument_offset())
+            };
+            infer_argument(v, option_payload(fixed_item(cell(9))))
+        } else {
+            if cell(9) != 16 {
+                if !is_option(cell(9)) { stop("record field type mismatch", argument_offset()) };
+                infer_argument(v, option_payload(cell(9)))
+            }
         }
     } else { if type_variable(field) { infer_argument(field, cell(9)) } else {
         if cell(9) != field { stop("record field type mismatch", argument_offset()) };
@@ -6400,7 +6506,7 @@ fn constructor_argument() -> unit needs { native, args, stdout } {
             stop("field outside declared range", argument_offset())
         }
     } };
-    if field >= 17 { stack_field(1, true) }
+    if field >= 17 { push_fields(field_words(field)) }
 }
 
 // The final base expression has already filled every result register.
@@ -6759,7 +6865,7 @@ fn update_frame_copy(n: u64, slot: u64) -> unit needs { native, args, stdout } {
         for i in range(n) {
             if arm() {
                 arm_slot(add(base, i), false, 9);
-                stack_field(9, true)
+                word(4162785257) // push x9, the frame scratch register
             } else {
                 x64_slot(add(base, i), "ff75", "ffb5") // push [rbp + disp]
             }
@@ -8929,13 +9035,17 @@ fn group_prefixes(first: u64) -> unit needs { native, args, stdout } {
             while cell(101) < boundary && module_prefix(cell(101)) {
                 let at = sub(pos(cell(101)), 10000);
                 let constant = is_at(cell(101), "const");
-                let terminator = if is_at(cell(101), "enum") { "}" } else { ";" };
+                let at_enum = is_at(cell(101), "enum");
+                let terminator = if at_enum { "}" } else { ";" };
                 set(104, 0);
                 while cell(104) == 0 {
                     if cell(101) >= boundary {
                         stop(if constant { "missing constant terminator" } else { "missing record terminator" }, at)
                     };
-                    if is_at(cell(101), terminator) { set(104, 1) };
+                    // Array separators live inside the record parameter list.
+                    if is_at(cell(101), terminator) && (constant || at_enum || is_at(sub(cell(102), 1), ")")) {
+                        set(104, 1)
+                    };
                     set(token(cell(102)), cell(token(cell(101))));
                     inc(101);
                     inc(102)
