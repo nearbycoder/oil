@@ -2304,16 +2304,44 @@ footer a:last-child {
 
 .crossing {
   display: grid;
-  grid-template-columns: 0.9fr 1.1fr;
-  gap: clamp(28px, 5vw, 80px);
-  align-items: center;
+  grid-template-columns: minmax(0, 0.9fr) minmax(0, 1.1fr);
+  gap: 24px clamp(28px, 5vw, 80px);
 }
-.crossing h2 { margin-top: 12px; }
+.crossing .note {
+  font-size: 0.875rem;
+}
+.crossing h2 {
+  margin: 12px 0 16px;
+}
 .crossing p {
+  font-size: 1rem;
   line-height: 1.65;
-  max-width: 48ch;
-  margin-top: 18px;
-  color: var(--sub);
+  max-width: 56ch;
+  color: #d2d0ce;
+}
+.crossing .button {
+  margin-top: 22px;
+  min-height: 50px;
+  height: auto;
+  padding-block: 10px;
+  font-size: 1rem;
+}
+.crossing-details {
+  container-type: inline-size;
+}
+.crossing .jump {
+  margin-top: 12px;
+  gap: 0 16px;
+}
+.crossing .link {
+  gap: 4px;
+  min-height: 44px;
+  font-size: 0.9375rem;
+}
+.crossing-preview {
+  grid-column: 2;
+  grid-row: 1 / 3;
+  align-self: center;
 }
 .crossing-preview img {
   display: block;
@@ -2322,6 +2350,28 @@ footer a:last-child {
   border-radius: var(--radius);
   box-shadow: var(--rim);
 }
-@media (max-width: 850px) {
-  .crossing { grid-template-columns: minmax(0, 1fr); }
+@media (max-width: 960px) {
+  .crossing {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .crossing-preview {
+    grid-area: auto;
+  }
+}
+@media (max-width: 550px) {
+  .crossing .button {
+    width: 100%;
+  }
+}
+@container (max-width: 29rem) {
+  .crossing .jump {
+    display: block;
+  }
+  .crossing .link {
+    display: flex;
+    justify-content: space-between;
+    min-height: 48px;
+    border-bottom: 1px solid var(--line);
+    font-size: 1rem;
+  }
 }
