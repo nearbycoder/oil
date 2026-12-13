@@ -11,7 +11,8 @@
 // failed name buckets 1714688..1718783, borrow state 1718784..1718788,
 // last integer token and value 1718790..1718791, direct field bounds 1718792,
 // frame of the last local read 1718793, typed loan fact and live span count 1718794..1718795,
-// last decoded literal length 1718796, must-use state 1718800..1718803,
+// last decoded literal length 1718796, checked profile 1718797, nested
+// view cursors 1718798..1718799, must-use state 1718800..1718803,
 // driver options 1718804..1718806,
 // current enum outcome 1718807, summary parameter, alternate path bit
 // and abrupt paths 1718808..1718810, active boolean folds 1718811,
@@ -26,7 +27,8 @@
 // call loans (root holds local capture) 1927200..1928735,
 // arm or argument paths 1928736..1929759,
 // code scratch 1930000..1999999. During strict body checking, reserve
-// 1942000..1950191 for argument origins or operands and 1950800..1999951
+// 1942000..1950191 for argument origins or operands, 1950193..1950798
+// for extended helper stores and 1950800..1999951
 // for loan pairs, straight-line stores, a returned enum slice or capture effects per function,
 // ELF 2000000..4097151, range signatures 4097152..4113535, range pairs
 // 4113536..4129919, imports 4130000..4159115, ordered bodies
@@ -3614,6 +3616,15 @@ fn header() -> unit needs { native, args, stdout } {
         set(argument_origins(), 0);
         put(argument_origins(), 3, 0)
     };
+    if cell(1718784) != 0 {
+        // Rewind tentative stores on a restart or failed body. Ordering
+        // owns this scratch until the first summary is published.
+        if cell(1718788) == 0 { set(1950196, 1950200); set(1718798, 1950799) };
+        set(1718799, cell(1718798));
+        set(1950193, 0);
+        set(1950197, cell(1950196));
+        set(1950198, 0)
+    };
     prologue();
     block(ret)
 }
@@ -5004,19 +5015,22 @@ fn conflicting_parameters(d: u64) -> bool needs { native } {
 }
 
 // Only exact nonempty spans can witness overlap. Pack the byte start
-// above the length. Zero covers unknown, invalid and empty views.
+// above the length. Zero is unknown. Bit 31 without a parameter marks
+// an empty or invalid slice. A checked loan with unknown extent uses
+// length 33554433, one above the largest possible workspace view.
 // Check the remaining space before adding or scaling any operand.
 fn span_fits(start: u64, count: u64, limit: u64) -> bool {
     start <= limit && count <= sub(limit, start)
 }
 
-// Defer the first narrowing of a formal until its caller supplies the
-// parent extent. A second symbolic narrowing could hide an invalid first
-// one, so drop it. A concrete parent always checks the entire request.
-fn narrow_span(parent: u64, start: u64, count: u64) -> u64 {
+// Pure enum summaries can defer one narrowing. A native writer can
+// retain additional bounds in the extended store area.
+fn narrow_span(parent: u64, start: u64, count: u64) -> u64 needs { native } {
     let length = parent & 67108863;
     let param = slice_parameter(parent);
-    if param != 0 {
+    if (cell(10) & 1) != 0 {
+        store_window(parent, start, count, add(start, count))
+    } else { if param != 0 {
         if length == 0 && count != 0 && span_fits(start, count, 33554432) {
             parent | mul(start, 4294967296) | count
         } else { 0 }
@@ -5024,6 +5038,49 @@ fn narrow_span(parent: u64, start: u64, count: u64) -> u64 {
         if count != 0 && span_fits(start, count, length) {
             mul(add(parent / 4294967296, start), 4294967296) | count
         } else { 0 }
+    } }
+}
+
+// A nested narrowing must still validate the *whole* earlier request.
+// If its end shrinks, keep the old minimum parent length beside the
+// composed relative span. These pairs grow down toward the store list.
+// Bit 31 with a parameter distinguishes the pointer from an empty view.
+fn window_span(view: u64) -> u64 needs { native } {
+    if (view & 2147483648) != 0 && slice_parameter(view) != 0 { cell(view / 4294967296) } else { view }
+}
+
+fn window_minimum(view: u64) -> u64 needs { native } {
+    if (view & 2147483648) != 0 && slice_parameter(view) != 0 { getn(view / 4294967296, 1) } else {
+        add(view / 4294967296, view & 67108863)
+    }
+}
+
+// A bare writable parameter has its number in the high word. Convert it
+// to the relative span representation before taking a subslice, including
+// when a relay supplies a different parameter order.
+fn store_window(parent: u64, start: u64, count: u64, minimum: u64) -> u64 needs { native } {
+    let base = if parent != 0 && (parent & 4294967295) == 0 {
+        mul(parent / 4294967296, 67108864)
+    } else { window_span(parent) };
+    let length = base & 67108863;
+    let param = slice_parameter(base);
+    if count == 0 || base == 2147483648 { 2147483648 } else {
+        if base == 0 || start == 18446744073709551615 || count == 18446744073709551615 { 0 } else {
+            if minimum > 33554432 || (length != 0 && minimum > length) { 2147483648 } else {
+                let offset = add(base / 4294967296, start);
+                let span = mul(offset, 4294967296) | mul(param, 67108864) | count;
+                let limit = if length == 0 { minimum } else { window_minimum(parent) };
+                if param == 0 || limit == add(offset, count) { span } else {
+                    let p = sub(cell(1718799), 2);
+                    if p < cell(1950197) { 0 } else {
+                        set(1718799, p);
+                        set(p, span);
+                        put(p, 1, limit);
+                        mul(p, 4294967296) | mul(param, 67108864) | 2147483648
+                    }
+                }
+            }
+        }
     }
 }
 
@@ -5032,7 +5089,9 @@ fn slice_span(name: u64) -> u64 needs { native } {
     let a = cell(args);
     let b = getn(args, 1);
     if is_at(name, "packed_slice") {
-        if b != 0 && span_fits(a, b, 33554432) { mul(a, 4294967296) | b } else { 0 }
+        if b == 0 { 2147483648 } else {
+            if span_fits(a, b, 33554432) { mul(a, 4294967296) | b } else { 0 }
+        }
     } else {
         narrow_span(a, b, getn(args, 2))
     }
@@ -5062,7 +5121,7 @@ fn overlaps_loan(start: u64, count: u64) -> bool needs { native } {
         fold i in range(cell(1718795)) with found = false {
             let span = getn(1719808, i);
             let base = span / 4294967296;
-            found || (base < end && start < wrap_add(base, span & 4294967295))
+            found || (span != 33554433 && base < end && start < wrap_add(base, span & 4294967295))
         }
     }
 }
@@ -5122,7 +5181,7 @@ fn overlapping_write(name: u64) -> bool needs { native } {
     if f(4) == 2 {
         f(3) == 11 && two_arg_write(name, a, b)
     } else { if f(3) == 611 {
-        is_at(name, "slice_put") && cell(17) <= 255 && b < (a & 4294967295) &&
+        is_at(name, "slice_put") && cell(17) <= 255 && slice_parameter(a) == 0 && b < (a & 67108863) &&
             overlaps_loan(add(a / 4294967296, b), 1)
     } else {
         let c = getn(args, 2);
@@ -5451,10 +5510,45 @@ fn capture_overlap(d: u64) -> bool needs { native } {
     } } }
 }
 
-// A terminating primitive seals the next free candidate with 255. Never
-// discard the first store or replace an occupied second slot.
+// Keep the first two compact candidates. Further stores use a reusable
+// staging row. A terminating primitive seals the next free slot with 255.
 fn store_slot() -> u64 needs { native } {
-    if cell(1721029) == 0 || cell(1721029) == 255 { 1721029 } else { 1942003 }
+    if cell(1721029) != 0 && cell(1721029) != 255 && cell(1942003) != 0 && cell(1942003) != 255 {
+        1950193
+    } else {
+        if cell(1721029) == 0 || cell(1721029) == 255 { 1721029 } else { 1942003 }
+    }
+}
+
+// Keep an ordered transcript while checking the body. Ordinary one- and
+// two-store summaries release it. Long or mixed summaries retain three
+// words per store. Bit 0 requests the transcript, bit 1 marks a missing
+// effect and bit 2 marks an operand that cannot share a compact row.
+// Count attempts above the flags. An exhausted pool does not prevent
+// later bodies from publishing ordinary single and double stores.
+fn stage_write(header: u64, dest: u64, tail: u64) -> unit needs { native } {
+    let p = cell(1950197);
+    let wide = (header & 255) == 5 || ((header & 255) == 4 && slice_parameter(tail) != 0);
+    let flags = add(cell(1950198), 8) | if wide { 4 } else { 0 };
+    let full = flags >= 24 || (flags >= 16 && (flags & 4) != 0);
+    set(1950198, if full { flags | 1 } else { flags });
+    if add(p, 3) > cell(1718799) {
+        set(1950198, cell(1950198) | 2)
+    } else {
+        set(p, header);
+        put(p, 1, dest);
+        put(p, 2, tail);
+        set(1950197, add(p, 3))
+    }
+}
+
+// An unresolved operand is not a no-op. Preserve it through relays even
+// when the current body has no loans. A definite overlap takes priority.
+fn uncertain_write() -> unit needs { native } {
+    if cell(1718797) != 0 {
+        set(1950198, cell(1950198) | 3);
+        set(1950199, 1)
+    }
 }
 
 // Invalid byte, word and cell stores exit. A failed slice_put returns an
@@ -5466,11 +5560,24 @@ fn remember_store(kind: u64, dest: u64, view: u64, value: u64) -> bool needs { n
     let row = store_slot();
     if cell(row) == 0 {
         if exits { set(row, 255) } else {
-            if straight_store() && (dest & 4294967295) < 33554432 && (kind != 4 || view != 0) &&
-                (value <= 255 || (value & 4294967295) == 0) {
-                set(row, kind | mul(value / 4294967296, 256));
-                put(row, 1, dest);
-                put(row, 2, view)
+            if kind != 4 || (view != 2147483648 && (value <= 255 || value >= 4294967296) &&
+                (dest >= 4294967296 || dest < 33554432)) {
+                // A parameter can be resolved by a caller, but cannot
+                // establish disjointness from a loan live in this body.
+                if cell(1718797) != 0 && (dest >= 4294967296 ||
+                    (kind == 4 && ((view & 4294967295) == 0 || slice_parameter(view) != 0))) {
+                    set(1950199, 1)
+                };
+                if straight_store() && (dest & 4294967295) < 33554432 && (kind != 4 || view != 0) &&
+                    (value <= 255 || (value & 4294967295) == 0) {
+                    set(row, kind | mul(value / 4294967296, 256));
+                    put(row, 1, dest);
+                    put(row, 2, view);
+                    stage_write(cell(row), dest, view);
+                    if row == 1950193 { set(row, 0) }
+                } else { if straight_store() { uncertain_write() } else {
+                    if cell(1718797) != 0 { set(1950198, cell(1950198) | 3) }
+                } }
             }
         }
     };
@@ -5518,7 +5625,17 @@ fn remember_copy(dest: u64, source: u64, count: u64) -> unit needs { native } {
         set(row, 5 | mul(count, 256));
         put(row, 1, dest);
         put(row, 2, source)
-    }
+    };
+    if cell(store_slot()) != 255 && count != 0 && straight_store() {
+        if dest == 18446744073709551615 || source == 18446744073709551615 || count == 18446744073709551615 {
+            uncertain_write()
+        } else { if span_fits(dest & 4294967295, minimum, 33554432) &&
+                span_fits(source & 4294967295, minimum, 33554432) {
+            stage_write(5 | mul(count, 256), dest, source)
+        } }
+    } else { if cell(1718797) != 0 && cell(store_slot()) != 255 && count != 0 {
+        set(1950198, cell(1950198) | 3)
+    } }
 }
 
 // Substitute a scalar only within the small workspace domain. Neither
@@ -5577,7 +5694,8 @@ fn pair_write(pairs: u64, args: u64) -> bool needs { native } {
                     if (packed & origin_bit(i)) != 0 && (packed & origin_bit(j)) != 0 {
                         let byte = add(field_span(out) / 4294967296, index);
                         let base = field_span(view) / 4294967296;
-                        index < (out & 4294967295) && byte >= base && sub(byte, base) < (view & 4294967295)
+                        slice_parameter(out) == 0 && slice_parameter(view) == 0 &&
+                            index < (out & 67108863) && byte >= base && sub(byte, base) < (view & 67108863)
                     } else {
                         remember_pair(pair_origin(view, packed, j), pair_origin(out, packed, i), index);
                         false
@@ -5598,6 +5716,7 @@ fn store_overlap(d: u64, args: u64, start: u64, count: u64) -> bool needs { nati
             let base = view / 4294967296;
             let n = view & 4294967295;
             if digits == 18446744073709551615 || (digits % 10 == 9 && n != 0 &&
+                slice_parameter(view) == 0 && view != 2147483648 &&
                 base < add(start, count) && start < add(base, n)) {
                 18446744073709551615
             } else { digits / 10 }
@@ -5607,11 +5726,16 @@ fn store_overlap(d: u64, args: u64, start: u64, count: u64) -> bool needs { nati
 // Apply and forward one store in evaluation order. A proven overlap (1)
 // or a terminating bounds failure (2) ends the scan. Keep separate writer
 // origins for the two possible slice arguments, even when reordered.
-fn fixed_write(d: u64, args: u64, header: u64, address: u64, saved: u64, roots: u64) -> u64 needs { native } {
+fn fixed_write(d: u64, args: u64, header: u64, address: u64, original: u64, roots: u64) -> u64 needs { native } {
     let kind = header & 7;
     let operand = (header / 256) & 31;
     let dest = store_address(args, address);
     let value = if operand == 0 { 0 } else { getn(args, sub(operand, 1)) };
+    let param = slice_parameter(original);
+    let saved = if param == 0 { original } else {
+        let span = window_span(original);
+        store_window(getn(args, sub(param, 1)), span / 4294967296, span & 67108863, window_minimum(original))
+    };
     let formal = saved != 0 && (saved & 4294967295) == 0;
     let view = if formal { getn(args, sub(saved / 4294967296, 1)) } else { saved };
     if kind == 4 && formal && value <= 255 {
@@ -5619,16 +5743,71 @@ fn fixed_write(d: u64, args: u64, header: u64, address: u64, saved: u64, roots: 
     };
     if remember_store(kind, dest, view, value) { 2 } else {
         if value <= 255 && dest < 33554432 && (if kind == 4 {
-            dest < (view & 4294967295) && store_overlap(d, args, add(view / 4294967296, dest), 1)
+            slice_parameter(view) == 0 && dest < (view & 67108863) &&
+                store_overlap(d, args, add(view / 4294967296, dest), 1)
         } else {
             store_overlap(d, args, if kind == 3 { mul(dest, 8) } else { dest }, if kind == 1 { 1 } else { 8 })
         }) { 1 } else { 0 }
     }
 }
 
+// Tag 6 holds the start and end of a checked transcript. Only a proven
+// terminating store or overlap ends the scan. If the tail was truncated
+// or one of the destinations was opaque, forward that uncertainty too.
+fn extended_write(d: u64, args: u64, row: u64) -> bool needs { native } {
+    let first = getn(row, 1);
+    let n = sub(getn(row, 2), first) / 3;
+    let outcome = fold i in range(n) with status = 0 {
+        let p = add(first, mul(i, 3));
+        let header = cell(p);
+        let address = getn(p, 1);
+        let tail = getn(p, 2);
+        if status != 0 { status } else { if (header & 255) == 5 {
+            let dest = store_address(args, address);
+            let source = store_address(args, tail);
+            let count = store_address(args, header / 256);
+            remember_copy(dest, source, count);
+            if span_fits(source, count, 33554432) && store_overlap(d, args, dest, count) { 1 } else { 0 }
+        } else {
+            fixed_write(d, args, header, address, tail, 0)
+        } }
+    };
+    if outcome == 0 && (cell(row) & 256) != 0 { uncertain_write() };
+    outcome == 1
+}
+
+fn unresolved_overlap(d: u64) -> bool needs { native } {
+    if cell(1718797) == 0 { false } else {
+        let tag = if d < fnbase(cell(29)) { store_kind(cell(d)) } else {
+            if cell(1718788) != 0 && d >= cell(1718788) { cell(loan_pairs(d)) & 255 } else { 0 }
+        };
+        let unknown = cell(1950199) != 0;
+        if !unknown && (tag == 0 || tag >= 128) { false } else {
+            let args = argument_origins();
+            (unknown && store_overlap(d, args, 0, 33554432)) ||
+            (fold i in range(cell(1718795)) with found = false {
+                found || getn(1719808, i) == 33554433
+            }) ||
+            // A dynamic packed_slice passed directly to a borrow
+            // parameter has no lexical entry in the caller's stack.
+            (fold i in range(f(4)) with digits = getn(d, 2) {
+                let view = getn(args, sub(f(4), add(i, 1)));
+                if digits == 18446744073709551615 || (digits % 10 == 9 && (view == 0 || view == 33554433)) {
+                    18446744073709551615
+                } else { digits / 10 }
+            }) != 0
+        }
+    }
+}
+
 // Invoked only after signature, effect and origin checks. A store row
 // always belongs to a successfully checked body, never an indirect call.
 fn helper_write(d: u64) -> bool needs { native } {
+    set(1950199, 0);
+    if cell(1718797) != 0 && cell(1718788) != 0 && d >= cell(1718788) {
+        let pairs = loan_pairs(d);
+        if (cell(pairs) & 255) == 0 && (pair_facts(pairs, 0) & 2147483648) != 0 { uncertain_write() }
+    };
     let args = argument_origins();
     if d < fnbase(cell(29)) {
         if (cell(1718786) & cell(1721028)) != 0 && is_at(f(2), "slice_put") && cell(18) <= 255 {
@@ -5646,7 +5825,7 @@ fn helper_write(d: u64) -> bool needs { native } {
                     if byte { getn(args, add(index, 1)) } else { 0 });
             } else {
                 // A direct terminating primitive can bypass later stores.
-                if call_summary(d) == 16 { set(slot, 255) }
+                if straight_store() { if call_summary(d) == 16 { set(slot, 255) } }
             } }
         };
         false
@@ -5671,7 +5850,7 @@ fn helper_write(d: u64) -> bool needs { native } {
                     fixed_write(d, args, tail, lane_address(address / 4294967296), store_view(tail), f(5)) == 1)
             } else { if tag >= 1 && tag <= 4 {
                 fixed_write(d, args, header, address, tail, f(8)) == 1
-            } else { false } } }
+            } else { tag == 6 && extended_write(d, args, row) } } }
         } }
     }
 }
@@ -5713,7 +5892,9 @@ fn effects_step(s: u64) -> unit needs { native, args, stdout } {
             };
             if cell(1718788) != 0 && d >= cell(1718788) && helper_write(d) {
                 reject_body("write overlaps borrowed slice", sub(pos(t), 10000))
-            } else { perform(base) }
+            } else { if cell(1718788) != 0 && d >= cell(1718788) && unresolved_overlap(d) {
+                reject_body("cannot prove helper write disjoint from borrowed slice", sub(pos(t), 10000))
+            } else { perform(base) } }
         }
     } else {
         if is_at(t, "ok") || is_at(t, "err") || is_at(t, "some") {
@@ -5831,9 +6012,13 @@ fn workspace_value(d: u64) -> u64 needs { native } {
         if cell(1942006) != 0 {
             if is_at(cell(d), "wrap_add") { fill_add(getn(argument_origins(), 2), fill_term()) } else { 0 }
         } else {
-            if f(4) == 1 && f(5) == f(8) && f(8) < 33554432 && is_at(cell(d), "packed_get") {
+            if f(4) == 2 && is_at(cell(d), "wrap_sub") {
+                let left = cell(argument_origins());
+                let right = position_fact();
+                if left >= right && left <= 33554433 && right != 0 { add(sub(left, right), 1) } else { 0 }
+            } else { if f(4) == 1 && f(5) == f(8) && f(8) < 33554432 && is_at(cell(d), "packed_get") {
                 known_byte(f(8))
-            } else { 0 }
+            } else { 0 } }
         }
     } else { 0 } }
 }
@@ -5913,12 +6098,16 @@ fn invoke_known(d: u64) -> unit needs { native, args, stdout } {
                     reject_body("write overlaps borrowed slice", at)
                 } else { if cell(1718784) != 0 && (caps & 1) != 0 && helper_write(d) {
                     reject_body("write overlaps borrowed slice", at)
+                } else { if cell(1718784) != 0 && (caps & 1) != 0 && unresolved_overlap(d) {
+                    reject_body(if d < fnbase(cell(29)) { "cannot prove write disjoint from borrowed slice" } else {
+                        "cannot prove helper write disjoint from borrowed slice"
+                    }, at)
                 } else { if cell(1718784) != 0 && (caps & 4) != 0 && capture_overlap(d) {
                     reject_body("write overlaps borrowed slice", at)
                 } else {
                     note_dependency(d);
                     emit_known(d, slots, at)
-                } } } } }
+                } } } } } }
             }
         }
     }
@@ -6331,6 +6520,10 @@ fn argument(p: u64, record_type: u64) -> unit needs { native, args, stdout } {
                     put(argument_origins(), n, span_operand(t))
                 } }
             }
+        };
+        if cell(1718784) != 0 && n == 0 && f(14) != 0 && f(14) < fnbase(cell(29)) {
+            if t == 6 && is_at(f(2), "subslice") { set(argument_origins(), store_operand(t)) };
+            if t == 1 && is_at(f(2), "wrap_sub") { set(argument_origins(), position_fact()) }
         };
         if cell(1718785) != 0 {
             let d = f(14);
@@ -7194,6 +7387,10 @@ fn statements(s: u64) -> unit needs { native, args, stdout } {
                 set(1718786, cell(1718786) | cell(1718785));
                 // A relative return span cannot witness a local overlap.
                 if slice_parameter(cell(1718794)) != 0 { set(1718794, 0) };
+                if cell(1718797) != 0 && cell(1718794) == 0 && (cell(1718785) & cell(1721028)) == 0 {
+                    set(1718794, 33554433)
+                };
+                if cell(1718794) == 2147483648 { set(1718794, 0) };
                 set(9, 9)
             };
             // An annotation may check the slice type but cannot erase a loan.
@@ -7545,6 +7742,17 @@ fn finish_body() -> unit needs { native, args, stdout } {
         require(same_source_file(name, sub(cursor(), 1)), "split private function", sub(pos(name), 10000))
     };
     if must_use() { let parameters = leave_results(0, pending()); };
+    // Pair rows use the argument operands for roots. Keep their spare
+    // fact bit 31 set if a simultaneous write summary would be lost.
+    if cell(1718797) != 0 && (f(9) | f(10) | f(11)) != 0 && cell(1950198) != 0 &&
+        ((f(9) & 512) == 0 || cell(1950198) >= 16 || (cell(1950198) & 1) != 0) {
+        let marked = pair_facts(1721025, 2147483648);
+    };
+    if cell(1718784) != 0 && (f(9) | f(10) | f(11)) == 0 && (cell(1950198) & 1) != 0 {
+        save(9, 6 | mul(cell(1950198) & 2, 128));
+        save(10, cell(1950196));
+        save(11, cell(1950197))
+    };
     // A pair summary takes priority and uses the entire argument row for
     // origins. Otherwise publish the store through the same ordering gate.
     if cell(1718784) != 0 && (f(9) | f(10) | f(11)) == 0 && f(13) != 0 && f(13) != 255 {
@@ -7616,7 +7824,9 @@ fn finish_body() -> unit needs { native, args, stdout } {
                 let d = fnbase(cell(6));
                 if cell(1718788) == 0 { set(1718788, d) };
                 let pairs = loan_pairs(d);
-                for i in range(3) { put(pairs, i, f(add(9, i))) }
+                for i in range(3) { put(pairs, i, f(add(9, i))) };
+                if (f(9) & 255) == 6 { set(1950196, f(11)) };
+                if (f(9) & 255) == 6 || (f(9) & 255) == 4 { set(1718798, cell(1718799)) }
             };
             register(name, cell(wrap_add(root, 2)), params, ret, cell(10),
                 slots | cell(125) | wrap_mul(tag, 65536) | summary | returned);
@@ -8975,6 +9185,7 @@ fn declarations(user: bool) -> unit needs { native, args, stdout } {
 // belongs to --map even if it happens to look like a compiler flag.
 fn driver_option(i: u64, checking: bool, maps: bool, reachable: bool) -> bool needs { native, args, stdout } {
     let flag = arg(i);
+    if cell(24) != 1 && equal(flag, "--checked") { inc(1718797); true } else {
     if equal(flag, "--strict-borrows") { inc(1718784); true } else {
         if cell(24) != 1 && equal(flag, "--must-use") { inc(1718800); true } else {
             if reachable && equal(flag, "--reachable") {
@@ -8995,7 +9206,7 @@ fn driver_option(i: u64, checking: bool, maps: bool, reachable: bool) -> bool ne
                 }
             } }
         }
-    }
+    } }
 }
 
 // 1718804..1718805 delimit the remaining arguments; 1718806 is the map
@@ -9010,7 +9221,12 @@ fn driver_options(first: u64, checking: bool, maps: bool, reachable: bool) -> un
         if json != 0 { set(26, cell(1718804)) };
         require(json <= 1 && add(cell(111), cell(114)) <= json, "expected --json [--detail|--all]", 0)
     };
+    require(cell(1718797) <= 1, "duplicate --checked", 0);
     require(cell(1718784) <= 1, "duplicate --strict-borrows", 0);
+    if cell(1718797) != 0 {
+        set(1718784, 1);
+        if !must_use() { set(1718800, 1) }
+    };
     if must_use() {
         require(cell(1718800) == 1, "duplicate --must-use", 0);
         set(1719332, 2);
@@ -9148,7 +9364,7 @@ fn main() -> unit needs { native, args, fs, stdin, stdout } {
     let building = build || cell(24) == 1;
     let explicit = building && equal(arg(sub(argc(), 2)), "--target");
     let end = if explicit { sub(argc(), 2) } else { cell(1718805) };
-    require(argc() == 0 || (checking && end > first) || (building && end >= add(first, 3) && equal(arg(sub(end, 2)), "-o")), "usage: oil build [--strict-borrows] [--must-use] [--reachable] [--map file]|model [--strict-borrows] sources... -o destination [--target linux-x64|linux-arm64] or oil check [--strict-borrows] [--must-use] [--json [--detail|--all]] sources...", 0);
+    require(argc() == 0 || (checking && end > first) || (building && end >= add(first, 3) && equal(arg(sub(end, 2)), "-o")), "usage: oil build [--checked] [--strict-borrows] [--must-use] [--reachable] [--map file]|model [--strict-borrows] sources... -o destination [--target linux-x64|linux-arm64] or oil check [--checked] [--strict-borrows] [--must-use] [--json [--detail|--all]] sources...", 0);
     if explicit {
         let target = arg(add(end, 1));
         require(equal(target, "linux-x64") || equal(target, "linux-arm64"), "unsupported target", 0);
