@@ -57,7 +57,7 @@ export function installation(dir, revision) {
     ["windows", "Windows", "oil-windows-x64.exe", "Windows x64 · PE console subset", "bootstrap/targets/windows"],
     ["reference", "Reference", null, "Rust reference compiler · Git and Cargo required", "src"],
   ];
-  const tabs = [], panels = [], artifacts = [];
+  const tabs = [], panels = [], artifacts = [], drivers = [];
   for (const [id, label, file, target, docs] of platforms) {
     const win = id === "windows";
     let commands, links, next = "";
@@ -76,6 +76,17 @@ export function installation(dir, revision) {
       });
       links = `<a class="link" download href="${url}">Download compiler</a>
         <a class="link" href="./SHA256SUMS">SHA-256</a>`;
+      if (file.startsWith("oil-linux-")) {
+        const target = file.slice(4);
+        const name = "odriver-" + target;
+        const data = readFileSync(join(dir, name));
+        const sha256 = createHash("sha256").update(data).digest("hex");
+        assert.ok(sums.includes(sha256 + "  " + name), name);
+        const href = root + name + "?v=" + sha256.slice(0, 12);
+        drivers.push({ target, file: name, bytes: data.length, sha256, url: href });
+        links += `<a class="link" download href="${href}">Offline project driver</a>
+          <a class="link" href="${source}bootstrap/tools/odriver">Driver guide</a>`;
+      }
       const compiler = win ? ".\\oil-demo\\oil.exe" : "./oil-demo/oil";
       next = `<p class="fine">To check your own file, save <code>main.oil</code> beside
         <code>oil-demo</code> and run <code>${compiler} check --json main.oil</code>.</p>`;
@@ -108,6 +119,8 @@ export function installation(dir, revision) {
     </div>`);
   }
   const manifest = { schema: "oil.install.v1", version, revision, example: hello, artifacts };
+  const projects = { schema: "oil.drivers.v1", version, revision, drivers };
+  writeFileSync(join(dir, "drivers.json"), JSON.stringify(projects, null, 2) + "\n");
   writeFileSync(join(dir, "install.json"), JSON.stringify(manifest, null, 2) + "\n");
   return `<div class="runs" role="group" aria-label="Installation">${tabs.join("")}</div>${panels.join("")}`;
 }

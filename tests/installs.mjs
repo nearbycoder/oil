@@ -37,6 +37,21 @@ assert.ok(commands("reference").includes(`git checkout --detach ${manifest.revis
 assert.equal(manifest.revision, read("version.txt").trim());
 assert.ok(site.includes(`href="./install.json?v=${manifest.revision.slice(0, 12)}"`));
 assert.equal(manifest.artifacts.length, 4);
+const projects = JSON.parse(read("drivers.json"));
+assert.equal(projects.schema, "oil.drivers.v1");
+assert.equal(projects.version, manifest.version);
+assert.equal(projects.revision, manifest.revision);
+assert.deepEqual(projects.drivers.map(d => d.target), ["linux-x64", "linux-arm64"]);
+for (const driver of projects.drivers) {
+  assert.equal(driver.file, "odriver-" + driver.target);
+  const bytes = readFileSync(join(dir, driver.file));
+  const hash = createHash("sha256").update(bytes).digest("hex");
+  assert.equal(driver.sha256, hash);
+  assert.equal(driver.bytes, bytes.length);
+  assert.ok(read("SHA256SUMS").includes(hash + "  " + driver.file));
+  assert.equal(driver.url, "https://nearbycoder.github.io/oil/" + driver.file + "?v=" + hash.slice(0, 12));
+  assert.ok(site.includes(`href="${driver.url}"`));
+}
 assert.equal(manifest.example, "fn main() -> unit needs { stdout } { print(42) }");
 for (const [id, file] of Object.entries({
   x64: "oil-linux-x64", arm64: "oil-linux-arm64",
