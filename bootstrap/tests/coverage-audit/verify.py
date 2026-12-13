@@ -34,6 +34,8 @@ NATIVE = {
 }
 # These *must* still have a route through the driver under the named guard.
 CONDITIONAL = {
+    "bootstrap/examples/relay/desktop/verify.py": "[[ -n ${CRUDE_ROOT:-} ]]",
+    "bootstrap/examples/relay/web/check.mjs": "[[ -n ${PLAYWRIGHT_MODULE:-} ]]",
     "bootstrap/tests/portable-03/verify.py": "[[ ${OIL_VERIFY_HISTORY:-0} == 1 ]]",
     "bootstrap/tests/install-03/verify.py": "[[ ${OIL_VERIFY_RELEASE:-0} == 1 ]]",
     "bootstrap/tests/crude-03/verify.py": "[[ ${OIL_VERIFY_RELEASE:-0} == 1 ]]",
@@ -104,6 +106,7 @@ HELPERS = {
     "bootstrap/examples/transit/core/verify.py": {},
     "bootstrap/tools/oaddr/verify.py": {
         "verify_wide": "verify_layouts", "verify_breaks": "verify_breaks", "verify_stack": "verify_frames",
+        "verify_iteration": "verify_iteration",
     },
     "bootstrap/targets/macos/verify_shared.py": {
         "verify": "verify_sha", "verify_private": "verify",

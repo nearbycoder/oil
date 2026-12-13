@@ -203,6 +203,8 @@ The workflow below assumes the Linux checkout unless a tool lists another host.
 
 | Need | Use |
 | --- | --- |
+| Package an app on Linux | [oil](bootstrap/tools/oil/README.md) runs checked tests, vendors pinned local libraries and creates a distributable archive. |
+| Run a shared local board | [Relay](bootstrap/examples/relay/README.md) connects a browser and a Crude desktop app to one Oil store. |
 | Work with the development sources | [oextend](bootstrap/tools/oextend/README.md) lowers collection loops, interpolation, named workspace, generic enums and cleanup to ordinary Oil before checking it. |
 | Build an HTTP service | [oapi](bootstrap/tools/oapi/README.md) generates a client, routes, JSON codecs and OpenAPI from records. The [notebook](bootstrap/examples/notebook/README.md) includes a single-writer store. |
 | Change a public symbol | [ochange](bootstrap/tools/ochange/README.md) plans renames, signature edits and [variant changes](bootstrap/tools/ovariant/README.md). Use `--checked` on the plan and its replay. Review `show PLAN_SHA affected` and `show PLAN_SHA inverse`. |
@@ -274,6 +276,11 @@ The workflow below assumes the Linux checkout unless a tool lists another host.
   types explicitly and handle out-of-range input. For [binary32](bootstrap/lib/float32/README.md),
   use `u32` bit patterns and include `exact.oil` alongside `float32.oil`
   when integer conversions must reject precision loss.
+- On the development Linux and Apple silicon compilers,
+  [collection loops](bootstrap/tests/native-iteration/README.md) visit
+  fixed arrays, arrays of options, strings and slices. Use
+  `for i, value in items` or `for value in items`. A slice stays borrowed
+  throughout the body. Byte strings yield individual bytes.
 - On Linux, Apple silicon, Windows x64 and Wasm, use
   [native fixed arrays](bootstrap/tests/native-arrays/README.md)
   for one to eight unsigned words. `let a: [u64; 2] = [10, 32];` allows

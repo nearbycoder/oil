@@ -38,6 +38,7 @@ bootstrap/verify.sh
 for suite in lexing forward imports module-graph ranges try services optim records borrows generics variants parametric loop-control labeled updates generic-records match-guards field-guards const option exclusive must-use wildcards composed cycle-trace; do
     bootstrap/tests/"$suite"/verify.sh
 done
+bootstrap/tests/native-iteration/verify.sh
 bootstrap/tests/record-options/verify.sh
 bootstrap/tests/generic-options/verify.sh
 bootstrap/tests/result-options/verify.sh
@@ -137,6 +138,7 @@ if [[ ${OIL_VERIFY_HISTORY:-0} == 1 ]]; then
     bench/agent/edit-latency/verify.sh
     bench/agent/build-native03/verify.sh
     bench/agent/record-build/verify.sh
+    bench/agent/small-edits/verify.sh
     python3 -IB bootstrap/tests/portable-03/verify.py
     python3 -IB bootstrap/tests/install-deps/verify.py
 fi
@@ -210,6 +212,7 @@ bootstrap/models/concurrency/verify.sh
 python3 -B bootstrap/examples/notes/storage/verify.py
 bootstrap/examples/notes/verify.sh
 python3 -IB bootstrap/examples/notebook/verify.py
+bootstrap/examples/relay/verify.sh
 python3 -IB bootstrap/examples/notes/typed/verify.py
 python3 -IB bootstrap/examples/events/verify.py
 bootstrap/examples/wasm-compiler/verify.sh
@@ -233,16 +236,20 @@ python3 -IB bootstrap/tools/oilbox/verify.py
 for library in wire frames owned snapshot reactor session int checked regions scoped-regions channel tasks scope schedule deadline decimal decimal-signed float32 statistics fixed utf8 codec collections bitset keymap csv raster grid iter time path files arena inflate image http web websocket store cli effect game json streams; do bootstrap/lib/"$library"/verify.sh; done
 bootstrap/lib/websocket/verify-session.sh
 bootstrap/lib/web/async/verify.sh
+python3 -IB bootstrap/lib/web/client/verify.py
+bootstrap/lib/web/uploads/verify.sh
+bootstrap/lib/jobs/verify.sh
 bootstrap/lib/web/live/verify.sh
 bootstrap/examples/agent-cycle/verify.sh
 python3 -IB bootstrap/examples/stack-trace/verify.py
 for target in wasm windows macos macos-x64; do bootstrap/targets/"$target"/verify.sh; done
-for command in opack oproject oagent odelta orepair ofield oguard ocheck osession otransaction ocontext03 oprojls omigrate ochange oinvalidate obuild odriver otest ovariant oapi osyntax ospace oenum oscope oextend ofix oheal obatch orename oloan oresource ovis oeffects oaddr odescribe ocycle olsp oformat oarray oprotocol \
+for command in opack oproject oagent odelta orepair ofield oguard ocheck osession otransaction ocontext03 oprojls omigrate ochange oinvalidate obuild odriver oil oschema otest ovariant oapi osyntax ospace oenum oscope oextend ofix oheal obatch orename oloan oresource ovis oeffects oaddr odescribe ocycle olsp oformat oarray oprotocol \
     ogrep ofd odu ojq oawk ofmt ounmap olint odoc owc ohead otail ocut ouniq opaste otr; do
     bootstrap/tools/"$command"/verify.sh
 done
 bootstrap/tools/oindex/verify.sh --lang2 bootstrap/seeds
 bootstrap/tools/ointerface/verify.sh --lang2 bootstrap/seeds
+editors/vscode/verify.sh
 bootstrap/reference/rebuild.sh
 dir=$(mktemp -d "$PWD/out/rebuild.XXXXXX")
 trap 'rm -rf "$dir"' EXIT

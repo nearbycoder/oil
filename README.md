@@ -16,10 +16,12 @@ works on Linux, macOS, Windows and WebAssembly.
 [Release notes](docs/releases/v0.3.0.md) · [Live playground](https://nearbycoder.github.io/oil/) · [Language reference](docs/language.md) · [Agent guide](AGENTS.md) · [Benchmark lab](bench/README.md) · [Language gaps](docs/language-gaps.md) · [Roadmap](docs/roadmap.md)
 
 **On main** · [Development notes for 0.3.1-dev](docs/releases/v0.3.1-dev.md)
-cover the new [project templates](bootstrap/tools/odriver/),
-[typed notebook service](bootstrap/examples/notebook/),
-[language extensions](bootstrap/tools/oextend/) and
-[browser compiler](site/lab/). The last experimental release remains
+cover [native collection loops](bootstrap/tests/native-iteration/),
+[project packaging](bootstrap/tools/oil/), the
+[VS Code extension](editors/vscode/) and [browser compiler](site/lab/).
+Try [Relay](bootstrap/examples/relay/) to move cards and share comments
+between a browser and a Crude desktop window on Linux.
+The last experimental release remains
 [v0.3.0](docs/releases/v0.3.0.md). Its Linux seeds have different hashes.
 
 **New in experimental 0.3.0** · [Try Crossing](https://nearbycoder.github.io/oil/crossing/).
