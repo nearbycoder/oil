@@ -1,0 +1,2173 @@
+{
+  "schema": "oil.streams-03.v1",
+  "oil": {
+    "compilers": {
+      "tag": {
+        "revision": "7f8c078f3cdfca4fc3184e1ba5fbecab2998840d",
+        "target": "linux-x64",
+        "seed": {
+          "bytes": 313625,
+          "sha256": "fd403784d217ab00fcf4ed60a5c6856694eb61b95d876a1178a4286945b2bc0e"
+        },
+        "manifest_sha256": "d2280b49eed871a34cf81c763ccac65950da4ab379a7afa23c437f1722742526",
+        "stage1_and_rebuild": {
+          "bytes": 313625,
+          "sha256": "fd403784d217ab00fcf4ed60a5c6856694eb61b95d876a1178a4286945b2bc0e"
+        },
+        "oil.oil": {
+          "bytes": 442150,
+          "sha256": "a9a5431f901af665145fd3002b82e4c46d6facfbc0632dbeae1505fa40d9e91b"
+        }
+      },
+      "current": {
+        "revision": "242765562d7962ede8e498309593a8407053fd73",
+        "target": "linux-x64",
+        "seed": {
+          "bytes": 313625,
+          "sha256": "fd403784d217ab00fcf4ed60a5c6856694eb61b95d876a1178a4286945b2bc0e"
+        },
+        "manifest_sha256": "d2280b49eed871a34cf81c763ccac65950da4ab379a7afa23c437f1722742526",
+        "stage1_and_rebuild": {
+          "bytes": 323465,
+          "sha256": "e595e0c9cd0ce5132713349e077a7470ae0c1c3165b08ab4a5da3bad16715ef0"
+        },
+        "oil.oil": {
+          "bytes": 457543,
+          "sha256": "cda9afab4f38013123d74639563e113c0ed3ef329524a65b4f8eae9f7fdc1f0d"
+        },
+        "scalar_sources": {
+          "tools/ojq/main.oil": "cd2388a8e0c3b7aa9a2dc0b5234cd3d2ed7ff891aa0adf4b1abd2eff013099ff",
+          "tools/oawk/main.oil": "46a52c165b2e89bdb27a3c5c8ef79c3e8a38095501be61b3774a00c88f523a16",
+          "tools/ogrep/main.oil": "8788a233bc5f1129c677401a42f642a1bc67de68b7d75744fcd0a71af363dcf8",
+          "tools/ofd/main.oil": "1992c8aee1030ce584b9262da29737be950ecff73694babbfc957f95601e8709"
+        }
+      }
+    },
+    "sources": {
+      "ojq": [
+        [
+          "lib/ascii.oil",
+          "011ab15f89fb7102c3244cd7f94316f069e5e60d4b2dc01597f645c89cf0753b"
+        ],
+        [
+          "lib/utf8/unicode/category.oil",
+          "9e17ae8838125704a22cca68b6fc4c1659b9dde65a004ede67e5f2831514a9db"
+        ],
+        [
+          "lib/utf8/unicode/classify.oil",
+          "041780ebe83dfcc8576a22486a7c42af8f8c22929271045357ac152eb3010689"
+        ],
+        [
+          "lib/utf8/unicode/fold_data.oil",
+          "5147d52fc9579f022b103140c55b7a02c9132bc6f0c1e8b0c18d46944f78c389"
+        ],
+        [
+          "tools/oawk/number.oil",
+          "9cc4c05a0f13356caa807c2452140936ee983007c95a6cfd14bd5923b6ef33a9"
+        ],
+        [
+          "tools/ojq/scan.oil",
+          "596718e67495f089e1bd5f53160129a330b034097fd3744165553cccb95a70e7"
+        ],
+        [
+          "tools/ojq/read.oil",
+          "238063dd090a8397f1d632ab9537b99d5e586eed21ac44a2e4e458be6febe29b"
+        ],
+        [
+          "tools/ojq/output.oil",
+          "aaedee709b3400b1d45b68ed045a46502e73b6f535910b484233dd13b08435db"
+        ],
+        [
+          "tools/ojq/query.oil",
+          "bd826965a614e1f7576258c5b3c5c17abb045ac8b3dfe3ab56dc775ac41cb921"
+        ],
+        [
+          "tools/ojq/contracts.oil",
+          "c8f6ad0d5e6413b11fe03f8081eaf03d8c8b1db72adfeb0f9d5391de80bfa5a9"
+        ],
+        [
+          "tools/ojq/builtins.oil",
+          "75c05141878e32e03fbb87ea03646ea9351d5b8d9d3824ec40f6bffd6796972e"
+        ],
+        [
+          "tools/ojq/regex.oil",
+          "544a74dbcda6c255d7f751d166289eb95e859fb015042a60a7b577388e86d3b1"
+        ],
+        [
+          "tools/ojq/stream.oil",
+          "6c13332665a439ee63fe5cf474cb15606754898f383efc94b3a75b699f886683"
+        ],
+        [
+          "tools/ojq/expression.oil",
+          "fcbc6ef31b9f4b94cca62171fcae2f51cbaa9f37a4f2094c5c83c5c068181107"
+        ],
+        [
+          "tools/ojq/main.oil",
+          "16071ca5e814b5b526b4a098bfecf2a83aa28c9b98c5c5e3f40068ff6f48a875"
+        ]
+      ],
+      "oawk": [
+        [
+          "tools/oawk/number.oil",
+          "9cc4c05a0f13356caa807c2452140936ee983007c95a6cfd14bd5923b6ef33a9"
+        ],
+        [
+          "tools/oawk/regex.oil",
+          "10ce36e7e627a6ac7b3bd2ce673ddb95010c95a5d9430ba3066c35932bf0418b"
+        ],
+        [
+          "tools/oawk/records.oil",
+          "3ac9dd9f935c2cc0e256e67f4c446764b4e5a589fdd23ba1f45e04ffca042228"
+        ],
+        [
+          "tools/oawk/engine.oil",
+          "7c461e399b4b9afd01bb4ea71d9033a718316b81cb2b770f88317566aace4e16"
+        ],
+        [
+          "tools/oawk/main.oil",
+          "f488da1d0321428fcee8fecc284234caf3d438d87aaef4dbae03a4e60b5069f6"
+        ]
+      ],
+      "ogrep": [
+        [
+          "lib/utf8/codec.oil",
+          "8600ef04d41fe29fbef1a40b970b5ce8d46a3610faae6c2544f2ff2810ff44d0"
+        ],
+        [
+          "lib/utf8/packed.oil",
+          "cbc2e874eaadfa02c4b7ce5435174dfdef17b9c821105ad6997a330ad6cea44a"
+        ],
+        [
+          "lib/utf8/unicode/fold_data.oil",
+          "5147d52fc9579f022b103140c55b7a02c9132bc6f0c1e8b0c18d46944f78c389"
+        ],
+        [
+          "lib/utf8/unicode/classify.oil",
+          "041780ebe83dfcc8576a22486a7c42af8f8c22929271045357ac152eb3010689"
+        ],
+        [
+          "lib/utf8/unicode/category.oil",
+          "9e17ae8838125704a22cca68b6fc4c1659b9dde65a004ede67e5f2831514a9db"
+        ],
+        [
+          "tools/ogrep/options.oil",
+          "7709d1acea745fcb7307dc2510cdbc6fbf7e1a8fe0a7b35957a04f9191efb327"
+        ],
+        [
+          "tools/ogrep/regex.oil",
+          "0e1feb784a20281eeb26250631efb375c483fb922fc72128f1300192fe370a0d"
+        ],
+        [
+          "tools/ogrep/search.oil",
+          "9b5a0c340879101f35b91a07f4c59defd3793b0bed86d4f976ecb2ec3764141f"
+        ],
+        [
+          "tools/ogrep/decode.oil",
+          "3216acaf5d1bac83e77bf5c14e4bd9b9d41d72d04607534687e86b73123b335f"
+        ],
+        [
+          "tools/ogrep/multiline.oil",
+          "7b35ba2a79f795be2df47fda26fad05cf6b5e531a4bf7bd140cacbfb441349a7"
+        ],
+        [
+          "tools/ogrep/main.oil",
+          "fd1b0095c5bb8a46b68cc010fea1f643dc6e5bd2b3fbc1b275844b6bd2407802"
+        ],
+        [
+          "tools/ogrep/paths.oil",
+          "ff451c866337db1bf8640de21b50d3965fdb0af096113e7cd6aaeea38bd3d6da"
+        ],
+        [
+          "tools/ogrep/entry.oil",
+          "1808ca9fd838c955db0e50dcbbee8fc26d873a7db865507e51ddc5df56573c39"
+        ]
+      ],
+      "ofd": [
+        [
+          "lib/time/calendar.oil",
+          "2c158a63edb1b0af17f35ac6882f01690d267e1b7ab9a7d63c80d6ea95fc432f"
+        ],
+        [
+          "lib/time/arithmetic.oil",
+          "7b399a68e6ffbfd8d1a2e8ca26cff57c8fb227001c627ceb98a3658d24ec5a8e"
+        ],
+        [
+          "lib/time/parse.oil",
+          "a0d33dd1a1970b09859ebf9800a96475b829c522973b8d4e7a48fe9ae48d9b89"
+        ],
+        [
+          "lib/utf8/codec.oil",
+          "8600ef04d41fe29fbef1a40b970b5ce8d46a3610faae6c2544f2ff2810ff44d0"
+        ],
+        [
+          "lib/utf8/unicode/fold_data.oil",
+          "5147d52fc9579f022b103140c55b7a02c9132bc6f0c1e8b0c18d46944f78c389"
+        ],
+        [
+          "lib/utf8/unicode/classify.oil",
+          "041780ebe83dfcc8576a22486a7c42af8f8c22929271045357ac152eb3010689"
+        ],
+        [
+          "tools/ofd/options.oil",
+          "b9d2bde296c4bd8b2918e80e247ad3e5eaada97a35cfda9daf862e0196f2676d"
+        ],
+        [
+          "tools/ofd/filter.oil",
+          "4a82127bee671d3d0d756f78d30debb4627d5938cbd2d16de7d61fd03706f8ff"
+        ],
+        [
+          "tools/ofd/walk.oil",
+          "849a8c9645a482f108fa2eaa7b6b5742d2b613d754c6632117ba24ba310e324f"
+        ],
+        [
+          "tools/ofd/main.oil",
+          "0588303e74b9e69924667d4b50873121bdaa889a8c5fa3ff86370795ef7d9608"
+        ]
+      ]
+    },
+    "images": {
+      "release/ojq": {
+        "bytes": 366950,
+        "sha256": "a67f218e9b006f8f52238a677d979355b3d655015964365dab1e7c250b6caab9"
+      },
+      "release/oawk": {
+        "bytes": 191100,
+        "sha256": "128d24d6fd3d8a58e0e0039776fbfebc86522f6f85ef666850373259275467e2"
+      },
+      "release/ogrep": {
+        "bytes": 271315,
+        "sha256": "f5d04f9e30e2609e02402266837ed28db0897e6fe36e9a708f46f953d15d01bf"
+      },
+      "release/ofd": {
+        "bytes": 172965,
+        "sha256": "69824fdebbaf0bc0f7b2072b9b28006996b139fdaa1f8fdc65c1785ddd21cb25"
+      },
+      "scalar/ojq": {
+        "bytes": 366930,
+        "sha256": "709ce2afd126e889e6835a01b40ea927a6fc2353cfef0c378e2c2cfd8777a5b3"
+      },
+      "scalar/oawk": {
+        "bytes": 191112,
+        "sha256": "163941c2a19e20109c1e3186f1e6a0fd0f90faa8e73ac70b017b4357e22ec15c"
+      },
+      "scalar/ogrep": {
+        "bytes": 271327,
+        "sha256": "cc2448b8c671d8ea7fc6a8aa1cdd324ba6b8352feac48a6442effa3a2bb645f8"
+      },
+      "scalar/ofd": {
+        "bytes": 172977,
+        "sha256": "8a64a4888c5e1c7ffda60dd2d01ff96885257a3fa59292ac87c05ccdbae185dd"
+      },
+      "optimized/ojq": {
+        "bytes": 366950,
+        "sha256": "a67f218e9b006f8f52238a677d979355b3d655015964365dab1e7c250b6caab9"
+      },
+      "optimized/oawk": {
+        "bytes": 191100,
+        "sha256": "128d24d6fd3d8a58e0e0039776fbfebc86522f6f85ef666850373259275467e2"
+      },
+      "optimized/ogrep": {
+        "bytes": 271315,
+        "sha256": "f5d04f9e30e2609e02402266837ed28db0897e6fe36e9a708f46f953d15d01bf"
+      },
+      "optimized/ofd": {
+        "bytes": 172965,
+        "sha256": "69824fdebbaf0bc0f7b2072b9b28006996b139fdaa1f8fdc65c1785ddd21cb25"
+      }
+    },
+    "flags": [
+      "--must-use",
+      "--strict-borrows"
+    ]
+  },
+  "peers": {
+    "versions": {
+      "bjq": "bjq 0.1.1",
+      "jq": "jq-1.8.2",
+      "bawk": "bawk 0.1.1",
+      "awk": "GNU Awk 5.4.1, API 4.1, PMA Avon 8-g1, (GNU MPFR 4.2.2, GNU MP 6.3.0)",
+      "bgrep": "bgrep 0.1.7",
+      "rg": "ripgrep 16.0.0 (rev 669cb4c755)",
+      "bfd": "bfd 0.1.2",
+      "fd": "fd 10.5.0"
+    },
+    "images": {
+      "bjq": {
+        "bytes": 2411472,
+        "sha256": "c279b1f2eb2fafff4c01835baa740ce9acfe88e539b4b8082105b6d6f5ad70a2"
+      },
+      "jq": {
+        "bytes": 30800,
+        "sha256": "7d17f59653bb99dbd16d982009ea388b2f8ebd5948427924c33acc78106493bc"
+      },
+      "bawk": {
+        "bytes": 1596336,
+        "sha256": "35e31cca4edb795b48c98275f274681673013db97c426f2593e52c6bea98beeb"
+      },
+      "awk": {
+        "bytes": 1459216,
+        "sha256": "19deee5f93180e2ffd1ee02c13d29391a2513499661234545c279fd14b360dfe"
+      },
+      "bgrep": {
+        "bytes": 3116040,
+        "sha256": "e1aa45f3da3e555dc3f527d966c91f3a3d182172fea065641beec6cd7240e8a7"
+      },
+      "rg": {
+        "bytes": 5220648,
+        "sha256": "a60f4ad2206cb0234c077d9789231fd8a0f9895ff2e2dbbb3d2c944dc14b2613"
+      },
+      "bfd": {
+        "bytes": 1743888,
+        "sha256": "0ee3bdedaef794642d69afd244cf4ba4f55e15acea6372eda062b005024899ac"
+      },
+      "fd": {
+        "bytes": 3674552,
+        "sha256": "c2abaec610e613351ea22f777ffed56bac246e09b3c30c5829820e47ee329111"
+      }
+    }
+  },
+  "inputs": {
+    "latency.jsonl": {
+      "bytes": 707638,
+      "sha256": "30185a48d0128f7f8d6adb2ef54c5edad2c8150f6017aefcbae610f601945e19"
+    },
+    "delay.jsonl": {
+      "bytes": 432793,
+      "sha256": "e9a9d49ee9bcbb7593c8610781de0b35643803eedeb6d5ebd7f74780479c479c"
+    },
+    "mixed.jsonl": {
+      "bytes": 621899,
+      "sha256": "6118d0cc63e872bdc5b4b3ba5b66e8280e71c8a5ca7bc1e6131c6f9b665b0a43"
+    },
+    "start-jq.jsonl": {
+      "bytes": 37,
+      "sha256": "f3b5f70e2a26d1f0e384bb3a5d8060e19fa4606b4f206e8866cf882b4aa63f08"
+    },
+    "four.csv": {
+      "bytes": 575099,
+      "sha256": "c373911e93a72dfb6bb241c08a71a2fb0097344bbea695b93c9d2c12dae3df61"
+    },
+    "numeric.csv": {
+      "bytes": 307449,
+      "sha256": "1cf3fde6af5bc3ebfc4ed57f036b519157ed79ef4320dadba7006d0fb133b7d4"
+    },
+    "ragged.csv": {
+      "bytes": 1708700,
+      "sha256": "ecfe68c8184242a54301a6a96a10d454fd43dc05470d9fbb5b71533571d27bee"
+    },
+    "start-awk.csv": {
+      "bytes": 8,
+      "sha256": "20dbefe47bf7d1530bf7dea9fb012725659bfa38630b75ccadc9e8c30bbe4134"
+    },
+    "tree": {
+      "files": 2591,
+      "bytes": 13845341,
+      "sha256": "b519e4595bda48d264b208041f03b42ea5237f9a41cb8bffbbb88cdd788015e5"
+    },
+    "tiny": {
+      "files": 1,
+      "bytes": 49,
+      "sha256": "98bb93ab1546f6242acd32304a5fb3996c2430864b89cde5189f3d011d6f0825"
+    },
+    "broken.jsonl": {
+      "bytes": 924,
+      "sha256": "ba05fea8014f59ce67913f79ba8ba05f510c73170f738e21ed4abf2a74491660"
+    },
+    "last.jsonl": {
+      "bytes": 923,
+      "sha256": "5b3b410ba500586a8580281b6b9ce79235cbbc2c8fcb8a87ea672b3d5dafbaef"
+    },
+    "empty.in": {
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    "oversized.csv": {
+      "bytes": 1048586,
+      "sha256": "4e6a4ffeeea88619c9fd0389fcf1001c837318729d02fcc656c09870551113fa"
+    }
+  },
+  "cases": {
+    "latency": {
+      "mode": "timed",
+      "commands": {
+        "R": [
+          "/lab/release/ojq",
+          "-r",
+          ".latency_us >= 417"
+        ],
+        "S": [
+          "/lab/scalar/ojq",
+          "-r",
+          ".latency_us >= 417"
+        ],
+        "O": [
+          "/lab/optimized/ojq",
+          "-r",
+          ".latency_us >= 417"
+        ],
+        "B": [
+          "/lab/bjq",
+          "-r",
+          ".latency_us >= 417"
+        ],
+        "N": [
+          "/lab/jq",
+          "-r",
+          ".latency_us >= 417"
+        ]
+      },
+      "input": "latency.jsonl",
+      "unordered": false,
+      "expected": {
+        "R": {
+          "exit": 0,
+          "diagnostic": false,
+          "stdout": {
+            "bytes": 90058,
+            "sha256": "cc43f034653de620e5dc32f4699878b78811c73c0d57fffc919804e7867d47ac"
+          }
+        },
+        "S": {
+          "exit": 0,
+          "diagnostic": false,
+          "stdout": {
+            "bytes": 90058,
+            "sha256": "cc43f034653de620e5dc32f4699878b78811c73c0d57fffc919804e7867d47ac"
+          }
+        },
+        "O": {
+          "exit": 0,
+          "diagnostic": false,
+          "stdout": {
+            "bytes": 90058,
+            "sha256": "cc43f034653de620e5dc32f4699878b78811c73c0d57fffc919804e7867d47ac"
+          }
+        },
+        "B": {
+          "exit": 0,
+          "diagnostic": false,
+          "stdout": {
+            "bytes": 90058,
+            "sha256": "cc43f034653de620e5dc32f4699878b78811c73c0d57fffc919804e7867d47ac"
+          }
+        },
+        "N": {
+          "exit": 0,
+          "diagnostic": false,
+          "stdout": {
+            "bytes": 90058,
+            "sha256": "cc43f034653de620e5dc32f4699878b78811c73c0d57fffc919804e7867d47ac"
+          }
+        }
+      }
+    },
+    "delay": {
+      "mode": "timed",
+      "commands": {
+        "R": [
+          "/lab/release/ojq",
+          "-r",
+          ".route.delay >= 2.5"
+        ],
+        "S": [
+          "/lab/scalar/ojq",
+          "-r",
+          ".route.delay >= 2.5"
+        ],
+        "O": [
+          "/lab/optimized/ojq",
+          "-r",
+          ".route.delay >= 2.5"
+        ],
+        "B": [
+          "/lab/bjq",
+          "-r",
+          ".route.delay >= 2.5"
+        ],
+        "N": [
+          "/lab/jq",
+          "-r",
+          ".route.delay >= 2.5"
+        ]
+      },
+      "input": "delay.jsonl",
+      "unordered": false,
+      "expected": {
+        "R": {
+          "exit": 0,
+          "diagnostic": false,
+          "stdout": {
+            "bytes": 66048,
+            "sha256": "f0ee1b16fd266c4a8113b7669e424b37132699b7054ae6ed99fca1f90959a630"
+          }
+        },
+        "S": {
+          "exit": 0,
+          "diagnostic": false,
+          "stdout": {
+            "bytes": 66048,
+            "sha256": "f0ee1b16fd266c4a8113b7669e424b37132699b7054ae6ed99fca1f90959a630"
+          }
+        },
+        "O": {
+          "exit": 0,
+          "diagnostic": false,
+          "stdout": {
+            "bytes": 66048,
+            "sha256": "f0ee1b16fd266c4a8113b7669e424b37132699b7054ae6ed99fca1f90959a630"
+          }
+        },
+        "B": {
+          "exit": 0,
+          "diagnostic": false,
+          "stdout": {
+            "bytes": 66048,
+            "sha256": "f0ee1b16fd266c4a8113b7669e424b37132699b7054ae6ed99fca1f90959a630"
+          }
+        },
+        "N": {
+          "exit": 0,
+          "diagnostic": false,
+          "stdout": {
+            "bytes": 66048,
+            "sha256": "f0ee1b16fd266c4a8113b7669e424b37132699b7054ae6ed99fca1f90959a630"
+          }
+        }
+      }
+    },
+    "platform": {
+      "mode": "timed",
+      "commands": {
+        "R": [
+          "/lab/release/ojq",
+          "-r",
+          ".platform == 17"
+        ],
+        "S": [
+          "/lab/scalar/ojq",
+          "-r",
+          ".platform == 17"
+        ],
+        "O": [
+          "/lab/optimized/ojq",
+          "-r",
+          ".platform == 17"
+        ],
+        "B": [
+          "/lab/bjq",
+          "-r",
+          ".platform == 17"
+        ],
+        "N": [
+          "/lab/jq",
+          "-r",
+          ".platform == 17"
+        ]
+      },
+      "input": "mixed.jsonl",
+      "unordered": false,
+      "expected": {
+        "R": {
+          "exit": 0,
+          "diagnostic": false,
+          "stdout": {
+            "bytes": 47649,
+            "sha256": "4f2eaee9c4600ec7312529e80b1b814545418b79c2b3708cf4ff344c72c2db18"
+          }
+        },
+        "S": {
+          "exit": 0,
+          "diagnostic": false,
+          "stdout": {
+            "bytes": 47649,
+            "sha256": "4f2eaee9c4600ec7312529e80b1b814545418b79c2b3708cf4ff344c72c2db18"
+          }
+        },
+        "O": {
+          "exit": 0,
+          "diagnostic": false,
+          "stdout": {
+            "bytes": 47649,
+            "sha256": "4f2eaee9c4600ec7312529e80b1b814545418b79c2b3708cf4ff344c72c2db18"
+          }
+        },
+        "B": {
+          "exit": 0,
+          "diagnostic": false,
+          "stdout": {
+            "bytes": 47649,
+            "sha256": "4f2eaee9c4600ec7312529e80b1b814545418b79c2b3708cf4ff344c72c2db18"
+          }
+        },
+        "N": {
+          "exit": 0,
+          "diagnostic": false,
+          "stdout": {
+            "bytes": 47649,
+            "sha256": "4f2eaee9c4600ec7312529e80b1b814545418b79c2b3708cf4ff344c72c2db18"
+          }
+        }
+      }
+    },
+    "label": {
+      "mode": "timed",
+      "commands": {
+        "R": [
+          "/lab/release/ojq",
+          "-r",
+          ".stop.label"
+        ],
+        "S": [
+          "/lab/scalar/ojq",
+          "-r",
+          ".stop.label"
+        ],
+        "O": [
+          "/lab/optimized/ojq",
+          "-r",
+          ".stop.label"
+        ],
+        "B": [
+          "/lab/bjq",
+          "-r",
+          ".stop.label"
+        ],
+        "N": [
+          "/lab/jq",
+          "-r",
+          ".stop.label"
+        ]
+      },
+      "input": "mixed.jsonl",
+      "unordered": false,
+      "expected": {
+        "R": {
+          "exit": 0,
+          "diagnostic": false,
+          "stdout": {
+            "bytes": 85777,
+            "sha256": "2969ffff181ecb6b43176cf6b362bc46416f67ea8a0faad93091cfa5ed8199ab"
+          }
+        },
+        "S": {
+          "exit": 0,
+          "diagnostic": false,
+          "stdout": {
+            "bytes": 85777,
+            "sha256": "2969ffff181ecb6b43176cf6b362bc46416f67ea8a0faad93091cfa5ed8199ab"
+          }
+        },
+        "O": {
+          "exit": 0,
+          "diagnostic": false,
+          "stdout": {
+            "bytes": 85777,
+            "sha256": "2969ffff181ecb6b43176cf6b362bc46416f67ea8a0faad93091cfa5ed8199ab"
+          }
+        },
+        "B": {
+          "exit": 0,
+          "diagnostic": false,
+          "stdout": {
+            "bytes": 85777,
+            "sha256": "2969ffff181ecb6b43176cf6b362bc46416f67ea8a0faad93091cfa5ed8199ab"
+          }
+        },
+        "N": {
+          "exit": 0,
+          "diagnostic": false,
+          "stdout": {
+            "bytes": 85777,
+            "sha256": "2969ffff181ecb6b43176cf6b362bc46416f67ea8a0faad93091cfa5ed8199ab"
+          }
+        }
+      }
+    },
+    "start-jq": {
+      "mode": "timed",
+      "commands": {
+        "R": [
+          "/lab/release/ojq",
+          "-r",
+          ".latency_us >= 417"
+        ],
+        "S": [
+          "/lab/scalar/ojq",
+          "-r",
+          ".latency_us >= 417"
+        ],
+        "O": [
+          "/lab/optimized/ojq",
+          "-r",
+          ".latency_us >= 417"
+        ],
+        "B": [
+          "/lab/bjq",
+          "-r",
+          ".latency_us >= 417"
+        ],
+        "N": [
+          "/lab/jq",
+          "-r",
+          ".latency_us >= 417"
+        ]
+      },
+      "input": "start-jq.jsonl",
+      "unordered": false,
+      "expected": {
+        "R": {
+          "exit": 0,
+          "diagnostic": false,
+          "stdout": {
+            "bytes": 6,
+            "sha256": "2ed27c1421e6928dbe13dbfdb5c59e1045b30341fe7ebe05700006bc5ac572c0"
+          }
+        },
+        "S": {
+          "exit": 0,
+          "diagnostic": false,
+          "stdout": {
+            "bytes": 6,
+            "sha256": "2ed27c1421e6928dbe13dbfdb5c59e1045b30341fe7ebe05700006bc5ac572c0"
+          }
+        },
+        "O": {
+          "exit": 0,
+          "diagnostic": false,
+          "stdout": {
+            "bytes": 6,
+            "sha256": "2ed27c1421e6928dbe13dbfdb5c59e1045b30341fe7ebe05700006bc5ac572c0"
+          }
+        },
+        "B": {
+          "exit": 0,
+          "diagnostic": false,
+          "stdout": {
+            "bytes": 6,
+            "sha256": "2ed27c1421e6928dbe13dbfdb5c59e1045b30341fe7ebe05700006bc5ac572c0"
+          }
+        },
+        "N": {
+          "exit": 0,
+          "diagnostic": false,
+          "stdout": {
+            "bytes": 6,
+            "sha256": "2ed27c1421e6928dbe13dbfdb5c59e1045b30341fe7ebe05700006bc5ac572c0"
+          }
+        }
+      }
+    },
+    "column4": {
+      "mode": "timed",
+      "commands": {
+        "R": [
+          "/lab/release/oawk",
+          "-F,",
+          "$4 >= 80 { print $3, $1 }"
+        ],
+        "S": [
+          "/lab/scalar/oawk",
+          "-F,",
+          "$4 >= 80 { print $3, $1 }"
+        ],
+        "O": [
+          "/lab/optimized/oawk",
+          "-F,",
+          "$4 >= 80 { print $3, $1 }"
+        ],
+        "B": [
+          "/lab/bawk",
+          "-F,",
+          "$4 >= 80 { print $3, $1 }"
+        ],
+        "N": [
+          "/lab/awk",
+          "-F,",
+          "$4 >= 80 { print $3, $1 }"
+        ]
+      },
+      "input": "four.csv",
+      "unordered": false,
+      "expected": {
+        "R": {
+          "exit": 0,
+          "diagnostic": false,
+          "stdout": {
+            "bytes": 114192,
+            "sha256": "c27d8310e4b9d4ee5ee0a120dcf1fe32f24b0d926147f1d69dfaf3277c34decc"
+          }
+        },
+        "S": {
+          "exit": 0,
+          "diagnostic": false,
+          "stdout": {
+            "bytes": 114192,
+            "sha256": "c27d8310e4b9d4ee5ee0a120dcf1fe32f24b0d926147f1d69dfaf3277c34decc"
+          }
+        },
+        "O": {
+          "exit": 0,
+          "diagnostic": false,
+          "stdout": {
+            "bytes": 114192,
+            "sha256": "c27d8310e4b9d4ee5ee0a120dcf1fe32f24b0d926147f1d69dfaf3277c34decc"
+          }
+        },
+        "B": {
+          "exit": 0,
+          "diagnostic": false,
+          "stdout": {
+            "bytes": 114192,
+            "sha256": "c27d8310e4b9d4ee5ee0a120dcf1fe32f24b0d926147f1d69dfaf3277c34decc"
+          }
+        },
+        "N": {
+          "exit": 0,
+          "diagnostic": false,
+          "stdout": {
+            "bytes": 114192,
+            "sha256": "c27d8310e4b9d4ee5ee0a120dcf1fe32f24b0d926147f1d69dfaf3277c34decc"
+          }
+        }
+      }
+    },
+    "numeric": {
+      "mode": "timed",
+      "commands": {
+        "R": [
+          "/lab/release/oawk",
+          "-F,",
+          "$2 >= 95 { print $3, $1 }"
+        ],
+        "S": [
+          "/lab/scalar/oawk",
+          "-F,",
+          "$2 >= 95 { print $3, $1 }"
+        ],
+        "O": [
+          "/lab/optimized/oawk",
+          "-F,",
+          "$2 >= 95 { print $3, $1 }"
+        ],
+        "B": [
+          "/lab/bawk",
+          "-F,",
+          "$2 >= 95 { print $3, $1 }"
+        ],
+        "N": [
+          "/lab/awk",
+          "-F,",
+          "$2 >= 95 { print $3, $1 }"
+        ]
+      },
+      "input": "numeric.csv",
+      "unordered": false,
+      "expected": {
+        "R": {
+          "exit": 0,
+          "diagnostic": false,
+          "stdout": {
+            "bytes": 147309,
+            "sha256": "cd865373f73ab81841b50872db1ec76e78254192ad7d35fda897fb1952a71b5e"
+          }
+        },
+        "S": {
+          "exit": 0,
+          "diagnostic": false,
+          "stdout": {
+            "bytes": 147309,
+            "sha256": "cd865373f73ab81841b50872db1ec76e78254192ad7d35fda897fb1952a71b5e"
+          }
+        },
+        "O": {
+          "exit": 0,
+          "diagnostic": false,
+          "stdout": {
+            "bytes": 147309,
+            "sha256": "cd865373f73ab81841b50872db1ec76e78254192ad7d35fda897fb1952a71b5e"
+          }
+        },
+        "B": {
+          "exit": 0,
+          "diagnostic": false,
+          "stdout": {
+            "bytes": 147309,
+            "sha256": "cd865373f73ab81841b50872db1ec76e78254192ad7d35fda897fb1952a71b5e"
+          }
+        },
+        "N": {
+          "exit": 0,
+          "diagnostic": false,
+          "stdout": {
+            "bytes": 147309,
+            "sha256": "cd865373f73ab81841b50872db1ec76e78254192ad7d35fda897fb1952a71b5e"
+          }
+        }
+      }
+    },
+    "ragged": {
+      "mode": "timed",
+      "commands": {
+        "R": [
+          "/lab/release/oawk",
+          "-F,",
+          "$2 >= 95 { print $3, $1 }"
+        ],
+        "S": [
+          "/lab/scalar/oawk",
+          "-F,",
+          "$2 >= 95 { print $3, $1 }"
+        ],
+        "O": [
+          "/lab/optimized/oawk",
+          "-F,",
+          "$2 >= 95 { print $3, $1 }"
+        ],
+        "B": [
+          "/lab/bawk",
+          "-F,",
+          "$2 >= 95 { print $3, $1 }"
+        ],
+        "N": [
+          "/lab/awk",
+          "-F,",
+          "$2 >= 95 { print $3, $1 }"
+        ]
+      },
+      "input": "ragged.csv",
+      "unordered": false,
+      "expected": {
+        "R": {
+          "exit": 0,
+          "diagnostic": false,
+          "stdout": {
+            "bytes": 121916,
+            "sha256": "2a72a2b2bbae7f0c1637f422b1ce4ece08b0951a90d278b3ce3bcc6f8cff83b6"
+          }
+        },
+        "S": {
+          "exit": 0,
+          "diagnostic": false,
+          "stdout": {
+            "bytes": 121916,
+            "sha256": "2a72a2b2bbae7f0c1637f422b1ce4ece08b0951a90d278b3ce3bcc6f8cff83b6"
+          }
+        },
+        "O": {
+          "exit": 0,
+          "diagnostic": false,
+          "stdout": {
+            "bytes": 121916,
+            "sha256": "2a72a2b2bbae7f0c1637f422b1ce4ece08b0951a90d278b3ce3bcc6f8cff83b6"
+          }
+        },
+        "B": {
+          "exit": 0,
+          "diagnostic": false,
+          "stdout": {
+            "bytes": 121916,
+            "sha256": "2a72a2b2bbae7f0c1637f422b1ce4ece08b0951a90d278b3ce3bcc6f8cff83b6"
+          }
+        },
+        "N": {
+          "exit": 0,
+          "diagnostic": false,
+          "stdout": {
+            "bytes": 121916,
+            "sha256": "2a72a2b2bbae7f0c1637f422b1ce4ece08b0951a90d278b3ce3bcc6f8cff83b6"
+          }
+        }
+      }
+    },
+    "prefix": {
+      "mode": "timed",
+      "commands": {
+        "R": [
+          "/lab/release/oawk",
+          "-F,",
+          "$2+0 >= 95 { print $3, $1 }"
+        ],
+        "S": [
+          "/lab/scalar/oawk",
+          "-F,",
+          "$2+0 >= 95 { print $3, $1 }"
+        ],
+        "O": [
+          "/lab/optimized/oawk",
+          "-F,",
+          "$2+0 >= 95 { print $3, $1 }"
+        ],
+        "B": [
+          "/lab/bawk",
+          "-F,",
+          "$2+0 >= 95 { print $3, $1 }"
+        ],
+        "N": [
+          "/lab/awk",
+          "-F,",
+          "$2+0 >= 95 { print $3, $1 }"
+        ]
+      },
+      "input": "ragged.csv",
+      "unordered": false,
+      "expected": {
+        "R": {
+          "exit": 0,
+          "diagnostic": false,
+          "stdout": {
+            "bytes": 105143,
+            "sha256": "390bca149da19eaa428b97a445649efe092635eff28d4e4abf1b83aed9ed74cc"
+          }
+        },
+        "S": {
+          "exit": 0,
+          "diagnostic": false,
+          "stdout": {
+            "bytes": 105143,
+            "sha256": "390bca149da19eaa428b97a445649efe092635eff28d4e4abf1b83aed9ed74cc"
+          }
+        },
+        "O": {
+          "exit": 0,
+          "diagnostic": false,
+          "stdout": {
+            "bytes": 105143,
+            "sha256": "390bca149da19eaa428b97a445649efe092635eff28d4e4abf1b83aed9ed74cc"
+          }
+        },
+        "B": {
+          "exit": 0,
+          "diagnostic": false,
+          "stdout": {
+            "bytes": 105143,
+            "sha256": "390bca149da19eaa428b97a445649efe092635eff28d4e4abf1b83aed9ed74cc"
+          }
+        },
+        "N": {
+          "exit": 0,
+          "diagnostic": false,
+          "stdout": {
+            "bytes": 105143,
+            "sha256": "390bca149da19eaa428b97a445649efe092635eff28d4e4abf1b83aed9ed74cc"
+          }
+        }
+      }
+    },
+    "start-awk": {
+      "mode": "timed",
+      "commands": {
+        "R": [
+          "/lab/release/oawk",
+          "-F,",
+          "$2 >= 95 { print $3, $1 }"
+        ],
+        "S": [
+          "/lab/scalar/oawk",
+          "-F,",
+          "$2 >= 95 { print $3, $1 }"
+        ],
+        "O": [
+          "/lab/optimized/oawk",
+          "-F,",
+          "$2 >= 95 { print $3, $1 }"
+        ],
+        "B": [
+          "/lab/bawk",
+          "-F,",
+          "$2 >= 95 { print $3, $1 }"
+        ],
+        "N": [
+          "/lab/awk",
+          "-F,",
+          "$2 >= 95 { print $3, $1 }"
+        ]
+      },
+      "input": "start-awk.csv",
+      "unordered": false,
+      "expected": {
+        "R": {
+          "exit": 0,
+          "diagnostic": false,
+          "stdout": {
+            "bytes": 6,
+            "sha256": "97bdef91be65afb5a139b32210d5f63465bf248135c8c32fda94670d2f0bd53b"
+          }
+        },
+        "S": {
+          "exit": 0,
+          "diagnostic": false,
+          "stdout": {
+            "bytes": 6,
+            "sha256": "97bdef91be65afb5a139b32210d5f63465bf248135c8c32fda94670d2f0bd53b"
+          }
+        },
+        "O": {
+          "exit": 0,
+          "diagnostic": false,
+          "stdout": {
+            "bytes": 6,
+            "sha256": "97bdef91be65afb5a139b32210d5f63465bf248135c8c32fda94670d2f0bd53b"
+          }
+        },
+        "B": {
+          "exit": 0,
+          "diagnostic": false,
+          "stdout": {
+            "bytes": 6,
+            "sha256": "97bdef91be65afb5a139b32210d5f63465bf248135c8c32fda94670d2f0bd53b"
+          }
+        },
+        "N": {
+          "exit": 0,
+          "diagnostic": false,
+          "stdout": {
+            "bytes": 6,
+            "sha256": "97bdef91be65afb5a139b32210d5f63465bf248135c8c32fda94670d2f0bd53b"
+          }
+        }
+      }
+    },
+    "counts": {
+      "mode": "timed",
+      "commands": {
+        "R": [
+          "/lab/release/ogrep",
+          "-j",
+          "1",
+          "--hidden",
+          "--no-ignore",
+          "-F",
+          "-c",
+          "needs {",
+          "."
+        ],
+        "S": [
+          "/lab/scalar/ogrep",
+          "-j",
+          "1",
+          "--hidden",
+          "--no-ignore",
+          "-F",
+          "-c",
+          "needs {",
+          "."
+        ],
+        "O": [
+          "/lab/optimized/ogrep",
+          "-j",
+          "1",
+          "--hidden",
+          "--no-ignore",
+          "-F",
+          "-c",
+          "needs {",
+          "."
+        ],
+        "B": [
+          "/lab/bgrep",
+          "-j",
+          "1",
+          "--hidden",
+          "--no-ignore",
+          "-F",
+          "-c",
+          "needs {",
+          "."
+        ],
+        "N": [
+          "/lab/rg",
+          "-j",
+          "1",
+          "--hidden",
+          "--no-ignore",
+          "-F",
+          "-c",
+          "needs {",
+          "."
+        ]
+      },
+      "input": "tree",
+      "unordered": true,
+      "expected": {
+        "R": {
+          "exit": 0,
+          "diagnostic": false,
+          "stdout": {
+            "bytes": 52939,
+            "sha256": "e0066dd402d301df68fb8cadd9f2d0f45288a20c82ab4f1360f5d78c6bbd6289"
+          }
+        },
+        "S": {
+          "exit": 0,
+          "diagnostic": false,
+          "stdout": {
+            "bytes": 52939,
+            "sha256": "e0066dd402d301df68fb8cadd9f2d0f45288a20c82ab4f1360f5d78c6bbd6289"
+          }
+        },
+        "O": {
+          "exit": 0,
+          "diagnostic": false,
+          "stdout": {
+            "bytes": 52939,
+            "sha256": "e0066dd402d301df68fb8cadd9f2d0f45288a20c82ab4f1360f5d78c6bbd6289"
+          }
+        },
+        "B": {
+          "exit": 0,
+          "diagnostic": false,
+          "stdout": {
+            "bytes": 52939,
+            "sha256": "e0066dd402d301df68fb8cadd9f2d0f45288a20c82ab4f1360f5d78c6bbd6289"
+          }
+        },
+        "N": {
+          "exit": 0,
+          "diagnostic": false,
+          "stdout": {
+            "bytes": 52939,
+            "sha256": "e0066dd402d301df68fb8cadd9f2d0f45288a20c82ab4f1360f5d78c6bbd6289"
+          }
+        }
+      }
+    },
+    "extension": {
+      "mode": "timed",
+      "commands": {
+        "R": [
+          "/lab/release/ofd",
+          "-j",
+          "1",
+          "-H",
+          "-I",
+          "-t",
+          "f",
+          "-e",
+          "oil",
+          "",
+          "."
+        ],
+        "S": [
+          "/lab/scalar/ofd",
+          "-j",
+          "1",
+          "-H",
+          "-I",
+          "-t",
+          "f",
+          "-e",
+          "oil",
+          "",
+          "."
+        ],
+        "O": [
+          "/lab/optimized/ofd",
+          "-j",
+          "1",
+          "-H",
+          "-I",
+          "-t",
+          "f",
+          "-e",
+          "oil",
+          "",
+          "."
+        ],
+        "B": [
+          "/lab/bfd",
+          "-j",
+          "1",
+          "-H",
+          "-I",
+          "-t",
+          "f",
+          "-e",
+          "oil",
+          "",
+          "."
+        ],
+        "N": [
+          "/lab/fd",
+          "-j",
+          "1",
+          "-H",
+          "-I",
+          "-t",
+          "f",
+          "-e",
+          "oil",
+          "",
+          "."
+        ]
+      },
+      "input": "tree",
+      "unordered": true,
+      "expected": {
+        "R": {
+          "exit": 0,
+          "diagnostic": false,
+          "stdout": {
+            "bytes": 70407,
+            "sha256": "b655a62b893db9487ce753aa4997f8f2e5e9337cea162fa01623118a07651582"
+          }
+        },
+        "S": {
+          "exit": 0,
+          "diagnostic": false,
+          "stdout": {
+            "bytes": 70407,
+            "sha256": "b655a62b893db9487ce753aa4997f8f2e5e9337cea162fa01623118a07651582"
+          }
+        },
+        "O": {
+          "exit": 0,
+          "diagnostic": false,
+          "stdout": {
+            "bytes": 70407,
+            "sha256": "b655a62b893db9487ce753aa4997f8f2e5e9337cea162fa01623118a07651582"
+          }
+        },
+        "B": {
+          "exit": 0,
+          "diagnostic": false,
+          "stdout": {
+            "bytes": 70407,
+            "sha256": "b655a62b893db9487ce753aa4997f8f2e5e9337cea162fa01623118a07651582"
+          }
+        },
+        "N": {
+          "exit": 0,
+          "diagnostic": false,
+          "stdout": {
+            "bytes": 70407,
+            "sha256": "b655a62b893db9487ce753aa4997f8f2e5e9337cea162fa01623118a07651582"
+          }
+        }
+      }
+    },
+    "start-grep": {
+      "mode": "timed",
+      "commands": {
+        "R": [
+          "/lab/release/ogrep",
+          "-j",
+          "1",
+          "--hidden",
+          "--no-ignore",
+          "-F",
+          "-c",
+          "needs {",
+          "."
+        ],
+        "S": [
+          "/lab/scalar/ogrep",
+          "-j",
+          "1",
+          "--hidden",
+          "--no-ignore",
+          "-F",
+          "-c",
+          "needs {",
+          "."
+        ],
+        "O": [
+          "/lab/optimized/ogrep",
+          "-j",
+          "1",
+          "--hidden",
+          "--no-ignore",
+          "-F",
+          "-c",
+          "needs {",
+          "."
+        ],
+        "B": [
+          "/lab/bgrep",
+          "-j",
+          "1",
+          "--hidden",
+          "--no-ignore",
+          "-F",
+          "-c",
+          "needs {",
+          "."
+        ],
+        "N": [
+          "/lab/rg",
+          "-j",
+          "1",
+          "--hidden",
+          "--no-ignore",
+          "-F",
+          "-c",
+          "needs {",
+          "."
+        ]
+      },
+      "input": "tiny",
+      "unordered": true,
+      "expected": {
+        "R": {
+          "exit": 0,
+          "diagnostic": false,
+          "stdout": {
+            "bytes": 15,
+            "sha256": "04498f02a52fff41fa4c813f670ffed73d9b6a9e453c0dfeb9dab58ec7ed1eb7"
+          }
+        },
+        "S": {
+          "exit": 0,
+          "diagnostic": false,
+          "stdout": {
+            "bytes": 15,
+            "sha256": "04498f02a52fff41fa4c813f670ffed73d9b6a9e453c0dfeb9dab58ec7ed1eb7"
+          }
+        },
+        "O": {
+          "exit": 0,
+          "diagnostic": false,
+          "stdout": {
+            "bytes": 15,
+            "sha256": "04498f02a52fff41fa4c813f670ffed73d9b6a9e453c0dfeb9dab58ec7ed1eb7"
+          }
+        },
+        "B": {
+          "exit": 0,
+          "diagnostic": false,
+          "stdout": {
+            "bytes": 15,
+            "sha256": "04498f02a52fff41fa4c813f670ffed73d9b6a9e453c0dfeb9dab58ec7ed1eb7"
+          }
+        },
+        "N": {
+          "exit": 0,
+          "diagnostic": false,
+          "stdout": {
+            "bytes": 15,
+            "sha256": "04498f02a52fff41fa4c813f670ffed73d9b6a9e453c0dfeb9dab58ec7ed1eb7"
+          }
+        }
+      }
+    },
+    "start-fd": {
+      "mode": "timed",
+      "commands": {
+        "R": [
+          "/lab/release/ofd",
+          "-j",
+          "1",
+          "-H",
+          "-I",
+          "-t",
+          "f",
+          "-e",
+          "oil",
+          "",
+          "."
+        ],
+        "S": [
+          "/lab/scalar/ofd",
+          "-j",
+          "1",
+          "-H",
+          "-I",
+          "-t",
+          "f",
+          "-e",
+          "oil",
+          "",
+          "."
+        ],
+        "O": [
+          "/lab/optimized/ofd",
+          "-j",
+          "1",
+          "-H",
+          "-I",
+          "-t",
+          "f",
+          "-e",
+          "oil",
+          "",
+          "."
+        ],
+        "B": [
+          "/lab/bfd",
+          "-j",
+          "1",
+          "-H",
+          "-I",
+          "-t",
+          "f",
+          "-e",
+          "oil",
+          "",
+          "."
+        ],
+        "N": [
+          "/lab/fd",
+          "-j",
+          "1",
+          "-H",
+          "-I",
+          "-t",
+          "f",
+          "-e",
+          "oil",
+          "",
+          "."
+        ]
+      },
+      "input": "tiny",
+      "unordered": true,
+      "expected": {
+        "R": {
+          "exit": 0,
+          "diagnostic": false,
+          "stdout": {
+            "bytes": 13,
+            "sha256": "12cad7f46d63a991229d8c08fa4feb65debf8f13e4681f4366af760911ea4c5c"
+          }
+        },
+        "S": {
+          "exit": 0,
+          "diagnostic": false,
+          "stdout": {
+            "bytes": 13,
+            "sha256": "12cad7f46d63a991229d8c08fa4feb65debf8f13e4681f4366af760911ea4c5c"
+          }
+        },
+        "O": {
+          "exit": 0,
+          "diagnostic": false,
+          "stdout": {
+            "bytes": 13,
+            "sha256": "12cad7f46d63a991229d8c08fa4feb65debf8f13e4681f4366af760911ea4c5c"
+          }
+        },
+        "B": {
+          "exit": 0,
+          "diagnostic": false,
+          "stdout": {
+            "bytes": 13,
+            "sha256": "12cad7f46d63a991229d8c08fa4feb65debf8f13e4681f4366af760911ea4c5c"
+          }
+        },
+        "N": {
+          "exit": 0,
+          "diagnostic": false,
+          "stdout": {
+            "bytes": 13,
+            "sha256": "12cad7f46d63a991229d8c08fa4feb65debf8f13e4681f4366af760911ea4c5c"
+          }
+        }
+      }
+    },
+    "bad-tail": {
+      "mode": "control",
+      "commands": {
+        "R": [
+          "/lab/release/ojq",
+          "-r",
+          ".platform == 17"
+        ],
+        "S": [
+          "/lab/scalar/ojq",
+          "-r",
+          ".platform == 17"
+        ],
+        "O": [
+          "/lab/optimized/ojq",
+          "-r",
+          ".platform == 17"
+        ],
+        "B": [
+          "/lab/bjq",
+          "-r",
+          ".platform == 17"
+        ],
+        "N": [
+          "/lab/jq",
+          "-r",
+          ".platform == 17"
+        ]
+      },
+      "input": "broken.jsonl",
+      "unordered": false,
+      "expected": {
+        "R": {
+          "exit": 5,
+          "diagnostic": true,
+          "stdout": {
+            "bytes": 160,
+            "sha256": "890adc99f6c61e9c2840080a462dffb94ce1ec7a3bcc9a2a014c0dc62a4e0cf5"
+          }
+        },
+        "S": {
+          "exit": 5,
+          "diagnostic": true,
+          "stdout": {
+            "bytes": 160,
+            "sha256": "890adc99f6c61e9c2840080a462dffb94ce1ec7a3bcc9a2a014c0dc62a4e0cf5"
+          }
+        },
+        "O": {
+          "exit": 5,
+          "diagnostic": true,
+          "stdout": {
+            "bytes": 160,
+            "sha256": "890adc99f6c61e9c2840080a462dffb94ce1ec7a3bcc9a2a014c0dc62a4e0cf5"
+          }
+        },
+        "B": {
+          "exit": 5,
+          "diagnostic": true,
+          "stdout": {
+            "bytes": 160,
+            "sha256": "890adc99f6c61e9c2840080a462dffb94ce1ec7a3bcc9a2a014c0dc62a4e0cf5"
+          }
+        },
+        "N": {
+          "exit": 5,
+          "diagnostic": true,
+          "stdout": {
+            "bytes": 160,
+            "sha256": "890adc99f6c61e9c2840080a462dffb94ce1ec7a3bcc9a2a014c0dc62a4e0cf5"
+          }
+        }
+      }
+    },
+    "false-last": {
+      "mode": "control",
+      "commands": {
+        "R": [
+          "/lab/release/ojq",
+          "-e",
+          ".platform == 17"
+        ],
+        "S": [
+          "/lab/scalar/ojq",
+          "-e",
+          ".platform == 17"
+        ],
+        "O": [
+          "/lab/optimized/ojq",
+          "-e",
+          ".platform == 17"
+        ],
+        "B": [
+          "/lab/bjq",
+          "-e",
+          ".platform == 17"
+        ],
+        "N": [
+          "/lab/jq",
+          "-e",
+          ".platform == 17"
+        ]
+      },
+      "input": "last.jsonl",
+      "unordered": false,
+      "expected": {
+        "R": {
+          "exit": 1,
+          "diagnostic": false,
+          "stdout": {
+            "bytes": 166,
+            "sha256": "4ef8f7b33ac613d5ae6c3f24774d40eaee93e1e7bef441055825b63736405758"
+          }
+        },
+        "S": {
+          "exit": 1,
+          "diagnostic": false,
+          "stdout": {
+            "bytes": 166,
+            "sha256": "4ef8f7b33ac613d5ae6c3f24774d40eaee93e1e7bef441055825b63736405758"
+          }
+        },
+        "O": {
+          "exit": 1,
+          "diagnostic": false,
+          "stdout": {
+            "bytes": 166,
+            "sha256": "4ef8f7b33ac613d5ae6c3f24774d40eaee93e1e7bef441055825b63736405758"
+          }
+        },
+        "B": {
+          "exit": 1,
+          "diagnostic": false,
+          "stdout": {
+            "bytes": 166,
+            "sha256": "4ef8f7b33ac613d5ae6c3f24774d40eaee93e1e7bef441055825b63736405758"
+          }
+        },
+        "N": {
+          "exit": 1,
+          "diagnostic": false,
+          "stdout": {
+            "bytes": 166,
+            "sha256": "4ef8f7b33ac613d5ae6c3f24774d40eaee93e1e7bef441055825b63736405758"
+          }
+        }
+      }
+    },
+    "empty": {
+      "mode": "control",
+      "commands": {
+        "R": [
+          "/lab/release/ojq",
+          "-e",
+          ".platform == 17"
+        ],
+        "S": [
+          "/lab/scalar/ojq",
+          "-e",
+          ".platform == 17"
+        ],
+        "O": [
+          "/lab/optimized/ojq",
+          "-e",
+          ".platform == 17"
+        ],
+        "B": [
+          "/lab/bjq",
+          "-e",
+          ".platform == 17"
+        ],
+        "N": [
+          "/lab/jq",
+          "-e",
+          ".platform == 17"
+        ]
+      },
+      "input": "empty.in",
+      "unordered": false,
+      "expected": {
+        "R": {
+          "exit": 4,
+          "diagnostic": false,
+          "stdout": {
+            "bytes": 0,
+            "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+          }
+        },
+        "S": {
+          "exit": 4,
+          "diagnostic": false,
+          "stdout": {
+            "bytes": 0,
+            "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+          }
+        },
+        "O": {
+          "exit": 4,
+          "diagnostic": false,
+          "stdout": {
+            "bytes": 0,
+            "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+          }
+        },
+        "B": {
+          "exit": 4,
+          "diagnostic": false,
+          "stdout": {
+            "bytes": 0,
+            "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+          }
+        },
+        "N": {
+          "exit": 4,
+          "diagnostic": false,
+          "stdout": {
+            "bytes": 0,
+            "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+          }
+        }
+      }
+    },
+    "no-counts": {
+      "mode": "control",
+      "commands": {
+        "R": [
+          "/lab/release/ogrep",
+          "-j",
+          "1",
+          "--hidden",
+          "--no-ignore",
+          "-F",
+          "-c",
+          "__absent_perf3__",
+          "."
+        ],
+        "S": [
+          "/lab/scalar/ogrep",
+          "-j",
+          "1",
+          "--hidden",
+          "--no-ignore",
+          "-F",
+          "-c",
+          "__absent_perf3__",
+          "."
+        ],
+        "O": [
+          "/lab/optimized/ogrep",
+          "-j",
+          "1",
+          "--hidden",
+          "--no-ignore",
+          "-F",
+          "-c",
+          "__absent_perf3__",
+          "."
+        ],
+        "B": [
+          "/lab/bgrep",
+          "-j",
+          "1",
+          "--hidden",
+          "--no-ignore",
+          "-F",
+          "-c",
+          "__absent_perf3__",
+          "."
+        ],
+        "N": [
+          "/lab/rg",
+          "-j",
+          "1",
+          "--hidden",
+          "--no-ignore",
+          "-F",
+          "-c",
+          "__absent_perf3__",
+          "."
+        ]
+      },
+      "input": "tree",
+      "unordered": true,
+      "expected": {
+        "R": {
+          "exit": 1,
+          "diagnostic": false,
+          "stdout": {
+            "bytes": 0,
+            "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+          }
+        },
+        "S": {
+          "exit": 1,
+          "diagnostic": false,
+          "stdout": {
+            "bytes": 0,
+            "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+          }
+        },
+        "O": {
+          "exit": 1,
+          "diagnostic": false,
+          "stdout": {
+            "bytes": 0,
+            "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+          }
+        },
+        "B": {
+          "exit": 1,
+          "diagnostic": false,
+          "stdout": {
+            "bytes": 0,
+            "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+          }
+        },
+        "N": {
+          "exit": 1,
+          "diagnostic": false,
+          "stdout": {
+            "bytes": 0,
+            "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+          }
+        }
+      }
+    },
+    "no-files": {
+      "mode": "control",
+      "commands": {
+        "R": [
+          "/lab/release/ofd",
+          "-j",
+          "1",
+          "-H",
+          "-I",
+          "-t",
+          "f",
+          "-q",
+          "__absent_perf3__",
+          "."
+        ],
+        "S": [
+          "/lab/scalar/ofd",
+          "-j",
+          "1",
+          "-H",
+          "-I",
+          "-t",
+          "f",
+          "-q",
+          "__absent_perf3__",
+          "."
+        ],
+        "O": [
+          "/lab/optimized/ofd",
+          "-j",
+          "1",
+          "-H",
+          "-I",
+          "-t",
+          "f",
+          "-q",
+          "__absent_perf3__",
+          "."
+        ],
+        "B": [
+          "/lab/bfd",
+          "-j",
+          "1",
+          "-H",
+          "-I",
+          "-t",
+          "f",
+          "-q",
+          "__absent_perf3__",
+          "."
+        ],
+        "N": [
+          "/lab/fd",
+          "-j",
+          "1",
+          "-H",
+          "-I",
+          "-t",
+          "f",
+          "-q",
+          "__absent_perf3__",
+          "."
+        ]
+      },
+      "input": "tree",
+      "unordered": true,
+      "expected": {
+        "R": {
+          "exit": 1,
+          "diagnostic": false,
+          "stdout": {
+            "bytes": 0,
+            "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+          }
+        },
+        "S": {
+          "exit": 1,
+          "diagnostic": false,
+          "stdout": {
+            "bytes": 0,
+            "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+          }
+        },
+        "O": {
+          "exit": 1,
+          "diagnostic": false,
+          "stdout": {
+            "bytes": 0,
+            "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+          }
+        },
+        "B": {
+          "exit": 1,
+          "diagnostic": false,
+          "stdout": {
+            "bytes": 0,
+            "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+          }
+        },
+        "N": {
+          "exit": 1,
+          "diagnostic": false,
+          "stdout": {
+            "bytes": 0,
+            "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+          }
+        }
+      }
+    },
+    "bad-script": {
+      "mode": "unsupported",
+      "commands": {
+        "R": [
+          "/lab/release/oawk",
+          "-F,",
+          "$2 >= { print $3, $1 }"
+        ],
+        "S": [
+          "/lab/scalar/oawk",
+          "-F,",
+          "$2 >= { print $3, $1 }"
+        ],
+        "O": [
+          "/lab/optimized/oawk",
+          "-F,",
+          "$2 >= { print $3, $1 }"
+        ],
+        "B": [
+          "/lab/bawk",
+          "-F,",
+          "$2 >= { print $3, $1 }"
+        ],
+        "N": [
+          "/lab/awk",
+          "-F,",
+          "$2 >= { print $3, $1 }"
+        ]
+      },
+      "input": "start-awk.csv",
+      "unordered": false,
+      "expected": {
+        "R": {
+          "exit": 1,
+          "diagnostic": true,
+          "stdout": {
+            "bytes": 0,
+            "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+          }
+        },
+        "S": {
+          "exit": 1,
+          "diagnostic": true,
+          "stdout": {
+            "bytes": 0,
+            "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+          }
+        },
+        "O": {
+          "exit": 1,
+          "diagnostic": true,
+          "stdout": {
+            "bytes": 0,
+            "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+          }
+        },
+        "B": {
+          "exit": 2,
+          "diagnostic": true,
+          "stdout": {
+            "bytes": 0,
+            "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+          }
+        },
+        "N": {
+          "exit": 1,
+          "diagnostic": true,
+          "stdout": {
+            "bytes": 0,
+            "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+          }
+        }
+      }
+    },
+    "oversized": {
+      "mode": "unsupported",
+      "commands": {
+        "R": [
+          "/lab/release/oawk",
+          "-F,",
+          "$2 >= 95 { print $3, $1 }"
+        ],
+        "S": [
+          "/lab/scalar/oawk",
+          "-F,",
+          "$2 >= 95 { print $3, $1 }"
+        ],
+        "O": [
+          "/lab/optimized/oawk",
+          "-F,",
+          "$2 >= 95 { print $3, $1 }"
+        ],
+        "B": [
+          "/lab/bawk",
+          "-F,",
+          "$2 >= 95 { print $3, $1 }"
+        ],
+        "N": [
+          "/lab/awk",
+          "-F,",
+          "$2 >= 95 { print $3, $1 }"
+        ]
+      },
+      "input": "oversized.csv",
+      "unordered": false,
+      "expected": {
+        "R": {
+          "exit": 2,
+          "diagnostic": true,
+          "stdout": {
+            "bytes": 0,
+            "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+          }
+        },
+        "S": {
+          "exit": 2,
+          "diagnostic": true,
+          "stdout": {
+            "bytes": 0,
+            "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+          }
+        },
+        "O": {
+          "exit": 2,
+          "diagnostic": true,
+          "stdout": {
+            "bytes": 0,
+            "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+          }
+        },
+        "B": {
+          "exit": 0,
+          "diagnostic": false,
+          "stdout": {
+            "bytes": 6,
+            "sha256": "97bdef91be65afb5a139b32210d5f63465bf248135c8c32fda94670d2f0bd53b"
+          }
+        },
+        "N": {
+          "exit": 0,
+          "diagnostic": false,
+          "stdout": {
+            "bytes": 6,
+            "sha256": "97bdef91be65afb5a139b32210d5f63465bf248135c8c32fda94670d2f0bd53b"
+          }
+        }
+      }
+    }
+  },
+  "core": 14,
+  "rounds": 120,
+  "warmups": 2,
+  "harness": {
+    "run.py": "a1807194ef13f8d0bd596df40484498cac6a5770c4d33208f751e5d56abb894c",
+    "inside.py": "aac5394e2cf2234f3a21ae7e234fbfee32b747be556669ad0bcd322d2a132e14",
+    "cases.py": "4c5795d91357317035f7c20f9f9f25d8705f31740c72ecf2c61e66a9f70116e1"
+  },
+  "sink": "memfd",
+  "environment": {
+    "PATH": "/usr/bin",
+    "LC_ALL": "C",
+    "PWD": "/lab/tree"
+  },
+  "preflight_order": "RSBNO",
+  "meter_sha256": "907a9244b127ca514e1caf52ae8843bbc3bcc541b8a560413144b36cd5c5b218",
+  "columns": [
+    "wall_ns",
+    "cpu_ns",
+    "peak_rss_KiB",
+    "exit",
+    "stdout_sha256"
+  ]
+}
