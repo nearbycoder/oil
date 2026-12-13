@@ -1,0 +1,47 @@
+const SIZE: u64 = 4 * 2;
+record Window(before: [u64; SIZE], after: [u64; SIZE - 1]);
+// Eight logical fields, sixteen words. The last field qualifies the layout.
+record Board(a: option<u64>, b: option<bool>, c: option<bytes>, d: option<u64>,
+             id: u64, ready: bool, zone: u64, times: [u64; SIZE - 3]);
+
+fn move(w: Window, i: u64) -> result<Window, u64> {
+    let item = try array_get(w.before, i);
+    let tail = try array_set(w.after, i, item);
+    ok(Window(after: tail, ..w))
+}
+
+fn read(x: result<Window, u64>, i: u64) -> result {
+    let w = try x;
+    array_get(w.after, i)
+}
+
+fn cycle(w: Window) -> u64 {
+    fold i in range(65536) with sum = 0 {
+        let k = i % 16;
+        let n = match read(move(w, k), k) { ok(v) { v } err(e) { e } };
+        wrap_add(sum, n)
+    }
+}
+
+fn display(b: Board) -> unit needs { stdout } {
+    match b.a { some(n) { write(n) } none { write("-") } };
+    match b.b { some(v) { write(if v { "T" } else { "F" }) } none { write("-") } };
+    match b.c { some(s) { write(s) } none { write("-") } };
+    match b.d { some(n) { write(n) } none { write("-") } };
+    write(b.id); write(if b.ready { "yes" } else { "no" }); write(b.zone);
+    write(b.times[0]); write(b.times[1]); write(b.times[2]); write(b.times[3]); print(b.times[4])
+}
+
+fn change(b: Board) -> Board {
+    Board(times: array_with(b.times, SIZE - 4, 99), b: none, zone: 40, ..b)
+}
+
+fn main() -> unit needs { stdout } {
+    let w = Window([30, 31, 32, 33, 34, 35, 36, 37], [0, 1, 2, 3, 4, 5, 6]);
+    print(cycle(w));
+    print(w.after[6]);
+    let b = Board(times: [11, 12, 13, 14, 15], zone: 4, ready: true, id: 8,
+                  d: none, c: some("OK"), b: some(false), a: some(0));
+    display(change(b));
+    display(b)
+}

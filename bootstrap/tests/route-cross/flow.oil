@@ -1,0 +1,58 @@
+record Route<T>(id: u64, stops: [option<T>; 3]);
+
+fn number(label: bytes, n: u64) -> u64 needs { stdout } {
+    write(label);
+    n
+}
+
+fn stop(label: bytes, x: option<bytes>) -> option<bytes> needs { stdout } {
+    write(label);
+    x
+}
+
+fn row() -> Route<bytes> needs { stdout } {
+    write("R");
+    Route(stops: [stop("A", none), stop("B", some("")), stop("C", some("old"))],
+          id: number("D", 17))
+}
+
+fn base(r: Route<bytes>) -> Route<bytes> needs { stdout } {
+    write("X");
+    r
+}
+
+fn revise(i: u64) -> result<Route<bytes>, u64> needs { stdout } {
+    let r = row();
+    let a = try array_set(r.stops, number("I", i), stop("V", some("new")));
+    ok(Route(stops: array_with(a, 2, stop("W", some("end"))),
+             id: number("J", 42), ..base(r)))
+}
+
+fn pick(i: u64, j: u64) -> result<Route<bytes>, u64> needs { stdout } {
+    let b = try revise(i);
+    let item = try array_get(b.stops, number("K", j));
+    write("S");
+    ok(Route(stops: array_with(b.stops, 0, item), ..b))
+}
+
+fn show(x: option<bytes>) -> unit needs { stdout } {
+    match x {
+        none { write("-") }
+        some(s) { write("<"); write(s); write(">") }
+    }
+}
+
+fn report(input: result<Route<bytes>, u64>) -> unit needs { stdout } {
+    match input {
+        ok(r) {
+            write(r.id);
+            show(r.stops[0]); show(r.stops[1]); show(r.stops[2]); print("")
+        }
+        err(e) { write("!"); print(e) }
+    }
+}
+
+fn main() -> unit needs { stdout } {
+    report(pick(1, 0)); report(pick(0, 1)); report(pick(1, 2));
+    report(pick(2, 3)); report(pick(3, 1)); report(pick(18446744073709551615, 0))
+}

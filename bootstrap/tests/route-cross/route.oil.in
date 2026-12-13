@@ -1,0 +1,76 @@
+record Route<T>(id: u64, stops: [option<T>; 3]);
+enum Problem { Past(u64), Closed(bool) }
+
+fn select_stop(r: Route<$kind>, i: u64) -> result<Route<$kind>, u64> {
+    let value = try array_get(r.stops, i);
+    ok(Route(stops: array_with(r.stops, 0, value), ..r))
+}
+
+fn checked(r: Route<$kind>, i: u64) -> result<Route<$kind>, Problem> {
+    match select_stop(r, i) {
+        ok(next) { ok(next) }
+        err(k) { err(Problem.Past(k)) }
+    }
+}
+
+// consumer
+fn advance(input: result<Route<$kind>, Problem>) -> result<Route<$kind>, Problem> {
+    let row = try input;
+    ok(Route(id: wrap_add(row.id, 1), ..row))
+}
+
+fn invert(input: result<Route<$kind>, Problem>) -> result<u64, Route<$kind>> {
+    match input {
+        err(e) {
+            match e {
+                Problem.Past(index) { ok(index) }
+                Problem.Closed(b) { ok(if b { 1 } else { 0 }) }
+            }
+        }
+        ok(r) { err(r) }
+    }
+}
+
+fn relay(input: result<u64, Route<$kind>>) -> result<u64, Route<$kind>> {
+    let index = try input;
+    ok(index)
+}
+
+fn show(x: option<$kind>) -> unit needs { stdout } {
+    match x {
+        none { write("-") }
+        some(v) { write("<"); write($display); write(">") }
+    }
+}
+
+fn dump(r: Route<$kind>) -> unit needs { stdout } {
+    write(r.id); write(":"); show(r.stops[0]); show(r.stops[1]); show(r.stops[2])
+}
+
+fn report(input: result<Route<$kind>, Problem>) -> unit needs { stdout } {
+    match input {
+        ok(r) { write("+"); dump(r) }
+        err(e) {
+            match e {
+                Problem.Past(k) { write("!"); write(k) }
+                Problem.Closed(b) { write(if b { "locked" } else { "closed" }) }
+            }
+        }
+    };
+    match relay(invert(input)) {
+        ok(k) { write("|"); write(k) }
+        err(r) { write("|!"); dump(r) }
+    }
+}
+
+fn test(r: Route<$kind>, i: u64) -> unit needs { stdout } {
+    let alias = r;
+    let outcome: result<Route<$kind>, Problem> = checked(alias, i);
+    report(advance(outcome));
+    write(" "); dump(alias); write(" "); dump(r); print("")
+}
+
+fn main() -> unit needs { stdout } {
+    $cases
+    report(advance(err(Problem.Closed(false)))); print("")
+}

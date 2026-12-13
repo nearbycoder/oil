@@ -1,0 +1,50 @@
+// All four parameters change between arms. The record name and size stay fixed.
+record Transfer<A, B, C, D>(key: D, start: [option<A>; 1],
+                            via: [option<B>; 1], end: [option<C>; 1]);
+record Box<T>(item: option<T>);
+
+fn choose(good: bool) -> result<Transfer<u64, bool, bytes, u64>, Transfer<bytes, u64, bool, bool>> {
+    if good {
+        ok(Transfer(7, [some(0)], [some(false)], [some("")]))
+    } else {
+        err(Transfer(false, [some("west")], [some(18446744073709551615)], [some(true)]))
+    }
+}
+
+fn label(x: result<Transfer<u64, bool, bytes, u64>, Transfer<bytes, u64, bool, bool>>)
+        -> result<Box<bytes>, Transfer<bytes, u64, bool, bool>> needs { stdout } {
+    let r = try x;
+    write(r.key);
+    match r.start[0] { some(n) { write(n) } none { write("-") } };
+    match r.via[0] { some(b) { write(if b { "T" } else { "F" }) } none { write("-") } };
+    let updated = Transfer(via: [none], ..r);
+    match updated.via[0] { some(b) { write("stale") } none { write("-") } };
+    ok(Box(updated.end[0]))
+}
+
+fn convert(x: result<Box<bytes>, Transfer<bytes, u64, bool, bool>>)
+        -> result<Box<bytes>, Box<bool>> needs { stdout } {
+    match x {
+        ok(box) { ok(box) }
+        err(r) {
+            write(if r.key { "T" } else { "F" });
+            match r.start[0] { some(name) { write(name) } none { write("-") } };
+            match r.via[0] { some(n) { write(n) } none { write("-") } };
+            err(Box(r.end[0]))
+        }
+    }
+}
+
+fn report(x: result<Box<bytes>, Box<bool>>) -> unit needs { stdout } {
+    match x {
+        ok(v) { match v.item { some(s) { write("<"); write(s); print(">") } none { print("-") } } }
+        err(e) { match e.item { some(b) { print(if b { "!T" } else { "!F" }) } none { print("!-") } } }
+    }
+}
+
+fn main() -> unit needs { stdout } {
+    report(convert(label(choose(true))));
+    report(convert(label(choose(false))));
+    report(ok(Box(none)));
+    report(err(Box(none)))
+}
