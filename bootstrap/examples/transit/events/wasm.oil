@@ -1,0 +1,38 @@
+// Test adapter for both Wasm profiles. Leave space for one trailing byte.
+// Cells MAIL + 1..8 carry arguments. MAIL + 9 and + 10 return tag and value.
+const MAIL: u64 = TRANSIT_BYTES / 8 + 2;
+
+private fn append_test() -> result needs { native } {
+    let p = try transit_prefix(cell(MAIL + 1));
+    let e = TransitEvent(id: cell(MAIL + 2), tick: cell(MAIL + 3), kind: cell(MAIL + 4),
+                         subject: cell(MAIL + 5), a: cell(MAIL + 6), b: cell(MAIL + 7),
+                         reserved: cell(MAIL + 8));
+    let next = try transit_append(p, e);
+    ok(next.count)
+}
+
+private fn request() -> result needs { native } {
+    let op = cell(MAIL);
+    let a = cell(MAIL + 1);
+    let b = cell(MAIL + 2);
+    if op == 0 {
+        transit_validate(a)
+    } else {
+        if op == 1 { transit_generate(a, b) } else {
+            if op == 2 { append_test() } else { ok(transit_event_at(a, b).id) }
+        }
+    }
+}
+
+fn main() -> unit needs { native } {
+    match request() {
+        ok(n) {
+            let tag = put_cell(MAIL + 9, 0);
+            let value = put_cell(MAIL + 10, n);
+        }
+        err(code) {
+            let tag = put_cell(MAIL + 9, 1);
+            let value = put_cell(MAIL + 10, code);
+        }
+    }
+}

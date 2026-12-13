@@ -1,0 +1,67 @@
+// Four raw MINSTD draws per record, including the 24 setup records.
+// Keep the state in a fold so standalone Wasm needs no I/O or scratch.
+record TransitDraw(random: u64, tick: u64, stops: u64, routes: u64);
+
+private fn draw(state: u64) -> u64[0..=2147483646] {
+    wrap_mul(state, 48271) % 2147483647
+}
+
+private fn sample_tick(id: u64[1..=65535]) -> u64 {
+    if id <= 24 { 0 } else {
+        let n = id - 25;
+        1 + n / 3 * 3 + n % 3 / 2
+    }
+}
+
+private fn sample_kind(id: u64, choice: u64) -> u64 {
+    if id <= 16 { 1 } else {
+        if id <= 24 || choice % 10 == 0 { 2 } else {
+            if choice % 10 <= 3 { 3 } else { 1 }
+        }
+    }
+}
+
+private fn sample_event(id: u64[1..=65535], choice: u64, who: u64, x: u64, y: u64) -> TransitEvent {
+    let tick = sample_tick(id);
+    let kind = sample_kind(id, choice);
+    if kind == 1 {
+        let stop = if id <= 16 { id - 1 } else { who % 16 };
+        TransitEvent(id: id, tick: tick, kind: kind, subject: stop,
+                     a: x % 32, b: y % 24, reserved: 0)
+    } else {
+        let route = if id <= 24 { (id - 1) % 8 } else { who % 8 };
+        if kind == 2 {
+            let start = x % 16;
+            TransitEvent(id: id, tick: tick, kind: kind, subject: route,
+                         a: start, b: (start + 1 + y % 15) % 16, reserved: 0)
+        } else {
+            TransitEvent(id: id, tick: tick, kind: kind, subject: route,
+                         a: x % 32, b: 0, reserved: 0)
+        }
+    }
+}
+
+private fn generate_events(seed: u64, count: u64[0..=65535]) -> result<TransitDraw, u64> needs { native } {
+    let initial = TransitDraw(random: seed, tick: 0, stops: 0, routes: 0);
+    fold i in range(count) with state = ok(initial) {
+        let last = try state;
+        let choice = draw(last.random);
+        let who = draw(choice);
+        let x = draw(who);
+        let y = draw(x);
+        let e = sample_event(i + 1, choice, who, x, y);
+        let p = TransitPrefix(count: i, tick: last.tick, stops: last.stops, routes: last.routes);
+        let next = try transit_append(p, e);
+        ok(TransitDraw(random: y, tick: next.tick, stops: next.stops, routes: next.routes))
+    }
+}
+
+fn transit_generate(seed: u64, count: u64) -> result needs { native } {
+    if count > TRANSIT_LIMIT {
+        err(6)
+    } else {
+        let header = try transit_begin(seed);
+        let last = try generate_events(seed, count);
+        ok((count + 1) * TRANSIT_WIDTH)
+    }
+}

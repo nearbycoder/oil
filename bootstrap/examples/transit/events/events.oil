@@ -1,0 +1,172 @@
+// Transit replay v1. File offsets are packed bytes. The complete file fits
+// in cells 0..131071, including the header. No scratch cells are needed.
+const TRANSIT_MAGIC: u64 = 1347572815; // OTRP, little endian
+const TRANSIT_VERSION: u64 = 1;
+const TRANSIT_WIDTH: u64 = 16;
+const TRANSIT_LIMIT: u64 = 65535;
+const TRANSIT_BYTES: u64 = (TRANSIT_LIMIT + 1) * TRANSIT_WIDTH;
+const TRANSIT_MAX_BASE: u64 = 33554432 - TRANSIT_BYTES;
+const TRANSIT_U32: u64 = 4294967296;
+const TRANSIT_U48: u64 = 281474976710656;
+
+record TransitEvent(id: u64, tick: u64, kind: u64, subject: u64, a: u64, b: u64, reserved: u64);
+record TransitPrefix(count: u64, tick: u64, stops: u64, routes: u64);
+
+fn transit_empty() -> TransitPrefix {
+    TransitPrefix(count: 0, tick: 0, stops: 0, routes: 0)
+}
+
+private fn subject_bit(id: u64) -> u64 {
+    fold i in range(id & 15) with bit = 1 { wrap_mul(bit, 2) }
+}
+
+private fn check_route(p: TransitPrefix, e: TransitEvent) -> result<TransitPrefix, u64> {
+    if e.subject >= 8 || e.a >= 16 || e.b >= 16 || e.a == e.b {
+        err(14)
+    } else {
+        let required = subject_bit(e.a) | subject_bit(e.b);
+        if (p.stops & required) != required {
+            err(15)
+        } else {
+            ok(TransitPrefix(routes: p.routes | subject_bit(e.subject), ..p))
+        }
+    }
+}
+
+private fn check_dwell(p: TransitPrefix, e: TransitEvent) -> result<TransitPrefix, u64> {
+    if e.subject >= 8 || e.a > 255 || e.b != 0 {
+        err(16)
+    } else {
+        if (p.routes & subject_bit(e.subject)) == 0 { err(17) } else { ok(p) }
+    }
+}
+
+private fn check_payload(p: TransitPrefix, e: TransitEvent) -> result<TransitPrefix, u64> {
+    if e.kind == 1 {
+        if e.subject >= 16 || e.a >= 32 || e.b >= 24 {
+            err(13)
+        } else {
+            ok(TransitPrefix(stops: p.stops | subject_bit(e.subject), ..p))
+        }
+    } else {
+        if e.kind == 2 {
+            check_route(p, e)
+        } else {
+            if e.kind == 3 { check_dwell(p, e) } else { err(12) }
+        }
+    }
+}
+
+// Pure transition shared by the reader, writer and live editor. Validate
+// full-width inputs before narrowing any value to its on-disk width.
+fn transit_accept(p: TransitPrefix, e: TransitEvent) -> result<TransitPrefix, u64> {
+    if p.count >= TRANSIT_LIMIT || e.id != wrap_add(p.count, 1) {
+        err(9)
+    } else {
+        if e.tick < p.tick || e.tick > TRANSIT_LIMIT {
+            err(10)
+        } else {
+            if e.reserved != 0 {
+                err(11)
+            } else {
+                check_payload(TransitPrefix(count: e.id, tick: e.tick, ..p), e)
+            }
+        }
+    }
+}
+
+private fn read_event(base: u64[0..=TRANSIT_MAX_BASE], index: u64[0..=TRANSIT_LIMIT]) -> TransitEvent needs { native } {
+    let pos = base + index * TRANSIT_WIDTH;
+    let key = packed_word(pos);
+    let data = packed_word(pos + 8);
+    TransitEvent(id: key % TRANSIT_U32, tick: key / TRANSIT_U32,
+                 kind: data & 255, subject: (data / 256) & 255,
+                 a: (data / 65536) & 65535, b: (data / TRANSIT_U32) & 65535,
+                 reserved: data / TRANSIT_U48)
+}
+
+// For a validated file or its snapshot, read a 1-based slot through count.
+// A bad workspace location or index returns an impossible ID.
+fn transit_event_at(base: u64, id: u64) -> TransitEvent needs { native } {
+    let invalid = TransitEvent(id: 0, tick: 0, kind: 0, subject: 0, a: 0, b: 0, reserved: 0);
+    if base > TRANSIT_MAX_BASE { invalid } else {
+        if id > TRANSIT_LIMIT { invalid } else {
+            if id == 0 { invalid } else { read_event(base, id) }
+        }
+    }
+}
+
+fn transit_event(id: u64) -> TransitEvent needs { native } {
+    transit_event_at(0, id)
+}
+
+private fn replay_size(seed: u64, count: u64) -> result {
+    if seed == 0 || seed >= 2147483647 {
+        err(5)
+    } else {
+        if count > TRANSIT_LIMIT { err(6) } else { ok((count + 1) * TRANSIT_WIDTH) }
+    }
+}
+
+private fn check_signature(word: u64) -> result {
+    if word % TRANSIT_U32 != TRANSIT_MAGIC {
+        err(2)
+    } else {
+        if ((word / TRANSIT_U32) & 65535) != TRANSIT_VERSION {
+            err(3)
+        } else {
+            if word / TRANSIT_U48 != TRANSIT_WIDTH { err(4) } else { ok(0) }
+        }
+    }
+}
+
+private fn check_length(size: u64) -> result needs { native } {
+    let signature = try check_signature(packed_word(0));
+    let meta = packed_word(8);
+    let count = meta / TRANSIT_U32;
+    let expected = try replay_size(meta % TRANSIT_U32, count);
+    if size < expected { err(7) } else {
+        if size > expected { err(8) } else { ok(count) }
+    }
+}
+
+// The low byte is the reason. For a bad event, the remaining bits hold
+// the expected ID, even when the ID in the file itself is corrupt.
+fn transit_prefix(size: u64) -> result<TransitPrefix, u64> needs { native } {
+    let count = try if size < TRANSIT_WIDTH { err(1) } else { check_length(size) };
+    fold i in range(count & 65535) with state = ok(transit_empty()) {
+        let p = try state;
+        match transit_accept(p, transit_event(i + 1)) {
+            ok(next) { ok(next) }
+            err(code) { err(wrap_add((i + 1) * 256, code)) }
+        }
+    }
+}
+
+fn transit_validate(size: u64) -> result needs { native } {
+    let p = try transit_prefix(size);
+    ok(p.count)
+}
+
+// Begin a new in-memory replay. Only the returned span is part of the file.
+fn transit_begin(seed: u64) -> result needs { native } {
+    let size = try replay_size(seed, 0);
+    let signature = packed_put_word(0, TRANSIT_MAGIC + TRANSIT_VERSION * TRANSIT_U32 + TRANSIT_WIDTH * TRANSIT_U48);
+    let meta = packed_put_word(8, seed);
+    ok(size)
+}
+
+// Supply the verified prefix for the current buffer. Publish the new
+// count last. Callers handle persistence separately.
+fn transit_append(p: TransitPrefix, e: TransitEvent) -> result<TransitPrefix, u64> needs { native } {
+    let next = try transit_accept(p, e);
+    let seed = packed_word(8) % TRANSIT_U32;
+    let size = try replay_size(seed, p.count);
+    let count = try check_length(size);
+    let pos = (e.id & 65535) * TRANSIT_WIDTH;
+    let key = packed_put_word(pos, (e.id & 65535) + (e.tick & 65535) * TRANSIT_U32);
+    let data = packed_put_word(pos + 8, (e.kind & 255) + (e.subject & 255) * 256
+        + (e.a & 65535) * 65536 + (e.b & 65535) * TRANSIT_U32);
+    let meta = packed_put_word(8, seed + (e.id & 65535) * TRANSIT_U32);
+    ok(next)
+}

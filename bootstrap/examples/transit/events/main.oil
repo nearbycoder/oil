@@ -1,0 +1,68 @@
+// Native binary filter. The extra byte distinguishes a full replay from
+// an oversized input. Keep the stream cursor beyond both.
+const TRANSIT_CURSOR: u64 = TRANSIT_BYTES / 8 + 1;
+
+private fn decimal(text: bytes) -> result {
+    if len(text) == 0 || len(text) > 10 {
+        err(2)
+    } else {
+        fold i in range(len(text)) with state = ok(0) {
+            let n = try state;
+            let c = byte_or(text, i, 0);
+            if c < 48 || c > 57 { err(2) } else {
+                ok(wrap_add(wrap_mul(n, 10), wrap_sub(c, 48)))
+            }
+        }
+    }
+}
+
+private fn arguments() -> result needs { args, native } {
+    let seed = try decimal(arg(1));
+    let count = try decimal(arg(2));
+    transit_generate(seed, count)
+}
+
+private fn generate() -> unit needs { args, native, stdout } {
+    match arguments() {
+        err(code) { process_exit(2) }
+        ok(size) {
+            match packed_write(0, size) {
+                ok(n) { if n != size { process_exit(3) } }
+                err(code) { process_exit(3) }
+            }
+        }
+    }
+}
+
+private fn check_input() -> unit needs { native, stdin, stdout } {
+    let start = put_cell(TRANSIT_CURSOR, 0);
+    while cell(TRANSIT_CURSOR) <= TRANSIT_BYTES {
+        let used = cell(TRANSIT_CURSOR);
+        match packed_read(used, wrap_sub(TRANSIT_BYTES + 1, used)) {
+            ok(n) {
+                if n == 0 { break };
+                let next = put_cell(TRANSIT_CURSOR, wrap_add(used, n));
+            }
+            err(code) { process_exit(3) }
+        }
+    };
+    match transit_validate(cell(TRANSIT_CURSOR)) {
+        ok(count) { write("ok "); print(count) }
+        err(problem) {
+            write("err "); write(problem / 256); write(" "); print(problem % 256);
+            process_exit(1)
+        }
+    }
+}
+
+fn main() -> unit needs { args, native, stdin, stdout } {
+    if argc() == 1 && equal(arg(0), "check") {
+        check_input()
+    } else {
+        if argc() == 3 && equal(arg(0), "generate") {
+            generate()
+        } else {
+            process_exit(2)
+        }
+    }
+}
