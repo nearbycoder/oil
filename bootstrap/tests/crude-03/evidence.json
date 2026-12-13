@@ -1,0 +1,259 @@
+{
+  "schema": "oil.crude-03.v1",
+  "candidate": {
+    "revision": "1be879512d1b297eeaa6eddef2fc67757a295c35",
+    "compilerSourceSha256": "e2f2981e01076bbe601f4242cde33d5f112998836031467f65110e8f3caaa60a",
+    "seeds": {
+      "linux-x64": "7356f82917f80e5399250485f92b321b6a1e03b596ce63f385518925736c635d",
+      "linux-arm64": "cdb135bb996af70fa13264040fea0b795a966bc37b64efc468471f3fcfcbbdf1"
+    },
+    "manifestSha256": "2a81bc236448a0528790c24417d3a2e86d89bbb73491ae436a6fccd73839d7da"
+  },
+  "hosts": {
+    "QEMU_AARCH64": "qemu-aarch64 version 11.1.4",
+    "WINE": "wine-11.0",
+    "node": "v26.11.1"
+  },
+  "transit": {
+    "seed": 42,
+    "events": 10000,
+    "ticks": 9977,
+    "fixtureSha256": "836aa908e87032d5a9645c4b5ed67cad2f978c74b0d4a12818ef6b95ea90c38a",
+    "stepsSha256": "74c258a618dbafbda442b25612db3e107529a44a20d117eeb7379a89539c0b5b",
+    "traceSha256": "941c17b24a1a09e19e5db9ac2bc531f249bcb45d1d48c8ba7083fabd2a1aa827",
+    "sources": {
+      "events.oil": "1b0bbcdcc87e4fcf249cd0fc632f98ab3ab57ed23fffc1684c58d6a5e52c210c",
+      "sim.oil": "26b01ee28d6fb4740da6f0257bb0d0277279e786d296759cae5e349988157171",
+      "replay.oil": "f672dd13a043aa94d668db84278a79bf8c1e307d2d152c07a456f12c058bd141",
+      "trace.oil": "d4c48e55c8814a71dd9aa566fe9cd2fdc6dd529986684b6bb5587fbf092c534e",
+      "native.oil": "3b779b1635a5d28ca9eddbcf48d82085981ccd8fa7e03b3ed271f280ad3508e0",
+      "wasm.oil": "6cb380deda75ddae9bfad9bc328db1ea4904cf1abb281137f29c98ae64d1440f"
+    },
+    "targets": {
+      "linux-x64": {
+        "mode": "native",
+        "compilerSha256": "7356f82917f80e5399250485f92b321b6a1e03b596ce63f385518925736c635d",
+        "check": [
+          "check",
+          "--json",
+          "--must-use",
+          "--strict-borrows",
+          "events.oil",
+          "sim.oil",
+          "replay.oil",
+          "trace.oil",
+          "native.oil"
+        ],
+        "build": [
+          "build",
+          "--must-use",
+          "--strict-borrows",
+          "events.oil",
+          "sim.oil",
+          "replay.oil",
+          "trace.oil",
+          "native.oil",
+          "-o",
+          "linux-x64.app",
+          "--target",
+          "linux-x64"
+        ],
+        "imageSha256": "d16922c0580bf653f643f455c21f835a62396718129404191be7c83b1041853b",
+        "traceSha256": "941c17b24a1a09e19e5db9ac2bc531f249bcb45d1d48c8ba7083fabd2a1aa827"
+      },
+      "linux-arm64": {
+        "mode": "qemu",
+        "compilerSha256": "cdb135bb996af70fa13264040fea0b795a966bc37b64efc468471f3fcfcbbdf1",
+        "check": [
+          "check",
+          "--json",
+          "--must-use",
+          "--strict-borrows",
+          "events.oil",
+          "sim.oil",
+          "replay.oil",
+          "trace.oil",
+          "native.oil"
+        ],
+        "build": [
+          "build",
+          "--must-use",
+          "--strict-borrows",
+          "events.oil",
+          "sim.oil",
+          "replay.oil",
+          "trace.oil",
+          "native.oil",
+          "-o",
+          "linux-arm64.app",
+          "--target",
+          "linux-arm64"
+        ],
+        "imageSha256": "f1494dc15d6961792a5001903b82afe7a5582fd166e6ad3ebb9de657736ddb86",
+        "traceSha256": "941c17b24a1a09e19e5db9ac2bc531f249bcb45d1d48c8ba7083fabd2a1aa827"
+      },
+      "macos-arm64": {
+        "mode": "Mach-O entry via Linux ARM64 syscall harness under QEMU",
+        "compilerSha256": "25a15be7296613a90fb055c127825afe4755825a7ae4e71f987d18d6227202a6",
+        "check": [
+          "check",
+          "--json",
+          "--must-use",
+          "--strict-borrows",
+          "events.oil",
+          "sim.oil",
+          "replay.oil",
+          "trace.oil",
+          "native.oil"
+        ],
+        "build": [
+          "build",
+          "--must-use",
+          "--strict-borrows",
+          "events.oil",
+          "sim.oil",
+          "replay.oil",
+          "trace.oil",
+          "native.oil",
+          "-o",
+          "macos-arm64.app"
+        ],
+        "imageSha256": "7546d4bfdcff8b0d8185ea5d1f3ebf19ceb7ee767468867d7697f4322ffe9b75",
+        "traceSha256": "941c17b24a1a09e19e5db9ac2bc531f249bcb45d1d48c8ba7083fabd2a1aa827"
+      },
+      "windows-x64": {
+        "mode": "wine",
+        "compilerSha256": "df8650b3d70e70cdbf51d87b4dcfea69ab32c14124f38b3b0e3112358018d80f",
+        "check": [
+          "check",
+          "--json",
+          "events.oil",
+          "sim.oil",
+          "replay.oil",
+          "trace.oil",
+          "native.oil"
+        ],
+        "build": [
+          "build",
+          "events.oil",
+          "sim.oil",
+          "replay.oil",
+          "trace.oil",
+          "native.oil",
+          "-o",
+          "windows-x64.exe"
+        ],
+        "imageSha256": "2dd88b21a8429d83c065f46f7e950e9a44bf999921daeffa5a3b3c90968c1df1",
+        "traceSha256": "941c17b24a1a09e19e5db9ac2bc531f249bcb45d1d48c8ba7083fabd2a1aa827"
+      },
+      "wasm": {
+        "mode": "node",
+        "compilerSha256": "6c252c1113e5935d4a1b6fd6528a0bad51b5ff34b339e9a0a28271711413e5d1",
+        "check": null,
+        "build": [
+          "--locations",
+          "events.oil",
+          "sim.oil",
+          "replay.oil",
+          "trace.oil",
+          "wasm.oil",
+          "-o",
+          "wasm.app"
+        ],
+        "imageSha256": "982e6d1064d26af3acace5fa17c819a20ee7ef0448c0930e9ee8ac9f4b8440a4",
+        "traceSha256": "941c17b24a1a09e19e5db9ac2bc531f249bcb45d1d48c8ba7083fabd2a1aa827"
+      },
+      "wasm-runtime": {
+        "mode": "node",
+        "compilerSha256": "6c252c1113e5935d4a1b6fd6528a0bad51b5ff34b339e9a0a28271711413e5d1",
+        "check": null,
+        "build": [
+          "--runtime",
+          "--locations",
+          "events.oil",
+          "sim.oil",
+          "replay.oil",
+          "trace.oil",
+          "wasm.oil",
+          "-o",
+          "wasm-runtime.app"
+        ],
+        "imageSha256": "982e6d1064d26af3acace5fa17c819a20ee7ef0448c0930e9ee8ac9f4b8440a4",
+        "traceSha256": "941c17b24a1a09e19e5db9ac2bc531f249bcb45d1d48c8ba7083fabd2a1aa827"
+      }
+    },
+    "firstDivergence": null
+  },
+  "gallery": {
+    "crude": "860a1c642f2572e2612486e943a921f7d059d0f7",
+    "oilLock": "7f8c078f3cdfca4fc3184e1ba5fbecab2998840d",
+    "releaseSeedSha256": "fd403784d217ab00fcf4ed60a5c6856694eb61b95d876a1178a4286945b2bc0e",
+    "release": {
+      "artifacts": {
+        "console": "835d2bedd6aeec2e2131554fb33747a0fbd73ec2dd8873642ba1106234f8eeb1",
+        "cover": "e900412f623d7b23bca474ca12f70bcb45165b1a1c4ab5091e0c5fc5b9d928bd",
+        "gallery": "0f1865dafe66f44fafd14299edd72acc47c80cd09425c58fea0e1666bba4288c",
+        "list": "9ac3510e830cdd5a7ba013e82d32da3be1a1332d01c813e2ca8863a9e2a46c1c",
+        "oil-wasm": "ef05f1d3ff5e4fda6c5de90a96dc9a4af06fcf7ad95f027000485dbd8d79dc5e",
+        "registry": "ca2c6df8da7fc84ea97f47176c5f6d55f51d6fe33b48b2b4c4d9f428db9f26d3",
+        "slider": "a11a05a7abc153c27792de97cc21c9267ea1eb477eb4c05750d4ee48cc0f630c"
+      },
+      "catalogSha256": "c1403d634c6443bc030f4293e7886a1585429232f5f9ed5d0a21f3533894af21",
+      "modulesSha256": "8ce2ab9a8bbb8e70fa39efa3e86de26767311526a68446c8bee2f1a3ac6aaec7",
+      "pagesCheck": "Verified 80 live Wasm demos, 200 walkthroughs, 264251392 native pixels and all trees"
+    },
+    "candidate": {
+      "artifacts": {
+        "arm-console": "fd703c8154a445117097420b7d034ddb0a02957770becae1b5f9cc2af2701ed7",
+        "arm-gallery": "a5f2660ab83a2c08e13c50cd08f4507119a714d767aad5dbd726272c5e4df858",
+        "arm-list": "2883953ce32904cdb651c3f5deac651ad12c133e4c84f2f2796b863014f572fd",
+        "arm-slider": "7e4552cae3a825ac46c606c065399f07f00a71c636cc6268d22dc67f7563cbc2",
+        "console": "835d2bedd6aeec2e2131554fb33747a0fbd73ec2dd8873642ba1106234f8eeb1",
+        "cover": "e900412f623d7b23bca474ca12f70bcb45165b1a1c4ab5091e0c5fc5b9d928bd",
+        "gallery": "0f1865dafe66f44fafd14299edd72acc47c80cd09425c58fea0e1666bba4288c",
+        "list": "9ac3510e830cdd5a7ba013e82d32da3be1a1332d01c813e2ca8863a9e2a46c1c",
+        "oil-wasm": "6c252c1113e5935d4a1b6fd6528a0bad51b5ff34b339e9a0a28271711413e5d1",
+        "registry": "ca2c6df8da7fc84ea97f47176c5f6d55f51d6fe33b48b2b4c4d9f428db9f26d3",
+        "slider": "a11a05a7abc153c27792de97cc21c9267ea1eb477eb4c05750d4ee48cc0f630c"
+      },
+      "catalogSha256": "c1403d634c6443bc030f4293e7886a1585429232f5f9ed5d0a21f3533894af21",
+      "modulesSha256": "8ce2ab9a8bbb8e70fa39efa3e86de26767311526a68446c8bee2f1a3ac6aaec7",
+      "pagesCheck": "Verified 80 live Wasm demos, 200 walkthroughs, 264251392 native pixels and all trees"
+    },
+    "registered": 77,
+    "standalone": [
+      "console",
+      "list",
+      "slider"
+    ],
+    "walkthroughs": 200,
+    "nativeFlags": {
+      "gallery": "build SOURCES -o NEW --target linux-x64",
+      "standalone": "build SOURCES -o NEW",
+      "candidateArm64": "build SOURCES -o NEW --target linux-arm64"
+    },
+    "wasmFlags": [
+      "--runtime",
+      "SOURCES",
+      "-o",
+      "NEW"
+    ],
+    "browser": {
+      "release": [
+        "Matched 309 canvas, WebGL 2 and WebGPU frames against native-equivalent Oil",
+        "Verified live input, replay, filtering, mobile keys and all 80 deep links"
+      ],
+      "candidate": [
+        "Matched 309 canvas, WebGL 2 and WebGPU frames against native-equivalent Oil",
+        "Verified live input, replay, filtering, mobile keys and all 80 deep links"
+      ],
+      "version": "Google Chrome 159.0.8154.58"
+    },
+    "inputs": 1200,
+    "checkpoints": 1480,
+    "pixels": 1082689536,
+    "logicalFrames": 1146,
+    "checkpointsSha256": "a4851317078a10c3402e8969789d2a52177a144fee3c8b0266ed862d34dd576d"
+  },
+  "ok": true
+}

@@ -1,0 +1,50 @@
+// The input length cell becomes the first hash slot after validation.
+const TRACE_BASE: u64 = 1700000;
+
+// Hash the same 112 canonical v1 bytes as transit_step, here immediately
+// after an edit and before movement. Exclude masks and replay bookkeeping.
+private fn after_edit() -> u64 needs { native } {
+    let tick = fold i in range(4) with h = 14695981039346656037 {
+        wrap_mul(h ^ packed_get(TRANSIT_STATE * 8 + i), 1099511628211)
+    };
+    let id = fold i in range(4) with h = tick {
+        wrap_mul(h ^ packed_get((TRANSIT_STATE + 1) * 8 + i), 1099511628211)
+    };
+    fold i in range(104) with h = id {
+        wrap_mul(h ^ packed_get(TRANSIT_STOPS + i), 1099511628211)
+    }
+}
+
+// Run the unmodified saved replay, then replay the edits through the live
+// API so same-tick edits cannot hide one another. Preserve empty ticks.
+fn trace(size: u64) -> result needs { native, stdout } {
+    let count = try transit_validate(size);
+    let ticks = try transit_load(size);
+    // Defer a saved-replay error until its place in the merged transcript.
+    let failed = fold i in range(ticks % 65537) with failure = 0 {
+        if failure != 0 { failure } else {
+            match transit_next_checked() {
+                ok(hash) { let saved = put_cell(TRACE_BASE + i, hash); 0 }
+                err(code) { let saved = put_cell(TRACE_BASE + i, code); i + 1 }
+            }
+        }
+    };
+    transit_reset();
+    for tick in range(ticks % 65537) {
+        let done = transit_applied() & 65535;
+        for i in range(sat_sub(count, done) & 65535) {
+            let e = transit_event(done + i + 1);
+            if e.tick > tick { break };
+            match transit_apply(e) {
+                ok(id) { print(after_edit()) }
+                err(code) { write("apply error "); print(code); break }
+            }
+        };
+        let saved = cell(TRACE_BASE + tick);
+        if failed == tick + 1 { write("replay error "); print(saved); break };
+        let live = transit_step();
+        if live != saved { write("live "); write(live); write(" saved "); };
+        print(saved)
+    };
+    ok(transit_applied())
+}

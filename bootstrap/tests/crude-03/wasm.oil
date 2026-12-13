@@ -1,0 +1,6 @@
+fn main() -> unit needs { native, stdout } {
+    match trace(cell(TRACE_BASE)) {
+        ok(count) {}
+        err(code) { write("error "); print(code) }
+    }
+}

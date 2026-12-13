@@ -1,0 +1,17 @@
+fn main() -> unit needs { native, stdin, stdout } {
+    let start = put_cell(TRACE_BASE, 0);
+    while cell(TRACE_BASE) < TRANSIT_BYTES {
+        let used = cell(TRACE_BASE);
+        match packed_read(used, sat_sub(TRANSIT_BYTES, used)) {
+            ok(n) {
+                if n == 0 { break };
+                let next = put_cell(TRACE_BASE, wrap_add(used, n));
+            }
+            err(code) { process_exit(2) }
+        }
+    };
+    match trace(cell(TRACE_BASE)) {
+        ok(count) {}
+        err(code) { write("error "); print(code) }
+    }
+}
