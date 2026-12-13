@@ -225,7 +225,7 @@ fn type_site(i: u64, caller: u64) -> unit needs { native } {
             bound_sites(value, caller)
         } else { if !typed_option_at(value) {
             payload_site(value, caller);
-            payload_site(wrap_add(i, 4), caller)
+            payload_site(annotation_argument(i, 1), caller)
         } }
     } else { payload_site(i, caller) }
 }
@@ -237,7 +237,7 @@ fn receiver_type(i: u64) -> u64 needs { native } {
     if typed_result_at(i) && first(value) != 91 && !typed_option_at(value) { i } else { nominal_type(i) }
 }
 fn payload_receiver(t: u64, success: bool) -> u64 needs { native } {
-    if t != 0 && t < decl(0) { nominal_type(wrap_add(t, if success { 2 } else { 4 })) } else { 0 }
+    if t != 0 && t < decl(0) { nominal_type(annotation_argument(t, if success { 0 } else { 1 })) } else { 0 }
 }
 // Resolve the declared payload directly. The enum can occur after the
 // function in a partial bundle, before its own sites have been linked.
@@ -468,7 +468,15 @@ fn nominal_enter(i: u64) -> unit needs { native } {
 // Compare payload names when their annotation tokens differ.
 fn same_receiver(a: u64, b: u64) -> bool needs { native } {
     a == b || (a > 0 && a < decl(0) && b > 0 && b < decl(0) &&
-        same_name(wrap_add(a, 2), wrap_add(b, 2)) && same_name(wrap_add(a, 4), wrap_add(b, 4)))
+        fold j in range(2) with same = true {
+            let x = annotation_argument(a, j);
+            let y = annotation_argument(b, j);
+            let n = record_argument_count(x);
+            same && same_name(x, y) && n == record_argument_count(y) &&
+                fold k in range(n) with equal_arg = true {
+                    equal_arg && same_name(annotation_argument(x, k), annotation_argument(y, k))
+                }
+        })
 }
 fn nominal_leave(i: u64) -> unit needs { native } {
     set(793, wrap_sub(cell(793), 1));

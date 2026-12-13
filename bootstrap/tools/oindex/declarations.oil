@@ -82,7 +82,7 @@ fn nominal_declaration(d: u64) -> bool needs { native } {
 // All sixteen declaration fields are in use during graph and doc queries.
 // Cells 3263000..3279383 hold one word per declaration. The low three
 // bits count type parameters. A function uses the next 16 for callback
-// positions. A record uses them to count extra words for option tags.
+// positions. A record uses them to count extra words for tags and arrays.
 // The token links cannot hold this data because odoc reuses them for text.
 fn type_parameter_slot(d: u64) -> u64 { wrap_add(3263000, symbol_id(d)) }
 fn type_parameter_count(d: u64) -> u64 needs { native } { cell(type_parameter_slot(d)) & 7 }
@@ -90,7 +90,7 @@ fn callback_mask(d: u64) -> u64 needs { native } {
     if get(d, 10) == 0 { cell(type_parameter_slot(d)) / 8 } else { 0 }
 }
 // The field count and every field index remain in source order. Only
-// storage limits need to include the tag accompanying each option.
+// storage limits need to include every word of a field.
 fn record_words(d: u64) -> u64 needs { native } {
     wrap_add(get(d, 4), cell(type_parameter_slot(d)) / 8)
 }
@@ -138,6 +138,22 @@ fn option_scalar_at(i: u64) -> bool needs { native } {
 fn concrete_option_at(i: u64) -> bool needs { native } {
     typed_option_at(i) && option_scalar_at(wrap_add(i, 2)) && is_name(wrap_add(i, 3), ">")
 }
+// A named payload may be a concrete record instance. Consume its own
+// closing '>' before looking for the result's comma or outer close.
+fn result_payload_end(t: u64) -> u64 needs { native } {
+    if t >= cell(1) || !alpha(first(t)) || is_name(t, "option") { 0 } else {
+        let n = record_argument_count(t);
+        let close = wrap_add(wrap_add(t, 1), wrap_mul(n, 2));
+        if n == 0 { close } else {
+            if is_name(close, ">") { wrap_add(close, 1) } else { 0 }
+        }
+    }
+}
+fn result_comma(value: u64) -> u64 needs { native } {
+    if first(value) == 91 { array_type_end(value) } else {
+        if concrete_option_at(value) { wrap_add(value, 4) } else { result_payload_end(value) }
+    }
+}
 // An array or concrete option can occupy the success position only,
 // paired with a u64 index. Only the outer '>' can join a local '='.
 fn typed_result_end(i: u64) -> u64 needs { native } {
@@ -145,20 +161,15 @@ fn typed_result_end(i: u64) -> u64 needs { native } {
         0
     } else {
         let value = wrap_add(i, 2);
-        let array = first(value) == 91;
-        let optional = is_name(value, "option");
-        let comma = if array { array_type_end(value) } else {
-            wrap_add(value, if optional { 4 } else { 1 })
-        };
+        let comma = result_comma(value);
         let error_type = wrap_add(comma, 1);
-        if comma == 0 || wrap_add(comma, 2) >= cell(1) || first(comma) != 44 ||
-            first(wrap_add(comma, 2)) != 62 { 0 } else {
-            let valid = if array || optional {
-                is_name(error_type, "u64") && (!optional || concrete_option_at(value))
-            } else {
-                alpha(first(value)) && alpha(first(error_type)) && !is_name(error_type, "option")
-            };
-            if valid { wrap_add(comma, 3) } else { 0 }
+        if comma == 0 || error_type >= cell(1) || first(comma) != 44 { 0 } else {
+            let close = result_payload_end(error_type);
+            let array = first(value) == 91;
+            let indexed = array || typed_option_at(value);
+            if close == 0 || close >= cell(1) || first(close) != 62 ||
+                (indexed && !is_name(error_type, "u64")) ||
+                (array && !concrete_array_element(value)) { 0 } else { wrap_add(close, 1) }
         }
     }
 }
@@ -211,7 +222,7 @@ fn annotation_arguments(t: u64) -> u64 needs { native } {
 }
 // For a recognized annotation, return the first token of argument j.
 fn annotation_argument(t: u64, j: u64) -> u64 needs { native } {
-    if j == 1 && is_name(t, "result") { wrap_sub(typed_result_end(t), 2) } else {
+    if j == 1 && is_name(t, "result") { wrap_add(result_comma(wrap_add(t, 2)), 1) } else {
         wrap_add(wrap_add(t, 2), wrap_mul(j, 2))
     }
 }
@@ -316,13 +327,18 @@ fn range_separator(t: u64) -> u64 needs { native } {
             (!signed_type_at(t) || start(wrap_add(dots, 2)) == wrap_add(start(dots), 2)) { dots } else { 0 }
     }
 }
-// Return the first length token after '[u64;' or '[option<scalar>;'.
+// A record may bind T in [option<T>;N]. Function and local annotations
+// still require a concrete element, including inside a result.
+fn concrete_array_element(t: u64) -> bool needs { native } {
+    is_name(wrap_add(t, 1), "u64") || concrete_option_at(wrap_add(t, 1))
+}
+// Return the first length token after '[u64;' or '[option<T>;'.
 // Consumers of the shared reader must skip the entire element type.
 fn array_width_start(t: u64) -> u64 needs { native } {
     if t >= cell(1) || wrap_add(t, 4) >= cell(1) || first(t) != 91 { 0 } else {
         let item = wrap_add(t, 1);
         let sep = if is_name(item, "u64") { wrap_add(t, 2) } else {
-            if concrete_option_at(item) { wrap_add(t, 5) } else { 0 }
+            if typed_option_at(item) && is_name(wrap_add(t, 4), ">") { wrap_add(t, 5) } else { 0 }
         };
         if sep != 0 && sep < cell(1) && first(sep) == 59 { wrap_add(sep, 1) } else { 0 }
     }
@@ -379,7 +395,7 @@ fn check_array_payload(t: u64) -> unit needs { native, stdout, args } {
 fn check_annotation(t: u64) -> unit needs { native, stdout, args } {
     if first(t) == 91 {
         let end = array_type_end(t);
-        if end == 0 { syntax(t, "expected_array_type") };
+        if end == 0 || !concrete_array_element(t) { syntax(t, "expected_array_type") };
         check_array_literal(t, wrap_sub(end, 1), false)
     };
     if signed_type_at(t) && first(wrap_add(t, 1)) == 91 && after_type(t) == wrap_add(t, 1) {
@@ -399,7 +415,19 @@ fn check_annotation(t: u64) -> unit needs { native, stdout, args } {
             };
             for j in range(count) {
                 let arg = annotation_argument(t, j);
-                if signed_type_at(arg) { syntax(arg, "unsupported_signed_payload") }
+                if signed_type_at(arg) { syntax(arg, "unsupported_signed_payload") };
+                if is_name(t, "result") {
+                    for k in range(record_argument_count(arg)) {
+                        let item = annotation_argument(arg, k);
+                        if !option_scalar_at(item) { syntax(item, "invalid_type_argument") }
+                    }
+                }
+            };
+            if count == 2 && is_name(t, "result") {
+                // The record may be defined in a later input. Chain result
+                // tokens until the entire bundle has been registered.
+                set(link(t), cell(799));
+                set(799, t)
             }
         }
     }
@@ -461,27 +489,29 @@ fn bind_type_parameter(d: u64, t: u64) -> unit needs { native } {
 // Slot 1 is the entire input. Slots 2..5 identify the first occurrence
 // within a record instance, a result or an optional field.
 fn inference_slot(t: u64, key: u64) -> u64 needs { native } {
-    if type_parameter_ref(t) == key { 1 } else {
-        fold j in range(annotation_arguments(t)) with slot = 0 {
-            let arg_token = annotation_argument(t, j);
+    let item = if first(t) == 91 { wrap_add(t, 1) } else { t };
+    if type_parameter_ref(item) == key { 1 } else {
+        fold j in range(annotation_arguments(item)) with slot = 0 {
+            let arg_token = annotation_argument(item, j);
             if slot == 0 && type_parameter_ref(arg_token) == key { wrap_add(j, 2) } else { slot }
         }
     }
 }
 fn signature_type(d: u64) -> u64 needs { native, stdout, args } {
     let t = if here("[") { cell(7) } else { ident() };
-    check_annotation(t);
+    if get(d, 10) == 2 && first(t) == 91 {
+        if array_type_end(t) == 0 { syntax(t, "expected_array_type") };
+        if typed_option_at(wrap_add(t, 1)) { bind_type_name(d, wrap_add(t, 3)) }
+    } else { check_annotation(t) };
     if get(d, 8) != 0 && signed_type_at(t) { syntax(t, "unsupported_signed_export") };
     let end = after_type(t);
     let pair = end > wrap_add(t, 1) && is_name(t, "result");
     if first(t) == 91 || (pair && first(wrap_add(t, 2)) == 91) {
-        if get(d, 10) == 2 { syntax(t, "unsupported_array_field") };
+        if pair && get(d, 10) == 2 { syntax(t, "unsupported_array_field") };
         if get(d, 8) != 0 { syntax(t, "unsupported_array_export") }
     };
-    if pair && typed_option_at(wrap_add(t, 2)) {
-        if get(d, 10) == 2 { syntax(t, "unsupported_result_field") };
-        if get(d, 8) != 0 { syntax(t, "unsupported_result_export") }
-    };
+    if pair && get(d, 10) == 2 { syntax(t, "unsupported_result_field") };
+    if pair && typed_option_at(wrap_add(t, 2)) && get(d, 8) != 0 { syntax(t, "unsupported_result_export") };
     if is_name(t, "fn") && (get(d, 10) != 0 || first(wrap_sub(t, 1)) != 58 ||
         end == wrap_add(t, 1) || is_name(end, "needs")) {
         syntax(t, "expected_callback_type")
@@ -504,12 +534,43 @@ fn signature_type(d: u64) -> u64 needs { native, stdout, args } {
     set(7, end);
     t
 }
+// Each field still has one name and one constructor position. Array
+// elements take one word, or two for an option (tag followed by value).
+fn record_field_words(t: u64) -> u64 needs { native, stdout, args } {
+    let array = first(t) == 91;
+    let item = if array { wrap_add(t, 1) } else { t };
+    let optional = typed_option_at(item);
+    if optional {
+        let payload = wrap_add(item, 2);
+        if type_parameter_ref(payload) == 0 && !option_scalar_at(payload) {
+            syntax(payload, "expected_option_payload")
+        }
+    };
+    let unit_words = if optional { 2 } else { 1 };
+    if !array { unit_words } else {
+        let width = array_width_start(t);
+        if !digit(first(width)) || !is_name(wrap_add(width, 1), "]") { syntax(width, "array_field_width") };
+        match decimal_bound(width, 8 / unit_words) {
+            ok(n) {
+                if n == 0 { syntax(width, "array_field_width") };
+                wrap_mul(n, unit_words)
+            }
+            err(code) { syntax(width, "array_field_width"); 0 }
+        }
+    }
+}
+fn record_has_array(d: u64) -> bool needs { native } {
+    fold j in range(get(d, 4)) with found = false {
+        found || first(wrap_add(parameter_token(d, j), 2)) == 91
+    }
+}
 fn parameters(d: u64) -> unit needs { native, stdout, args } {
     let fields = get(d, 10) == 2;
     expect("(", "expected_parameters");
     if fields && here(")") { syntax(cell(7), "expected_field") };
     while !here(")") {
-        if get(d, 4) == 16 { syntax(cell(7), if fields { "field_limit" } else { "parameter_limit" }) };
+        if fields && get(d, 4) == 8 { syntax(cell(7), "field_limit") };
+        if get(d, 4) == 16 { syntax(cell(7), "parameter_limit") };
         set(7, parameter_name_token(d, cell(7)));
         let name = ident();
         for i in range(get(d, 4)) {
@@ -518,14 +579,16 @@ fn parameters(d: u64) -> unit needs { native, stdout, args } {
             }
         };
         expect(":", "expected_colon");
+        if fields {
+            let item = if here("[") { wrap_add(cell(7), 1) } else { cell(7) };
+            let inner = if typed_option_at(item) { wrap_add(item, 2) } else { item };
+            if same_name(cell(d), inner) { syntax(name, "recursive_record_layout") }
+        };
         let t = signature_type(d);
-        if fields && typed_option_at(t) {
-            let payload = wrap_add(t, 2);
-            if type_parameter_ref(payload) == 0 && !option_scalar_at(payload) {
-                syntax(payload, "expected_option_payload")
-            };
+        if fields {
+            let extra = wrap_sub(record_field_words(t), 1);
             let slot = type_parameter_slot(d);
-            set(slot, wrap_add(cell(slot), 8))
+            set(slot, wrap_add(cell(slot), wrap_mul(extra, 8)))
         };
         if is_name(t, "fn") {
             let bit = fold j in range(get(d, 4)) with mask = 8 { wrap_mul(mask, 2) };
@@ -533,14 +596,12 @@ fn parameters(d: u64) -> unit needs { native, stdout, args } {
             set(slot, cell(slot) | bit)
         };
         inc(wrap_add(d, 4));
-        // Preserve the wider structural limit for scalar-only drafts.
-        if fields {
-            let words = record_words(d);
-            if words > 8 && words > get(d, 4) { syntax(name, "record_word_limit") }
-        };
+        if fields && record_words(d) > 16 { syntax(name, "record_word_limit") };
         if !here(")") { expect(",", "expected_comma") }
     };
     inc(7);
+    // A final array can follow a prefix wider than eight words.
+    if fields && record_words(d) > 8 && !record_has_array(d) { syntax(cell(d), "record_word_limit") };
     // Each type must be inferable from at least one value parameter.
     // In particular no generic function is a zero-argument test case.
     for j in range(type_parameter_count(d)) {
@@ -719,6 +780,26 @@ fn skip_imports() -> unit needs { native, stdout, args } {
         expect(";", "expected_semicolon")
     }
 }
+// Check both sides against this bundle. Leave unknown names in a partial
+// input unresolved. A generic function's own T can shadow a global record.
+fn check_record_results() -> unit needs { native, stdout, args } {
+    while cell(799) != 0 {
+        let t = cell(799);
+        set(799, cell(link(t)));
+        set(link(t), 0);
+        for j in range(2) {
+            let arg = annotation_argument(t, j);
+            if record_name(arg) && type_parameter_ref(arg) == 0 {
+                let d = resolve(arg);
+                if d != 0 && get(d, 10) == 2 {
+                    if record_argument_count(arg) != type_parameter_count(d) { syntax(arg, "type_argument_count") };
+                    let words = record_words(d);
+                    if words > 15 || (words > 7 && !record_has_array(d)) { syntax(arg, "result_payload_limit") }
+                }
+            }
+        }
+    }
+}
 fn parse() -> unit needs { native, stdout, args } {
     skip_imports();
     while cell(7) < cell(1) {
@@ -749,5 +830,6 @@ fn parse() -> unit needs { native, stdout, args } {
         };
         inc(8);
         skip_imports()
-    }
+    };
+    check_record_results()
 }

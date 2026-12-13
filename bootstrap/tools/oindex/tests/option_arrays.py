@@ -54,7 +54,7 @@ for ty, code in [
     for template in ("fn f(x:{0})->unit{{}}", "fn f()->{0}{{}}", "fn f()->unit{{let r:{0}=x;}}"):
         query(data=template.format(ty).encode(), error=code)
 query(data=b"fn f<T>(a:[option<T>;1])->T{}", error="expected_array_type")
-query(data=b"record R(a:[option<bytes>;1]);", error="unsupported_array_field")
+assert query(data=b"record R(a:[option<bytes>;1]);")["declarations"][0]["fields"][0]["type"] == "[option<bytes>;1]"
 query(data=b"export fn f()->[option<u64>;2]{}", error="unsupported_array_export")
 query(data=b"fn f()->result<[option<bool>;1],u64>={}", error="expected_result_close")
 for suffix, code in [(b">=r;", "expected_assignment"), (b"==r;", "expected_initializer"), (b"=;", "expected_initializer")]:

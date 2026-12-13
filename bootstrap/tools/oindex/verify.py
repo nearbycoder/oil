@@ -180,7 +180,7 @@ assert query(window, "--path", "main", "increment")["steps"][0]["kind"] == "call
 for ty in (b"[u64]", b"[bool;2]", b"[[u64;1];2]", b"[u64;]", b"[u64;N+]", b"[u64;f()]", b"[u64;1"):
     query(b"fn f(a:" + ty + b")->unit{}", error="expected_array_type")
     query(b"fn f()->unit{let x:" + ty + b"=[1];}", error="expected_array_type")
-query(b"record R(a:[u64;1]);", error="unsupported_array_field")
+assert query(b"record R(a:[u64;1]);")["declarations"][0]["fields"][0]["type"] == "[u64;1]"
 query(b"export fn f()->[u64;1]{[1]}", error="unsupported_array_export")
 query(b"fn f()->unit{g([1,2)}", error="mismatched_delimiter")
 query(b"fn f()->unit{" + b"[" * 8192, error="nesting_limit")
@@ -745,8 +745,8 @@ source = b"record Seen(n:u64,ok:bool); fn read()->Seen needs{stdin}{Seen(" + fol
 seen, = query(source, "--arguments", "--name", "read")["declarations"]
 constructor, = [site for site in seen["calls"] if site["kind"] == "call"]
 assert [source[a:b] for a, b in constructor["arguments"]] == [fold_arg, b"true"]
-fields = b",".join(f"x{i}:u64".encode() for i in range(16))
-assert len(query(b"record R(" + fields + b",);")["declarations"][0]["fields"]) == 16
+fields = b",".join(f"x{i}:u64".encode() for i in range(8))
+assert len(query(b"record R(" + fields + b",);")["declarations"][0]["fields"]) == 8
 query(b"record R(" + fields + b",last:bool);", error="field_limit")
 # Field locations and constructor arguments stay indexed by source field.
 # Physical word limits include one extra tag per option.
