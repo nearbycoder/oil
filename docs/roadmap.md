@@ -6,11 +6,18 @@ through the command, persistent service and desktop and browser clients.
 The [release ledger](oil-0.3.md) and [40 task records](oil-0.3.json) link
 the original acceptance tests to results and limitations.
 
-## Continuing the 0.3 series
+## Building Oil 0.4
+
+Follow the [0.4 acceptance plan](oil-0.4.md) and [development notes](releases/v0.4.0-dev.md).
+Relay connects a Crude desktop client and a browser to one local Oil service.
+The release work extends the language, storage, deployment and tools that
+make an application like Relay possible.
+
+## Development after v0.3.0
 
 See [0.3.1-dev](releases/v0.3.1-dev.md) for project templates, opt-in
 language extensions, reversible refactoring, affected tests, browser
-lessons and persistent Crossing sessions. These features live on main.
+lessons and persistent Crossing sessions. Oil 0.4 inherits that work.
 The release tag above stays fixed.
 
 ## Open work after 0.3

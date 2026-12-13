@@ -1,6 +1,6 @@
 <img src="assets/wordmark.svg" width="194" alt="Oil">
 
-# Oil 0.3
+# Oil 0.4
 
 **Oil is a self-hosting systems programming language designed for coding agents.**
 It powers its own [compiler](bootstrap/oil.oil), [command-line tools](bootstrap/tools/),
@@ -15,7 +15,7 @@ works on Linux, macOS, Windows and WebAssembly.
 
 [Release notes](docs/releases/v0.3.0.md) · [Live playground](https://nearbycoder.github.io/oil/) · [Language reference](docs/language.md) · [Agent guide](AGENTS.md) · [Benchmark lab](bench/README.md) · [Language gaps](docs/language-gaps.md) · [Roadmap](docs/roadmap.md)
 
-**On main** · [Development notes for 0.3.1-dev](docs/releases/v0.3.1-dev.md)
+**On main** · [Development notes for 0.4.0-dev](docs/releases/v0.4.0-dev.md)
 cover [native collection loops](bootstrap/tests/native-iteration/),
 [project packaging](bootstrap/tools/oil/), the
 [VS Code extension](editors/vscode/) and [browser compiler](site/lab/).

@@ -217,6 +217,7 @@ for (const name of files.filter((f) => /\.(html|mjs|css)$/.test(f))) {
       text = text.replace(anchor, () => anchor + content);
     }
     text = text
+      .replace(/(https:\/\/github\.com\/nearbycoder\/oil\/(?:blob|tree)\/)main\//g, `$1${revision}/`)
       .replace("__TOOL_SOURCE__", "https://github.com/nearbycoder/oil/tree/" + archive.source)
       .replace("__TOOL_DATA__", archive.file)
       .replace(/id="source"\s*>/, () => 'id="source">' + escapeHTML(source))

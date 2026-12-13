@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Verify a local Oil 0.3 Pages stage and replay two independent offline installs."""
+"""Verify a local Oil Pages stage and replay two independent offline installs."""
 import argparse
 from contextlib import chdir
 from hashlib import sha256
@@ -32,7 +32,7 @@ VENDOR, RECEIPT, MAIN = SOURCES
 TESTS = ["test_exact_stock", "test_shortfall", "test_remaining"]
 STRICT = ["--must-use", "--strict-borrows"]
 DEMO = "fn main() -> unit needs { stdout } { print(42) }"
-VERSION = "0.3.1-dev"
+VERSION = tomllib.loads((ROOT / "Cargo.toml").read_text())["package"]["version"]
 
 
 def identity_bytes(data):
@@ -42,7 +42,7 @@ def identity_bytes(data):
 def stage(pages):
     revision = run("git", "rev-parse", "HEAD", cwd=ROOT).stdout.decode().strip()
     assert re.fullmatch("[0-9a-f]{40}", revision)
-    assert tomllib.loads((ROOT / "Cargo.toml").read_text())["package"]["version"] == VERSION
+    assert re.fullmatch(r"0\.4\.0(?:-(?:dev|alpha|beta|rc)(?:\.\d+)?)?", VERSION), VERSION
     assert (pages / "version.txt").read_text().strip() == revision, "wrong Pages revision"
     downloads, sums, manifests = {}, [], {}
     for key, schema, field, prefix, targets in (

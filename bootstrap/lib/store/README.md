@@ -16,7 +16,7 @@ failure can lose a reported success.
 
 [The counter example](examples/counters.oil) encodes a typed row with a
 64-bit ID, a count and an enabled flag. Start at the repository root in
-Bash. Use the [development Linux seeds](../../../docs/releases/v0.3.1-dev.md)
+Bash. Use the [development Linux seeds](../../../docs/releases/v0.4.0-dev.md)
 from this checkout. The v0.3.0 compilers predate directory locking.
 Existing version 1 files are compatible.
 

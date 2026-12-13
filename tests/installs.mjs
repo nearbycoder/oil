@@ -32,7 +32,16 @@ assert.equal(manifest.schema, "oil.install.v1");
 const cargo = readFileSync(new URL("../Cargo.toml", import.meta.url), "utf8");
 assert.equal(manifest.version, cargo.match(/^version = "([^"]+)"$/m)[1]);
 assert.ok(site.includes(`Oil v${manifest.version}`));
-assert.ok(site.includes(`/docs/releases/v${manifest.version}.md`));
+const notes = `docs/releases/v${manifest.version}.md`;
+const pinnedNotes = `https://github.com/nearbycoder/oil/blob/${manifest.revision}/${notes}`;
+assert.ok(site.includes(pinnedNotes));
+assert.ok(read("AGENTS.md").includes(pinnedNotes));
+assert.ok(existsSync(new URL("../" + notes, import.meta.url)));
+assert.doesNotMatch(site, /github\.com\/nearbycoder\/oil\/(?:blob|tree)\/main\//);
+for (const profile of ["llms.txt", "llms-reference.txt"])
+  assert.ok(read(profile).startsWith(`Oil ${manifest.version} | `), profile);
+const editor = JSON.parse(readFileSync(new URL("../editors/vscode/package.json", import.meta.url), "utf8"));
+assert.equal(editor.version, manifest.version);
 assert.ok(commands("reference").includes(`git checkout --detach ${manifest.revision}`));
 assert.equal(manifest.revision, read("version.txt").trim());
 assert.ok(site.includes(`href="./install.json?v=${manifest.revision.slice(0, 12)}"`));

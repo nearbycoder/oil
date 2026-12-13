@@ -4,7 +4,7 @@
   "description": "Native Oil diagnostics, completions, navigation and program counter lookup for locked applications on Linux.",
   "publisher": "nearbycoder",
   "license": "MIT",
-  "version": "0.3.1-dev",
+  "version": "0.4.0-dev",
   "engines": { "vscode": "^1.85.0" },
   "categories": ["Programming Languages"],
   "main": "./extension.js",

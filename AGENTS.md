@@ -1,6 +1,6 @@
-# Working with Oil 0.3
+# Working with Oil 0.4
 
-The [development checkout](docs/releases/v0.3.1-dev.md) uses refreshed
+The [development checkout](docs/releases/v0.4.0-dev.md) uses refreshed
 Linux compilers. Check them against [this revision's hashes](bootstrap/SHA256SUMS).
 For a new Linux app, use [odriver](bootstrap/tools/odriver/README.md)
 with `new DIR --template cli`, `api` or `desktop`, then `dev DIR --checked`.

@@ -33,7 +33,7 @@ python3 -c 'import json,sys; print(json.load(sys.stdin)["plan"]["diff"])' < "$wo
 ```
 
 The verifier checks the seed against `bootstrap/SHA256SUMS`. With `--pages`
-it also checks the Oil 0.3.0 manifest revision, target, size, SHA-256 and
+it also checks the staged Oil manifest revision, target, size, SHA-256 and
 byte equality of the staged x64 compiler with the checkout seed. It uses
 that seed and checkout tools throughout. Offline installation of other
 downloads is covered separately by [DIST-3](../install-03/).
