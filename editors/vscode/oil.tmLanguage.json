@@ -1,0 +1,18 @@
+{
+  "name": "Oil",
+  "scopeName": "source.oil",
+  "patterns": [
+    { "match": "//.*$", "name": "comment.line.double-slash.oil" },
+    {
+      "begin": "\"", "end": "\"", "name": "string.quoted.double.oil",
+      "patterns": [{ "match": "\\\\.", "name": "constant.character.escape.oil" }]
+    },
+    { "match": "\\b(?:if|else|match|for|in|fold|while|with|try|break|continue|defer|run|and_then|recover)\\b", "name": "keyword.control.oil" },
+    { "match": "\\b(?:use|private|fn|const|let|record|enum|model|needs|borrow)\\b", "name": "storage.modifier.oil" },
+    { "match": "\\b(?:[iu](?:8|16|32|64)|bool|bytes|slice|unit|option|result)\\b", "name": "storage.type.oil" },
+    { "match": "\\b(?:true|false|none)\\b", "name": "constant.language.oil" },
+    { "match": "\\b[0-9]+\\b", "name": "constant.numeric.oil" },
+    { "match": "\\b[A-Z][A-Za-z_0-9]*\\b", "name": "entity.name.type.oil" },
+    { "match": "\\b[a-z_][A-Za-z_0-9]*(?=\\s*\\(|<)", "name": "entity.name.function.oil" }
+  ]
+}

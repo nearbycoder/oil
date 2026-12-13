@@ -19,3 +19,4 @@ for target in "$host" "$other"; do
     fi
     python3 -IB tools/orepair/verify.py "$tmp/$target" "seeds/oil-$target" "$@"
 done
+python3 -IB tools/orepair/verify_effects.py

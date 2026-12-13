@@ -2,9 +2,11 @@
 
 On Linux x64 or ARM64, the [oextend](oextend) command translates source,
 checks the generated Oil with the matching checkout compiler and optionally
-builds or runs it. These extensions are opt-in. The native seeds, project
-tools and browser compilers take ordinary Oil as input. The build-time
-passes require Python 3. The executable uses no Python runtime.
+builds or runs it. These extensions are opt-in. The Linux development
+seeds also support [collection loops](../../tests/native-iteration/visits.oil)
+directly. This driver still expands them before the other transformations.
+The build-time passes require Python 3.8+. The executable uses no Python
+runtime.
 
 From the repository root, run the [readings example](readings.oil).
 
@@ -68,7 +70,56 @@ the input of the workspace pass, after syntax expansion. Native compiler
 locations refer to the final generated files. Check for name conflicts
 across files and review the generated source before integrating it.
 
+## Find the error in the original source
+
+Try a quoted integer in an interpolation expression on Linux x64 or
+ARM64. The check should fail and print a JSON report.
+
+```sh
+work=$(mktemp -d)
+cat > "$work/app.oil" <<'OIL'
+fn main() -> unit needs { stdout } {
+    for n in [1, 2] { print(f"sum {wrap_add(n, "41")}") }
+}
+OIL
+bootstrap/tools/oextend/oextend check "$work/app.oil"
+```
+
+Read `diagnostics[0].source` for the call in the original file and
+`diagnostics[0].detail.source` for the quoted argument. The proposed
+`suggestion` replaces `"41"` with `41`. Compare the indicated file's
+SHA-256 and the exact `expected` bytes before editing. Review the
+change, then check and test the program again.
+
+- A failed native check retains the `oil.check.v1` fields and exit status.
+  Each diagnostic's outer `byte`, `combinedByte`, `line` and `column` still
+  address generated Oil. A located pass failure keeps its stderr and adds
+  an `oil.extend.error.v1` report on stdout. Its `code` names the pass and
+  its outer location addresses the input to that pass.
+- The nested `source` includes the original path, SHA-256, zero-based file
+  byte offset, one-based line and byte column. Only LF starts another
+  line. For generated instructions, `generatedBy` names the pass and the
+  location points to the originating construct. For example, a missing
+  stdout effect on a generated write points to the interpolated print.
+  A cleanup call copied to a `try` error branch points to the handler
+  at its `on_exit` registration.
+- For a single invalid call the driver also checks with
+  `--json --detail --checked` and includes argument and declaration
+  locations when available. A contiguous copied span has an exclusive
+  `endByte`. The driver replays the completed transformations on the
+  frozen inputs and verifies the emitted bytes against each intermediate
+  file. If the replay fails or no file location exists, use the original
+  diagnostic. No source location is inferred from similar text.
+- A single error can have a `suggestion` to double a literal closing brace
+  or unquote a boolean or canonical unsigned integer argument that fits
+  its parameter type. A proposal must pass all four transformations and
+  the full `--json --all --checked` check on a private copy. The driver
+  never applies the edit to your files, builds the candidate or runs it.
+  A passing check cannot establish that the change is what you intended.
+
+## Verification
+
 Run [verify.sh](verify.sh) to test both single-file and split inputs,
-determinism, refused outputs, error handling and image equality with
-direct compilation. Set `QEMU_AARCH64` on x64 or `QEMU_X86_64` on ARM64
-to execute both targets.
+determinism, refused outputs, source locations across all four passes,
+checked edit suggestions and image equality with direct compilation.
+Set `QEMU_AARCH64` on x64 or `QEMU_X86_64` on ARM64 to execute both targets.

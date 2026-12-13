@@ -485,12 +485,13 @@ class Source:
         return 'bool' if boolean else result
 
 
-def lower(paths):
+def prepare(paths):
+    """Return sources with byte-range edits for rendering or diagnostic replay."""
     p = Program()
     sources = [Source(p, path) for path in paths]
     if not any(s.words[i] == 'enum' and s.words[i + 2] == '<'
                for s in sources for i in range(s.size)):
-        return [s.text for s in sources]
+        return sources
     # Use the checked-in signatures for payload inference on calls like E.Data(len(s)).
     inventory = Path(__file__).resolve().parents[2] / 'agent' / 'builtins.json'
     for builtin in json.loads(inventory.read_bytes())['builtins']:
@@ -502,7 +503,11 @@ def lower(paths):
         for source in sources:
             phase(source)
     p.emit()
-    return [source.render() for source in sources]
+    return sources
+
+
+def lower(paths):
+    return [source.render() for source in prepare(paths)]
 
 
 def main():

@@ -1,0 +1,16 @@
+fn route_number(zone: u64) -> u64 {
+    wrap_add(zone, 100)
+}
+
+// Each parcel gets a route number at dispatch.
+private fn allocate(zone: u64) -> u64 {
+    route_number(zone)
+}
+
+fn confirm_route(zone: u64) -> u64 {
+    allocate(zone)
+}
+
+fn test_route_number() -> bool {
+    route_number(2) == 102
+}

@@ -1,0 +1,8 @@
+fn main() -> unit needs { native } {
+    send_parcel(2);
+    send_parcel(7)
+}
+
+fn test_distinct_routes() -> bool {
+    route_number(2) != route_number(7)
+}

@@ -76,8 +76,12 @@ def sequence(calls):
 
 
 class Lower:
-    def __init__(self, source, tokens, markers):
+    def __init__(self, source, tokens, markers, mark=None):
         self.source = source
+        # During an oextend diagnostic replay, annotations travel with
+        # captures and every copy of a cleanup call, including on try.
+        self.mark = mark or (lambda text, start, generated=False: text)
+        self.measure = mark.measure if mark else len
         self.markers = markers
         self.names = {t.text for t in tokens if NAME.fullmatch(t.text)}
         self.serial = 0
@@ -92,13 +96,14 @@ class Lower:
                 return name
 
     def span(self, items):
-        return self.source[items[0].start:items[-1].end]
+        start = items[0].start
+        return self.mark(self.source[start:items[-1].end], start)
 
     def edit(self, t, start, end, replacement):
-        self.size += len(replacement) - (end - start)
+        self.size += self.measure(replacement) - (end - start)
         if self.size > LIMIT:
             raise Error(t, "lowered source exceeds 4 MiB")
-        self.edits.append((start, end, replacement))
+        self.edits.append((start, end, self.mark(replacement, t.start, True)))
 
     def register(self, stmt, semicolon):
         marker = stmt[0]
@@ -122,7 +127,8 @@ class Lower:
                 captures.append(name)
         self.edit(marker, marker.start, semicolon.end, b"".join(bindings).rstrip())
         self.markers.pop(marker.start)
-        return target.text + b"(" + b", ".join(captures) + b"); "
+        call = self.span([target]) + b"(" + b", ".join(captures) + b"); "
+        return self.mark(call, marker.start, True)
 
     def check_capture(self, items):
         for t in items:
@@ -136,7 +142,7 @@ class Lower:
         # Native try still checks error compatibility and exits this block.
         value, ok, err = self.fresh(), self.fresh(), self.fresh()
         self.edit(stmt[0], stmt[0].start, stmt[3].end, b"let " + value + b" =")
-        suffix = (b"; let " + stmt[1].text + b" = try match " + value
+        suffix = (b"; let " + self.span(stmt[1:2]) + b" = try match " + value
                   + b" { ok(" + ok + b") { " + value + b" } err(" + err
                   + b") { " + sequence(calls) + value + b" } }")
         self.edit(stmt[-1], stmt[-1].end, stmt[-1].end, suffix)
@@ -290,14 +296,14 @@ class Lower:
         out = bytearray()
         start = 0
         for a, b, replacement in sorted(self.edits):
-            out.extend(self.source[start:a])
+            out.extend(self.mark(self.source[start:a], start))
             out.extend(replacement)
             start = b
-        out.extend(self.source[start:])
+        out.extend(self.mark(self.source[start:], start))
         return bytes(out)
 
 
-def lower(source):
+def lower(source, mark=None):
     if b"on_exit" not in source:
         return source
     tokens = [Token(m[0], m.start(), m.end()) for m in TOKEN.finditer(source)
@@ -316,7 +322,7 @@ def lower(source):
     for t in tokens:
         if t.text == b'"':
             raise Error(t, "unterminated string")
-    return Lower(source, tokens, markers).run(group(tokens))
+    return Lower(source, tokens, markers, mark).run(group(tokens))
 
 
 def main():

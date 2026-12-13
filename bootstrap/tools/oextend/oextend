@@ -7,6 +7,7 @@ import os
 from pathlib import Path
 import platform
 import re
+import runpy
 import subprocess
 import sys
 import tempfile
@@ -28,12 +29,14 @@ def translate(inputs, scratch, tool, *extra):
     command = [sys.executable, "-IB", TOOLS / tool / tool, *extra]
     names = [item.name for item in inputs]
     if tool in ("oenum", "ospace"):
-        subprocess.run([*command, "--out-dir", dest, *names], cwd=inputs[0].parent, check=True)
+        subprocess.run([*command, "--out-dir", dest, *names], cwd=inputs[0].parent,
+                       stderr=subprocess.PIPE, check=True)
     else:
         dest.mkdir()
         for path in inputs:
             with (dest / path.name).open("xb") as out:
-                subprocess.run([*command, path.name], stdout=out, cwd=path.parent, check=True)
+                subprocess.run([*command, path.name], stdout=out, cwd=path.parent,
+                               stderr=subprocess.PIPE, check=True)
     return [dest / name for name in names]
 
 
@@ -62,6 +65,79 @@ def lower(files, scratch, compiler):
     return paths, report
 
 
+def check_sources(compiler, paths, mode="--all"):
+    return subprocess.run([compiler, "check", "--json", mode, *FLAGS, *(p.name for p in paths)],
+                          cwd=paths[0].parent, stdout=subprocess.PIPE)
+
+
+def confirm(scratch, files, compiler, name, edit):
+    # Replay on a private copy of the frozen source set. Never build or run it.
+    work = scratch / "proposal"
+    inputs = work / "sources"
+    inputs.mkdir(parents=True)
+    copies = []
+    for path in files:
+        data = (scratch / "input" / path.name).read_bytes()
+        if path.name == name:
+            a, b = edit["byte"], edit["endByte"]
+            if data[a:b] != edit["expected"].encode():
+                return False
+            data = data[:a] + edit["replacement"].encode() + data[b:]
+        copies.append(inputs / path.name)
+        copies[-1].write_bytes(data)
+    try:
+        outputs, _ = lower(copies, work, compiler)
+    except subprocess.CalledProcessError:
+        return False
+    return check_sources(compiler, outputs).returncode == 0
+
+
+def explain(scratch, files, compiler, failure):
+    diag = runpy.run_path(str(Path(__file__).resolve().with_name("diagnostics.py")))
+    if isinstance(failure, subprocess.CalledProcessError):
+        stage = failure.cmd[2].name
+        row = diag["pass_error"](stage, failure.stderr, scratch)
+        if row is None:
+            return
+        report = dict(schema="oil.extend.error.v1", ok=False, diagnostics=[row])
+    else:
+        stage = "check"
+        report = json.loads(failure.stdout)
+    rows = report["diagnostics"]
+    locations = rows.copy()
+    if stage == "check" and len(rows) == 1 and rows[0]["message"] == "invalid arguments":
+        paths = [scratch / "oscope" / path.name for path in files]
+        result = check_sources(compiler, paths, "--detail")
+        extra = json.loads(result.stdout)["diagnostics"]
+        if (extra and extra[0]["code"] in ("call.type", "call.missing", "call.excess")
+                and extra[0]["file"] == rows[0]["file"]):
+            detail = extra[0]
+            rows[0]["detail"] = detail
+            locations.append(detail)
+            if "declaration" in detail:
+                locations.append(detail["declaration"])
+    diag["locate"](scratch, files, stage, locations)
+    if len(rows) == 1:
+        row = rows[0].get("detail", rows[0])
+        edit = diag["suggestion"](row, scratch)
+        if edit and confirm(scratch, files, compiler, row["file"], edit):
+            rows[0]["suggestion"] = dict(file=row["source"]["file"],
+                                         sha256=row["source"]["sha256"], **edit)
+    print(json.dumps(report, separators=(",", ":")))
+
+
+def diagnose(scratch, files, compiler, failure):
+    # A failed replay must never hide the original diagnostic or change status.
+    if failure.stderr:
+        sys.stderr.buffer.write(failure.stderr)
+    try:
+        explain(scratch, files, compiler, failure)
+    except (OSError, ValueError, KeyError, IndexError, RecursionError):
+        if failure.stdout:
+            sys.stdout.buffer.write(failure.stdout)
+    return failure.returncode if failure.returncode > 0 else 2
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
     parser.add_argument("command", choices=("lower", "check", "build", "run"))
@@ -83,11 +159,15 @@ def main():
     compiler = BOOT / "seeds" / ("oil-" + HOST)
     with tempfile.TemporaryDirectory() as folder:
         scratch = Path(folder).resolve()
-        paths, report = lower(args.sources, scratch, compiler)
+        try:
+            paths, report = lower(args.sources, scratch, compiler)
+        except subprocess.CalledProcessError as failure:
+            return diagnose(scratch, args.sources, compiler, failure)
         cwd = paths[0].parent
-        check = subprocess.run([compiler, "check", "--json", "--all", *FLAGS, *names],
-                               cwd=cwd, stdout=subprocess.PIPE)
-        if check.returncode or args.command == "check":
+        check = check_sources(compiler, paths)
+        if check.returncode:
+            return diagnose(scratch, args.sources, compiler, check)
+        if args.command == "check":
             sys.stdout.buffer.write(check.stdout)
             return check.returncode
         if args.command == "lower":

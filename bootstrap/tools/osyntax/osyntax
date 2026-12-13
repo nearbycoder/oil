@@ -23,9 +23,12 @@ class Token:
 
 
 class Source:
-    def __init__(self, data):
+    def __init__(self, data, mark=None):
         # Latin-1 is a one-to-one byte view, including in UTF-8 comments and literals.
         self.text = data.decode('latin1')
+        # oextend can replay emission with source annotations. Mark only
+        # output fragments, never the text that the scanner reads.
+        self.mark = mark or (lambda text, start, generated=False: text)
         self.serial = 0
         self.names = set()
         self.definitions = set()
@@ -248,7 +251,9 @@ class Source:
                 self.fail(at, 'expected collection argument')
         else:
             kind = 'bytes' if kind == '"' else 'array'
-        index, source = index or self.fresh(), self.fresh()
+        item = self.mark(item, tokens[k - 1].start)
+        index = self.mark(index, tokens[i + 1].start) if index else self.fresh()
+        source = self.fresh()
         expr = self.render(tokens, first, stop)
         close = tokens[body].close
         inside = self.render(tokens, body + 1, close, tokens[body].end, tokens[close].start)
@@ -289,10 +294,11 @@ class Source:
             elif token.parts is not None:
                 self.fail(token.start, 'interpolated string requires print, write or format')
             if replacement:
-                chunks.extend((self.text[start:token.start], replacement))
+                chunks.extend((self.mark(self.text[start:token.start], start),
+                               self.mark(replacement, token.start, True)))
                 start = tokens[after - 1].end
             i = after
-        chunks.append(self.text[start:stop])
+        chunks.append(self.mark(self.text[start:stop], start))
         return ''.join(chunks)
 
     def lower(self):

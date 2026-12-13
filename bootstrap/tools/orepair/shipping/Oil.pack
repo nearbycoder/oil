@@ -1,0 +1,12 @@
+root shipping
+package shipping
+  dep dispatch
+  dep routing
+  source src/main.oil
+
+package dispatch
+  dep routing
+  source vendor/dispatch.oil
+
+package routing
+  source vendor/routing.oil

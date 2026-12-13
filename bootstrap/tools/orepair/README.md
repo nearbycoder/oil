@@ -1,6 +1,16 @@
-# Guarded call repairs
+# Guarded call and effect repairs
 
-`orepair` is a freestanding Oil program. It reads one
+Use the [checkout driver](orepair) to [repair missing effects across a
+locked project's callers](effects.md). It takes a proposed body edit,
+shows why each function needs a new capability and checks the entire
+project before a separate approval and apply step. The
+[three-package shipping example](shipping/) adds route tracing and then
+restores the original sources and lock.
+
+## Native call repairs
+
+The executable built by [build.sh](build.sh) is a freestanding Oil
+program for individual call diagnostics. It reads one
 [seed check report](../../tests/call-diagnostics/) from stdin and proposes
 at most one edit. It opens only the source paths supplied on the command
 line, reads them without writing and never executes the program.

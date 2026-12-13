@@ -1,0 +1,12 @@
+{
+  "schema": "oil.repair.effects.v1",
+  "reason": "Print each confirmed route number when dispatching a parcel.",
+  "changes": [
+    {
+      "file": "vendor/routing.oil",
+      "name": "allocate",
+      "old": "route_number(zone)",
+      "new": "let number = route_number(zone);\n    print(number);\n    number"
+    }
+  ]
+}

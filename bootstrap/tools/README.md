@@ -17,6 +17,12 @@ For tools outside that catalog, use the linked build instructions.
 
 ### Build an application on main
 
+- [oil](oil/) wraps the Linux project driver, adds pinned local packages
+  and builds a distributable archive. The [VS Code extension](../../editors/vscode/)
+  offers diagnostics, completion and source navigation in locked projects.
+- [oschema](oschema/) generates typed SQL accessors and migration plans for
+  PostgreSQL and MySQL. [orepair](orepair/effects.md) traces a missing
+  capability through callers and checks a reversible multi-file change.
 - [odriver](odriver/) creates CLI, API and Crude desktop projects on Linux.
   Use `dev DIR --checked` to rebuild, test and restart on a passing edit.
 - [oapi](oapi/) turns records and route descriptions into JSON codecs,

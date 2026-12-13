@@ -1,0 +1,12 @@
+// Reserve the first ten cells for the dispatcher's counters.
+private fn allocate(zone: u64) -> u64 {
+    wrap_add(zone, 10)
+}
+
+fn send_parcel(zone: u64) -> unit needs { native } {
+    let saved = put_cell(allocate(zone), confirm_route(zone));
+}
+
+fn test_parcel_slot() -> bool {
+    allocate(2) == 12 && allocate(7) == 17
+}
