@@ -73,6 +73,7 @@ fi
 python3 -B -c 'from verify import verify_image; import sys; verify_image(open(sys.argv[1], "rb").read())' "$tmp/compiler/oil-macos"
 echo "Verified reproducible signed macOS compiler"
 python3 -B verify_maps.py
+../../tools/omac/verify.sh
 check() {
     local target=$1
     shift
@@ -111,6 +112,16 @@ if [[ -n $destination ]]; then
     cp ./*.oil rebuild.sh verify-selfhost.sh verify-macos.sh verify.py verify_maps.py verify_private.py "$mac/"
     mkdir -p "$boot/tools/oaddr"
     cp ../../tools/oaddr/{build.sh,*.oil} "$boot/tools/oaddr/"
+    # Rebuild the standalone project driver from its shared sources on
+    # the Mac, then exercise both locked examples with the native loader.
+    mkdir -p "$boot/tools/"{omac,opack,odriver/templates} "$boot/examples" "$boot/lib"
+    cp ../../tools/omac/{*.oil,*.py,*.sh} "$boot/tools/omac/"
+    cp -R ../../tools/omac/peek "$boot/tools/omac/"
+    cp ../../tools/opack/{manifest,order,imports,main}.oil "$boot/tools/opack/"
+    cp ../../tools/odriver/{prepare.py,main.oil,compiler.oil,pack.oil,new.oil,launcher.oil} "$boot/tools/odriver/"
+    cp ../../tools/odriver/templates/cli.oil "$boot/tools/odriver/templates/"
+    cp ../../lib/ascii.oil "$boot/lib/"
+    cp -R ../../examples/{project,tiles} "$boot/examples/"
     mkdir -p "$mac/tests" "$boot/lib/game/tests" "$boot/lib/raster"
     cp -R tests/io tests/game "$mac/tests/"
     cp ../../lib/game/*.oil "$boot/lib/game/"

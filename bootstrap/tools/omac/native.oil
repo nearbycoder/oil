@@ -1,0 +1,78 @@
+fn omac_native() -> bool { true }
+
+// The image already occupies cells 200000 and up. Reuse an earlier
+// range for the temporary path only after signing the complete image.
+private fn temporary(base: bytes, attempt: u64) -> bytes needs { native, fs, stdout } {
+    match capture_begin(10000, 4064) {
+        ok(n) {}
+        err(code) { let failed = fault("omac: cannot stage temporary path, errno", code); }
+    };
+    write(base);
+    write("/omac-");
+    write(omac_pid());
+    write("-");
+    write(attempt);
+    match capture_end() {
+        ok(n) { bytes_from_cells(10000, n) }
+        err(code) { let failed = fault("omac: temporary path too long, errno", code); "" }
+    }
+}
+
+private fn cleanup(dir: bytes, path: bytes) -> unit needs { native, fs, stderr } {
+    let removed = omac_unlink(path);
+    let closed = omac_rmdir(dir);
+    if (removed != 0 && removed != 2) || closed != 0 {
+        abort_new("cannot remove temporary files in ", dir)
+    }
+}
+
+private fn failed_launch(dir: bytes, path: bytes, error: u64) -> unit needs { native, fs, stderr } {
+    cleanup(dir, path);
+    let failed = fault("omac: cannot launch executable, errno", error);
+}
+
+// Use the same signed bytes as build or test -o. file_write_new creates
+// the file exclusively and closes it before the kernel loads the image.
+// Neither stdin nor stdout is redirected during compilation or launch.
+private fn run_file(dir: bytes, size: u64, skip: u64) -> unit needs { native, fs, stderr, args, env } {
+    let path = path_in(dir, "app");
+    match file_write_new(path, 200000, size) {
+        ok(n) { if n != size { failed_launch(dir, path, 5) } }
+        err(code) { failed_launch(dir, path, code) }
+    };
+    let mode = omac_chmod(path);
+    if mode != 0 { failed_launch(dir, path, mode) };
+    match omac_spawn(path, skip) {
+        err(code) { failed_launch(dir, path, code) }
+        ok(pid) {
+            if pid == 0 || pid > 2147483647 { failed_launch(dir, path, 5) };
+            while true {
+                match omac_wait(pid) {
+                    err(code) { if code != 4 { failed_launch(dir, path, code) } }
+                    ok(status) {
+                        let signal = status & 127;
+                        if signal != 127 {
+                            cleanup(dir, path);
+                            process_exit(if signal == 0 { (status / 256) & 255 } else { wrap_add(128, signal) })
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+fn omac_launch(size: u64, skip: u64) -> unit needs { native, args, env, fs, stdout, stderr } {
+    let tmp = env("TMPDIR");
+    let base = if len(tmp) == 0 { "/tmp" } else { tmp };
+    for attempt in range(16) {
+        let dir = temporary(base, attempt);
+        let code = omac_mkdir(dir);
+        if code == 0 {
+            run_file(dir, size, skip);
+            process_exit(2)
+        };
+        if code != 17 { let failed = fault("omac: cannot create temporary directory, errno", code); }
+    };
+    abort_new("no fresh temporary directory in ", base)
+}

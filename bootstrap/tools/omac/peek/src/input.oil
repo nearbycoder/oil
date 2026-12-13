@@ -1,0 +1,47 @@
+enum Reading<T> { Value(T), End }
+
+fn reading(byte: u64) -> Reading<u64> {
+    if byte == 256 { Reading.End } else { Reading.Value(byte) }
+}
+
+// Cell zero holds a restoration error. Check it before the next read.
+private fn restore_input() -> unit needs { native, fs, stdin } {
+    match stdin_restore() {
+        ok(done) {}
+        err(code) { let stored = put_cell(0, code); }
+    }
+}
+
+private fn from_file(path: bytes) -> result<Reading<u64>, u64> needs { native, fs, stdin } {
+    let saved = try stdin_save();
+    on_exit restore_input();
+    let opened = try redirect_input(path);
+    ok(reading(read_byte()))
+}
+
+private fn require_input() -> unit needs { native } {
+    if cell(0) != 0 { let failed = fault("cannot restore stdin, errno", cell(0)); }
+}
+
+fn first_byte(path: bytes) -> result<Reading<u64>, u64> needs { native, fs, stdin } {
+    if equal(path, "-") { ok(reading(read_byte())) } else {
+        match from_file(path) {
+            ok(item) { require_input(); ok(item) }
+            err(code) { require_input(); err(code) }
+        }
+    }
+}
+
+fn test_nul() -> bool {
+    match reading(0) {
+        Reading.Value(n) { n == 0 }
+        Reading.End { false }
+    }
+}
+
+fn test_end() -> bool {
+    match reading(256) {
+        Reading.Value(n) { false }
+        Reading.End { true }
+    }
+}

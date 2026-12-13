@@ -1,0 +1,4 @@
+root peek
+package peek
+  source src/main.oil
+  source src/input.oil

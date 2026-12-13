@@ -23,6 +23,7 @@ cmp "$tmp/first/src/after.oil" "$tmp/second/src/after.oil"
 echo 'Verified two byte-identical native compiler rebuilds and source preparation'
 python3 -B verify_private.py "$previous" "$tmp"
 python3 -B verify_maps.py
+../../tools/omac/verify.sh
 # An oversized body must fail before relocation or creation of an image.
 python3 -IB - "$previous" "$tmp" <<'CHECK'
 import json

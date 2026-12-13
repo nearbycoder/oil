@@ -39,7 +39,7 @@ def stat_adapter():
     ]
 
 
-def route_io(image, end, mode):
+def route_io(image, end, mode, *, extra=None):
     # Translate Darwin syscall numbers to Linux ARM64. Share the code that
     # sets Darwin's carry flag on error and returns via x16, leaving the
     # generated code's link register untouched.
@@ -86,6 +86,10 @@ def route_io(image, end, mode):
             if number == 470:
                 words += stat_adapter()
                 resume = syscall + 4  # already called Linux, share the carry conversion
+            elif extra and number in extra:
+                # Driver-specific stubs return a Linux result in x0.
+                words += extra[number]
+                resume = syscall + 4
             else:
                 words.append(0xD2800008 | (numbers[number] << 5))
                 resume = syscall
@@ -98,7 +102,8 @@ def route_io(image, end, mode):
         stub += len(words) * 4
 
 
-def execute(tmp, runner, image, args=(), data=b"", mode="normal", *, pixels=False, router=route_io):
+def execute(tmp, runner, image, args=(), data=b"", mode="normal", *, pixels=False, router=route_io,
+            env=None, timeout=None):
     # Run the exact entry code with the Darwin main(argc, argv, envp) calling
     # convention inside a disposable Linux ARM64 executable.
     end, constants = verify_image(image, pixels=pixels)
@@ -130,7 +135,8 @@ def execute(tmp, runner, image, args=(), data=b"", mode="normal", *, pixels=Fals
     path.write_bytes(test)
     path.chmod(0o700)
     return subprocess.run([*runner, path, *args], input=data, capture_output=True,
-                          env=test_environment(), timeout=60 if pixels else 10)
+                          env=test_environment() if env is None else env,
+                          timeout=timeout or (60 if pixels else 10))
 
 
 def verify_pixel_program(bundle, tmp, arch, runner, command, seed, source, output, flags=()):

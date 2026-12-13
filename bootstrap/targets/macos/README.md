@@ -6,6 +6,32 @@ load commands, symbols, SHA-256 hashes and an embedded ad hoc signature.
 Building an executable requires no SDK, external linker or signing tool.
 The same sources also build a cross-compiler on Linux x64 or ARM64.
 
+## Start a locked project
+
+The [omac project driver](../../tools/omac/) combines this compiler with
+Oil's offline package resolver and test generator in one executable.
+From the checkout root on Apple silicon, use Bash and Python 3.8+ for
+the initial build.
+
+```sh
+set -eu
+(cd bootstrap && shasum -a 256 -c SHA256SUMS)
+out=$(mktemp -d)
+bootstrap/tools/omac/build.sh "$out/omac"
+"$out/omac" new "$out/hello" --template cli
+"$out/omac" check "$out/hello" --checked
+"$out/omac" test "$out/hello" --checked
+"$out/omac" run "$out/hello" -- Ada
+"$out/omac" build "$out/hello" --checked -o "$out/greet"
+```
+
+Expect two passing tests and `Hello, Ada!`. The installed driver works
+without the checkout. It verifies `Oil.lock` and keeps private functions
+local to their files. See [cross-building on Linux](../../tools/omac/#cross-build-on-linux)
+for signed applications and test runners. The [Peek project](../../tools/omac/peek/)
+uses generic enums, interpolated output and `on_exit` to read files
+while preserving the caller's input stream.
+
 ## Build a sample
 
 From the repository root on an Apple silicon Mac, verify the checked-in
@@ -326,6 +352,12 @@ synthetic device number. On macOS the tool finds regular input through
 the unread suffix of a sparse file larger than 4 GiB, a repeated input
 descriptor, pipes and name list alignment. The [path tests](tests/tools/cell-path.oil)
 exercise both symlink modes and overlapping output independently of procfs.
+
+The [omac verifier](../../tools/omac/verify.py) compares signed project
+images against the target compiler. With Linux ARM64 execution it also
+rebuilds omac using the Mac seed and runs the driver and its applications
+through the [process adapter](../../tools/omac/adapter.py). Native
+verification rebuilds and runs omac with the actual Darwin loader.
 
 ### Native Apple silicon verification
 

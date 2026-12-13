@@ -1,0 +1,38 @@
+fn main() -> unit needs { native, args, env, fs, stdout, stderr } {
+    let usage = "usage: omac check DIR [--checked] | build DIR [--checked] -o NEW | test DIR [--checked] [-o NEW] | run DIR [--checked] [-- ARGS...] | lock DIR | new DIR --template cli|peek\n";
+    let command = arg(0);
+    if argc() == 1 && equal(command, "--help") {
+        write(usage);
+        print("Target macos-arm64. Check, build, run and test verify Oil.lock.");
+        print("Checks include --must-use --strict-borrows. Add --checked for stronger checks.");
+        print("lock prints a candidate Oil.lock. test -o writes a signed test runner.");
+        print("new creates a locked greeting (cli) or binary file reader (peek).");
+        if !omac_native() { print("Linux cross driver. Use build or test -o. Run and test without -o require Apple silicon.") };
+        process_exit(0)
+    };
+    let new = argc() == 4 && equal(command, "new") && equal(arg(2), "--template") &&
+        (equal(arg(3), "cli") || equal(arg(3), "peek"));
+    let check = equal(command, "check");
+    let build = equal(command, "build");
+    let test = equal(command, "test");
+    let launch = equal(command, "run");
+    let lock = equal(command, "lock");
+    let checked = equal(arg(2), "--checked");
+    let next = if checked { 3 } else { 2 };
+    let output = argc() == wrap_add(next, 2) && equal(arg(next), "-o") && len(arg(wrap_add(next, 1))) != 0;
+    let args = equal(arg(next), "--");
+    if !(new || (lock && argc() == 2) || ((check || test) && argc() == next) ||
+        ((build || test) && output) || (launch && (argc() == next || args))) {
+        let _discard_usage = write_error(usage);
+        process_exit(2)
+    };
+    if !omac_native() && (launch || (test && !output)) {
+        let _discard_message = write_error("omac: requires Apple silicon. Cross-build with build or test -o NEW.\n");
+        process_exit(2)
+    };
+    if new { driver_new(arg(1), arg(3)); process_exit(0) };
+    let count = driver_pack(arg(1), lock, false, "", false);
+    let options = DriverOptions(check: check, test: test, dev: false, checked: checked,
+        output: if output { wrap_add(next, 1) } else { 0 }, skip: if args { wrap_add(next, 1) } else { next });
+    driver_compile(count, options)
+}

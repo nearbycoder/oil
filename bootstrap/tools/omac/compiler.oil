@@ -1,0 +1,27 @@
+// The generated prefix includes the Darwin compiler, the snapshot lexer
+// and the descriptor-based test entry shared with odriver.
+fn driver_compile(count: u64, options: DriverOptions) -> unit needs { native, args, env, fs, stdout, stderr } {
+    set(2, 1);
+    // Initialize snapshot.
+    set(32, 1);
+    for i in range(7) { put(33, i, mul(getn(32, i), 256)) };
+    set(1, 1024);
+    darwin_runtime();
+    set(29, cell(6));
+    project_tokens(count);
+    constant_byte(0);
+    declarations(true);
+    must(!at_word("model"), "models unavailable on macOS");
+    if options.test { set(11, suite_entry()) };
+    must(cell(11) != 0, "missing main");
+    link(cell(15), cell(11), true);
+    resolve_literals();
+    darwin_image();
+    if options.check { report_check() } else {
+        if options.output != 0 {
+            save_image(arg(options.output))
+        } else {
+            omac_launch(mach_pos(), options.skip)
+        }
+    }
+}

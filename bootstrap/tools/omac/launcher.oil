@@ -1,0 +1,21 @@
+// Temporary Darwin builder only. These calls are unavailable to projects.
+// Darwin returns a positive errno with the carry bit set on failure.
+// mkdir, chmod, unlink and rmdir return zero on success.
+fn omac_register() -> unit needs { native, args, stdout } {
+    builtin("omac_pid", 0, 1, 17, "", "900280d2011000d4");
+    // Both the fresh directory and the private executable use mode 0700.
+    builtin("omac_mkdir", 3, 1, 17, "", "013880d2101180d2011000d4");
+    builtin("omac_chmod", 3, 1, 17, "", "013880d2f00180d2011000d4");
+    builtin("omac_unlink", 3, 1, 17, "", "500180d2011000d4");
+    builtin("omac_rmdir", 3, 1, 17, "", "301180d2011000d4");
+    // posix_spawn(&pid, path, NULL, argv + skip, envp). x27 and x25
+    // hold the original argv and envp. The last consumed argument becomes
+    // argv[0], which is excluded by Oil's argc() and arg(). Load the
+    // 32-bit pid on success, then ADC doubles the value and adds carry
+    // to form ok(pid) or err(errno). Keep sp aligned on both paths.
+    builtin("omac_spawn", 31, 5, 281, "",
+        "ff4300d1ff0300b9e40319aa630f018b020080d2e10300aae0030091901e80d2011000d442000054e00340b9ff4300910000009a");
+    // wait4(pid, &status, 0, NULL). Same result encoding.
+    builtin("omac_wait", 1, 5, 17, "",
+        "ff4300d1e1030091020080d2030080d2f00080d2011000d442000054e00340b9ff4300910000009a")
+}

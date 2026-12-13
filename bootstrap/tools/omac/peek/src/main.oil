@@ -1,0 +1,20 @@
+use input;
+
+fn report(path: bytes, item: Reading<u64>) -> unit needs { stdout } {
+    match item {
+        Reading.Value(n) { print(f"{path} byte {n}") }
+        Reading.End { print(f"{path} empty") }
+    }
+}
+
+fn main() -> unit needs { native, args, fs, stdin, stdout } {
+    if argc() == 0 { report("-", reading(read_byte())) };
+    let complete = fold i in range(argc()) with success = true {
+        let path = arg(i);
+        match first_byte(path) {
+            ok(item) { report(path, item); success }
+            err(code) { print(f"{path} error {code}"); false }
+        }
+    };
+    if !complete { process_exit(1) }
+}

@@ -1,0 +1,3 @@
+// The Linux host can create and compile projects for Apple silicon.
+fn omac_native() -> bool { false }
+fn omac_launch(size: u64, skip: u64) -> unit needs { native } { process_exit(2) }
