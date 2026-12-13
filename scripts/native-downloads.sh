@@ -15,9 +15,10 @@ cp seeds/oil-{linux-x64,linux-arm64,macos-arm64} "$destination/"
 for target in linux-x64 linux-arm64; do
     tools/odriver/build.sh "$destination/odriver-$target" "$target"
 done
+tools/omac/build.sh "$destination/omac-macos-arm64"
 cd targets/windows
 sources=(source.oil expressions.oil statements.oil pe.oil x64.oil main.oil)
 ../../seeds/oil-linux-"$host" build "${sources[@]}" -o "$tmp/oil-pe"
 "$tmp/oil-pe" build "${sources[@]}" -o "$destination/oil-windows-x64.exe"
 cd "$destination"
-sha256sum oil-linux-{x64,arm64} oil-macos-arm64 oil-windows-x64.exe odriver-linux-{x64,arm64} > SHA256SUMS
+sha256sum oil-linux-{x64,arm64} oil-macos-arm64 oil-windows-x64.exe odriver-linux-{x64,arm64} omac-macos-arm64 > SHA256SUMS

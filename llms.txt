@@ -1,8 +1,9 @@
 Oil 0.4.0-dev | Self-hosted Linux compiler
 
 The development Linux seeds in bootstrap/SHA256SUMS include local_try_connect.
-Use the matching checkout for bootstrap/lib/web/async. The source extensions
-in bootstrap/tools/oextend require lowering before a native check. On Linux
+Use the matching checkout for bootstrap/lib/web/async. For named workspace declarations
+use bootstrap/tools/ospace. Collection loops, generic enums, interpolation
+and block cleanup now compile directly with the self-hosted Linux seeds. On Linux
 use odriver new DIR --template api and odriver dev DIR --checked to try an app.
 See bootstrap/examples/notebook/README.md for the typed API and storage demo.
 
@@ -13,8 +14,8 @@ https://github.com/nearbycoder/oil/blob/v0.3.0/docs/releases/v0.3.0.md
 Start with AGENTS.md for project workflows and other targets.
 https://nearbycoder.github.io/oil/#start installs a native compiler locally.
 https://nearbycoder.github.io/oil/install.json gives per-target hashes and argv.
-https://nearbycoder.github.io/oil/drivers.json lists offline Linux project
-drivers. Verify version, revision, target, size and SHA-256 before use.
+https://nearbycoder.github.io/oil/drivers.json lists the offline Linux and
+Apple silicon project drivers. Windows uses oil.exe project check DIR. Verify version, revision, target, size and SHA-256 before use.
 Run odriver test PROJECT on a trusted locked application. For source edits
 use bootstrap/tools/ochange/ochange in a matching checkout.
 On Apple silicon use oil-macos-arm64 for ARM64 Mach-O. Its OS builtins
@@ -249,7 +250,10 @@ ok and err. Resolve ambiguity with `let r: result<bool,bytes> = err("bad");`.
         ok(x)
     }
 
-A failed try exits its innermost block, skipping later cleanup. That block
+A failed try leaves its innermost block after running registered cleanup.
+Use on_exit restore(); for a named unit-returning helper. Arguments are
+evaluated once at registration. Active calls run in reverse registration
+order. Process death can still bypass cleanup. The enclosing try block
 must return a result with the same error type. Generic functions and records
 infer up to four types from inputs, including result payloads for functions.
 Use u64, bool, bytes or an ordinary slice as type arguments.
@@ -259,7 +263,15 @@ that success type first and recover takes the error type first. Include
 the one or two services in each handler's 16 argument words.
 See bootstrap/tests/route-effects/route.oil.
 
-Use for i in range(n) or while condition for unit loops. break and continue
+See bootstrap/examples/readings/src/main.oil for enum Reading<T> { Open(T),
+Closed }, a loop over optional counts and print(f"Stop {i}: {n} waiting").
+Use double braces to print literal braces. format(start, capacity, f"...")
+uses native and stdout, one workspace cell per byte, and returns
+result<bytes,u64>. Check the result before reading the saved text.
+
+Use for value in items or for i, value in items on arrays, bytes and slices.
+A slice stays borrowed throughout the loop. Use for i in range(n) or
+while condition for unit loops. break and continue
 target the nearest loop and cannot cross folds or pending operands.
 A fold carries state, e.g. fold i in range(3) with n = 0 { sat_add(n,i) }.
 

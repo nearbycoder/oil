@@ -18,7 +18,8 @@ from unittest.mock import patch
 HERE = Path(__file__).resolve().parent
 ROOT = Path.cwd()
 BOOT = ROOT / "bootstrap"
-sys.path[:0] = [str(BOOT / "targets/macos"), str(BOOT / "tests/targets"), str(HERE)]
+sys.path[:0] = [str(BOOT / "targets/macos"), str(BOOT / "tests/targets"), str(BOOT / "tools/omac"), str(HERE)]
+from adapter import router as mac_driver_router
 from check_elf import check_elf
 from verify_shared import execute, verify_image
 import wasm
@@ -32,6 +33,8 @@ VENDOR, RECEIPT, MAIN = SOURCES
 TESTS = ["test_exact_stock", "test_shortfall", "test_remaining"]
 STRICT = ["--must-use", "--strict-borrows"]
 DEMO = "fn main() -> unit needs { stdout } { print(42) }"
+READINGS = BOOT / "examples/readings"
+READOUT = b"Stop 0: 42 waiting\nStop 1: closed\nStop 2: 0 waiting\n"
 VERSION = tomllib.loads((ROOT / "Cargo.toml").read_text())["package"]["version"]
 
 
@@ -47,7 +50,7 @@ def stage(pages):
     downloads, sums, manifests = {}, [], {}
     for key, schema, field, prefix, targets in (
         ("artifacts", "oil.install.v1", "filename", "oil-", [LINUX, ARM, MAC, WIN]),
-        ("drivers", "oil.drivers.v1", "file", "odriver-", [LINUX, ARM]),
+        ("drivers", "oil.drivers.v1", "file", "odriver-", [LINUX, ARM, MAC]),
     ):
         path = pages / ("install.json" if key == "artifacts" else "drivers.json")
         manifest = json.loads(path.read_bytes())
@@ -57,7 +60,9 @@ def stage(pages):
         manifests[path.name] = identity(path)
         for row in manifest[key]:
             target = row["target"]
-            name = prefix + target + (".exe" if target == WIN else "")
+            name = ("omac-" if key == "drivers" and target == MAC else prefix) + target
+            if target == WIN:
+                name += ".exe"
             assert row[field] == name and not (pages / name).is_symlink(), name
             data = (pages / name).read_bytes()
             digest = sha256(data).hexdigest()
@@ -99,7 +104,8 @@ class Install:
         self.work = root / "work"
         self.work.mkdir()
         self.suffix = ".exe" if target == WIN else ""
-        self.tool = name + self.suffix
+        self.project = name != "oil"
+        self.tool = ("oil" if name == "project" else name) + self.suffix
         self.images, self.calls, self.commands = {}, set(), []
         self.imports, self.locks = {}, {}
         self.env = {"PATH": str(root / "empty"), "HOME": str(root / "home"), "LC_ALL": "C"}
@@ -132,6 +138,8 @@ class Install:
     def call(self, *args, program=None, status=0, error=None):
         name = program or self.tool
         path = self.work / name
+        if self.project and self.target == WIN and program is None:
+            args = ("project", *args)
         if self.target == WIN:
             p = run(self.runner, name, *args, cwd=self.work, env=self.env, status=status)
             p.stderr = re.sub(rb"^wine: (created the configuration directory|configuration in ).*\n"
@@ -142,11 +150,14 @@ class Install:
             runner = [self.runner, "-D", trace, "-strace"]
             if self.target == MAC:
                 with chdir(self.work), patch.dict(os.environ, self.env, clear=True):
-                    p = execute(self.root, runner, path.read_bytes(), args=args)
+                    opts = {}
+                    if name == "omac":
+                        opts["router"] = mac_driver_router(self.root, [self.runner])
+                    p = execute(self.root, runner, path.read_bytes(), args=args, **opts)
                 assert p.returncode == status, (args, p)
             else:
                 p = run(*runner, path, *args, cwd=self.work, env=self.env, status=status)
-            creating = name == self.tool == "odriver" and args[:1] == ("new",)
+            creating = name == self.tool and self.project and args[:1] == ("new",)
             self.calls.update(audit["trace_calls"](trace, create_project=creating))
         else:
             p = run(path, *args, cwd=self.work, env=self.env, status=status)
@@ -190,6 +201,20 @@ class Install:
         return result
 
 
+def stale(host, package, path, mode="check"):
+    out = "stale-" + mode + host.suffix
+    args = ["-o", out] if mode in ("build", "test") else []
+    expected = ["package " + package, "Oil.lock", path]
+    if host.target == WIN and mode == "check":
+        report = json.loads(host.call(mode, ".", status=2))
+        problem, = report["diagnostics"]
+        assert not report["ok"] and problem["file"] == "Oil.lock" and all(
+            s in problem["message"] for s in expected), problem
+    else:
+        host.call(mode, ".", *args, status=2, error=expected)
+    assert not (host.work / out).exists()
+
+
 def cases(host):
     """Replay the same edits everywhere. Compare every candidate lock to independent hashes."""
     work = host.work
@@ -198,21 +223,21 @@ def cases(host):
         (work / name).parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(BOOT / "examples/project" / name, work / name)
     vendor, main, lock = (work / name for name in (VENDOR, MAIN, "Oil.lock"))
-    driver = host.tool == "odriver"
+    driver = host.project
     for state in ("original", "broken", "failing", "fixed"):
         if state == "broken":
             main.write_bytes(main.read_bytes().replace(b"order(20, 8)", b"reserve(20, 8)", 1))
             if driver:
-                host.call("check", ".", status=2, error=["package counter", "Oil.lock", MAIN])
+                stale(host, "counter", MAIN)
         if state == "failing":
             vendor.write_bytes(vendor.read_bytes() +
                 b"\nfn reserve(stock: u64, requested: u64) -> Order { order(stock, requested) }\n")
             if driver:
-                for mode in ("check", "build", "test", "format", "doc"):
-                    out = "stale-" + mode
-                    args = ["-o", out] if mode in ("build", "test") else []
-                    host.call(mode, ".", *args, status=2, error=["package stock", "Oil.lock", VENDOR])
-                    assert not (work / out).exists()
+                modes = ["check", "build", "test"]
+                if host.tool == "odriver":
+                    modes.extend(["format", "doc"])
+                for mode in modes:
+                    stale(host, "stock", VENDOR, mode)
             elif host.target in (MAC, WIN):
                 # The compiler takes explicit files and ignores the stale vendor lock.
                 flags = [] if host.target == WIN else STRICT
@@ -237,7 +262,10 @@ def cases(host):
     if driver:
         (vendor.parent / "extra.oil").write_bytes(b"fn extra() -> unit {}\n")
         vendor.write_bytes(b"use extra;\n" + vendor.read_bytes())
-        host.call("lock", ".", status=2, error=["package stock", "unlisted import", "vendor/stock/extra.oil"])
+        error = ["unlisted import", "vendor/stock/extra.oil"]
+        if host.target != WIN:
+            error.append("package stock")
+        host.call("lock", ".", status=2, error=error)
 
 
 def broken_call(host, *args):
@@ -262,9 +290,14 @@ def template(host, name):
     assert host.call("lock", name) == lock
     sources = [line.split()[1] for line in (project / "Oil.pack").read_text().splitlines()
                if line.startswith("  source ")]
+    if name == "peek":
+        # main imports input. Even when main is declared first, lock
+        # and compilation order put the dependency first.
+        assert sources == ["src/main.oil", "src/input.oil"]
+        sources.reverse()
     assert lock == b"".join(f'{identity(project / path)["sha256"]}  {path}\n'.encode()
                             for path in ["Oil.pack", *sources])
-    if name != "cli":
+    if name in ("api", "desktop"):
         assert (project / "vendor/LICENSE").read_text().startswith("MIT License")
     report = json.loads(host.call("check", name, "--checked"))
     assert report["ok"] and not report["diagnostics"]
@@ -280,30 +313,64 @@ def template(host, name):
         assert host.call("Oil", program=image) == b"Hello, Oil!\n"
         if host.target == LINUX:
             assert host.call("run", name, "--checked", "--", "Oil") == b"Hello, Oil!\n"
+    if name == "peek":
+        assert host.call("peek/Oil.pack", program=image) == b"peek/Oil.pack byte 114\n"
     if name == "desktop":
         frame = host.call("--preview", program=image)
         assert sha256(frame).hexdigest() == "8b166276ab15c0a53f72217ba2349d91c4ba3a40e03d09f6c9e8d08b8a703aaf"
     assert (project / "Oil.lock").read_bytes() == lock
 
 
+def readings(host):
+    # One source exercises all three new portable features and the
+    # distinction between an unavailable reading and a valid zero.
+    root = host.work / "readings"
+    root.mkdir()
+    for name in ("Oil.pack", "Oil.lock", "src/main.oil"):
+        (root / name).parent.mkdir(exist_ok=True)
+        shutil.copyfile(READINGS / name, root / name)
+    image = "stops" + host.suffix
+    flags = [] if host.target == WIN else ["--checked"]
+    if host.project:
+        assert host.call("lock", "readings") == (root / "Oil.lock").read_bytes()
+        assert json.loads(host.call("check", "readings", *flags))["ok"]
+        assert not host.call("build", "readings", *flags, "-o", image)
+        host.inspect(image)
+        suite = "stops-tests" + host.suffix
+        assert not host.call("test", "readings", *flags, "-o", suite)
+        host.inspect(suite)
+        tests = json.loads(host.call(program=suite))
+        assert tests["ok"] and tests["passed"] == 2 and not tests["failed"]
+        assert [row["name"] for row in tests["tests"]] == ["test_empty_platform", "test_closed_stop"]
+    else:
+        host.build("stops", ["readings/src/main.oil"], flags)
+    assert host.call(program=image) == READOUT
+
+
 def driver(host):
-    for name in ("cli", "api", "desktop"):
+    readings(host)
+    templates = {MAC: ("cli", "peek"), WIN: ()}
+    for name in templates.get(host.target, ("cli", "api", "desktop")):
         template(host, name)
     for state in cases(host):
         if state == "broken":
             broken_call(host, "check", ".")
             for mode in ("build", "test"):
-                name = state + "-" + mode
-                broken_call(host, mode, ".", "-o", name)
+                name = state + "-" + mode + host.suffix
+                if host.target == WIN:
+                    host.call(mode, ".", "-o", name, status=2, error=[MAIN, "unknown function"])
+                else:
+                    broken_call(host, mode, ".", "-o", name)
                 assert not (host.work / name).exists()
             continue
         report = json.loads(host.call("check", "."))
         assert report["ok"] and report["diagnostics"] == []
-        assert not host.call("build", ".", "-o", state)
-        host.inspect(state)
-        assert report["imageBytes"] == len(host.images[state])
-        assert host.call(program=state) == output(state)
-        suite = state + "-tests"
+        name = state + host.suffix
+        assert not host.call("build", ".", "-o", name)
+        host.inspect(name)
+        assert report["imageBytes"] == len(host.images[name])
+        assert host.call(program=name) == output(state)
+        suite = state + "-tests" + host.suffix
         assert not host.call("test", ".", "-o", suite)
         host.inspect(suite)
         failed = int(state == "failing")
@@ -313,7 +380,7 @@ def driver(host):
         expected = [dict(name=t, ok=not failed or t != "test_remaining") for t in TESTS]
         assert json.loads(result) == dict(schema="oil.driver.tests.v1", passed=len(TESTS) - failed,
                                           failed=failed, ok=not failed, tests=expected)
-        if state == "fixed":
+        if state == "fixed" and host.tool == "odriver":
             formatted = host.call("format", ".", VENDOR)
             docs = host.call("doc", ".")
             assert b"fn reserve(" in formatted and b"wrap_add(requested, 1)" in formatted
@@ -325,6 +392,7 @@ def compiler(host, row):
     host.build("hello", [], [], demo=row)
     assert host.call(program="hello" + host.suffix) == b"42\n"
     host.call("test", ".", status=2, error=["usage"])
+    readings(host)
     flags = [] if host.target == WIN else STRICT
     for state in cases(host):
         if state == "broken":
@@ -339,7 +407,7 @@ def compiler(host, row):
 
 
 def test_entry(work, state):
-    # These targets have no project driver. Run exactly the three known tests
+    # For a separate direct-compiler control, run the three known tests
     # in a separate entry file, leaving all of the locked inputs untouched.
     name = "src/" + state + "-tests.oil"
     body = (work / MAIN).read_text().replace("fn main()", "fn counter_main()")
@@ -359,6 +427,12 @@ def modules(host, chrome):
         shutil.copyfile(BOOT / "targets/wasm" / name, host.work / name)
     host.build("oil-wasm", sources, STRICT)
     expected = {}
+    shutil.copyfile(READINGS / "src/main.oil", host.work / "readings.oil")
+    for mode, flags in [("standalone", []), ("runtime", ["--runtime"])]:
+        image = f"{mode}-stops.wasm"
+        assert not host.call(*flags, "--locations", "readings.oil", "-o", image, program="oil-wasm")
+        host.images[image] = (host.work / image).read_bytes()
+        expected[image] = READOUT.decode()
     for state in cases(host):
         main = (host.work / MAIN).read_bytes()
         offset = sum((host.work / path).stat().st_size + 1 for path in (VENDOR, RECEIPT))
@@ -405,10 +479,11 @@ def runner(variable, names, required):
 
 def install(target, emulator, chrome, downloads, compilers):
     cpu = LINUX if target == "wasm" else target
-    tools = ["oil", "odriver"] if target in (LINUX, ARM) else ["oil"]
+    auxiliary = {MAC: "omac", WIN: "project"}.get(target, "odriver")
+    tools = ["oil"] if target == "wasm" else ["oil", auxiliary]
     results, images = {}, {}
     for tool in tools:
-        download = compilers[cpu]["filename"] if tool == "oil" else "odriver-" + cpu
+        download = compilers[cpu]["filename"] if tool in ("oil", "project") else tool + "-" + cpu
         with tempfile.TemporaryDirectory(prefix=f"oil-{target}-{tool}-") as tmp:
             host = Install(Path(tmp).resolve(), cpu, tool, downloads[download], emulator)
             try:
@@ -422,10 +497,11 @@ def install(target, emulator, chrome, downloads, compilers):
                 images[tool] = host.images
             finally:
                 host.finish()
-    if "odriver" in tools:
-        assert results["oil"]["locks"] == results["odriver"]["locks"]
-        for state in ("original", "failing", "fixed"):
-            assert images["oil"][state] == images["odriver"][state], (target, state)
+    if auxiliary in tools:
+        assert results["oil"]["locks"] == results[auxiliary]["locks"]
+        for state in ("stops", "original", "failing", "fixed"):
+            name = state + (".exe" if target == WIN else "")
+            assert images["oil"][name] == images[auxiliary][name], (target, state)
     return results, images
 
 

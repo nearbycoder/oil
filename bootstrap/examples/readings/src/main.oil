@@ -1,0 +1,32 @@
+// A closed stop has no count. An open stop can have zero passengers.
+enum Reading<T> { Open(T), Closed }
+
+fn reading(count: option<u64>) -> Reading<u64> {
+    match count {
+        some(n) { Reading.Open(n) }
+        none { Reading.Closed }
+    }
+}
+
+fn test_empty_platform() -> bool {
+    match reading(some(0)) {
+        Reading.Open(n) { n == 0 }
+        Reading.Closed { false }
+    }
+}
+
+fn test_closed_stop() -> bool {
+    match reading(none) {
+        Reading.Open(n) { false }
+        Reading.Closed { true }
+    }
+}
+
+fn main() -> unit needs { stdout } {
+    for i, count in [some(42), none, some(0)] {
+        match reading(count) {
+            Reading.Open(n) { print(f"Stop {i}: {n} waiting") }
+            Reading.Closed { print(f"Stop {i}: closed") }
+        }
+    }
+}

@@ -58,6 +58,7 @@ async function compile(source) {
   return result.bytes;
 }
 const expected = {
+  readings: "Stop 0: 42 waiting\nStop 1: closed\nStop 2: 0 waiting\n",
   packing: "Crates required  4\nPieces ordered   42\n",
   hello: "Hello, Oil!  42\n", records: "2 · stops 8\n2 · stops 12\n",
   options: "0\nmissing\n42\nout of range\n", hex: "deadbeef\n", text: "Prefix matched\n2\n",
@@ -65,6 +66,8 @@ const expected = {
 };
 for (const example of examples) {
   let source = prefixFor(example, modules) + example.source;
+  if (example.id === "readings")
+    assert.equal(example.source, readFileSync("bootstrap/examples/readings/src/main.oil", "utf8").trim());
   if (example.id === "effect") {
     const { error, offset } = await stage({ compiler, source }, signal);
     assert.equal(error, "missing effect");
@@ -137,6 +140,14 @@ if (process.argv.includes("--browser")) {
         return !frame.hidden && frame.toDataURL() !== before;
       }, map);
       assert.equal(await page.inputValue("#slider"), "100");
+      await page.selectOption("#example", "readings");
+      await page.waitForFunction(text => document.getElementById("stdout").textContent === text, expected.readings);
+      const source = await page.inputValue("#source");
+      await page.fill("#source", source.replace("none, some(0)", "some(9), some(0)"));
+      await page.waitForSelector("#status:text('Checked')");
+      await page.press("#source", "Control+Enter");
+      await page.waitForFunction(text => document.getElementById("stdout").textContent === text,
+        expected.readings.replace("closed", "9 waiting"));
       await page.selectOption("#example", "effect");
       await page.click("#jump");
       assert.equal(await page.locator("#source").evaluate(el => el.value.slice(el.selectionStart, el.selectionEnd)), "print");

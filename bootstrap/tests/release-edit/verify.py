@@ -210,7 +210,7 @@ def verify(work, pages):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--pages", type=Path, help="compare the compiler to a local Oil 0.3 Pages stage")
+    parser.add_argument("--pages", type=Path, help="compare the compiler to a local Oil Pages stage")
     parser.add_argument("--record", type=Path, metavar="NEW.json", help="save the complete plan and evidence")
     args = parser.parse_args()
     if not __debug__ or (platform.system(), platform.machine()) != ("Linux", "x86_64"):

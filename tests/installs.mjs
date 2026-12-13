@@ -50,9 +50,11 @@ const projects = JSON.parse(read("drivers.json"));
 assert.equal(projects.schema, "oil.drivers.v1");
 assert.equal(projects.version, manifest.version);
 assert.equal(projects.revision, manifest.revision);
-assert.deepEqual(projects.drivers.map(d => d.target), ["linux-x64", "linux-arm64"]);
+assert.deepEqual(projects.drivers.map(d => d.target), ["linux-x64", "linux-arm64", "macos-arm64"]);
 for (const driver of projects.drivers) {
-  assert.equal(driver.file, "odriver-" + driver.target);
+  const tool = driver.target === "macos-arm64" ? "omac" : "odriver";
+  assert.equal(driver.file, tool + "-" + driver.target);
+  assert.ok(site.includes(`href="https://github.com/nearbycoder/oil/tree/${manifest.revision}/bootstrap/tools/${tool}"`));
   const bytes = readFileSync(join(dir, driver.file));
   const hash = createHash("sha256").update(bytes).digest("hex");
   assert.equal(driver.sha256, hash);
@@ -141,4 +143,4 @@ for (const [id, file] of Object.entries({
     rmSync(work, {recursive: true, force: true});
   }
 }
-console.log("Verified installation panels, four downloads, host example and checksum refusal");
+console.log("Verified installation panels, four compilers, three project drivers, host example and checksum refusal");

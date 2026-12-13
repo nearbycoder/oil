@@ -1,4 +1,29 @@
-# Oil 0.3.0 platform bootstrap checks
+# Platform bootstrap checks
+
+## Oil 0.4
+
+Use [the installation replay](../bootstrap/tests/install-03/) for the
+exact revision in `install.json` and `drivers.json`. It rebuilds all seven
+downloads. Each native tool runs twice in separate temporary directories.
+The [portable readings project](../bootstrap/examples/readings/) exercises
+generic enums, collection loops and interpolated output. The stock counter
+also checks a broken edit, a failing test and a repair.
+
+| Platform | Compiler and project tool | Execution during 0.4 development |
+| --- | --- | --- |
+| Linux x64 | ELF seed and [odriver](../bootstrap/tools/odriver/) | Native Linux. The driver can execute a suite directly or emit a runner. |
+| Linux ARM64 | ELF seed and odriver | QEMU user mode. Run the emitted suite under QEMU. Each Linux compiler reproduced both Linux seeds. |
+| Apple silicon | Mach-O seed and [omac](../bootstrap/tools/omac/) | ARM64 instructions under QEMU via the Linux syscall adapter. Checked layouts, ad hoc signatures and emitted runners. Native Darwin process launch is unverified. |
+| Windows x64 | [PE console compiler](../bootstrap/targets/windows/#locked-projects) with `project` commands | Wine on Linux with a private prefix. No Unix checking flags or hardware run. |
+| WebAssembly | [Oil generator](../bootstrap/targets/wasm/) in standalone and runtime modes | Node and Chromium. The [browser lab](../site/lab/) runs the compiler itself as a Wasm module. |
+| Intel Mac | Experimental [x64 target](../bootstrap/targets/macos-x64/) | Linux adapter only. No downloadable compiler. |
+
+The [Rust reference](../llms-reference.txt) remains a distinct profile.
+Check each target's documented limits before sharing source. All native
+downloads use the Oil frontend. The Rust reference also builds both Linux
+seeds from source for byte comparison.
+
+## Oil 0.3.0
 
 The [release notes and checksums](releases/v0.3.0.md) identify four
 compilers and two standalone Linux project drivers. Match the target
@@ -6,7 +31,7 @@ against the [capability matrix](../bootstrap/agent/capabilities/) before
 choosing language features. Intel Mac is experimental and has no release
 download.
 
-## Release checks
+### Release checks
 
 | Platform | Execution and limits |
 | --- | --- |

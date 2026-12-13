@@ -1,0 +1,3 @@
+root readings
+package readings
+  source src/main.oil

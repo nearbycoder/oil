@@ -142,6 +142,7 @@ if [[ ${OIL_VERIFY_HISTORY:-0} == 1 ]]; then
     bench/agent/build-native03/verify.sh
     bench/agent/record-build/verify.sh
     bench/agent/small-edits/verify.sh
+    bench/agent/build-04/verify.sh
     python3 -IB bootstrap/tests/portable-03/verify.py
     python3 -IB bootstrap/tests/install-deps/verify.py
 fi
@@ -240,6 +241,7 @@ python3 -IB bootstrap/tools/oilbox/verify.py
 for library in wire frames owned snapshot reactor session int checked regions scoped-regions channel tasks scope schedule deadline decimal decimal-signed float32 statistics fixed utf8 codec collections bitset keymap csv raster grid iter time path files arena inflate image http web websocket store cli effect game json streams; do bootstrap/lib/"$library"/verify.sh; done
 bootstrap/lib/websocket/verify-session.sh
 bootstrap/lib/web/async/verify.sh
+python3 -IB bench/agent/sql-04/report.py --sources >/dev/null
 python3 -IB bootstrap/lib/web/client/verify.py
 bootstrap/lib/web/uploads/verify.sh
 bootstrap/lib/jobs/verify.sh

@@ -1,4 +1,4 @@
-# Reproduce an offline Oil 0.3 installation
+# Reproduce an offline Oil installation
 
 Run [DIST-3](../../../docs/oil-0.3.md#5-make-the-toolchain-installable-as-a-unit)
 from the root of a trusted Linux x64 checkout. Supply the **local** directory
@@ -37,23 +37,31 @@ python3 -IB bootstrap/tests/install-03/verify.py "$pages" --record "$out/receipt
 ## What the replay checks
 
 * Check the version in Cargo, the revision in Git and `version.txt`, both
-  manifest schemas, the four compiler and two driver targets, filenames,
-  sizes, SHA-256 values, checksum list and demo arguments. Restage all six
+  manifest schemas, the four compiler and three driver targets, filenames,
+  sizes, SHA-256 values, checksum list and demo arguments. Restage all seven
   files independently and compare them before executing any download.
   Staging checks and copies three seeds and builds the PE compiler and
-  both drivers. This assumes trusted local sources and seeds.
+  all three drivers. This assumes trusted local sources and seeds.
 * Install each tool alone, twice, with separate working directories, homes
   and empty executable search paths. Use the manifest's argument arrays for
   the example that prints `42`. Require successful checks and predicted
   image sizes before running the outputs.
-* Have the installed driver create CLI, API and Crude desktop projects.
+* Run the [stop readings project](../../examples/readings/) with the four
+  native compilers and locked project commands. Execute both project tests
+  and compare the images. Both Wasm modes must print the same three lines
+  in Node and Chromium.
+* Have the Linux driver create CLI, API and Crude desktop projects.
   Check their locks independently, build and run all six project tests
   under `--checked`, execute the CLI and verify the rendered desktop
   preview. The HTTP server is built here. The [driver verifier](../../tools/odriver/)
-  exercises it over loopback and tests `dev`.
+  exercises it over loopback and tests `dev`. On Apple silicon create
+  `cli` and `peek` with [omac](../../tools/omac/), verify dependency order
+  in the lock and run both examples and all four tests under `--checked` through
+  the adapter.
 * Copy just the [stock counter](../../examples/project/)'s manifest, lock
-  and three ordered sources. Recompute each lock independently. In a driver
-  directory require `odriver lock .` to agree before accepting an edit.
+  and three ordered sources. Recompute each lock independently. Require
+  `odriver lock .`, `omac lock .` or `oil.exe project lock .` to agree
+  before accepting an edit.
   All three tests pass initially and the program prints `Remaining stock: 12`.
 * Change the call in `src/main.oil` to `reserve(20, 8)`. The vendor has
   no such function. After relocking, require the unknown function at line 4,
@@ -65,8 +73,8 @@ python3 -IB bootstrap/tests/install-03/verify.py "$pages" --record "$out/receipt
 * Change the test to expect 11 and require only `test_remaining` to fail.
   Pass `wrap_add(requested, 1)` to `order` in the vendor implementation,
   relock and require all tests to pass and the counter to print 11.
-  Check formatting, documentation, rejection of a present but undeclared
-  import, and byte equality between driver and direct Linux builds.
+  Compare each native project image to its direct build, reject a present
+  but undeclared import and check Linux formatting and documentation.
 
 ## Coverage and dependencies
 
@@ -79,17 +87,17 @@ tools and online acquisition separately.
 | --- | --- | --- |
 | Linux x64 | Native ELF | Compiler and standalone [odriver](../../tools/odriver/). Both emitted and in-memory test suites run. Direct launch uses `memfd_create` and `execveat`. |
 | Linux ARM64 | QEMU user mode | Same downloads for ARM64. Run `odriver test . -o NEW` and execute that ELF with QEMU. No in-memory launch claim. |
-| Apple silicon | [Darwin adapter](../../targets/macos/verify_shared.py) under QEMU | Verify Mach-O layout, load commands and ad hoc signatures, then execute ARM64 instructions with Linux I/O. Darwin startup and hardware remain untested. |
-| Windows x64 | Wine with a fresh private prefix per install | Inspect PE import tables. Use console compiler arguments and Win32 file handles. No Windows hardware run. |
+| Apple silicon | [Darwin adapter](../../targets/macos/verify_shared.py) under QEMU | Verify Mach-O layout, load commands and ad hoc signatures for both the compiler and omac, then execute ARM64 instructions with Linux I/O. Darwin startup and hardware remain untested. |
+| Windows x64 | Wine with a fresh private prefix per install | Inspect PE import tables. Use the [console compiler and its project commands](../../targets/windows/README.md#locked-projects) with Win32 file handles. No Windows hardware run. |
 | Wasm | Node and headless Chromium with a local file and private profile | Build the [separate generator](../../targets/wasm/) with the staged x64 compiler and three checkout sources. Run standalone and `--runtime` modules. Each imports only `oil.emit_byte`. |
 
-Every downloaded compiler rejects `oil test .`. Only the Linux drivers
-enforce the project lock and discover tests. The Unix source checks and
-builds use `--must-use --strict-borrows` for the project. Windows uses
-`check --json` and ordinary build. The Mac and Windows compilers accept
-explicit source paths even when the lock is stale. On those targets and
-Wasm the verifier checks the lock and supplies a separate entry point
-calling the three known tests. Both Wasm modes reject `use receipt;` at
+All four native project commands check the lock and discover tests.
+The Unix drivers use `--must-use --strict-borrows` for the counter.
+Windows uses the built-in `project` command. A separate install tests the
+same compiler in direct source mode. Explicit file lists bypass lock
+checking, so the verifier checks the lock itself and supplies a separate
+entry point for the three known tests, including on Wasm.
+Both Wasm modes reject `use receipt;` at
 the first byte of input three. In a copy, replace the directive with
 spaces and pass the sibling explicitly, preserving diagnostic offsets.
 

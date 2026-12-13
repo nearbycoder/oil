@@ -13,10 +13,10 @@
       "facilities": ["argv", "stdio", "memory", "file reads", "exclusive file creation", "mkdirat for project templates", "statx", "dup3", "memfd_create and execveat for direct odriver test and run (untested under QEMU)"]
     },
     "macos-arm64": {
-      "tools": ["oil"],
+      "tools": ["oil", "omac"],
       "loader": "/usr/lib/dyld",
       "libraries": ["/usr/lib/libSystem.B.dylib"],
-      "facilities": ["Mach-O ARM64", "argv", "stdio", "memory", "Darwin file I/O", "exclusive file creation", "fstatat64", "dup2"]
+      "facilities": ["Mach-O ARM64", "argv", "stdio", "memory", "Darwin file I/O", "exclusive file creation", "fstatat64", "mkdir for project templates", "dup2"]
     },
     "windows-x64": {
       "tools": ["oil.exe"],
@@ -27,6 +27,8 @@
   },
   "nativeExternalProgramsAtUse": [],
   "driver": {
+    "unixTools": ["odriver", "omac"],
+    "windows": {"command": "oil.exe project", "flags": [], "templates": []},
     "inputs": ["Oil.pack", "Oil.lock", "declared vendored sources"],
     "checkFlags": ["--json", "--all", "--must-use", "--strict-borrows"],
     "buildFlags": ["--must-use", "--strict-borrows"],

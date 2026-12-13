@@ -94,10 +94,15 @@ already created `hello.oil`. Use a fresh executable name.
 }
 ```
 
-For offline Linux builds, the separate [driver manifest](https://nearbycoder.github.io/oil/drivers.json)
-lists [odriver](bootstrap/tools/odriver/README.md) for each CPU. Verify
+For offline builds, the separate [driver manifest](https://nearbycoder.github.io/oil/drivers.json)
+lists [odriver](bootstrap/tools/odriver/README.md) for both Linux CPUs
+and [omac](bootstrap/tools/omac/README.md) for Apple silicon. Verify
 its revision, target, size and hash too. Use `odriver test PROJECT` with
-a locked vendored project. The examples below use a matching checkout.
+a locked vendored project. On Apple silicon use `omac test PROJECT`.
+Windows x64 includes [project commands](bootstrap/targets/windows/README.md#locked-projects)
+in the compiler. Use `oil.exe project test PROJECT -o NEW.exe` and run
+the emitted test suite. Try the [portable project](bootstrap/examples/readings/README.md)
+on each platform. The examples below use a matching checkout.
 
 ## Plan and reverse a locked edit
 
@@ -205,7 +210,7 @@ The workflow below assumes the Linux checkout unless a tool lists another host.
 | --- | --- |
 | Package an app on Linux | [oil](bootstrap/tools/oil/README.md) runs checked tests, vendors pinned local libraries and creates a distributable archive. |
 | Run a shared local board | [Relay](bootstrap/examples/relay/README.md) connects a browser and a Crude desktop app to one Oil store. |
-| Work with the development sources | [oextend](bootstrap/tools/oextend/README.md) lowers collection loops, interpolation, named workspace, generic enums and cleanup to ordinary Oil before checking it. |
+| Work with the development sources | [oextend](bootstrap/tools/oextend/README.md) lowers named workspace declarations and other extensions for older compilers. Use native syntax where the target supports it. |
 | Build an HTTP service | [oapi](bootstrap/tools/oapi/README.md) generates a client, routes, JSON codecs and OpenAPI from records. The [notebook](bootstrap/examples/notebook/README.md) includes a single-writer store. |
 | Change a public symbol | [ochange](bootstrap/tools/ochange/README.md) plans renames, signature edits and [variant changes](bootstrap/tools/ovariant/README.md). Use `--checked` on the plan and its replay. Review `show PLAN_SHA affected` and `show PLAN_SHA inverse`. |
 | Rerun affected tests | [otest](bootstrap/tools/otest/README.md) remembers a successful baseline in a private state directory. Run `--full` before shipping. |
@@ -276,7 +281,17 @@ The workflow below assumes the Linux checkout unless a tool lists another host.
   types explicitly and handle out-of-range input. For [binary32](bootstrap/lib/float32/README.md),
   use `u32` bit patterns and include `exact.oil` alongside `float32.oil`
   when integer conversions must reject precision loss.
-- On the development Linux and Apple silicon compilers,
+- Linux and Apple silicon can schedule [block cleanup](bootstrap/tests/native-cleanup/README.md)
+  with `on_exit restore();`. Calls run in reverse registration order on block
+  exit. Arguments are evaluated at registration. A sliced argument keeps
+  its backing storage. Process termination can still bypass cleanup.
+- [Generic enums](bootstrap/tests/native-enums/README.md) can include bare
+  tags. For `enum Reading<T> { Open(T), Closed }`, give `Reading.Closed`
+  a type context such as the function's `Reading<u64>` return type.
+  In [interpolated output](bootstrap/tests/native-interpolation/README.md),
+  use `print(f"Stop {i}")` and double literal braces. For a saved string
+  on Linux use `format(start, capacity, f"...")` and handle its result.
+- On Linux, Apple silicon, Windows x64 and Wasm,
   [collection loops](bootstrap/tests/native-iteration/README.md) visit
   fixed arrays, arrays of options, strings and slices. Use
   `for i, value in items` or `for value in items`. A slice stays borrowed

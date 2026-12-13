@@ -76,16 +76,19 @@ export function installation(dir, revision) {
       });
       links = `<a class="link" download href="${url}">Download compiler</a>
         <a class="link" href="./SHA256SUMS">SHA-256</a>`;
-      if (file.startsWith("oil-linux-")) {
+      if (!win) {
         const target = file.slice(4);
-        const name = "odriver-" + target;
+        const tool = id === "macos" ? "omac" : "odriver";
+        const name = tool + "-" + target;
         const data = readFileSync(join(dir, name));
         const sha256 = createHash("sha256").update(data).digest("hex");
         assert.ok(sums.includes(sha256 + "  " + name), name);
         const href = root + name + "?v=" + sha256.slice(0, 12);
         drivers.push({ target, file: name, bytes: data.length, sha256, url: href });
         links += `<a class="link" download href="${href}">Offline project driver</a>
-          <a class="link" href="${source}bootstrap/tools/odriver">Driver guide</a>`;
+          <a class="link" href="${source}bootstrap/tools/${tool}">Driver guide</a>`;
+      } else {
+        links += `<a class="link" href="${source}bootstrap/targets/windows#locked-projects">Built-in project commands</a>`;
       }
       const compiler = win ? ".\\oil-demo\\oil.exe" : "./oil-demo/oil";
       next = `<p class="fine">To check your own file, save <code>main.oil</code> beside
