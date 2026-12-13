@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
-"""Offline publication wrapper for the adjacent native Oil compiler."""
+"""Offline builds and a private, snapshot-driven editing session."""
 
 import argparse
 from contextlib import ExitStack
+import fcntl
 import hashlib
 import json
 import os
@@ -39,28 +40,47 @@ def temporary(stack, parent=None):
     return Path(folder).absolute()
 
 
-def snapshot(path, root):
-    """Unpack opack snapshot[-locked] DIR --manifest-digest in a fresh directory."""
-    header, _, data = path.read_bytes().partition(b"\n")
+def parse_snapshot(data):
+    """Read opack snapshot[-locked] DIR --manifest-digest."""
+    header, _, data = data.partition(b"\n")
     if not re.fullmatch(rb"[0-9a-f]{64}  Oil\.pack", header):
         raise ValueError("expected opack snapshot with --manifest-digest")
     fields = data.split(b"\0")
     if not 4 <= len(fields) <= 4098 or len(fields) % 2 or fields[-2:] != [b"", b""]:
         raise ValueError("incomplete snapshot")
-    sources = []
-    for name, source in zip(fields[:-2:2], fields[1::2]):
+    sources = [name.decode("ascii") for name in fields[:-2:2]]
+    validate_paths(sources)
+    return sources, fields[1:-2:2], header[:64].decode("ascii")
+
+
+def validate_paths(sources):
+    folders = set()
+    for path in sources:
+        name = path.encode("ascii")
         if not re.fullmatch(rb"(?:[\w][\w.-]*/)*[\w][\w.-]*\.oil", name):
             raise ValueError("invalid snapshot path")
-        sources.append(name.decode("ascii"))
-        file = root / sources[-1]
+        parts = name.split(b"/")
+        if len(name) > 4095 or any(len(part) > 255 for part in parts):
+            raise ValueError("snapshot path too long")
+        while b"/" in name:
+            name = name.rpartition(b"/")[0]
+            folders.add(name.decode("ascii"))
+    if len(set(sources)) != len(sources) or folders.intersection(sources):
+        raise ValueError("duplicate snapshot path")
+
+
+def unpack(root, sources, contents):
+    for name, source in zip(sources, contents):
+        file = root / name
         file.parent.mkdir(parents=True, exist_ok=True)
         with file.open("xb") as output:
             output.write(source)
-    return sources, header[:64].decode("ascii")
 
 
 def main():
-    parser = argparse.ArgumentParser(allow_abbrev=False)
+    if sys.argv[1:2] == ["serve"]:
+        return serve()
+    parser = argparse.ArgumentParser(allow_abbrev=False, epilog="For editing sessions see obuild serve --help.")
     parser.add_argument("command", choices=["build"])
     parser.add_argument("--cache-dir", type=Path, required=True)
     parser.add_argument("--must-use", action="count", default=0)
@@ -83,7 +103,10 @@ def build(stack, args):
     handle = stack.enter_context(engine.open("rb"))
     compiler = handle.read()
     root = temporary(stack) if args.snapshot else None
-    sources, manifest = snapshot(args.snapshot, root) if root else (args.sources, None)
+    sources, manifest = args.sources, None
+    if root:
+        sources, contents, manifest = parse_snapshot(args.snapshot.read_bytes())
+        unpack(root, sources, contents)
     target = args.target or {62: "linux-x64", 183: "linux-arm64"}[compiler[18]]
     flags = ["--must-use"] * args.must_use + ["--strict-borrows"] * args.strict_borrows
     identity = json.dumps(["oil.obuild.v1", target, flags, bool(args.map), manifest, sources]).encode()
@@ -127,19 +150,199 @@ def build(stack, args):
         new.chmod(0o600)
     # All three files are complete before the first exclusive link.
     # Publish the cache last. Interrupted writers never truncate it.
-    if args.map:
-        os.link(source_map, args.map)
-    try:
-        os.link(image, args.o)
-    except OSError:
-        if args.map:
-            args.map.unlink()
-        raise
+    publish(image, args.o, source_map if args.map else None, args.map)
     if text:
         os.replace(new, entry)
     print(json.dumps(dict(schema="oil.obuild.v1", ok=True, target=target, flags=flags,
                           count=count, eligible=eligible, reused=reused, reusedBytes=copied,
                           imageBytes=size, cache=dict(key=snapshot_key, published=bool(text)))))
+    return 0
+
+
+def publish(image, destination, source_map, mapping):
+    if mapping:
+        os.link(source_map, mapping)
+    try:
+        os.link(image, destination)
+    except OSError:
+        if mapping:
+            mapping.unlink()
+        raise
+
+
+def memory_file():
+    if not hasattr(os, "memfd_create"):
+        raise ValueError("serve requires Python with os.memfd_create")
+    fd = os.memfd_create("obuild", os.MFD_CLOEXEC | os.MFD_ALLOW_SEALING)
+    return os.fdopen(fd, "w+b", buffering=0)
+
+
+def seal(file):
+    fcntl.fcntl(file, fcntl.F_ADD_SEALS, fcntl.F_SEAL_WRITE | fcntl.F_SEAL_GROW |
+                fcntl.F_SEAL_SHRINK | fcntl.F_SEAL_SEAL)
+    file.seek(0)
+
+
+def session_sources(request):
+    """Check a complete pack or an ordered list of editor buffer identities."""
+    if "snapshot" in request:
+        if ("root" in request or "sources" in request or
+                not isinstance(request["snapshot"], str) or not isinstance(request.get("sha256"), str)):
+            raise ValueError("expected snapshot path and sha256")
+        data = Path(request["snapshot"]).read_bytes()
+        source = digest(data)
+        if source.hex() != request["sha256"]:
+            raise ValueError("snapshot SHA-256 mismatch")
+        names, contents, manifest = parse_snapshot(data)
+        return names, contents, manifest, source
+
+    rows = request.get("sources")
+    if ("sha256" in request or not isinstance(request.get("root"), str) or
+            not isinstance(rows, list) or not 1 <= len(rows) <= 2048 or
+            not all(isinstance(r, list) and len(r) == 2 and
+                    isinstance(r[0], str) and isinstance(r[1], str) for r in rows)):
+        raise ValueError("expected root and ordered [path, sha256] pairs")
+    names = [name for name, _ in rows]
+    validate_paths(names)
+    contents, hashes = [], []
+    for name, expected in rows:
+        path = os.path.join(request["root"], name)
+        fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+        with os.fdopen(fd, "rb") as handle:
+            if not stat.S_ISREG(os.fstat(fd).st_mode):
+                raise ValueError(f"expected regular source: {name}")
+            data = handle.read()
+        actual = digest(data)
+        if actual.hex() != expected:
+            raise ValueError(f"source SHA-256 mismatch: {name}")
+        contents.append(data)
+        hashes.append(actual)
+    return names, contents, None, digest(b"".join(hashes))
+
+
+class Session:
+    """Only this process can supply a parent. Never accept a serialized plan."""
+
+    def __init__(self, engine, args):
+        launcher = Path(__file__).resolve()
+        compiler = launcher.with_name(launcher.name + ".worker").read_bytes()
+        if engine.write(compiler) != len(compiler):
+            raise ValueError("incomplete session compiler")
+        seal(engine)
+        self.fd = engine.fileno()
+        self.target = args.target or {62: "linux-x64", 183: "linux-arm64"}[compiler[18]]
+        self.flags = ["--must-use"] * args.must_use + ["--strict-borrows"] * args.strict_borrows
+        runner = os.environ.get("OBUILD_RUNNER")
+        self.command = ([runner] if runner else []) + [f"/proc/self/fd/{self.fd}"]
+        self.compiler = digest(compiler).hex()
+        self.tool = [self.compiler, digest(launcher.read_bytes()).hex(), self.target, self.flags]
+        self.parent = None
+
+    def request(self, request, stack):
+        if (not isinstance(request, dict) or
+                request.keys() - {"snapshot", "sha256", "root", "sources", "output", "map", "cold"} or
+                not isinstance(request.get("output"), str) or not request["output"] or
+                ("map" in request and not (isinstance(request["map"], str) and request["map"])) or
+                type(request.get("cold", False)) is not bool):
+            raise ValueError("expected a source request, output and optional map, cold")
+        output = Path(request["output"])
+        mapping = Path(request["map"]) if "map" in request else None
+        for path in (output, mapping):
+            if path and os.path.lexists(path):
+                raise FileExistsError(f"output exists: {path}")
+        if mapping and output.resolve() == mapping.resolve():
+            raise ValueError("use distinct image and map paths")
+
+        # The compiler receives the very bytes verified above. A NUL in
+        # an ordinary source must go through read_input's real diagnostic,
+        # never become a boundary in a compact frame.
+        sources, contents, manifest, source = session_sources(request)
+        text = b"\0".join(contents)
+        root = None
+        if len(text) > 524288 or any(b"\0" in part for part in contents):
+            root = temporary(stack)
+            unpack(root, sources, contents)
+        scope = digest(json.dumps([self.tool, bool(mapping), manifest, sources]).encode())
+        key = digest(scope + source).hex()
+        old = None
+        if not root and self.parent and scope == self.scope and not request.get("cold"):
+            old = self.parent
+        dest = temporary(stack, output.parent)
+        image = dest / "image"
+        if root:
+            frame = subprocess.DEVNULL
+            driver = "build"
+        else:
+            frame = stack.enter_context(memory_file())
+            if os.writev(frame.fileno(), (struct.pack("<Q", len(text)), text)) != 8 + len(text):
+                raise ValueError("incomplete source frame")
+            seal(frame)
+            driver = f"/proc/self/fd/{old.fileno()}" if old else "/dev/null"
+        command = [*self.command, driver, *self.flags]
+        source_map = None
+        if mapping:
+            folder = dest if mapping.parent == output.parent else temporary(stack, mapping.parent)
+            source_map = folder / "map"
+            command.extend(["--map", source_map])
+        command.extend([*sources, "-o", image, "--target", self.target])
+        result = dict(schema="oil.obuild.session.v1", key=key, parent=self.key if old else None,
+                      target=self.target, flags=self.flags, compiler=self.compiler)
+        with ExitStack() as candidate:
+            archive = candidate.enter_context(memory_file())
+            fds = (self.fd, old.fileno()) if old else (self.fd,)
+            proc = subprocess.run(command, cwd=root, pass_fds=fds, stdin=frame,
+                                  stdout=archive, stderr=subprocess.PIPE)
+            if proc.returncode:
+                return dict(result, ok=False, status=proc.returncode if proc.returncode > 0 else 2,
+                            stderr=proc.stderr.decode("utf-8", "surrogateescape"))
+            seal(archive)
+            count, eligible, reused, copied, size, saved, mode = struct.unpack(
+                "<7Q", os.pread(archive.fileno(), 56, 0))
+            start = 56 + 80 * count
+            length = start + saved + size if saved else 56
+            expected = ((self.target == "linux-arm64") + 2 * bool(mapping) +
+                        4 * ("--strict-borrows" in self.flags) + 8 * ("--must-use" in self.flags))
+            if (proc.stderr or not reused <= eligible <= count or mode != expected or
+                    size != image.stat().st_size or length != os.fstat(archive.fileno()).st_size):
+                raise ValueError("incomplete session compiler output")
+            if saved and (root or saved != len(text) or count > 8192 or size > 1900000 or
+                          os.pread(archive.fileno(), saved, start) != text or
+                          os.pread(archive.fileno(), size, start + saved) != image.read_bytes()):
+                raise ValueError("session archive mismatch")
+            publish(image, output, source_map, mapping)
+            if saved:
+                if self.parent:
+                    self.parent.close()
+                self.parent, self.scope, self.key = archive, scope, key
+                candidate.pop_all()
+        return dict(result, ok=True, status=0, stderr="", count=count, eligible=eligible,
+                    reused=reused, reusedBytes=copied, imageBytes=size, published=bool(saved))
+
+
+def serve():
+    parser = argparse.ArgumentParser(prog="obuild serve", allow_abbrev=False,
+                                     description="Send one JSON object per line with snapshot and sha256 "
+                                                 "or root and sources, output and optional map and cold.")
+    parser.add_argument("--must-use", action="count", default=0)
+    parser.add_argument("--strict-borrows", action="count", default=0)
+    parser.add_argument("--target", choices=["linux-x64", "linux-arm64"])
+    args = parser.parse_args(sys.argv[2:])
+    with memory_file() as engine:
+        session = Session(engine, args)
+        print(json.dumps(dict(schema="oil.obuild.ready.v1", target=session.target,
+                              flags=session.flags, compiler=session.compiler)), flush=True)
+        try:
+            for line in sys.stdin.buffer:
+                try:
+                    with ExitStack() as stack:
+                        report = session.request(json.loads(line), stack)
+                except (OSError, ValueError, struct.error) as error:
+                    report = dict(schema="oil.obuild.session.v1", ok=False, status=2,
+                                  stderr=f"obuild: {error}\n")
+                print(json.dumps(report), flush=True)
+        finally:
+            if session.parent:
+                session.parent.close()
     return 0
 
 

@@ -10,7 +10,7 @@ if [[ $# -lt 1 || $# -gt 2 || ! ${2:-$host} =~ ^linux-(x64|arm64)$ || -z $1 ]]; 
     echo "usage: build.sh OUTPUT [linux-x64|linux-arm64]" >&2
     exit 2
 fi
-if [[ -e $1 || -L $1 || -e $1.native || -L $1.native ]]; then
+if [[ -e $1 || -L $1 || -e $1.native || -L $1.native || -e $1.worker || -L $1.worker ]]; then
     echo "choose new launcher and compiler paths" >&2
     exit 2
 fi
@@ -23,8 +23,14 @@ trap 'rm -rf -- "$tmp"' EXIT
 "${runner[@]}" "$seed" build "$here/../ocheck/prepare.oil" -o "$tmp/prepare"
 "${runner[@]}" "$tmp/prepare" 'fn header(' 'fn compile_body(' 'fn dependency(' \
     'fn load_imports(' 'fn compile(' 'fn main(' <"$here/../../oil.oil" >"$tmp/compiler.oil"
-"${runner[@]}" "$seed" build "$tmp/compiler.oil" "$here/reuse.oil" \
+"${runner[@]}" "$seed" build "$tmp/compiler.oil" "$here/shared.oil" "$here/reuse.oil" \
     -o "$tmp/engine" --target "${2:-$host}"
+"${runner[@]}" "$tmp/prepare" 'fn link(' 'fn header(' 'fn emit_known(' 'fn compile_body(' \
+    'fn check_module_file(' 'fn load_imports(' 'fn compile(' 'fn main(' \
+    <"$here/../../oil.oil" >"$tmp/session.oil"
+"${runner[@]}" "$seed" build "$tmp/session.oil" "$here/shared.oil" "$here/session.oil" \
+    -o "$tmp/worker" --target "${2:-$host}"
+link "$tmp/worker" "$1.worker"
 cp "$here/obuild" "$tmp/launcher"
 link "$tmp/engine" "$1.native"
 link "$tmp/launcher" "$1"

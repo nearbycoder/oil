@@ -1,0 +1,67 @@
+// Shared by the offline and session compositions. Cells above the constant
+// table survive compilation. The unused tail of bounded source input holds
+// the previous rows, source and image. OLD_TEXT and OLD_IMAGE count bytes.
+const ACTIVE: u64 = 4193400;
+const WARM_ROWS: u64 = 4193401;
+const LIMIT: u64 = 4193403;
+const ELIGIBLE: u64 = 4193406;
+const REUSED: u64 = 4193407;
+const CODE_BYTES: u64 = 4193408;
+const HIT: u64 = 4193409;
+const READ_CURSOR: u64 = 4193410;
+const REPORT: u64 = 4193420;
+const ROOT: u64 = 1721016;
+const MAX_ROWS: u64 = 8192;
+const MAX_TEXT: u64 = 524288;
+const MAX_IMAGE: u64 = 1900000;
+const ROWS: u64 = 68000;
+const OLD_TEXT: u64 = 1740000;
+const OLD_IMAGE: u64 = 2270000;
+
+fn matches_bytes(a: u64, b: u64, n: u64) -> bool needs { native } {
+    if n < 8 {
+        fold i in range(n) with yes = true {
+            yes && packed_get(add(a, i)) == packed_get(add(b, i))
+        }
+    } else {
+        let last = sub(n, 8);
+        packed_word(add(a, last)) == packed_word(add(b, last)) &&
+            fold i in range(sub(n, 1) / 8) with yes = true {
+                let p = mul(i, 8);
+                yes && packed_word(add(a, p)) == packed_word(add(b, p))
+            }
+    }
+}
+
+fn read_span(start: u64, n: u64) -> bool needs { native, stdin } {
+    set(READ_CURSOR, 0);
+    while cell(READ_CURSOR) < n {
+        let p = cell(READ_CURSOR);
+        match packed_read(add(start, p), sub(n, p)) {
+            ok(count) {
+                if count == 0 { break };
+                set(READ_CURSOR, add(p, count))
+            }
+            err(code) { break }
+        }
+    };
+    cell(READ_CURSOR) == n
+}
+
+fn mode_bits() -> u64 needs { native } {
+    cell(2) | mul(2, cell(122)) | mul(4, cell(1718784)) | mul(8, cell(1718800))
+}
+
+// The file ID is part of each row, even for byte-identical private helpers.
+// The same binary lifting as same_source_file finds the owning explicit file.
+fn owner(t: u64) -> u64 needs { native } {
+    let p = pos(t);
+    let state = fold i in range(11) with search = cell(80) | mul(1024, 4294967296) {
+        let lo = search & 4294967295;
+        let step = search / 4294967296;
+        let mid = add(lo, step);
+        let id = if mid < cell(82) && getn(module_slot(sub(mid, 1)), 4) < p { mid } else { lo };
+        id | mul(step / 2, 4294967296)
+    };
+    state & 4294967295
+}

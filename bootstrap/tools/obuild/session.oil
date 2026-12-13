@@ -1,0 +1,277 @@
+// Session-only archive, never loaded from a user cache. Keep one row per
+// registration, replacing it only on commit. 10 words: declaration offset,
+// byte and token extents, file ID, code offset after prologue, code length
+// through epilogue, then up to four direct-call relocations. A zero byte
+// extent marks a miss. The header and the prologue always run afresh.
+const CALLS: u64 = 4193430;
+const FIXUPS: u64 = 4193431;
+const PENDING: u64 = 4193432;
+const BODY_PC: u64 = 4193433;
+const SITES: u64 = 4193434;
+const DESTS: u64 = 4193438;
+const INVALID: u64 = 1048577;
+const PACKED_INPUT: u64 = 4193442;
+
+fn plan_row(id: u64) -> u64 needs { native } {
+    add(ROWS, mul(sub(id, cell(29)), 10))
+}
+
+fn load_imports() -> unit needs { native, args, fs, stdin, stdout } {
+    oil_load_imports();
+    if cell(PACKED_INPUT) != 0 && cell(81) == cell(82) {
+        set(ACTIVE, 1);
+        match redirect_input(arg(0)) {
+            ok(value) {
+                if read_span(mul(REPORT, 8), 56) {
+                    let count = cell(REPORT);
+                    let text = getn(REPORT, 5);
+                    let image = getn(REPORT, 4);
+                    if count <= MAX_ROWS && text <= MAX_TEXT && image <= MAX_IMAGE &&
+                        getn(REPORT, 6) == mode_bits() &&
+                        read_span(mul(ROWS, 8), mul(count, 80)) &&
+                        read_span(OLD_TEXT, text) && read_span(OLD_IMAGE, image) {
+                        set(WARM_ROWS, count)
+                    }
+                }
+            }
+            err(code) {}
+        }
+    }
+}
+
+// A call can change its implementation, including the layout it uses
+// internally. Its only observable interface here is unrestricted words,
+// no effects, no forwarding, no loans and normal return on both paths.
+// Exclude even result bounds: a range can change instruction selection.
+fn plain_call(d: u64, arity: u64) -> bool needs { native } {
+    let summary = if must_use() { mul(5, 137438953472) } else { 0 };
+    let pairs = loan_pairs(d);
+    d >= fnbase(cell(29)) && arity <= 2 && getn(d, 1) != 0 &&
+        getn(d, 2) == (if arity == 2 { 11 } else { arity }) &&
+        getn(d, 3) == 1 && getn(d, 4) == 0 && getn(d, 5) == (arity | summary) &&
+        range_signature(d) == 0 && (cell(1718788) == 0 || d < cell(1718788) ||
+            (cell(pairs) | getn(pairs, 1) | getn(pairs, 2)) == 0)
+}
+
+// Capture the compiler's own patch site, never search for opcodes. A row
+// stores the token relative to the first expression, arity and site
+// relative to the end of the prologue. No addresses survive rebinding.
+fn link(site: u64, dest: u64, call: bool) -> unit needs { native, args, stdout } {
+    oil_link(site, dest, call);
+    if cell(PENDING) != 0 {
+        if call && cell(FIXUPS) < 4 && site >= cell(BODY_PC) {
+            put(SITES, cell(FIXUPS), cell(PENDING) | mul(sub(site, cell(BODY_PC)), 4294967296));
+            inc(FIXUPS)
+        } else { set(CALLS, INVALID) };
+        set(PENDING, 0)
+    }
+}
+
+fn emit_known(d: u64, slots: u64, at: u64) -> unit needs { native, args, stdout } {
+    if cell(CALLS) < INVALID {
+        let t = f(2);
+        let c = token_byte(t, 0);
+        inc(CALLS);
+        if c >= 65 && c <= 90 { set(CALLS, INVALID) } else {
+            if d < fnbase(cell(29)) {
+                if !(is_at(t, "wrap_add") || is_at(t, "wrap_sub") || is_at(t, "wrap_mul") ||
+                    is_at(t, "sat_add") || is_at(t, "sat_sub")) { set(CALLS, INVALID) }
+            } else {
+                if plain_call(d, f(4)) {
+                    set(PENDING, add(sub(t, getn(ROOT, 8)), 1) | mul(f(4), 2097152))
+                } else { set(CALLS, INVALID) }
+            }
+        }
+    };
+    oil_emit_known(d, slots, at);
+    if cell(PENDING) != 0 { set(CALLS, INVALID); set(PENDING, 0) }
+}
+
+// Only a successfully compiled expression of decimal literals, grouping,
+// calls and argument separators. Every identifier must have gone through
+// emit_known: no bare constants, bindings, constructors or special forms.
+fn closed_body(first: u64, close: u64) -> bool needs { native } {
+    let names = fold i in range(sub(close, first)) with n = 0 {
+        let t = add(first, i);
+        let c = token_byte(t, 0);
+        if kind(t) == 1 && is_at(add(t, 1), "(") { add(n, 1) } else {
+            if kind(t) == 2 || (kind(t) == 4 && size(t) == 1 &&
+                (c == 40 || c == 41 || c == 44)) { n } else { INVALID }
+        }
+    };
+    names == cell(CALLS)
+}
+
+fn rebind(row: u64, close: u64) -> bool needs { native } {
+    fold i in range(4) with valid = true {
+        let fix = getn(row, add(6, i));
+        if !valid || fix == 0 { valid } else {
+            let t = sub(add(cursor(), fix & 2097151), 1);
+            if t < cursor() || t >= close || add(fix / 4294967296, 4) > getn(row, 5) {
+                false
+            } else {
+                let d = find_fn(t, false);
+                if d != 0 && find_constant(t) == 0 && plain_call(d, (fix / 2097152) & 2047) {
+                    put(DESTS, i, getn(d, 1));
+                    true
+                } else { false }
+            }
+        }
+    }
+}
+
+fn exact_plan(row: u64, start: u64, end: u64) -> bool needs { native } {
+    let n = getn(row, 1);
+    let close = sub(end, 1);
+    let file = getn(row, 3);
+    let image = getn(REPORT, 4);
+    let text = getn(REPORT, 5);
+    n != 0 && end <= cell(LIMIT) && cursor() < close &&
+        kind(close) == 4 && is_at(close, "}") && add(pos(start), n) == add(pos(close), 1) &&
+        file >= cell(80) && file < cell(81) && pos(close) < getn(module_slot(file), 4) &&
+        (file == cell(80) || pos(start) > getn(module_slot(sub(file, 1)), 4)) &&
+        cell(row) <= text && n <= sub(text, cell(row)) &&
+        getn(row, 4) <= image && getn(row, 5) <= sub(image, getn(row, 4)) &&
+        add(pc(), getn(row, 5)) <= 16777216 &&
+        (cell(122) == 0 || add(cell(4), cell(123)) < 1048576) &&
+        matches_bytes(pos(start), add(OLD_TEXT, cell(row)), n) && rebind(row, close)
+}
+
+fn header() -> unit needs { native, args, stdout } {
+    let start = cursor();
+    oil_header();
+    let id = cell(6);
+    let index = sub(id, cell(29));
+    set(CALLS, INVALID);
+    if cell(ACTIVE) != 0 && index < MAX_ROWS && cell(106) == 0 &&
+        getn(ROOT, 3) == 0 && getn(ROOT, 4) == 1 && cell(10) == 0 &&
+        range_signature(fnbase(id)) == 0 {
+        set(BODY_PC, pc());
+        set(FIXUPS, 0);
+        set(CALLS, 0);
+        let row = plan_row(id);
+        let end = add(start, getn(row, 2));
+        if index < cell(WARM_ROWS) && exact_plan(row, start, end) {
+            let address = pc();
+            let copied = packed_copy(add(16000000, address), add(OLD_IMAGE, getn(row, 4)), getn(row, 5));
+            set(1, add(address, copied));
+            for i in range(4) {
+                let fix = getn(row, add(6, i));
+                if fix != 0 { oil_link(add(address, fix / 4294967296), getn(DESTS, i), true) }
+            };
+            if cell(122) != 0 {
+                inc(123);
+                set(token(add(cell(4), cell(123))), mul(offset(), 4294967296) | add(4194304, address))
+            };
+            if cell(1718788) != 0 {
+                let pairs = loan_pairs(fnbase(id));
+                for i in range(3) { put(pairs, i, 0) }
+            };
+            register(getn(ROOT, 1), getn(ROOT, 2), 0, 1, 0, if must_use() { mul(5, 137438953472) } else { 0 });
+            set(5, end);
+            set(8, 0);
+            set(HIT, 1);
+            inc(REUSED);
+            set(CODE_BYTES, add(cell(CODE_BYTES), copied))
+        }
+    }
+}
+
+fn compile_body(limit: u64) -> unit needs { native, args, stdout } {
+    let start = cursor();
+    let id = cell(6);
+    let points = cell(123);
+    set(LIMIT, limit);
+    set(HIT, 0);
+    oil_compile_body(limit);
+    if cell(ACTIVE) != 0 && sub(id, cell(29)) < MAX_ROWS && cell(6) == add(id, 1) {
+        let row = plan_row(id);
+        let close = sub(cursor(), 1);
+        let first = getn(ROOT, 8);
+        if cell(HIT) != 0 || (cell(CALLS) < INVALID && plain_call(fnbase(id), 0) &&
+            first < close && same_source_file(start, close) &&
+            (cell(122) == 0 || cell(123) == add(points, 1)) && closed_body(first, close)) {
+            if cell(HIT) == 0 {
+                put(row, 1, sub(add(pos(close), 1), pos(start)));
+                put(row, 2, sub(cursor(), start));
+                put(row, 3, owner(start));
+                put(row, 5, sub(pc(), cell(BODY_PC)));
+                for i in range(4) {
+                    put(row, add(6, i), if i < cell(FIXUPS) { getn(SITES, i) } else { 0 })
+                }
+            };
+            set(row, sub(pos(start), 10000));
+            put(row, 4, cell(BODY_PC));
+            inc(ELIGIBLE)
+        } else { put(row, 1, 0) }
+    }
+}
+
+fn compile() -> unit needs { native, args, fs, stdin, stdout } {
+    oil_compile();
+    let n = sub(cell(6), cell(29));
+    let save = cell(ACTIVE) != 0 && n <= MAX_ROWS && pc() <= MAX_IMAGE;
+    set(REPORT, n);
+    put(REPORT, 1, cell(ELIGIBLE));
+    put(REPORT, 2, cell(REUSED));
+    put(REPORT, 3, cell(CODE_BYTES));
+    put(REPORT, 4, pc());
+    put(REPORT, 5, if save { sub(cell(3), 1) } else { 0 });
+    put(REPORT, 6, mode_bits());
+    write_span(mul(REPORT, 8), 56);
+    if save {
+        write_span(mul(ROWS, 8), mul(n, 80));
+        write_span(10000, sub(cell(3), 1));
+        write_span(16000000, pc())
+    }
+}
+
+// In packed mode every explicit input is already a member of the sealed
+// stream. There is no project directory from which to add more members.
+fn check_module_file(id: u64, path: bytes, at: u64) -> unit needs { native, args, fs, stdout } {
+    if cell(PACKED_INPUT) == 0 { oil_check_module_file(id, path, at) } else {
+        if id >= cell(81) { import_error(id, 2) }
+    }
+}
+
+// Private launcher protocol: parent descriptor path, flags, ordered
+// labels, -o image --target target. stdin holds length and the compiler's
+// own NUL-separated source representation. Reconstruct the SAME boundaries
+// as read_input, rejecting a short frame, embedded or missing separator.
+fn packed_build() -> unit needs { native, args, fs, stdin, stdout } {
+    driver_options(1, false, true, false);
+    let first = cell(1718804);
+    let end = sub(argc(), 4);
+    let count = sub(end, first);
+    let target = arg(add(end, 3));
+    if count == 0 || count > 2048 || !equal(arg(end), "-o") ||
+        !equal(arg(add(end, 2)), "--target") ||
+        !(equal(target, "linux-x64") || equal(target, "linux-arm64")) { process_exit(2) };
+    if equal(target, "linux-arm64") { set(2, 1) };
+    if !read_span(mul(REPORT, 8), 8) || cell(REPORT) > MAX_TEXT ||
+        !read_span(10000, cell(REPORT)) { process_exit(2) };
+    set(3, add(cell(REPORT), 1));
+    set(80, first);
+    set(81, end);
+    set(82, end);
+    let limit = add(10000, cell(REPORT));
+    let after = fold i in range(count) with p = 10000 {
+        if p > limit { process_exit(2) };
+        let boundary = packed_find(p, sub(limit, p), 0);
+        put(module_slot(add(first, i)), 4, boundary);
+        add(boundary, 1)
+    };
+    if after != add(limit, 1) { process_exit(2) };
+    set(PACKED_INPUT, 1);
+    compile();
+    let output = redirect(arg(add(end, 1)), 1);
+    write_span(16000000, pc());
+    if cell(122) != 0 {
+        let map = redirect(arg(cell(1718806)), 2);
+        write_map()
+    }
+}
+
+fn main() -> unit needs { native, args, fs, stdin, stdout } {
+    if equal(arg(0), "build") { oil_main() } else { packed_build() }
+}

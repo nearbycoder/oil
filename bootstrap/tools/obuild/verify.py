@@ -320,6 +320,196 @@ def corpus(builds, work, flags, fixtures, name):
             assert program["reused"] >= 4080 and runner["reused"] >= 4080, edit
 
 
+class Worker:
+    def __init__(self, builds, flags, target=None):
+        self.builds = builds
+        self.tmp = builds.tmp
+        self.flags = flags
+        self.target = target or builds.target
+        self.engine = Path(str(builds.tool) + ".worker")
+        self.proc = subprocess.Popen(
+            [builds.tool, "serve", *flags, "--target", self.target], stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE, env={**os.environ, "OBUILD_RUNNER": "".join(builds.runner)})
+        self.compiler = hashlib.sha256(self.engine.read_bytes()).hexdigest()
+        assert json.loads(self.proc.stdout.readline()) == dict(
+            schema="oil.obuild.ready.v1", compiler=self.compiler, flags=list(flags), target=self.target)
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc):
+        self.proc.stdin.close()
+        self.proc.stdout.close()
+        assert self.proc.wait(timeout=30) == 0
+
+    def send(self, request):
+        self.proc.stdin.write(json.dumps(request).encode() + b"\n")
+        self.proc.stdin.flush()
+        return json.loads(self.proc.stdout.readline())
+
+    def pair(self, project, paths, cache=None, flags=None, *, reject=False, mapped=True,
+             packed=False, cold=False, ordered=False):
+        """Exercise the public line protocol, including generated suite sources."""
+        self.builds.total += 1
+        dest = Path(tempfile.mkdtemp(dir=self.builds.tmp))
+        if packed:
+            data = execute([self.builds.tmp / "opack", "snapshot-locked", ".", "--manifest-digest"],
+                           project).stdout
+        else:
+            manifest = read(project / "Oil.pack") or b""
+            data = hashlib.sha256(manifest).hexdigest().encode() + b"  Oil.pack\n"
+            data += b"".join(p.encode() + b"\0" + (project / p).read_bytes() + b"\0"
+                             for p in paths) + b"\0"
+        snapshot = dest / "input"
+        snapshot.write_bytes(data)
+        image, rebuilt = dest / "clean", dest / "rebuilt"
+        source_map, replay_map = dest / "clean.map", dest / "rebuilt.map"
+        command = [*self.builds.runner, self.builds.clean, "build", *self.flags]
+        request = dict(snapshot=str(snapshot), sha256=hashlib.sha256(data).hexdigest(),
+                       output=str(rebuilt), cold=cold)
+        if ordered:
+            request = dict(root=str(project), sources=[[p, hashlib.sha256((project / p).read_bytes()).hexdigest()]
+                                                        for p in paths], output=str(rebuilt), cold=cold)
+        if mapped:
+            command.extend(["--map", source_map])
+            request["map"] = str(replay_map)
+        command.extend([*paths, "-o", image, "--target", self.target])
+        oracle = execute(command, project, 2 if reject else 0)
+        result = self.send(request)
+        assert result["schema"] == "oil.obuild.session.v1" and result["compiler"] == self.compiler
+        assert result["flags"] == list(self.flags) and result["target"] == self.target
+        assert result["status"] == oracle.returncode and result["ok"] != reject, result
+        assert result["stderr"].encode("utf-8", "surrogateescape") == oracle.stderr
+        if reject:
+            assert oracle.stderr and not any(p.exists() for p in (image, rebuilt, source_map, replay_map))
+        else:
+            assert result["count"] >= result["eligible"] >= result["reused"] >= 0
+            assert bool(result["reused"]) == bool(result["reusedBytes"])
+            assert image.read_bytes() == rebuilt.read_bytes()
+            assert read(source_map) == read(replay_map) and replay_map.exists() == mapped
+            if self.target == self.builds.target:
+                clean = execute([*self.builds.runner, image], dest)
+                replay = execute([*self.builds.runner, rebuilt], dest)
+                assert (clean.stdout, clean.stderr) == (replay.stdout, replay.stderr)
+                result["output"] = replay.stdout
+        self.request = request
+        return result
+
+
+def session_controls(builds, work, flags):
+    main = work / "main.oil"
+    code = (b"fn adjust(x:u64)->u64{wrap_add(x,1)}\n"
+            b"fn pair()->u64{wrap_add(adjust(4),adjust(5))}\n"
+            b"fn main()->unit needs{stdout}{print(pair())}")
+    wider = code.replace(b"wrap_add(x,1)", b"wrap_add(wrap_add(x,4),1)")
+    with Worker(builds, flags) as worker:
+        def run(data=code, **options):
+            main.write_bytes(data)
+            return worker.pair(work, ["main.oil"], **options)
+
+        base = run()
+        assert base["reused"] == 0 and base["output"] == b"11\n"
+        changed = run(wider)
+        assert changed["parent"] == base["key"] and changed["key"] != base["key"]
+        assert changed["reused"] == 1 and changed["output"] == b"19\n"
+        # Input, destination, frame and digest failures cannot evict the parent.
+        saved = worker.request
+        assert not worker.send(saved)["ok"]
+        snapshot = Path(saved["snapshot"])
+        data = snapshot.read_bytes()
+        request = dict(saved, output=str(work / "x"), map=str(work / "y"))
+        snapshot.write_bytes(data.replace(b"x,4", b"x,3"))
+        assert "SHA-256 mismatch" in worker.send(request)["stderr"]
+        for bad in (data[:-1], data.replace(b"main.oil", b"../evil.oil"),
+                    data[:-1] + b"main.oil\0x\0\0", data[:-1] + b"main.oil/x.oil\0x\0\0"):
+            snapshot.write_bytes(bad)
+            assert not worker.send(dict(request, sha256=hashlib.sha256(bad).hexdigest()))["ok"]
+        assert not worker.send({})["ok"] and not worker.send(dict(request, stale=True))["ok"]
+        assert not (work / "x").exists() and not (work / "y").exists()
+        for bad in (code.replace(b"x:u64", b"x:u64[0..=4]"),
+                    code.replace(b"u64{wrap_add(x,1)}", b"bool{true}"),
+                    code.replace(b"u64{wrap_add(x,1)}", b"u64 needs{stdout}{print(x);x}"),
+                    code.replace(b"adjust(x:u64)", b"adjust(x:u64,y:u64)"),
+                    code.replace(b"adjust(x:u64)", b"other(x:u64)"),
+                    code.replace(b"adjust(4)", b"adjust(true)"),
+                    code.replace(b"fn pair()", b"//fn pair()"), b"use missing;\n" + code):
+            assert run(bad, reject=True)["parent"] == changed["key"]
+        restored = run()
+        assert restored["parent"] == changed["key"] and restored["reused"] == 1
+        assert restored["key"] == base["key"]
+        assert run(cold=True)["reused"] == 0
+        assert run(mapped=False)["parent"] is None and run(wider, mapped=False)["reused"] == 1
+        assert run()["parent"] is None
+        assert not run(code + b" " * 524288)["published"]
+        assert run()["reused"] == 1
+        (work / "Oil.pack").write_bytes(b"# new manifest")
+        assert run()["parent"] is None
+        # Keep both file names and the caller's bytes. Moving a private helper
+        # across the boundary must not resolve through the old relocation.
+        other = work / "other.oil"
+        helper, body = code.split(b"\n", 1)
+        other.write_bytes(b"")
+        main.write_bytes(b"private " + code)
+        paths = ["other.oil", "main.oil"]
+        assert worker.pair(work, paths)["parent"] is None
+        assert worker.pair(work, paths)["reused"] == 1
+        other.write_bytes(b"private " + helper)
+        main.write_bytes(body)
+        worker.pair(work, paths, reject=True)
+        main.write_bytes(b"private " + code)
+        assert worker.pair(work, paths[::-1])["parent"] is None
+        assert run(ordered=True)["parent"] is None
+        direct = dict(worker.request, output=str(work / "x"), map=str(work / "y"))
+        main.write_bytes(wider)
+        assert "SHA-256 mismatch" in worker.send(direct)["stderr"]
+        assert not worker.send(dict(direct, snapshot=str(snapshot)))["ok"]
+        assert not worker.send(dict(direct, sources=direct["sources"] * 2))["ok"]
+        assert not worker.send(dict(direct, sources=[["../main.oil", ""]]))["ok"]
+        assert not (work / "x").exists() and not (work / "y").exists()
+        assert run(wider, ordered=True)["reused"] == 1
+        run(code + b"\0", ordered=True, reject=True)
+        assert run(ordered=True)["reused"] == 1
+        assert run()["parent"] is None
+        # A forward reference goes through ordering before a row can commit.
+        forward = body.split(b"\n")[0] + b"\n" + helper + b"\n" + body.split(b"\n")[1]
+        run(forward)
+        assert run(forward)["reused"] == 1
+        if flags:
+            run(b"fn main()->unit{let lost=ok(1);}", reject=True)
+            run((ROOT / "bootstrap/tests/strict-spans/overlap.oil").read_bytes(), reject=True)
+    target = "linux-arm64" if builds.target == "linux-x64" else "linux-x64"
+    with Worker(builds, flags, target) as worker:
+        assert run()["reused"] == 0 and run(wider)["reused"] == 1
+
+
+def session_corpus(builds, work, flags, fixtures, name):
+    # Independent application and test sessions. Reseed the actual parent
+    # on every transition, including a failed request before rollback.
+    with Worker(builds, flags) as app, Worker(builds, flags) as suite:
+        base = work / "base"
+        original = fixtures.materialize(name, "base", base)
+        for edit in fixtures.EDITS[1:]:
+            parent = app.pair(base, original, cold=True, packed=True)
+            assert parent["reused"] == 0 and parent["parent"] is None
+            if edit == "rollback":
+                app.pair(work / "failed", original, packed=True, reject=True)
+            project = work / edit
+            paths = fixtures.materialize(name, edit, project)
+            reject = edit in ("failed", "bad-effect", "bad-layout")
+            result = app.pair(project, paths, packed=True, reject=reject)
+            if edit in ("dependency", "delete"):
+                assert result["parent"] is None and result["reused"] == 0
+            else:
+                assert result["parent"] == parent["key"]
+            if not reject:
+                runner = tests(suite, project, paths, None, flags, edit == "bad-test")
+                if name == "large" and edit not in ("delete", "dependency"):
+                    assert result["reused"] >= 4080, edit
+                if edit == "rollback":
+                    assert result["key"] == parent["key"]
+                assert runner["published"]
+
+
 def main():
     tmp, target, *runner = sys.argv[1:]
     builds = Builds(Path(tmp), target, runner)
@@ -337,10 +527,12 @@ def main():
         publication(builds, fresh())
         for flags in ((), BOTH):
             controls(builds, fresh(), flags)
+            session_controls(builds, fresh(), flags)
             graph(builds, fresh(), flags)
             if fixtures:
                 for name in fixtures.PROJECTS:
                     corpus(builds, fresh(), flags, fixtures, name)
+                    session_corpus(builds, fresh(), flags, fixtures, name)
             print(target, list(flags), "passed", flush=True)
         print(target, builds.total, "clean vs incremental builds passed")
 
