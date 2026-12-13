@@ -1,0 +1,15 @@
+fn invoice(units: u64) -> u64 {
+    wrap_add(charge(units), charge(1,))
+}
+
+fn with_rate(price: fn(u64) -> u64, units: u64) -> u64 {
+    price(units)
+}
+
+fn test_invoice() -> bool {
+    invoice(4) == 15 && with_rate(standard, 2) == 6 && line_item(2, 6, false,) == 10
+}
+
+fn test_discount() -> bool {
+    with_rate(discounted, 5) == 5
+}

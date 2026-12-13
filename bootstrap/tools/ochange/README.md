@@ -4,6 +4,7 @@ Start with `inspect`. Keep the snapshot and ask for the few declarations,
 callers or tests relevant to the change. Review a plan by its SHA-256.
 Keep the same private directory until you have verified or reversed it.
 Only `apply` and `rollback` write into the project.
+For a function or type change, start with [the three-package example](#refactor-across-packages).
 
 ## Try one change
 
@@ -55,6 +56,103 @@ diff should be empty. Keep the project path, reviewed plan digest and both
 snapshots together. A snapshot identifies identical locked inputs across
 copies, so always check the destination path too.
 
+## Refactor across packages
+
+The [billing app](billing/) has consumers in the rates, invoices and
+billing packages. [change-signature.json](change-signature.json) turns
+the hard-coded price in `charge` into a parameter. All eight calls keep the
+old price, including the nested calls in `main`. Planning runs the full
+project tests on the host. Use a trusted project and a fresh working copy.
+
+```sh
+set -eu
+tool=bootstrap/tools/ochange
+c="$tool/ochange"
+work=$(mktemp -d)
+export OCHANGE_DIR="$work/store"
+app="$work/app"
+cp -R "$tool/billing" "$app"
+read_key() { python3 -c 'import json,sys; print(json.load(sys.stdin)[sys.argv[1]])' "$1"; }
+before=$("$c" inspect "$app" | read_key snapshot)
+"$c" page "$app" "$before" refs rates::charge --budget 4096
+"$c" plan "$app" "$before" --checked < "$tool/change-signature.json" > "$work/plan"
+plan=$(read_key planSha256 < "$work/plan")
+after=$(read_key after < "$work/plan")
+"$c" show "$plan" diff --budget 8192
+"$c" show "$plan" repairs
+"$c" show "$plan" affected
+"$c" show "$plan" tests
+"$c" show "$plan" checks
+"$c" show "$plan" inverse --budget 4096
+"$c" validate "$app" "$before" "$plan" --checked
+```
+
+Review the source and lock diff, test identities and inverse before
+publishing. Three tests are affected. All four must pass. In the same
+shell, apply the plan and try a client that varies the price.
+
+```sh
+"$c" apply "$app" "$before" "$plan"
+case "$(uname -sm)" in
+  'Linux x86_64') seed=bootstrap/seeds/oil-linux-x64 ;;
+  'Linux aarch64') seed=bootstrap/seeds/oil-linux-arm64 ;;
+  'Darwin arm64') seed=bootstrap/seeds/oil-macos-arm64 ;;
+  *) exit 1 ;;
+esac
+"$seed" check --json --all --checked "$app/vendor/rates.oil" "$tool/observe-rate.oil"
+"$seed" build --checked "$app/vendor/rates.oil" "$tool/observe-rate.oil" -o "$work/observer"
+"$work/observer" > "$work/prices"
+python3 -c 'import sys; assert list(map(int,sys.stdin)) == [n*p for n in range(17) for p in range(9)]' < "$work/prices"
+"$c" rollback "$app" "$after" "$plan"
+diff -ru "$tool/billing" "$app"
+```
+
+The observer checks 153 totals. The final diff should be empty.
+[verify_refactor.py](verify_refactor.py) checks the same workflow for a
+rename and for a parameter permutation with removal. It also verifies
+that a discarded argument cannot silently remove a print.
+
+### Refactoring policies
+
+Each `oil.change.refactor.v1` request specifies exactly one operation.
+The shared keys are `schema`, `operation`, `target`, `reason` (nonblank)
+and `allowApiChange` (boolean, true for a shared declaration).
+Use a qualified target from `page ... symbols`, including the path for a
+private function. A bare name must resolve uniquely. Additional required
+keys depend on the operation.
+
+| Operation | Additional keys | Effect |
+| --- | --- | --- |
+| [renameSymbol](rename-symbol.json) | `new` | Rename a function, constant, record or enum and all resolved references, including callbacks. Transfer the exact ordered effects to the new name. |
+| [changeSignature](change-signature.json) | `parameter`, `replaceLiteral` | Append a scalar parameter and supply one default value at every direct call. Optionally replace a unique literal in the function body with the new parameter. |
+| [changeSignature](reorder.json) | `order`, `remove` | Reorder existing scalar parameters, drop unused ones or do both. Update all direct calls. |
+| [renameField](../ovariant/rename-field.json), [renameVariant](../ovariant/rename-variant.json) | `old`, `new` | Rename a member and its resolved labels, projections, constructors or patterns. |
+| [addVariant](../ovariant/add-variant.json) | `like`, `new`, `wildcards` | Copy a variant's payload and explicit match arms, preserving existing wildcards. See [ovariant](../ovariant/). |
+
+For an addition, give `parameter` exactly `name`, `type` and `default`.
+The default is a JSON unsigned integer for `u64`, a boolean for `bool`
+or a string for `bytes`. The encoded literal fits 256 bytes.
+`replaceLiteral: true` requires one body token with that exact spelling.
+A fresh parameter name must be absent from the function's tokens. With
+`replaceLiteral: false` the body stays unchanged.
+
+For a permutation, list every current parameter name once across `order`
+(the desired order) and `remove` (explicit removals). Both arrays are
+required. All parameters must be `u64`, `bool` or `bytes`. Every argument
+must be one literal or identifier token. A call or other expression
+anywhere in the list fails with `argument_order`, even for a pure helper.
+A removal fails if the body contains the parameter's spelling, including
+as a field name. Comments that would be lost in the list edit are refused.
+
+Both signature forms refuse indirect uses such as callbacks and deferred
+handlers. Use `page ... refs TARGET` to inspect those sites. The planner
+checks the [Oil index](../oindex/) against the locked context and resolves
+the candidate again to verify the proposed changes. Only files in this
+locked project participate. Check any external consumers independently.
+Refactoring policies are limited to 16 KiB of compact JSON and 16,384
+edits. They cannot rename models, change `main` or alter test identities.
+Only generated edits may update calls inside tests.
+
 ## Ask for one view
 
 Use `ochange page PROJECT SNAPSHOT VIEW [SELECTOR]` for a live project.
@@ -79,11 +177,22 @@ byte ranges. Lines and byte columns start at one. Reacquire IDs after edits.
 Use `ochange show PLAN_SHA256 VIEW` for saved evidence, even after rollback.
 Choose `files` for paths in publication order, `diff` for source and lock
 changes, `edits` or `inverse` for exact spans, `policy` for the request,
-`tests` for every tested path and name,
+`tests` for every tested path and name, `affected` for stable test IDs
+reached from changes in either dependency graph,
 `effects` for authorized changes, `impact` for the [invalidation](../oinvalidate/)
 causes, or `checks` for the compiler, flags, suites, image and lock hashes.
 Forward spans refer to `before`, inverse spans to `after`. The complete inverse
 request stays in the private plan under `transaction.inverse`.
+
+For a compact list of machine-readable replacements, use
+`ochange show PLAN_SHA256 repairs`. Its rows are
+`[relativePath,startByte,endByte,oldText,newText]` in source order.
+All spans address the original snapshot. An empty old string means insert.
+To reconstruct the proposed source in memory, verify each old span and
+splice in reverse order. Review the lock in `diff` and publish via `apply`.
+On a rejected refactoring, `error.repair` when present gives the policy
+`field` to review and a live `view`. Use `symbols` without a selector and
+`refs` or `source` with the requested target.
 
 `page`, `show` and `diagnostic` return one `oil.change.page.v1` JSON line.
 `--budget N` is 256–65,536 UTF-8 bytes including escapes, metadata and LF,
@@ -92,7 +201,7 @@ is non-null. Only the budget may change. Each continuation binds the
 snapshot or report digest, selection, view contents and position. Join
 `text` for source and diff. Otherwise append `rows`. For an oversized row,
 join decoded `fragment` strings through `more:false`, then parse that JSON
-row once. [The verifier](verify.py) includes a complete reader.
+row once. [The verifier client](client.py) includes a complete reader.
 
 ## Plan your own edit
 
@@ -116,11 +225,15 @@ private functions. Use `[]` when unchanged.
 ## Guards and recovery
 
 - A proposal runs [otransaction](../otransaction/) on private copies.
-  Both full nonempty suites must pass with `--must-use --strict-borrows`
+  Both full nonempty suites must pass with `--must-use --strict-borrows` by default
   and a five-second execution timeout each. The first suite is the
   baseline for the second. Both host images must build. Test identities,
   declaration order, model identity, API and effects are checked.
   Impact never selects a smaller suite. Keep independent behavior checks.
+- Add `--checked` to `plan` to use the stronger compiler checks for both
+  projects, test suites and builds. Validation, apply and rollback retain
+  that choice. Passing `--checked` on replay refuses a weaker plan. The
+  auxiliary context and invalidation tools keep their own check flags.
 - `validate` and `apply` require the **before** snapshot and recompute the
   entire plan. `rollback` requires **after**, validates the inverse, restores
   a private copy and regenerates the original plan. It checks both images

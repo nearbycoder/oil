@@ -1,0 +1,12 @@
+root billing
+package billing
+  dep rates
+  dep invoices
+  source src/main.oil
+
+package invoices
+  dep rates
+  source vendor/invoices.oil
+
+package rates
+  source vendor/rates.oil

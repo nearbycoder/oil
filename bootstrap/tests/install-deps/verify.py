@@ -231,19 +231,21 @@ def imports(path):
     return libraries
 
 
-def trace_calls(path):
+def trace_calls(path, *, create_project=False):
     calls = set()
     for line in path.read_text().splitlines():
         match = re.match(r"^\d+ (\w+)\(", line)
         assert match, line
         calls.add(match[1])
-        if match[1] in {"open", "openat", "statx", "newfstatat", "fstatat"}:
+        if match[1] in {"open", "openat", "statx", "newfstatat", "fstatat", "mkdirat"}:
             operand = re.search(r'"([^"]+)"', line)
             assert operand and not Path(operand[1]).is_absolute() and ".." not in Path(operand[1]).parts, line
+    if create_project:
+        assert "mkdirat" in calls, calls
     assert "exit" in calls and calls <= {
         "madvise", "mmap", "munmap", "exit", "open", "openat", "close", "read", "write",
         "dup2", "dup3", "fcntl", "lseek", "newfstatat", "statx", "fstatat", "clock_gettime",
-    }, calls
+    } | ({"mkdirat"} if create_project else set()), calls
     return calls
 
 

@@ -1,0 +1,27 @@
+// Pass.seat and Admission.Enter share these names with the desk display.
+record Pass(seat: u64, price: u64);
+enum Admission {
+    Enter(Pass),
+    Leave(u64),
+}
+
+fn admit(seat: u64) -> Admission {
+    Admission.Enter(Pass(seat: seat, price: 40))
+}
+
+fn move_pass(ticket: Pass, seat: u64) -> Pass {
+    Pass(seat: seat, ..ticket)
+}
+
+fn number(scan: Admission) -> u64 {
+    match scan {
+        Admission.Enter(p) if p.seat == 0 { 99 }
+        Admission.Leave(id) { id }
+        Admission.Enter(p) { p.seat }
+    }
+}
+
+fn test_vendor() -> bool {
+    let ticket = move_pass(Pass(1, 40), 2);
+    ticket.seat == 2 && number(Admission.Enter(ticket)) == 2
+}

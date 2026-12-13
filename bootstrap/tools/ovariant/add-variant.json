@@ -1,0 +1,10 @@
+{
+  "schema": "oil.change.refactor.v1",
+  "operation": "addVariant",
+  "target": "tickets::Admission",
+  "new": "Reenter",
+  "like": "Enter",
+  "wildcards": "preserve",
+  "allowApiChange": true,
+  "reason": "Give re-entry its own tag and charge the same fee as entry."
+}

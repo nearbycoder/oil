@@ -307,8 +307,12 @@ fn main() -> unit needs { native, args, fs, stdin, stdout } {
     // The driver passes the active checks in canonical order after the
     // baseline path. Keep their presence separate from the saved report.
     if guard || standalone {
-        if equal(arg(cell(6)), "--must-use") { set(44, 1); inc(6) };
-        if equal(arg(cell(6)), "--strict-borrows") { set(45, 1); inc(6) }
+        if equal(arg(cell(6)), "--checked") {
+            set(44, 1); set(45, 1); set(46, 1); inc(6)
+        } else {
+            if equal(arg(cell(6)), "--must-use") { set(44, 1); inc(6) };
+            if equal(arg(cell(6)), "--strict-borrows") { set(45, 1); inc(6) }
+        }
     } else {
         while cell(6) < argc() && equal(arg(cell(6)), "--only") {
             inc(36);

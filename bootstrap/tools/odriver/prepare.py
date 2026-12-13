@@ -1,4 +1,6 @@
 """Join trusted Oil sources at build time. Never read project inputs here."""
+import hashlib
+import json
 import re
 import sys
 from pathlib import Path
@@ -36,10 +38,60 @@ def component(directory, name, source):
     # token(), set() and scan() without rewriting calls or string literals.
     source = re.sub(r"^(?:export )?fn ", "private fn ", source, flags=re.M)
     adapter = read(f"tools/odriver/{name}.oil")
+    if name == "pack":
+        adapter += "\n" + read("tools/odriver/watch.oil")
     (directory / f"{name}.oil").write_text(source + "\n" + adapter, encoding="utf-8")
 
 
+def templates(directory):
+    # These templates have no use directives. Manifest order is exactly
+    # lock order. The installed driver can create them with an empty PATH.
+    bundle = read("tools/odriver/new.oil")
+    source = HERE / "templates"
+    for name in ("cli", "api", "desktop"):
+        files = {}
+        license_path = None
+        manifest = "root app\n"
+        if name == "api":
+            package = "http"
+            modules = "core request headers trailers framing chunks parser response emit local"
+            vendor = ROOT / "lib" / "http"
+            license_path = ROOT.parent / "LICENSE"
+        elif name == "desktop":
+            package = "crude"
+            modules = "surface text x11"
+            vendor = source / "crude"
+            license_path = vendor / "LICENSE"
+        if license_path:
+            manifest += f"package {package}\n"
+            for module in modules.split():
+                path = f"vendor/{module}.oil"
+                files[path] = (vendor / f"{module}.oil").read_bytes()
+                manifest += f"  source {path}\n"
+        manifest += "package app\n"
+        if license_path:
+            manifest += f"  dep {package}\n"
+        manifest += "  source src/main.oil\n"
+        files = {"Oil.pack": manifest.encode(), **files,
+                 "src/main.oil": (source / f"{name}.oil").read_bytes()}
+        lock = "".join(f"{hashlib.sha256(data).hexdigest()}  {path}\n"
+                       for path, data in files.items())
+        if license_path:
+            files["vendor/LICENSE"] = license_path.read_bytes()
+        files["Oil.lock"] = lock.encode()
+        bundle += f"\nprivate fn install_{name}(dir: bytes) -> unit needs {{ native, fs, stderr }} {{\n"
+        for path, data in files.items():
+            # Stay within the checked builder's literal scratch.
+            for start in range(0, len(data), 8192):
+                literal = json.dumps(data[start:start + 8192].decode("ascii"))
+                bundle += f"    stage_text({start}, {literal});\n"
+            bundle += f'    publish(dir, "{path}", {len(data)});\n'
+        bundle += "}\n"
+    (directory / "new.oil").write_text(bundle, encoding="utf-8")
+
+
 def prepare(directory):
+    templates(directory)
     oil = read("oil.oil")
     runtime = "fn runtime() -> unit needs { native, args, stdout } {\n"
     builder = replace_once(oil, runtime, runtime + "    odriver_add_launcher();\n")

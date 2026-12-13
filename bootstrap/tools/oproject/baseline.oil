@@ -126,10 +126,15 @@ fn baseline_rows() -> u64 needs { native } {
     // Legacy reports have no opt-in checks. A guarded run may add checks
     // but must explicitly retain every rule verified by its baseline.
     if checks != 0 {
-        require(checked(json_children(document(), checks)) == 3);
+        let rules = checked(json_children(document(), checks));
+        require(rules == 3 || rules == 4);
         let results = checked(json_bool(document(), member(checks, "mustUse")));
         let loans = checked(json_bool(document(), member(checks, "strictBorrows")));
         require((results != 0 || loans != 0) && json_kind(document(), member(checks, "verified")) == 3);
+        if rules == 4 {
+            require(results != 0 && loans != 0 && json_kind(document(), member(checks, "checked")) == 3);
+            if cell(46) == 0 { process_exit(5) }
+        };
         if results > cell(44) { process_exit(3) };
         if loans > cell(45) { process_exit(4) }
     };

@@ -104,13 +104,21 @@ Every command except `--help` emits one JSON line. A successful plan has
 | `invalidation` | Full `oinvalidate project before after` JSON from isolated copies when `bootstrap/tools/oinvalidate/oinvalidate` is installed. Otherwise `null` records that BUILD-2 evidence is unavailable. |
 
 `plan` runs [otransaction](../otransaction/) on private locked snapshots.
-Both full suites must pass with `--must-use --strict-borrows` and a
+By default both full suites must pass with `--must-use --strict-borrows` and a
 five-second test execution timeout. Both host images must build and
 inverse replay must succeed. `validate` and `apply` regenerate the plan
 and compare every field. `rollback` first validates the inverse against
 the migrated project, regenerates the forward plan from the privately
 restored tree and compares both image hashes and both sets of source
 and lock bytes. Preserve the compiler, tools and host for rollback.
+
+Use `omigrate plan PROJECT --checked` to require
+[`--checked`](../../tests/helper-lifetimes/) on both full suites and host
+builds. The plan records `["--checked"]` in `checks.flags` and the
+transaction and inverse request retain that policy. Validation, apply and
+rollback replay the saved policy automatically. Append `--checked` to
+those commands to reject a plan made with the default policy. Their
+successful checked receipts include `"flags":["--checked"]`.
 
 Successful validation, apply and rollback return `oil.migrate.report.v1`
 with `ok`, `command`, `target`, `planSha256`, `before` and `after` snapshot

@@ -82,9 +82,9 @@ directories and symlinks stay untouched.
 
 ## Require additional compiler checks
 
-Pass either flag or both to `check`, `build` and `test`. Each flag applies to
-one invocation. Neither is on by default. The driver rejects duplicates and
-rejects either flag on `lock`.
+Pass safety flags to `check`, `build` and `test`. Each applies to one
+invocation and defaults to off. The driver rejects duplicates and
+rejects all safety flags on `lock`.
 
 ```bash
 set -euo pipefail
@@ -103,6 +103,10 @@ checks=(--must-use --strict-borrows)
 * [`--strict-borrows`](../../tests/exclusive/) rejects conflicting uses of
   a borrowed slice through known aliases. Independent descriptors can still
   refer to the same bytes.
+* [`--checked`](../../tests/helper-lifetimes/) enables both checks and
+  rejects tracked writes when the compiler cannot prove that they miss
+  a live loan. This can reject a write that is disjoint at runtime.
+  In the example, set `checks=(--checked)` to require this policy.
 
 The compiler checks the entire resolved snapshot, including dependencies,
 the original application entry point and unselected tests. It uses the
@@ -157,8 +161,8 @@ in argument order. Focused and full runs have separate keys even when
 they generate the same runner. A comment edit invalidates a whole
 project entry. Changing only the output name or
 adding `--json` preserves the key. Both the snapshot and standalone runner
-keys distinguish all four combinations of compiler checks. Reordering
-the two flags preserves both keys. A snapshot hit reuses the successful
+keys distinguish all five policies. Adding either implied flag to
+`--checked` or reordering the flags preserves both keys. A snapshot hit reuses the successful
 check and its compiler probes for that mode and compiler.
 
 Cached builds reuse the compiled `opack` helper across projects and edits.
@@ -515,7 +519,8 @@ tests are allowed and run with the rest. A successful guarded report can
 serve as the next baseline, making those additions required too.
 
 If the saved run used `--must-use` or `--strict-borrows`, repeat each
-saved flag on the guarded run. Omitting a required flag stops at stage
+saved flag or use `--checked`. A `--checked` baseline requires
+`--checked` on the guarded run. Omitting a required check stops at stage
 `baseline` with status 2, even on a cache hit. You can add checks to
 an existing baseline, including a report saved before these flags were
 available. The guard cannot detect a weakened test body or verify the
@@ -558,10 +563,11 @@ stdout. Check `ok` and the process status before using the data. The
 envelope includes `command`, `locked` (requested policy), `target` and
 `stage`. Bootstrap and system errors can also write to stderr.
 
-Requests with either compiler flag include a `checks` object. For example,
+Requests with any safety flag include a `checks` object. For example,
 a successful run with both flags includes
 `"checks":{"mustUse":true,"strictBorrows":true,"verified":true}`.
-The first two booleans record the requested rules. `verified` becomes
+With `--checked`, the first two booleans are true and the object includes
+`"checked":true`. Only that mode adds the field. `verified` becomes
 true after a successful check, publication of a build or preparation of
 the test executable, respectively. This includes reuse from matching
 cache entries. A failed baseline, rejected project or failed runner build

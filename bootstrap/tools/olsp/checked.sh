@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Start exactly one private checker and hand the editor's stdio to olsp.
 set -euo pipefail
-if (( $# != 2 )) && [[ $# != 3 || $3 != --strict-borrows ]]; then
-    echo "Usage: $0 PATH_TO_OLSP PATH_TO_CHECKER [--strict-borrows]" >&2
+if (( $# != 2 )) && [[ $# != 3 || ( $3 != --strict-borrows && $3 != --checked ) ]]; then
+    echo "Usage: $0 PATH_TO_OLSP PATH_TO_CHECKER [--strict-borrows|--checked]" >&2
     exit 2
 fi
 if [[ ! -x $1 || ! -x $2 ]]; then

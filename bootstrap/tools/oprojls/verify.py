@@ -323,14 +323,26 @@ def check_flags():
     root.mkdir()
     (root / "Oil.pack").write_text("root app\npackage app\nsource app.oil\n")
     app = root / "app.oil"
+    bad = subprocess.run([CLI, root, "--checked", "--checked"], input=b"", capture_output=True)
+    assert bad.returncode == 2 and b"duplicate --checked" in bad.stderr
     for path, flag in [("tools/oguard/examples/conditional.oil", "--must-use"),
                        ("tests/strict-spans/overlap.oil", "--strict-borrows")]:
         app.write_bytes((BOOT / path).read_bytes())
         paths = relock(root)
-        for flags in ([], [flag]):
+        for flags in ([], [flag], ["--checked"]):
             with session(root, options=flags) as client:
                 published = client.edit(app.name, 1, app.read_text(), method="didOpen")
                 assert compare_diagnostics(client, published, root, paths, flags) == (not flags)
+    app.write_text("fn main()->unit needs{native}{borrow v=packed_slice(14,1);let n=packed_set(cell(1),0);}")
+    paths = relock(root)
+    for flags in (FLAGS, ["--checked"]):
+        with session(root, options=flags) as client:
+            published = client.edit(app.name, 1, app.read_text(), method="didOpen")
+            assert compare_diagnostics(client, published, root, paths, flags) == (flags == FLAGS)
+            if flags != FLAGS:
+                assert client.request("oil/state", error=-32803) == "check_failed"
+                fixed = client.edit(app.name, 2, app.read_text().replace("cell(1)", "15"))
+                assert fixed == {client.uri(app.name): []} and client.request("oil/check")["ok"]
     print("ordinary and opt-in native diagnostic flags passed")
 
 

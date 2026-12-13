@@ -32,7 +32,7 @@ def shape(rule, value):
     assert type(value) is types[rule["type"]]
     if isinstance(value, dict):
         assert rule["additionalProperties"] is False
-        assert set(rule["required"]) == rule["properties"].keys() == value.keys()
+        assert set(rule["required"]) <= value.keys() <= rule["properties"].keys()
         for key, child in value.items():
             shape(rule["properties"][key], child)
     elif isinstance(value, list):
@@ -54,11 +54,12 @@ def tree(project):
     return saved
 
 
-def cli(project, req=None, error=None):
+def cli(project, req=None, error=None, *, checked=False):
     mode = "describe" if req is None else "validate"
     data = req if isinstance(req, bytes) else json.dumps(req).encode()
     original = tree(project)
-    proc = subprocess.run([CLI, mode, project.name], cwd=WORK, input=data, capture_output=True,
+    flags = ["--checked"] if checked else []
+    proc = subprocess.run([CLI, mode, project.name, *flags], cwd=WORK, input=data, capture_output=True,
                           env=dict(os.environ, TMPDIR=str(SCRATCH)), timeout=30)
     assert proc.returncode == (2 if error else 0), (error, proc.stdout[:800], proc.stderr)
     assert not proc.stderr and proc.stdout.count(b"\n") == 1
@@ -69,6 +70,11 @@ def cli(project, req=None, error=None):
     shape(DEFS["refusal" if error else "context" if req is None else "reply"], obj)
     if req is not None and not error:
         shape(DEFS["request"], req)
+    if not error:
+        expected = flags or (req or {}).get("flags", [])
+        assert obj.get("flags", []) == expected
+        if req:
+            assert obj["inverse"].get("flags", []) == expected
     if error:
         assert obj.keys() == {"schema", "ok", "error"} and obj["error"]["message"]
         assert obj["error"]["code"] == error, (error, obj)
@@ -284,8 +290,39 @@ fn test_right() -> bool { adjust(40) == 42 }
     assert reply["before"]["files"][1] == reply["after"]["files"][1]
 
 
+def checked():
+    project = WORK / "checked"
+    project.mkdir()
+    (project / "Oil.pack").write_text("root app\npackage app\nsource main.oil\n")
+    source = project / "main.oil"
+    source.write_text("""fn change(p:u64)->u64 needs{native}{borrow v=packed_slice(14,1);packed_set(15,0)}
+fn test_count()->bool{true}
+fn main()->unit{}
+""")
+    (project / "Oil.lock").write_bytes(subprocess.check_output([PROJECT, "lock", project]))
+    state = cli(project, checked=True)["before"]
+    assert state == cli(project)["before"]
+    safe = proposal(state, [edit(project, state, "change", "15", "16")])
+    for flags in (True, ["--strict-borrows"], [], ["--checked", "--checked"]):
+        cli(project, dict(safe, flags=flags), "invalid_request")
+    reply = cli(project, safe, checked=True)
+    copy = shutil.copytree(project, WORK / "checked inverse")
+    apply(copy, reply)
+    # A checked inverse enforces the same policy when passed as plain JSON.
+    assert cli(copy, reply["inverse"])["after"] == state
+
+    unsafe = proposal(state, [edit(project, state, "change", "15", "p")])
+    message = "cannot prove write disjoint from borrowed slice"
+    assert message in cli(project, unsafe, "tests", checked=True)["error"]["message"]
+    regular = cli(project, unsafe)
+    apply(project, regular)
+    assert message in cli(project, error="check", checked=True)["error"]["message"]
+    assert message in cli(project, regular["inverse"], "tests", checked=True)["error"]["message"]
+
+
 counter()
 private()
+checked()
 print(f"Verified {HOST} transaction preconditions, API and effect changes, test membership, "
       "UTF-8 private edits, application output and inverse replay")
 if len(sys.argv) > 3:

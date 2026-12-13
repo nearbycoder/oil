@@ -1,0 +1,13 @@
+// Run with odriver run . -- Ada
+fn greeting(name: bytes) -> bytes {
+    if len(name) == 0 { "world" } else { name }
+}
+
+fn test_default() -> bool { equal(greeting(""), "world") }
+fn test_name() -> bool { equal(greeting("Ada"), "Ada") }
+
+fn main() -> unit needs { args, stdout } {
+    write("Hello, ");
+    write(greeting(arg(0)));
+    print("!")
+}

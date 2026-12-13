@@ -1,0 +1,14 @@
+// π — charge(0) in a comment is not a call.
+fn test_total() -> bool {
+    charge(invoice(1)) == 18 && line_item(4, 5, true) == 13
+}
+
+fn main() -> unit needs { stdout } {
+    let charge = 2;
+    print("charge(2)");
+    print(charge(charge));
+    print(invoice(4));
+    print(with_rate(standard, 2));
+    print(charge(charge(3)));
+    print(line_item(charge, 4, false))
+}

@@ -1,0 +1,9 @@
+{
+  "schema": "oil.change.refactor.v1",
+  "operation": "changeSignature",
+  "target": "rates::charge",
+  "allowApiChange": true,
+  "reason": "Let each caller supply the unit price while preserving the existing three-cent rate.",
+  "parameter": {"name": "cents", "type": "u64", "default": 3},
+  "replaceLiteral": true
+}

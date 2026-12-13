@@ -101,17 +101,36 @@ private fn report_check() -> unit needs { native, stdout } {
     print(",\"reused\":0,\"diagnostics\":[]}")
 }
 
-fn driver_compile(count: u64, build: bool, test: bool, output: bool) -> unit needs { native, args, fs, stdout } {
+private fn finish_image() -> unit needs { native, args, stdout } {
+    must(cell(11) != 0, "missing main");
+    link(cell(15), cell(11), true);
+    patch(96, pc());
+    patch(104, pc());
+    if cell(45) != 0 { patch(160, 109051912) }
+}
+
+private fn save_image(fd: u64) -> unit needs { native, fs } {
+    let n = odriver_fill(fd, pc());
+    if n != pc() { let ignored = fault("cannot write executable", n); }
+}
+
+fn driver_launch(fd: u64, skip: u64) -> unit needs { native, fs } {
+    let code = odriver_exec(fd, skip);
+    let ignored = fault("cannot launch executable (use -o NEW), errno", sub(0, code));
+}
+
+fn driver_compile(count: u64, options: DriverOptions, candidate: u64) -> unit needs { native, args, fs, stdout } {
     set(2, is_arm64());
     set(26, 1);
     set(80, 1);
     set(81, add(count, 1));
     set(82, cell(81));
     set(1718784, 1);
+    if options.checked { set(1718797, 1) };
     set(1718800, 1);
     set(1719332, 2);
     for i in range(63) { put(1719333, i, mul(result_bit(i), 2)) };
-    if !build && !test { set(24, 2); set(114, 1) };
+    if options.check { set(24, 2); set(114, 1) };
     for i in range(count) {
         let id = add(i, 1);
         let n = driver_size(id);
@@ -130,19 +149,21 @@ fn driver_compile(count: u64, build: bool, test: bool, output: bool) -> unit nee
     project_tokens(count);
     declarations(true);
     if at_word("model") { sim_hooks() };
-    if test { set(11, suite_entry()) };
-    must(cell(11) != 0, "missing main");
-    link(cell(15), cell(11), true);
-    patch(96, pc());
-    patch(104, pc());
-    if cell(45) != 0 { patch(160, 109051912) };
-    if output {
-        let created = redirect(arg(3), 1);
+    // The dev worker first saves the exact application image, then appends
+    // and links the test entry in its own workspace. Only a passing suite
+    // permits the supervisor to launch the saved image.
+    if options.dev { finish_image(); save_image(candidate) };
+    if options.test { set(11, suite_entry()) };
+    finish_image();
+    if options.output != 0 {
+        let created = redirect(arg(options.output), 1);
         write_span(16000000, pc())
     } else {
-        if test {
-            let code = odriver_launch(pc(), "odriver-tests");
-            let ignored = fault("cannot launch tests (use test DIR -o NEW), errno", sub(0, code));
-        } else { report_check() }
+        if options.check { report_check() } else {
+            let fd = odriver_image(if options.test { "odriver-tests" } else { "odriver-app" });
+            if fd > 2147483647 { let ignored = fault("cannot create executable, errno", sub(0, fd)); };
+            save_image(fd);
+            driver_launch(fd, if options.test { 0 } else { options.skip })
+        }
     }
 }

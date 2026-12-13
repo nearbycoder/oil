@@ -1,0 +1,234 @@
+#!/usr/bin/env python3
+"""Run affected pure tests of a locked project, preserving the last passing suite."""
+
+import argparse
+from contextlib import contextmanager
+import fcntl
+import json
+import os
+from pathlib import Path
+import stat
+import subprocess
+import sys
+import tempfile
+
+sys.dont_write_bytecode = True
+BOOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(BOOT / "tools/oinvalidate"))
+import invalidate as inv
+
+
+STATE = "oil.otest.state.v1"
+DRIVER = "tools/oproject/oproject"
+HELPERS = [DRIVER, "tools/opack/build.sh", "tools/oproject/baseline.oil", "tools/oproject/suite.oil"]
+HELPERS += ["lib/json/" + name + ".oil" for name in ("strings", "parse", "navigation", "values")]
+
+
+def wire(obj):
+    return json.dumps(obj, separators=(",", ":"), sort_keys=True).encode()
+
+
+def require(ok, code, message):
+    if not ok:
+        raise inv.Error(code, message)
+
+
+@contextmanager
+def store(folder, root):
+    folder = folder.resolve()
+    require(folder != root and root not in folder.parents, "state", "keep state outside the project")
+    folder.mkdir(mode=0o700, parents=True, exist_ok=True)
+    info = folder.stat()
+    require(info.st_uid == os.getuid() and not info.st_mode & 0o077, "state",
+            "expected a private directory owned by the current user")
+    fd = os.open(folder, os.O_RDONLY | os.O_DIRECTORY)
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX)
+        yield folder / "otest.json"
+    finally:
+        os.close(fd)
+
+
+def read(path, root):
+    try:
+        info = path.lstat()
+    except FileNotFoundError:
+        return None
+    require(stat.S_ISREG(info.st_mode) and not info.st_mode & 0o077, "state", "expected private state")
+    obj = json.loads(path.read_bytes())
+    state = obj["state"]
+    require(obj["sha256"] == inv.sha(wire(state)) and state["schema"] == STATE, "state",
+            "damaged or incompatible test state")
+    require(state["root"] == str(root), "state", "use a separate state directory for each project")
+    return state
+
+
+def write(path, state):
+    with tempfile.NamedTemporaryFile(dir=path.parent, delete=False) as f:
+        tmp = Path(f.name)
+        try:
+            f.write(wire(dict(sha256=inv.sha(wire(state)), state=state)))
+            f.flush()
+            os.fsync(f.fileno())
+            os.replace(tmp, path)
+        finally:
+            tmp.unlink(missing_ok=True)
+
+
+def pin(work, tools):
+    # oproject normally reopens the checkout seed. Give it the very same
+    # private compiler used for indexing and checking, even across an upgrade.
+    sources = set(inv.PACK + inv.INDEX + HELPERS + ["tools/oinvalidate/invalidate.py", "tools/otest/otest"])
+    digests = {}
+    for name in sorted(sources):
+        data = (BOOT / name).read_bytes()
+        digests[name] = inv.sha(data)
+        if name in inv.PACK or name in inv.INDEX or name in HELPERS:
+            inv.stage(work, name, data)
+    for name in (DRIVER, "tools/opack/build.sh"):
+        (work / name).chmod(0o700)
+    (work / "seeds").mkdir()
+    os.link(tools.oil[-1], work / "seeds" / ("oil-" + tools.compiler["target"]))
+    return inv.sha(wire(digests))
+
+
+def capture(root, project, tools, args, prior, out):
+    current, graph = inv.snapshot(tools, root, project, None, None,
+                                  require_main=bool(prior and prior["requireMain"]))
+    out.update(snapshot=current["snapshot"], check=current["check"], tests=current["tests"])
+    # oinvalidate checks the strict pair. An opted-in checked run must also
+    # verify the stronger rule when no test executable will be built.
+    if args.checked and current["check"]["ok"]:
+        paths = [m["path"] for m in current["modules"]]
+        if current.get("syntheticMain"):
+            paths.append(".entry.oil")
+        out["check"] = inv.run([*tools.oil, "check", "--json", "--all", "--checked", *paths],
+                               project, "check", diagnostic=True)
+    require(out["check"]["ok"], "check", "compiler rejected the project")
+    # Only the private files checked above go to oproject. Verify the two
+    # metadata files against the graph before adding them to that copy.
+    for path, field in (("Oil.pack", "manifestSha256"), ("Oil.lock", "lockSha256")):
+        data = (root / path).read_bytes()
+        require(inv.sha(data) == current[field], "lock", path + " changed during capture")
+        inv.stage(project, path, data)
+    return current, graph
+
+
+def select(args, prior, current, graph, out):
+    tests = current["tests"]
+    reason = "initial"
+    if args.full:
+        reason = "requested"
+    elif prior:
+        if "graph" not in prior:
+            reason = "recovery"
+        elif prior["policy"] != out["policy"]:
+            reason = "policy"
+        elif prior["compiler"] != out["compiler"]:
+            reason = "compiler"
+        elif prior["toolsSha256"] != out["toolsSha256"]:
+            reason = "tools"
+        elif any(not d.get("runnable", True) for d in graph.values()):
+            reason = "signature"
+        elif any(edge["target"].endswith("::main") for d in graph.values() for edge in d["dependencies"]):
+            # The generated runner replaces main, which can reject a caller
+            # even if no test reaches it in the original project.
+            reason = "entry"
+        else:
+            plan = inv.impact(prior, current, prior["graph"], graph)
+            require(plan["reuseAllowed"], "impact", "cannot reuse rejected inputs")
+            tests = plan["tests"]["affected"]
+            out["reused"] = plan["tests"]["reusable"]
+            reason = "impact"
+    out["reason"] = reason
+    out["selected"] = tests
+    out["mode"] = "full"
+    if out["reused"]:
+        out["mode"] = "focused" if tests else "skip"
+
+
+def execute(driver, project, out):
+    cmd = [driver, "test", project, "--locked", *out["compiler"]["flags"],
+           "--timeout", str(out["policy"]["timeoutSeconds"])]
+    focused = out["mode"] == "focused"
+    expected = [test.split("::")[1:] for test in out["selected"]]
+    if focused:
+        for _, name in expected:
+            cmd.extend(("--only", name))
+    p = subprocess.run(cmd, stdout=subprocess.PIPE)
+    result = json.loads(p.stdout)
+    out["execution"] = result
+    if p.returncode:
+        raise inv.Error("test", result.get("message", "project tests failed"), status=p.returncode)
+    suite = result["suite"]
+    checks = result["checks"]
+    require(result["schema"] == "oil.project.v1" and result["command"] == "test"
+            and result["ok"] and result["locked"] and result["target"] == out["compiler"]["target"]
+            and checks["mustUse"] and checks["strictBorrows"] and checks["verified"]
+            and checks.get("checked", False) == out["policy"]["checked"]
+            and suite["schema"] == "oil.test.v1" and suite["ok"] and suite.get("partial", False) == focused
+            and suite["passed"] == len(expected) > 0 and suite["failed"] == 0
+            and all(row["ok"] for row in suite["tests"])
+            and [[row["file"], row["name"]] for row in suite["tests"]] == expected,
+            "execution", "project report does not match selected tests and checks")
+
+
+def run(args, out):
+    root = args.project.resolve(strict=True)
+    with store(args.state_dir, root) as path, tempfile.TemporaryDirectory(prefix="otest-") as tmp:
+        prior = read(path, root)
+        if prior:
+            out["before"] = prior["snapshot"]
+            # Invalidate permission to skip BEFORE any checks or execution.
+            # Keep required identities even across repeated failed requests.
+            retain = ("schema", "root", "snapshot", "tests", "requireMain", "policy")
+            write(path, {k: prior[k] for k in retain})
+            require(args.checked or not prior["policy"]["checked"], "policy", "baseline requires --checked")
+        work = Path(tmp)
+        project = work / "project"
+        tools = inv.Tools(work, inv.host())
+        out["compiler"] = dict(tools.compiler, flags=["--checked"] if args.checked else inv.FLAGS)
+        out["policy"] = dict(checked=args.checked, timeoutSeconds=args.timeout, indexFlags=inv.FLAGS)
+        out["toolsSha256"] = pin(work, tools)
+        current, graph = capture(root, project, tools, args, prior, out)
+        previous = prior["tests"] if prior else []
+        old, new = set(previous), set(current["tests"])
+        out["added"] = [t for t in current["tests"] if t not in old]
+        out["removed"] = [t for t in previous if t not in new]
+        require(not out["removed"], "baseline", "required tests disappeared, moved or changed name")
+        select(args, prior, current, graph, out)
+        if out["mode"] != "skip":
+            execute(work / DRIVER, project, out)
+        state = dict(schema=STATE, root=str(root), graph=graph, requireMain=not current.get("syntheticMain"))
+        for key in ("compiler", "policy", "toolsSha256", "snapshot", "tests", "check"):
+            state[key] = out[key]
+        write(path, state)
+        out["ok"] = True
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
+    parser.add_argument("project", type=Path)
+    parser.add_argument("--state-dir", type=Path, required=True, help="private directory for this project")
+    parser.add_argument("--timeout", type=int, default=5, help="suite deadline in seconds (1-86400, default 5)")
+    parser.add_argument("--checked", action="store_true", help="require --checked in addition to the strict pair")
+    parser.add_argument("--full", action="store_true", help="run every test, retaining the membership guard")
+    args = parser.parse_args()
+    if not 1 <= args.timeout <= 86400:
+        parser.error("expected --timeout from 1 to 86400")
+    out = dict(schema="oil.otest.v1", ok=False, before=None, mode=None, selected=[], reused=[], execution=None)
+    status = 0
+    try:
+        run(args, out)
+    except inv.Error as exc:
+        out["error"] = exc.error
+        status = 1 if exc.error["code"] == "baseline" or exc.error.get("status") == 1 else 2
+    except (OSError, ValueError, TypeError, KeyError, RuntimeError) as exc:
+        out["error"] = dict(code="input", message=str(exc))
+        status = 2
+    print(wire(out).decode())
+    return status
+
+
+if __name__ == "__main__":
+    sys.exit(main())

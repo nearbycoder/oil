@@ -46,6 +46,11 @@ python3 -IB bootstrap/tests/install-03/verify.py "$pages" --record "$out/receipt
   and empty executable search paths. Use the manifest's argument arrays for
   the example that prints `42`. Require successful checks and predicted
   image sizes before running the outputs.
+* Have the installed driver create CLI, API and Crude desktop projects.
+  Check their locks independently, build and run all six project tests
+  under `--checked`, execute the CLI and verify the rendered desktop
+  preview. The HTTP server is built here. The [driver verifier](../../tools/odriver/)
+  exercises it over loopback and tests `dev`.
 * Copy just the [stock counter](../../examples/project/)'s manifest, lock
   and three ordered sources. Recompute each lock independently. In a driver
   directory require `odriver lock .` to agree before accepting an edit.

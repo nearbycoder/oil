@@ -1,0 +1,53 @@
+// prepare.py appends each bundled template to this file. No runtime
+// source lookup. Only the project directory is supplied by the caller.
+private fn abort_new(reason: bytes, path: bytes) -> unit needs { native, stderr } {
+    let _discard_prefix = write_error("odriver: ");
+    let _discard_reason = write_error(reason);
+    let _discard_path = write_error(path);
+    let _discard_end = write_error("\n");
+    process_exit(2)
+}
+
+private fn make_directory(path: bytes) -> unit needs { native, fs, stderr } {
+    if odriver_mkdir(path) != 0 { abort_new("cannot create fresh directory: ", path) }
+}
+
+private fn path_in(dir: bytes, name: bytes) -> bytes needs { native } {
+    let n = len(dir);
+    for i in range(n) { let saved = put_cell(i, byte_or(dir, i, 0)); };
+    let slash = put_cell(n, 47);
+    for i in range(len(name)) {
+        let stored = put_cell(wrap_add(wrap_add(n, 1), i), byte_or(name, i, 0));
+    };
+    bytes_from_cells(0, wrap_add(wrap_add(n, 1), len(name)))
+}
+
+private fn stage_text(at: u64, text: bytes) -> unit needs { native, stderr } {
+    match bytes_to_cells(text, wrap_add(4096, at), len(text)) {
+        ok(n) {}
+        err(code) { abort_new("cannot stage template", "") }
+    }
+}
+
+private fn publish(dir: bytes, name: bytes, size: u64) -> unit needs { native, fs, stderr } {
+    let path = path_in(dir, name);
+    match file_write_new(path, 4096, size) {
+        ok(n) { if n != size { abort_new("short write: ", path) } }
+        err(code) { abort_new("cannot create file: ", path) }
+    }
+}
+
+fn driver_new(dir: bytes, template: bytes) -> unit needs { native, fs, stderr } {
+    let cli = equal(template, "cli");
+    let api = equal(template, "api");
+    if !cli && !api && !equal(template, "desktop") {
+        abort_new("expected --template cli|api|desktop, got ", template)
+    };
+    if len(dir) == 0 || len(dir) > 4064 { abort_new("invalid project directory", "") };
+    make_directory(dir);
+    make_directory(path_in(dir, "src"));
+    if cli { install_cli(dir) } else {
+        make_directory(path_in(dir, "vendor"));
+        if api { install_api(dir) } else { install_desktop(dir) }
+    }
+}

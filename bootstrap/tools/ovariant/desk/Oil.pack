@@ -1,0 +1,8 @@
+root desk
+package desk
+  dep tickets
+  source src/desk.oil
+  source src/main.oil
+
+package tickets
+  source vendor/tickets/gate.oil

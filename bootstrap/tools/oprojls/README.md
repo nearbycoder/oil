@@ -18,7 +18,11 @@ bootstrap/tools/oprojls/oprojls bootstrap/examples/project --must-use --strict-b
 Use Python 3.8+, Bash, the checkout's native seed and the local utilities
 required by [oagent](../oagent/). Keep the checkout stable and use an
 executable temporary directory. The launcher builds its helpers there.
-Each safety flag is optional and defaults to off. Configure one server per
+Each safety flag is optional and defaults to off. Use
+[`--checked`](../../tests/helper-lifetimes/) to enable both rules and
+reject tracked writes the compiler cannot prove disjoint from a live loan.
+The selected policy applies to each project check, including unsaved drafts.
+Configure one server per
 project. The command line selects the project even if the editor sends a
 different workspace root.
 

@@ -12,12 +12,13 @@ Usage: oproject check [DIRECTORY] [OPTIONS]
        oproject build [DIRECTORY] -o FILE [--target TARGET] [OPTIONS]
        oproject test  [DIRECTORY] [OPTIONS] [--timeout SECONDS] [--only NAME [--only NAME]... | --baseline FILE]
        oproject lock  [DIRECTORY]
-Options: [--json] [--locked|--unlocked] [--cache-dir DIR] [--must-use] [--strict-borrows]
+Options: [--json] [--locked|--unlocked] [--cache-dir DIR] [--must-use] [--strict-borrows] [--checked]
 Use the current directory by default. Check, build and test verify Oil.lock
 and print one JSON report. Use --unlocked while editing. Build requires a
 new output path. Test runs pure test_*() -> bool functions on the host.
 Use --must-use to check for discarded results and --strict-borrows to check
 for conflicting slice loans. Combine them to enforce both checks.
+Use --checked for both and reject tracked writes that might overlap a loan.
 Use --cache-dir with a trusted private directory to reuse successful
 checks and compiled images. Tests can reuse a runner across
 unrelated edits after checking the project. Test results are never cached.
@@ -46,6 +47,7 @@ if [[ $host == macos-arm64 ]]; then sha=(shasum -a 256); else sha=(sha256sum); f
 locked=true
 must_use=false
 strict_borrows=false
+checked=false
 verified=false
 stage=usage
 tmp=
@@ -90,7 +92,9 @@ finish() {
     if [[ $status == 0 ]]; then ok=true; fi
     printf '{"schema":"oil.project.v1","command":"%s","locked":%s,"target":"%s","ok":%s,"stage":"%s"' \
         "$cmd" "$locked" "$target" "$ok" "$stage"
-    if [[ $must_use == true || $strict_borrows == true ]]; then
+    if [[ $checked == true ]]; then
+        printf ',"checks":{"mustUse":true,"strictBorrows":true,"checked":true,"verified":%s}' "$verified"
+    elif [[ $must_use == true || $strict_borrows == true ]]; then
         printf ',"checks":{"mustUse":%s,"strictBorrows":%s,"verified":%s}' "$must_use" "$strict_borrows" "$verified"
     fi
     if [[ -n $cache_hit ]]; then
@@ -136,6 +140,9 @@ while (( $# )); do
         --strict-borrows)
             [[ $cmd != lock && $strict_borrows == false ]] || finish 2 'unexpected --strict-borrows'
             strict_borrows=true ;;
+        --checked)
+            [[ $cmd != lock && $checked == false ]] || finish 2 'unexpected --checked'
+            checked=true ;;
         --timeout)
             [[ $cmd == test && -z $timeout && ${2:-} =~ ^[1-9][0-9]{0,4}$ && $2 -le 86400 ]] ||
                 finish 2 'expected one test timeout in whole seconds (1 to 86400)'
@@ -199,8 +206,12 @@ tmp=$(mktemp -d "$scratch/oproject.XXXXXXXX")
 # One canonical option order for checks, application builds, generated
 # drivers, baseline comparison and both cache keys. Helpers build normally.
 build=(build)
-if [[ $must_use == true ]]; then build+=(--must-use); fi
-if [[ $strict_borrows == true ]]; then build+=(--strict-borrows); fi
+if [[ $checked == true ]]; then
+    build+=(--checked)
+else
+    if [[ $must_use == true ]]; then build+=(--must-use); fi
+    if [[ $strict_borrows == true ]]; then build+=(--strict-borrows); fi
+fi
 check=(check --json "${build[@]:1}")
 if [[ $cmd == test ]]; then
     suite_sources=("$tools"/oindex/{scan,declarations,buffer}.oil
@@ -314,6 +325,7 @@ if [[ $cmd == test ]]; then
         [[ -f $baseline ]] || finish 2 'expected a regular test baseline file'
         if (( status == 3 )); then finish 2 'test baseline requires --must-use'; fi
         if (( status == 4 )); then finish 2 'test baseline requires --strict-borrows'; fi
+        if (( status == 5 )); then finish 2 'test baseline requires --checked'; fi
         if (( status > 1 )) || [[ ! -s .comparison ]]; then
             finish 2 'expected a successful oproject test report for the full suite'
         fi
@@ -354,10 +366,14 @@ check_sources() {
 
 stage=check
 if [[ $cache_hit != true ]]; then
-    if [[ $must_use == true ]]; then
+    if [[ $checked == true ]]; then
+        probe_check --checked 'fn change(p:u64)->u64 needs{native}{borrow v=packed_slice(14,1);packed_set(p,0)} fn main()->unit{}' \
+            '"code":"check","message":"cannot prove write disjoint from borrowed slice",'
+    fi
+    if [[ $checked == true || $must_use == true ]]; then
         probe_check --must-use 'fn main()->unit{let lost=ok(1);}' '"code":"discarded-result",'
     fi
-    if [[ $strict_borrows == true ]]; then
+    if [[ $checked == true || $strict_borrows == true ]]; then
         probe_check --strict-borrows 'fn change(s:slice)->result needs{native}{borrow view=s;slice_put(s,0,0)} fn main()->unit{}' \
             '"code":"check","message":"cannot write to slice while borrowed",'
     fi

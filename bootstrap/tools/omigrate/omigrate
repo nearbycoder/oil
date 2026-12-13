@@ -22,10 +22,11 @@ PLAN = "oil.migrate.plan.v1"
 REPORT = "oil.migrate.report.v1"
 LIMIT = 64 * 1024 * 1024
 FLAGS = ["--must-use", "--strict-borrows"]
-USAGE = """Usage: omigrate plan PROJECT < FIELD.json > PLAN.json
-       omigrate validate PROJECT < PLAN.json
-       omigrate apply PROJECT < PLAN.json
-       omigrate rollback PROJECT < PLAN.json
+CHECKED = ["--checked"]
+USAGE = """Usage: omigrate plan PROJECT [--checked] < FIELD.json > PLAN.json
+       omigrate validate PROJECT [--checked] < PLAN.json
+       omigrate apply PROJECT [--checked] < PLAN.json
+       omigrate rollback PROJECT [--checked] < PLAN.json
        omigrate recover PROJECT
 Plan and validate run both full test suites without publishing. See README.md."""
 
@@ -145,16 +146,24 @@ def proposal(spec, ctx, impact, record, facts):
     return dict(schema="oil.transaction.request.v1", before=before, intent=intent, edits=edits)
 
 
-def validate(project, request):
-    reply = json.loads(run(TOOLS / "otransaction/otransaction", "validate", project, data=wire(request)))
+def validate(project, request, checked=False, rename=None):
+    options = CHECKED if checked else []
+    reply = json.loads(run(TOOLS / "otransaction/otransaction", "validate", project, *options, data=wire(request)))
     require(reply["ok"] and reply["schema"] == "oil.transaction.reply.v1", "transaction", "invalid reply")
+    require(reply.get("flags", []) == options and reply["inverse"].get("flags", []) == options,
+            "transaction", "transaction checks differ")
     before, after = reply["before"], reply["after"]
     require(before["tests"] == after["tests"], "test_membership", "ordered tests changed")
 
     def identities(state):
         return [(row["file"], row["kind"], row["name"]) for row in state["declarations"]]
 
-    require(identities(before) == identities(after), "declarations", "declarations changed or moved")
+    expected = identities(before)
+    if rename is not None:
+        index, name = rename
+        require(0 <= index < len(expected), "declarations", "unknown declaration")
+        expected[index] = (*expected[index][:2], name)
+    require(expected == identities(after), "declarations", "declarations changed or moved")
     return reply
 
 
@@ -205,7 +214,7 @@ def diff(before, after):
     return "".join(lines)
 
 
-def plan(project, spec, work, expected=None):
+def plan(project, spec, work, expected=None, checked=False):
     policy(spec)
     ctx = Context(project, expected)
     impact = ctx.query(dict(mode="impact", name=spec["record"], sampleBytes=0))
@@ -214,7 +223,7 @@ def plan(project, spec, work, expected=None):
     sites = work / "sites"
     run(HERE / "build.sh", sites)
     facts = audit(sites, project, ctx.before, record)
-    tx = validate(project, proposal(spec, ctx, impact, record, facts))
+    tx = validate(project, proposal(spec, ctx, impact, record, facts), checked)
     original, candidate = replay(project, tx)
     write_tree(work / "after", candidate)
     # Explicit function edits may introduce a binding that captures bare none.
@@ -229,31 +238,36 @@ def plan(project, spec, work, expected=None):
     target = tx["before"]["target"]
     seed = TOOLS.parent / "seeds" / ("oil-" + target)
     checks = dict(target=target, compiler=seed.name, compilerSha256=digest(seed.read_bytes()),
-                  flags=FLAGS, timeoutSeconds=5, suites=["before", "after"])
+                  flags=CHECKED if checked else FLAGS, timeoutSeconds=5, suites=["before", "after"])
     result = dict(schema=PLAN, ok=True, policy=spec, impact=impact, sites=facts["calls"],
                   transaction=tx, diff=diff(original, candidate), checks=checks, invalidation=invalidation)
     require(len(wire(result)) < LIMIT, "request_limit", "plan exceeds 64 MiB")
     return result, original, candidate
 
 
-def execute(command, project, request, work):
+def execute(command, project, request, work, checked=False):
     if command == "plan":
-        return plan(project, request, work)[0]
+        return plan(project, request, work, checked=checked)[0]
     report = dict(schema=REPORT, ok=True, command=command)
     fields(request, "schema ok policy impact sites transaction diff checks invalidation")
     require(request["schema"] == PLAN and request["ok"] is True, "unsupported_version", "expected " + PLAN)
+    checks = request["checks"]
+    require(isinstance(checks, dict) and checks.get("flags") in (FLAGS, CHECKED),
+            "invalid_request", "unknown compiler checks")
+    require(not checked or checks["flags"] == CHECKED, "plan_changed", "review a --checked plan")
+    checked = checks["flags"] == CHECKED
     tx = request["transaction"]
-    fields(tx, "schema ok before after intent edits inverse lock images")
+    fields(tx, "schema ok before after intent edits inverse lock images" + (" flags" if checked else ""))
     reverse = command == "rollback"
     source = project
     if reverse:
         # Validate the inverse against the live candidate, then regenerate the
         # entire reviewed proposal on the privately restored original.
-        undo = validate(project, tx["inverse"])
+        undo = validate(project, tx["inverse"], checked)
         current, restored = replay(project, undo)
         source = work / "restored"
         write_tree(source, restored)
-    verified, original, candidate = plan(source, request["policy"], work, tx["before"])
+    verified, original, candidate = plan(source, request["policy"], work, tx["before"], checked)
     require(wire(request) == wire(verified), "plan_changed", "review a fresh plan before writing")
     if reverse:
         require(current == candidate and restored == original and undo["after"] == tx["before"]
@@ -262,6 +276,8 @@ def execute(command, project, request, work):
         original, candidate, tx = current, restored, undo
     if command != "validate":
         publish(project, original, candidate)
+    if checked:
+        report["flags"] = CHECKED
     return dict(report, planSha256=digest(wire(verified)), target=tx["after"]["target"],
                 before=tx["before"]["snapshot"], after=tx["after"]["snapshot"],
                 images=tx["images"], tests=tx["after"]["tests"],
@@ -272,7 +288,9 @@ def main():
     if sys.argv[1:] == ["--help"]:
         print(USAGE)
         return
-    require(len(sys.argv) == 3 and sys.argv[1] in ("plan", "validate", "apply", "rollback", "recover")
+    require(len(sys.argv) >= 3 and sys.argv[3:] in ([], CHECKED)
+            and sys.argv[1] in ("plan", "validate", "apply", "rollback", "recover")
+            and (sys.argv[1] != "recover" or not sys.argv[3:])
             and sys.argv[2], "usage", USAGE)
     command, project = sys.argv[1], Path(sys.argv[2]).resolve(strict=True)
     if command == "recover":
@@ -285,7 +303,7 @@ def main():
                 "usage", "choose a temporary directory outside the project")
         with locked(project, command), tempfile.TemporaryDirectory(dir=scratch) as tmp:
             os.environ["TMPDIR"] = tmp
-            result = execute(command, project, request, Path(tmp))
+            result = execute(command, project, request, Path(tmp), checked=bool(sys.argv[3:]))
     sys.stdout.buffer.write(wire(result) + b"\n")
 
 

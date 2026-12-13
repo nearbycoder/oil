@@ -1,0 +1,66 @@
+// A Crude counter for a local 24-bit X11 or Xwayland display.
+// Click or press Space to advance. Press Q or close the window to exit.
+// Pass --preview to render one frame as a binary PPM without a display.
+fn advance(value: u64) -> u64 { wrap_add(value, 1) % 10 }
+
+fn test_increment() -> bool { advance(0) == 1 }
+fn test_wrap() -> bool { advance(9) == 0 }
+
+fn paint(value: u64) -> unit needs { native } {
+    surface(360, 228, rgb(24, 34, 44));
+    text(28, 26, "OIL COUNTER", 3, rgb(233, 246, 246));
+    panel(28, 70, 304, 94, 14, rgb(87, 226, 185));
+    letter(160, 89, plus(48, value), 8, rgb(18, 44, 42));
+    text(28, 188, "CLICK OR PRESS SPACE", 2, rgb(183, 205, 214))
+}
+
+fn preview() -> unit needs { native, stdout } {
+    print("P6");
+    print("360 228");
+    print("255");
+    for y in range(height()) {
+        for x in range(width()) {
+            let color = raster_read(65536, plus(times(y, width()), x));
+            let index = plus(200000, times(x, 3));
+            set_cell(index, color / 65536);
+            set_cell(plus(index, 1), (color / 256) & 255);
+            set_cell(plus(index, 2), color & 255)
+        };
+        let sent = write_cells(200000, times(width(), 3));
+    }
+}
+
+fn display_path(display: bytes) -> bytes needs { native } {
+    let prefix = "/tmp/.X11-unix/X";
+    ensure(byte_or(display, 0, 0) == 58, "expected local DISPLAY=:N");
+    let n = fold i in range(10) with size = 0 {
+        let c = byte_or(display, plus(i, 1), 0);
+        if size == i && c >= 48 && c <= 57 { plus(size, 1) } else { size }
+    };
+    let end = byte_or(display, plus(n, 1), 0);
+    ensure(n > 0 && (end == 0 || end == 46), "expected local DISPLAY=:N");
+    for i in range(len(prefix)) { set_cell(plus(1000, i), byte_or(prefix, i, 0)) };
+    for i in range(n) { set_cell(plus(1000, plus(len(prefix), i)), byte_or(display, plus(1, i), 0)) };
+    bytes_from_cells(1000, plus(len(prefix), n))
+}
+
+fn main() -> unit needs { native, args, env, local, stdin, stdout } {
+    paint(0);
+    if equal(arg(0), "--preview") { preview() } else {
+        x_connect(display_path(env("DISPLAY")), equal(arg(0), "--cookie"));
+        x_window_limits("Oil Counter", width(), height(), width(), height());
+        x_present();
+        while true {
+            let event = x_packet();
+            let key = if event == 2 { cell(plus(63000, x_byte(1))) } else { 0 };
+            if x_closed(event) || key == 113 { break };
+            if event == 12 && x_short(16) == 0 { x_expose() };
+            if (event == 4 && x_byte(1) == 1) || key == 32 {
+                set_cell(100, advance(cell(100)));
+                paint(cell(100));
+                x_present()
+            }
+        };
+        x_close()
+    }
+}

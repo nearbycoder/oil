@@ -9,6 +9,7 @@
     {"$ref": "#/$defs/refusal"}
   ],
   "$defs": {
+    "checked": {"const": ["--checked"]},
     "digest": {"type": "string", "pattern": "^[a-f0-9]{64}$"},
     "index": {"type": "integer", "minimum": 0},
     "name": {"type": "string", "pattern": "^[a-zA-Z_][a-zA-Z_0-9]*$"},
@@ -104,6 +105,7 @@
       "required": ["schema", "before", "intent", "edits"],
       "properties": {
         "schema": {"const": "oil.transaction.request.v1"},
+        "flags": {"$ref": "#/$defs/checked"},
         "before": {"$ref": "#/$defs/state"},
         "intent": {"$ref": "#/$defs/intent"},
         "edits": {"$ref": "#/$defs/edits"}
@@ -115,6 +117,7 @@
       "required": ["schema", "ok", "before"],
       "properties": {
         "schema": {"const": "oil.transaction.context.v1"},
+        "flags": {"$ref": "#/$defs/checked"},
         "ok": {"const": true},
         "before": {"$ref": "#/$defs/state"}
       }
@@ -125,6 +128,7 @@
       "required": ["schema", "ok", "before", "after", "intent", "edits", "inverse", "lock", "images"],
       "properties": {
         "schema": {"const": "oil.transaction.reply.v1"},
+        "flags": {"$ref": "#/$defs/checked"},
         "ok": {"const": true},
         "before": {"$ref": "#/$defs/state"},
         "after": {"$ref": "#/$defs/state"},

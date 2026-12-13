@@ -2,9 +2,14 @@ fn show_stats() -> bool needs { args } {
     argc() != 0 && equal(arg(0), "--stats")
 }
 
+fn stream_label() -> u64 needs { args } {
+    let first = if show_stats() { 1 } else { 0 };
+    if equal(arg(first), "--checked") { wrap_add(first, 1) } else { first }
+}
+
 // A stream has one diagnostic label. Never resolve it as a pathname.
 fn source_path(file: u64) -> bytes needs { args } {
-    let index = if show_stats() { 1 } else { 0 };
+    let index = stream_label();
     if argc() <= index { "<stdin>" } else { arg(index) }
 }
 

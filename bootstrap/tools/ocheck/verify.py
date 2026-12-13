@@ -1407,6 +1407,32 @@ def verify_edits(label, app, compiler):
     return len(cases)
 
 
+def verify_checked(label, app, compiler):
+    direct = b"fn main()->unit needs{native}{borrow v=packed_slice(14,1);let n=packed_set(cell(1),0);}"
+    helper = (b"fn edit(p:u64)->u64 needs{native}{packed_set(p,0)}"
+              + direct.replace(b"packed_set(cell(1),0)", b"edit(cell(1))"))
+    cases = [
+        (TINY, 0), (TINY, 0), (direct, 2), (direct.replace(b"cell(1)", b"15"), 0),
+        (helper, 2), (helper.replace(b"cell(1)", b"15"), 0), (helper, 2),
+        (direct.replace(b"cell(1)", b"14"), 2), (b"fn main()->unit{let lost=ok(1);}", 2),
+        (UNKNOWN, 2), (TINY, 0), (TINY, 0),
+    ]
+    expected = b""
+    for source, status in cases:
+        label.write_bytes(source)
+        if source in (direct, helper):
+            execute([*compiler, "check", "--json", "--must-use", "--strict-borrows", label])
+        expected += execute([*compiler, "check", "--json", "--checked", label], status=status).stdout
+    label.unlink()
+    stream = b"".join(frame(src) for src, _ in cases)
+    for args in (["--checked"], ["--stats", "--checked"]):
+        # Even duplicate successes must report zero reused bodies.
+        assert execute([*app, *args, label], stream).stdout == expected
+        assert execute([*app, *args], stream).stdout == expected.replace(
+            json.dumps(str(label), ensure_ascii=False).encode(), b'"<stdin>"')
+        assert execute([*app, *args, "--checked"], status=2).stderr.startswith(b"usage:")
+
+
 def verify(folder, app, compiler):
     label = folder / 'unit "λ".oil'
     oracle = {}
@@ -1420,6 +1446,7 @@ def verify(folder, app, compiler):
 
     verify_embedding(folder, compiler, label, oracle)
     verify_array_set(folder, compiler, oracle)
+    verify_checked(label, app, compiler)
 
     # Exercise both successful resets and full restarts, including repeated
     # names with different parameter constraints, layouts and dependencies.

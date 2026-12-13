@@ -18,7 +18,7 @@ seed="$here/../../seeds/oil-$host"
 python3 -B "$here/prepare.py" "$tmp"
 strict=(--must-use --strict-borrows)
 "$seed" build "${strict[@]}" "$tmp/builder.oil" "$here/launcher.oil" -o "$tmp/builder"
-sources=("$tmp"/{pack,compiler,format,doc}.oil "$here/main.oil")
+sources=("$tmp"/{pack,compiler,format,doc,new}.oil "$here/main.oil")
 "$tmp/builder" check --json --all "${strict[@]}" "${sources[@]}" > "$tmp/check.json" || {
     cat "$tmp/check.json" >&2
     exit 1

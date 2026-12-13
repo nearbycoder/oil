@@ -1,0 +1,9 @@
+{
+  "schema": "oil.change.refactor.v1",
+  "operation": "renameField",
+  "target": "tickets::Pass",
+  "old": "seat",
+  "new": "place",
+  "allowApiChange": true,
+  "reason": "Use the printed ticket's term for an assigned place."
+}

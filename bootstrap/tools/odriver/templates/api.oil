@@ -1,0 +1,64 @@
+// Serve one request per connection on IPv4 loopback. Print the URL once.
+// The request uses cells 0..575, the response starts at cell 1024,
+// and the body and socket scratch start at bytes 16384 and 32768.
+fn route(get: bool, health: bool) -> u64 {
+    if !health { 404 } else { if get { 200 } else { 405 } }
+}
+
+fn test_health() -> bool { route(true, true) == 200 }
+fn test_errors() -> bool { route(true, false) == 404 && route(false, true) == 405 }
+
+fn reply(stream: u64, status: u64, head: bool) -> result needs { native, local } {
+    let message = if status == 200 { "{\"ok\":true}\n" } else { "{\"ok\":false}\n" };
+    let body = try http_text(16384, 256, message);
+    let cells = try http_response_init(1024, status, true, head, 1024);
+    let kind = try http_header_text(1024, "Content-Type", "application/json");
+    let allow = try if status == 405 { http_header_text(1024, "Allow", "GET, HEAD") } else { ok(0) };
+    let wire = try http_finish(1024, body);
+    http_send(stream, wire, 32768, 32800)
+}
+
+fn exchange(stream: u64) -> result needs { native, local } {
+    let cells = try http_request_init(0, 16, 4096, 0);
+    match http_receive(stream, 0, 32768, 32800) {
+        err(code) { if code >= 256 { err(code) } else { reply(stream, 400, false) } }
+        ok(ready) {
+            if ready == 0 { ok(0) } else {
+                let method = try http_method(0);
+                let path = try http_path(0);
+                let head = http_is_head(0);
+                let status = route(head || http_is(method, "GET"), http_is(path, "/health"));
+                reply(stream, status, head)
+            }
+        }
+    }
+}
+
+fn serve_one(listener: u64) -> result needs { native, local } {
+    let stream = try local_accept(listener);
+    // A peer may disconnect during a read or write. Close it and continue.
+    let _discard_reply = exchange(stream);
+    local_close(stream)
+}
+
+fn serve() -> result needs { native, local, network, stdout } {
+    let listener = try loopback_listen(0);
+    let port = try loopback_port(listener);
+    write("http://127.0.0.1:");
+    write(port);
+    print("/health");
+    while true {
+        match serve_one(listener) {
+            ok(n) {}
+            err(code) { let failure = fault("Cannot serve client", code); }
+        }
+    };
+    local_close(listener)
+}
+
+fn main() -> unit needs { native, local, network, stdout } {
+    match serve() {
+        ok(n) {}
+        err(code) { let failure = fault("API stopped", code); }
+    }
+}

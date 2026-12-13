@@ -1,0 +1,7 @@
+fn main() -> unit needs { stdout } {
+    print("Admission.Enter(p) { p.seat }");
+    print(pair(admit(20), Admission.Enter(Pass(22, 40))));
+    print(fee(admit(2)));
+    print(number(admit(0)));
+    print(display(Key.Enter(7)))
+}

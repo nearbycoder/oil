@@ -45,7 +45,7 @@ def compiler(pages, revision):
         return sha, None
     raw = (pages / "install.json").read_bytes()
     manifest = json.loads(raw)
-    assert manifest["schema"] == "oil.install.v1" and manifest["version"] == "0.3.0"
+    assert manifest["schema"] == "oil.install.v1" and manifest["version"] == "0.3.1-dev"
     assert manifest["revision"] == revision == (pages / "version.txt").read_text().strip()
     item, = [a for a in manifest["artifacts"] if a["target"] == HOST]
     assert (item["filename"], item["bytes"], item["sha256"]) == (SEED.name, len(data), sha)

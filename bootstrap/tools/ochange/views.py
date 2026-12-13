@@ -7,7 +7,8 @@ from journal import digest, require, wire
 
 
 LIVE = ("files", "symbols", "source", "refs", "impact", "deps", "tests", "effects")
-SAVED = ("files", "diff", "edits", "inverse", "tests", "effects", "impact", "checks", "policy")
+SAVED = ("files", "diff", "edits", "inverse", "tests", "effects", "impact", "checks", "policy",
+         "affected", "repairs")
 DEFAULT = 1024
 
 
@@ -60,6 +61,9 @@ def saved(plan, view):
         return plan["diff"]
     if view == "edits":
         return tx["edits"]
+    if view == "repairs":
+        return [[tx["before"]["files"][e["file"]]["path"], e["start"], e["end"], e["old"], e["new"]]
+                for e in tx["edits"]]
     if view == "inverse":
         return tx["inverse"]["edits"]
     if view == "policy":
@@ -73,6 +77,8 @@ def saved(plan, view):
         return tx["after"]["tests"]
     report = plan["invalidation"]
     require(report, "unavailable", "plan has no oinvalidate report")
+    if view == "affected":
+        return report["tests"]["affected"]
     return [{k: row[k] for k in ("id", "distance", "causes", "reasons")}
             for row in report["declarations"] if row["distance"] is not None]
 

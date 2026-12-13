@@ -49,10 +49,11 @@ def relock(project):
     (project / "Oil.lock").write_bytes(check(PROJECT, "lock", project))
 
 
-def cli(mode, project, request=None, error=None):
+def cli(mode, project, request=None, error=None, *, checked=False):
     original = tree(project)
     data = request if isinstance(request, bytes) else json.dumps(request).encode()
-    result = subprocess.run([CLI, mode, project], input=data, capture_output=True, timeout=60)
+    flags = ["--checked"] if checked else []
+    result = subprocess.run([CLI, mode, project, *flags], input=data, capture_output=True, timeout=60)
     assert result.returncode == (2 if error else 0), (mode, error, result.stdout[:800], result.stderr)
     assert not result.stderr and result.stdout.count(b"\n") == 1
     reply = json.loads(result.stdout)
@@ -124,6 +125,29 @@ def reject_edits(work, project, plan):
             stream.write((fn + "\n").encode())
         relock(copy)
         cli("plan", copy, SPEC, code)
+
+
+def checked_plans(work, project, regular):
+    copy = shutil.copytree(project, work / "checked")
+    initial = tree(copy)
+    flags = ["--checked"]
+    cli("apply", copy, regular, "plan_changed", checked=True)
+    plan = cli("plan", copy, SPEC, checked=True)
+    tx = plan["transaction"]
+    assert plan["checks"]["flags"] == tx["flags"] == tx["inverse"]["flags"] == flags
+    assert tx["images"] == regular["transaction"]["images"]
+    assert cli("validate", copy, plan, checked=True)["flags"] == flags
+    # Applying and undoing a checked plan implicitly retain its flags.
+    assert cli("apply", copy, plan)["flags"] == flags
+    assert cli("rollback", copy, plan)["flags"] == flags
+    assert tree(copy) == initial
+
+    with (copy / "src/main.oil").open("a") as stream:
+        stream.write("\nfn change(p:u64)->u64 needs{native}{borrow v=packed_slice(14,1);packed_set(p,0)}\n")
+    relock(copy)
+    cli("plan", copy, SPEC)
+    bad = cli("plan", copy, SPEC, "tests", checked=True)
+    assert "cannot prove write disjoint from borrowed slice" in bad["error"]["message"]
 
 
 def generic(work):
@@ -316,6 +340,7 @@ def verify(work):
     assert [d["id"] for d in plan["impact"]["declarations"] if d["name"] == "selected"] == [7, 10]
     validation = cli("validate", project, plan)
     reject_edits(work, project, plan)
+    checked_plans(work, project, plan)
     generic(work)
     wrong_behavior(work)
     recovered = interruptions(project, plan)

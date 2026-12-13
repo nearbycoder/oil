@@ -140,20 +140,32 @@ fn check_report() -> unit needs { native, args, stdout } {
     let sent = write_cells(REPORT, sub(end, REPORT));
 }
 
-fn check_frame(size: u64) -> unit needs { native, args, stdout } {
+fn start_session(option: u64, strict: bool) -> unit needs { native, args, stdout } {
+    if strict {
+        // Apply the compiler's implied flags and initialize result tracking.
+        // No body rows may be replayed across requests with loan summaries.
+        driver_options(option, false, false, false);
+        set(NONSCALAR, 1)
+    };
+    remember_runtime()
+}
+
+fn check_frame(size: u64, strict: bool) -> unit needs { native, args, stdout } {
     set(117, 1);
     set(26, 1);
     set(3, wrap_add(size, 1));
     let zero = packed_find(10000, size, 0);
     if zero < wrap_add(10000, size) { stop("invalid or oversized source", sub(zero, 10000)) };
     single_source();
-    remember_program();
-    check_report()
+    if !strict { remember_program() };
+    check_report();
+    // The ordinary selective reset does not cover loan or result state.
+    if strict { restart_check() }
 }
 
 // Each request starts with a little-endian u32 byte count. Complete
 // the body before validation so a source error never loses framing.
-fn request() -> bool needs { native, args, stdin, stdout } {
+fn request(strict: bool) -> bool needs { native, args, stdin, stdout } {
     let first = read_byte();
     if first == 256 { false } else {
         let b = read_byte();
@@ -173,24 +185,27 @@ fn request() -> bool needs { native, args, stdin, stdout } {
                 err(code) { let failed = fault("cannot read request", code); }
             }
         };
-        check_frame(size);
+        check_frame(size, strict);
         true
     }
 }
 
 fn main() -> unit needs { native, args, stdin, stdout } {
-    if argc() > (if show_stats() { 2 } else { 1 }) {
-        let failed = fault("usage: ocheck [--stats] [LABEL]", 0);
+    let option = if show_stats() { 1 } else { 0 };
+    let label = stream_label();
+    let strict = label != option;
+    if argc() > add(label, 1) || equal(arg(label), "--checked") || equal(arg(label), "--stats") {
+        let failed = fault("usage: ocheck [--stats] [--checked] [LABEL]", 0);
     };
     let pending = cell(RETRY);
     if cell(117) != 0 { clear_slots(0, if pending == 0 { 16384 } else { 1250 }) };
     // RETRY survives outside the header. Consume it before any check so
     // a diagnostic during a full retry can never replay the same frame.
     set(RETRY, 0);
-    remember_runtime();
+    start_session(option, strict);
     if pending != 0 {
-        check_frame(sub(pending, 1));
+        check_frame(sub(pending, 1), strict);
         clear_request()
     };
-    while request() { clear_request() }
+    while request(strict) { clear_request() }
 }

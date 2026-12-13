@@ -58,6 +58,8 @@ Running `olsp` alone preserves navigation without checking.
 The launcher uses ordinary checking by default. To enable the native
 [strict borrow checks](../../tests/field-spans/) for every document in
 the session, append `--strict-borrows` to the launcher's arguments.
+Use [`--checked`](../../tests/helper-lifetimes/) for strict borrows,
+discarded results and tracked writes that may overlap a live loan.
 
 ```bash
 bootstrap/tools/olsp/checked.sh "$d/olsp" "$d/checker" --strict-borrows
@@ -67,10 +69,10 @@ For example, after `let row=Pair(b:packed_slice(22,4),..old);` and
 `borrow v=row.b;`, strict checking highlights `packed_set(23,1)` with
 `write overlaps borrowed slice`. Changing the destination to byte 26
 clears that diagnostic. Unknown spans can still escape detection.
-Strict sessions recheck the whole buffer on each edit. The launcher
+Both optional modes recheck the whole buffer on each edit. The launcher
 accepts no other flags, including `--must-use`. Keep the option on the
 launcher. The server still takes only `--check SOCKET`, and standalone
-`ocheck [--stats] [LABEL]` treats a lone `--strict-borrows` as a label.
+`ocheck [--stats] [--checked] [LABEL]` treats a lone `--strict-borrows` as a label.
 
 * After a valid `didOpen` or full `didChange`, the server sends
   `textDocument/publishDiagnostics` with the original URI and the accepted
@@ -249,7 +251,7 @@ finishes the capture before clearing the header. A speculative retry
 must have an empty capture and rechecks the original frame in full.
 The editor's document store stays in the server process.
 
-The private listener accepts `[--stats] '<editor>' SOCKET [--strict-borrows]`.
+The private listener accepts `[--stats] '<editor>' SOCKET [--strict-borrows|--checked]`.
 The trailing option preserves the label position and the existing frame
 format. The listener applies the compiler's option parser on startup and
 after each restart. Strict checks use the full reset even on success

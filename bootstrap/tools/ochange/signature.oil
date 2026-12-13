@@ -1,0 +1,101 @@
+// Select one checked function by snapshot-local ID. Use oindex tokens to
+// preserve trailing comments, commas and nested types in its signature.
+fn local_byte(t: u64) -> u64 needs { native } {
+    wrap_sub(start(t), cell(file(get(token(t), 4))))
+}
+
+// Permutations and removals can change argument evaluation order. Permit
+// only single-token scalar literals and names at every direct call.
+fn check_arguments(i: u64, count: u64) -> unit needs { native, args, stdout } {
+    for j in range(count) {
+        let t = wrap_add(wrap_add(i, 2), wrap_mul(2, j));
+        let c = first(t);
+        let next = first(wrap_add(t, 1));
+        let last = wrap_add(j, 1) == count;
+        let end = next == 41 || (next == 44 && first(wrap_add(t, 2)) == 41);
+        if !(alpha(c) || digit(c) || c == 34) || (last && !end) || (!last && next != 44) {
+            syntax(i, "argument_order")
+        }
+    }
+}
+
+fn existing_parameters(d: u64) -> unit needs { native, args, stdout } {
+    references();
+    for i in range(cell(1)) {
+        if role(i) == 1 && target(i) == d { check_arguments(i, get(d, 4)) }
+    };
+    out("{\"parameters\":[");
+    for p in range(get(d, 4)) {
+        let key = parameter_token(d, p);
+        let tail = wrap_sub(after_type(wrap_add(key, 2)), 1);
+        let used = fold j in range(body_length(d)) with seen = false {
+            seen || same_name(key, wrap_add(body_start(d), j))
+        };
+        comma(p);
+        out("[");
+        number(local_byte(key));
+        out(",");
+        number(wrap_add(local_byte(tail), size(tail)));
+        out(if used { ",true]" } else { ",false]" })
+    };
+    out("],\"calls\":[");
+    for i in range(cell(1)) {
+        if role(i) == 1 && target(i) == d {
+            comma(cell(40));
+            inc(40);
+            out("[");
+            number(get(token(i), 4));
+            out(",");
+            number(local_byte(i));
+            out("]")
+        }
+    };
+    out("]}\n");
+    flush()
+}
+
+fn main() -> unit needs { native, fs, args, stdin, stdout } {
+    if argc() < 4 || len(arg(0)) > 5 { process_exit(2) };
+    let id = fold i in range(len(arg(0))) with n = 0 {
+        let c = byte_or(arg(0), i, 0);
+        if !digit(c) { process_exit(2) };
+        wrap_add(wrap_mul(n, 10), wrap_sub(c, 48))
+    };
+    set(6, 3);
+    set(2, 1);
+    set(3, 1);
+    inputs();
+    parse();
+    let d = decl(id);
+    if id >= cell(8) || get(d, 10) != 0 { process_exit(2) };
+    if len(arg(1)) == 0 {
+        existing_parameters(d);
+        process_exit(0)
+    };
+    let count = get(d, 4);
+    let tail = if count == 0 {
+        wrap_sub(parameters_start(d), 1)
+    } else {
+        let last = parameter_token(d, wrap_sub(count, 1));
+        wrap_sub(after_type(wrap_add(last, 2)), 1)
+    };
+    // Refuse any possible capture in the declaration. Comments and quoted
+    // text do not introduce bindings. An empty arg(2) means no promotion.
+    let hit = fold i in range(wrap_sub(get(d, 3), cell(d))) with found = 0 {
+        let t = wrap_add(cell(d), i);
+        if is_name(t, arg(1)) { syntax(t, "rename_conflict") };
+        if t > get(d, 2) && is_name(t, arg(2)) {
+            if found != 0 { syntax(t, "ambiguous_literal") };
+            t
+        } else { found }
+    };
+    if len(arg(2)) > 0 && hit == 0 { syntax(cell(d), "missing_literal") };
+    out("{\"nameByte\":");
+    number(local_byte(cell(d)));
+    out(",\"insert\":");
+    number(wrap_add(local_byte(tail), size(tail)));
+    out(",\"literal\":");
+    if hit == 0 { out("null") } else { number(local_byte(hit)) };
+    out("}\n");
+    flush()
+}

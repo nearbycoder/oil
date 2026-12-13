@@ -13,9 +13,10 @@ import tempfile
 
 HERE = Path(__file__).resolve().parent
 TOOLS = HERE.parent
-sys.path[:0] = [str(HERE), str(TOOLS / "omigrate"), str(TOOLS / "ocontext03")]
+sys.path[:0] = [str(HERE), str(TOOLS / "omigrate"), str(TOOLS / "ocontext03"), str(TOOLS / "ovariant")]
 from context03 import Context, ContextError, HOSTS
 from journal import Refusal, digest, locked, publish, regular, require, wire
+import refactor
 import views
 
 # The checkout's Python migration driver is an extensionless executable.
@@ -26,13 +27,13 @@ loader.exec_module(migrate)
 
 SCHEMA = "oil.change.v1"
 REPLACE = "oil.change.replace.v1"
-REPLACEMENT = "oil.change.plan.v1"
+PLAN = "oil.change.plan.v1"
 USAGE = """ochange inspect PROJECT
        ochange page PROJECT SNAPSHOT VIEW [NAME_OR_ID]
-       ochange plan PROJECT SNAPSHOT < POLICY.json
+       ochange plan PROJECT SNAPSHOT [--checked] < POLICY.json
        ochange show PLAN_SHA256 VIEW
-       ochange validate|apply PROJECT BEFORE_SNAPSHOT PLAN_SHA256
-       ochange rollback PROJECT AFTER_SNAPSHOT PLAN_SHA256
+       ochange validate|apply PROJECT BEFORE_SNAPSHOT PLAN_SHA256 [--checked]
+       ochange rollback PROJECT AFTER_SNAPSHOT PLAN_SHA256 [--checked]
        ochange diagnostic DIAGNOSTIC_SHA256
 Page, show and diagnostic take [--budget BYTES] [--cursor NEXT].
 Use a private OCHANGE_DIR outside PROJECT. See README.md for the tutorial."""
@@ -55,6 +56,8 @@ def arguments():
                 cmd.add_argument("snapshot")
         if name in ("show", "validate", "apply", "rollback"):
             cmd.add_argument("planSha256")
+        if name in ("plan", "validate", "apply", "rollback"):
+            cmd.add_argument("--checked", action="store_true")
         if name == "diagnostic":
             cmd.add_argument("diagnosticSha256")
             cmd.set_defaults(view=name)
@@ -118,13 +121,13 @@ def load(folder, key, schemas):
     return obj
 
 
-def checks(target):
+def checks(target, checked=False):
     compiler = TOOLS.parent / "seeds" / ("oil-" + target)
     return dict(target=target, compiler=compiler.name, compilerSha256=digest(compiler.read_bytes()),
-                flags=migrate.FLAGS)
+                flags=["--checked"] if checked else migrate.FLAGS)
 
 
-def replacement(project, ctx, spec, work):
+def replacement(ctx, spec):
     """Only exact, unambiguous function edits. Keep shared signatures and every test."""
     migrate.fields(spec, "schema reason changes effectChanges")
     require(spec["schema"] == REPLACE, "unsupported_version", "expected " + REPLACE)
@@ -137,32 +140,50 @@ def replacement(project, ctx, spec, work):
     before = ctx.before
     edits = sorted(migrate.changes(spec, before, ctx.sources), key=lambda e: (e["file"], e["start"]))
     intent = dict(kind="replace", reason=spec["reason"], allowApiChange=False, effectChanges=spec["effectChanges"])
-    request = dict(schema="oil.transaction.request.v1", before=before, intent=intent, edits=edits)
-    tx = migrate.validate(project, request)
+    return dict(schema="oil.transaction.request.v1", before=before, intent=intent, edits=edits)
+
+
+def proposal(project, ctx, spec, work, checked):
+    symbol = rename = None
+    if spec["schema"] == refactor.SCHEMA:
+        request, symbol = refactor.proposal(ctx, spec)
+        if spec["operation"] == "renameSymbol":
+            rename = (symbol, spec["new"])
+    else:
+        request = replacement(ctx, spec)
+    tx = migrate.validate(project, request, checked=checked, rename=rename)
     original, candidate = migrate.replay(project, tx)
     migrate.write_tree(work / "before", original)
     migrate.write_tree(work / "after", candidate)
+    if symbol is not None:
+        refactor.audit(ctx, Context(work / "after", tx["after"]), symbol, spec)
     tool = TOOLS / "oinvalidate/oinvalidate"
     invalidation = json.loads(migrate.run(tool, "project", "before", "after", cwd=work))
     require(invalidation.get("ok") is True, "invalidation", "project comparison failed")
-    evidence = dict(checks(before["target"]), timeoutSeconds=5, suites=["before", "after"])
-    plan = dict(schema=REPLACEMENT, ok=True, policy=spec, transaction=tx, checks=evidence,
+    evidence = dict(checks(tx["before"]["target"], checked), timeoutSeconds=5, suites=["before", "after"])
+    plan = dict(schema=PLAN, ok=True, policy=spec, transaction=tx, checks=evidence,
                 diff=migrate.diff(original, candidate), invalidation=invalidation)
+    if symbol is not None:
+        plan["symbol"] = symbol
     return plan, original, candidate
 
 
-def execute_replacement(command, project, plan, work):
+def execute(command, project, plan, work, checked):
     """Validate again before either publication. Reverse through a private restored tree."""
     tx = plan["transaction"]
     reverse = command == "rollback"
     source = project
     if reverse:
-        undo = migrate.validate(project, tx["inverse"])
+        rename = None
+        if plan["policy"].get("operation") == "renameSymbol":
+            symbol = plan["symbol"]
+            rename = (symbol, tx["before"]["declarations"][symbol]["name"])
+        undo = migrate.validate(project, tx["inverse"], checked=checked, rename=rename)
         current, restored = migrate.replay(project, undo)
         source = work / "restored"
         migrate.write_tree(source, restored)
     ctx = Context(source, tx["before"])
-    verified, original, candidate = replacement(source, ctx, plan["policy"], work)
+    verified, original, candidate = proposal(source, ctx, plan["policy"], work, checked)
     require(wire(verified) == wire(plan), "plan_changed", "review a fresh plan")
     if reverse:
         require(current == candidate and restored == original and undo["after"] == tx["before"]
@@ -183,14 +204,21 @@ def run(args, folder, work):
         report = load(folder, args.diagnosticSha256, ("oil.change.diagnostic.v1",))
         return views.page(args, dict(diagnosticSha256=args.diagnosticSha256), views.diagnostic(report))
     if hasattr(args, "planSha256"):
-        plan = load(folder, args.planSha256, (migrate.PLAN, REPLACEMENT))
+        plan = load(folder, args.planSha256, (migrate.PLAN, PLAN))
         if command == "show":
             return views.page(args, dict(planSha256=args.planSha256), views.saved(plan, args.view))
         side = "after" if command == "rollback" else "before"
         require(args.snapshot == plan["transaction"][side]["snapshot"], "stale_snapshot",
                 "confirm the plan's " + side + " snapshot")
-        execute = migrate.execute if plan["schema"] == migrate.PLAN else execute_replacement
-        report = execute(command, args.project, plan, work)
+        require(plan["checks"]["flags"] in (migrate.FLAGS, migrate.CHECKED), "invalid_report",
+                "unknown compiler checks")
+        checked = plan["checks"]["flags"] == migrate.CHECKED
+        require(not args.checked or checked, "flags", "replan with --checked")
+        args.checked = checked
+        replay = migrate.execute if plan["schema"] == migrate.PLAN else execute
+        report = replay(command, args.project, plan, work, checked=checked)
+        if checked:
+            reply["checked"] = True
         return dict(reply, planSha256=args.planSha256, target=report["target"],
                     before=report["before"], after=report["after"], images=report["images"],
                     changed=len(report["changed"]), tests=len(report["tests"]))
@@ -215,12 +243,16 @@ def run(args, folder, work):
 
     spec = args.policy
     require(isinstance(spec, dict), "invalid_request", "expected a policy object")
-    if spec.get("schema") == REPLACE:
-        plan = replacement(args.project, ctx, spec, work)[0]
+    if spec.get("schema") in (REPLACE, refactor.SCHEMA):
+        plan = proposal(args.project, ctx, spec, work, args.checked)[0]
     else:
-        plan = migrate.plan(args.project, spec, work, state)[0]
+        plan = migrate.plan(args.project, spec, work, state, checked=args.checked)[0]
     key, size = save(folder, plan)
     tx = plan["transaction"]
+    if spec["schema"] == refactor.SCHEMA:
+        reply.update(operation=spec["operation"], affected=len(views.saved(plan, "affected")))
+    if args.checked:
+        reply["checked"] = True
     return dict(reply, planSha256=key, planBytes=size, before=args.snapshot, after=tx["after"]["snapshot"],
                 target=state["target"], edits=len(tx["edits"]), tests=len(state["tests"]),
                 effectChanges=len(tx["intent"]["effectChanges"]), changed=len(views.changed_files(tx)))
@@ -231,6 +263,11 @@ def failure(args, folder, exc):
     message = str(exc).encode(errors="replace").decode()
     detail = dict(code=code, message=message)
     error = dict(code=code)
+    policy = getattr(args, "policy", None)
+    if isinstance(policy, dict) and policy.get("schema") == refactor.SCHEMA:
+        repair = refactor.repair(policy, code)
+        if repair:
+            detail["repair"] = error["repair"] = repair
     if folder and args.command not in ("show", "diagnostic"):
         binding = {k: getattr(args, k) for k in ("snapshot", "planSha256") if hasattr(args, k)}
         report = dict(schema="oil.change.diagnostic.v1", command=args.command, error=detail, **binding)
@@ -239,7 +276,8 @@ def failure(args, folder, exc):
             if hasattr(args, "policy"):
                 report["policySha256"] = digest(wire(args.policy))
             if target:
-                report["checks"] = dict(checks(target), projectCheck=["check", "--json"])
+                report["checks"] = dict(checks(target, getattr(args, "checked", False)),
+                                        projectCheck=["check", "--json"])
             error["diagnosticSha256"] = save(folder, report)[0]
         except (OSError, Refusal):
             pass

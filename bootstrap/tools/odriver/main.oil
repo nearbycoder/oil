@@ -1,3 +1,5 @@
+record DriverOptions(check: bool, test: bool, dev: bool, checked: bool, output: u64, skip: u64);
+
 // Snapshot rows occupy the compiler's unused import descriptors (1..1024).
 // Fields 0..3 are path start, path length, source start and source length.
 // Field 4 is the compiler's original file end. Paths are packed into the
@@ -29,29 +31,48 @@ fn driver_clear(start: u64, count: u64) -> unit needs { native } {
 }
 
 fn main() -> unit needs { args, fs, native, stdout, stderr } {
-    let usage = "usage: odriver check|doc|lock DIR | format DIR [SOURCE] | build DIR -o NEW | test DIR [-o NEW]\n";
+    let usage = "usage: odriver new DIR --template cli|api|desktop | check DIR [--checked] | build DIR [--checked] -o NEW | test DIR [--checked] [-o NEW] | run|dev DIR [--checked] [-- ARGS...] | doc|lock DIR | format DIR [SOURCE]\n";
     let command = arg(0);
     if argc() == 1 && equal(command, "--help") {
         write(usage);
-        print("Check Oil.pack and Oil.lock offline. Check and build use --must-use --strict-borrows.");
+        print("new creates a locked project in a fresh directory. Run and dev forward arguments after --.");
+        print("dev tests and restarts after root source edits. It never writes Oil.lock.");
+        print("Check and build use --must-use --strict-borrows. Add --checked for stronger checks.");
         print("test runs pure test_* functions. Use -o to create a runner instead.");
         print("format writes formatted sources. SOURCE selects one declared relative path.");
         print("doc prints Markdown. lock prints a candidate Oil.lock without verifying the old one.");
         process_exit(0)
     };
+    if argc() == 4 && equal(command, "new") && equal(arg(2), "--template") {
+        driver_new(arg(1), arg(3));
+        process_exit(0)
+    };
+    let check = equal(command, "check");
     let build = equal(command, "build");
     let test = equal(command, "test");
+    let launch = equal(command, "run");
+    let dev = equal(command, "dev");
     let lock = equal(command, "lock");
     let doc = equal(command, "doc");
     let format = equal(command, "format");
-    let output = argc() == 4 && equal(arg(2), "-o") && len(arg(3)) != 0;
-    if !((argc() == 2 && (equal(command, "check") || test || doc || lock || format)) ||
-        (output && (build || test)) || (format && argc() == 3)) {
+    let checked = !format && equal(arg(2), "--checked");
+    let next = if checked { 3 } else { 2 };
+    let path = arg(wrap_add(next, 1));
+    let output = equal(arg(next), "-o") && len(path) != 0 && argc() == wrap_add(next, 2);
+    let args = equal(arg(next), "--");
+    if !((argc() == 2 && (doc || lock || format)) || (format && argc() == 3) ||
+        (argc() == next && (check || test)) || (output && (build || test)) ||
+        ((launch || dev) && (argc() == next || args))) {
         let _discard_usage = write_error(usage);
         process_exit(2)
     };
-    let count = driver_pack(arg(1), lock, format && argc() == 3, arg(2));
-    if format { driver_format(count, argc() == 3, arg(2)) } else {
-        if doc { driver_doc(count) } else { driver_compile(count, build, test, output) }
+    let selected = format && argc() == 3;
+    let count = driver_pack(arg(1), lock, selected, arg(2), dev);
+    let options = DriverOptions(check: check, test: test || dev, dev: dev, checked: checked,
+        output: if output { wrap_add(next, 1) } else { 0 }, skip: if args { wrap_add(next, 1) } else { next });
+    if dev { driver_watch(options) } else {
+        if format { driver_format(count, selected, arg(2)) } else {
+            if doc { driver_doc(count) } else { driver_compile(count, options, 0) }
+        }
     }
 }

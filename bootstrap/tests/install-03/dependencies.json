@@ -4,13 +4,13 @@
       "tools": ["oil", "odriver"],
       "loader": "Linux ELF64 x86-64",
       "libraries": [],
-      "facilities": ["argv", "stdio", "memory", "file reads", "exclusive file creation", "statx", "dup2", "memfd_create and execveat for direct odriver test"]
+      "facilities": ["argv", "stdio", "memory", "file reads", "exclusive file creation", "mkdirat for project templates", "statx", "dup2", "memfd_create and execveat for direct odriver test and run"]
     },
     "linux-arm64": {
       "tools": ["oil", "odriver"],
       "loader": "Linux ELF64 AArch64",
       "libraries": [],
-      "facilities": ["argv", "stdio", "memory", "file reads", "exclusive file creation", "statx", "dup3", "memfd_create and execveat for direct odriver test (untested under QEMU)"]
+      "facilities": ["argv", "stdio", "memory", "file reads", "exclusive file creation", "mkdirat for project templates", "statx", "dup3", "memfd_create and execveat for direct odriver test and run (untested under QEMU)"]
     },
     "macos-arm64": {
       "tools": ["oil"],
@@ -29,7 +29,8 @@
   "driver": {
     "inputs": ["Oil.pack", "Oil.lock", "declared vendored sources"],
     "checkFlags": ["--json", "--all", "--must-use", "--strict-borrows"],
-    "buildFlags": ["--must-use", "--strict-borrows"]
+    "buildFlags": ["--must-use", "--strict-borrows"],
+    "templateFlags": ["--checked"]
   },
   "onlineDemoOnly": {
     "transport": ["HTTPS", "trusted certificates"],

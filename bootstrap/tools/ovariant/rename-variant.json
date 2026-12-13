@@ -1,0 +1,9 @@
+{
+  "schema": "oil.change.refactor.v1",
+  "operation": "renameVariant",
+  "target": "tickets::Admission",
+  "old": "Enter",
+  "new": "Arrive",
+  "allowApiChange": true,
+  "reason": "Use the arrivals desk's name for a gate scan."
+}

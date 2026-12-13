@@ -1,0 +1,20 @@
+// Each unit costs 3 cents. Keep the trailing comma and this comment.
+fn charge(units: u64,) -> u64 {
+    wrap_mul(units, 3)
+}
+
+fn standard(units: u64) -> u64 {
+    charge(units)
+}
+
+fn discounted(units: u64) -> u64 {
+    units
+}
+
+fn line_item(units: u64, surcharge: u64, archived: bool,) -> u64 {
+    wrap_add(wrap_mul(units, 2), surcharge)
+}
+
+fn test_standard_rate() -> bool {
+    standard(7) == 21 && charge(0) == 0 && line_item(3, 1, true) == 7
+}

@@ -32,7 +32,7 @@ VENDOR, RECEIPT, MAIN = SOURCES
 TESTS = ["test_exact_stock", "test_shortfall", "test_remaining"]
 STRICT = ["--must-use", "--strict-borrows"]
 DEMO = "fn main() -> unit needs { stdout } { print(42) }"
-VERSION = "0.3.0"
+VERSION = "0.3.1-dev"
 
 
 def identity_bytes(data):
@@ -146,7 +146,8 @@ class Install:
                 assert p.returncode == status, (args, p)
             else:
                 p = run(*runner, path, *args, cwd=self.work, env=self.env, status=status)
-            self.calls.update(audit["trace_calls"](trace))
+            creating = name == self.tool == "odriver" and args[:1] == ("new",)
+            self.calls.update(audit["trace_calls"](trace, create_project=creating))
         else:
             p = run(path, *args, cwd=self.work, env=self.env, status=status)
         event = dict(argv=[name, *args], status=p.returncode)
@@ -253,7 +254,41 @@ def output(state):
     return b"Remaining stock: 11\n" if state == "fixed" else b"Remaining stock: 12\n"
 
 
+def template(host, name):
+    """Use only the installed driver with an empty executable search path."""
+    assert not host.call("new", name, "--template", name)
+    project = host.work / name
+    lock = (project / "Oil.lock").read_bytes()
+    assert host.call("lock", name) == lock
+    sources = [line.split()[1] for line in (project / "Oil.pack").read_text().splitlines()
+               if line.startswith("  source ")]
+    assert lock == b"".join(f'{identity(project / path)["sha256"]}  {path}\n'.encode()
+                            for path in ["Oil.pack", *sources])
+    if name != "cli":
+        assert (project / "vendor/LICENSE").read_text().startswith("MIT License")
+    report = json.loads(host.call("check", name, "--checked"))
+    assert report["ok"] and not report["diagnostics"]
+    image, runner = name + "-example", name + "-suite"
+    assert not host.call("build", name, "--checked", "-o", image)
+    assert not host.call("test", name, "--checked", "-o", runner)
+    host.inspect(image)
+    host.inspect(runner)
+    assert len(host.images[image]) == report["imageBytes"]
+    tests = json.loads(host.call(program=runner))
+    assert tests["ok"] and tests["passed"] == 2 and not tests["failed"]
+    if name == "cli":
+        assert host.call("Oil", program=image) == b"Hello, Oil!\n"
+        if host.target == LINUX:
+            assert host.call("run", name, "--checked", "--", "Oil") == b"Hello, Oil!\n"
+    if name == "desktop":
+        frame = host.call("--preview", program=image)
+        assert sha256(frame).hexdigest() == "8b166276ab15c0a53f72217ba2349d91c4ba3a40e03d09f6c9e8d08b8a703aaf"
+    assert (project / "Oil.lock").read_bytes() == lock
+
+
 def driver(host):
+    for name in ("cli", "api", "desktop"):
+        template(host, name)
     for state in cases(host):
         if state == "broken":
             broken_call(host, "check", ".")

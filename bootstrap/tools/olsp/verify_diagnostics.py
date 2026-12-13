@@ -85,7 +85,8 @@ def rejected_flags(server, checker, launcher):
             commands.append(["tools/olsp/checked.sh", server[-1], checker[-1]])
         for command in commands:
             for flags in [("--must-use",), ("--stats",), ("--strict-borrow",),
-                          (strict_borrows, strict_borrows)]:
+                          (strict_borrows, strict_borrows), ("--checked", "--checked"),
+                          (strict_borrows, "--checked")]:
                 p = subprocess.run([*command, *flags], input=b"", capture_output=True, timeout=5)
                 assert p.returncode == 2 and not p.stdout, (command, flags, p)
 
@@ -609,6 +610,23 @@ def ownership_edits(strict):
             yield path, versions[path], before + after, result
 
 
+def checked_edits():
+    direct = 'fn main()->unit needs{native}{borrow v=packed_slice(14,1);let n=@packed_set(cell(1),0);}'
+    helper = ('fn edit(p:u64)->u64 needs{native}{packed_set(p,0)}'
+              + direct.replace('packed_set(cell(1),0)', 'edit(cell(1))'))
+    return marked_edits([
+        (uri, 1, edit, 0), (uri, 2, edit, 0),
+        (uri, 3, direct, "cannot prove write disjoint from borrowed slice"),
+        (uri, 4, direct.replace("@", "").replace("cell(1)", "15"), 0),
+        (uri, 5, helper, "cannot prove helper write disjoint from borrowed slice"),
+        (uri, 6, helper.replace("@", "").replace("cell(1)", "15"), 0),
+        (uri, 7, direct.replace("cell(1)", "14"), "write overlaps borrowed slice"),
+        (uri, 8, "fn main()->unit{let @lost=ok(1);}",
+         "discarded result (use it on every path or bind with let _discard_REASON)"),
+        (uri, 9, edit, 0), (uri, 10, edit, 0),
+    ])
+
+
 def published_edits(server, checker, compiler, edits, encodings=("utf-16",), *,
                     flags=(), launcher=False, navigation=None):
     data = b""
@@ -644,7 +662,7 @@ def published_edits(server, checker, compiler, edits, encodings=("utf-16",), *,
             snapshots.append((path, version, text, issues, answers))
 
     check_listener(checker, reports, flags=flags)
-    if strict_borrows in flags:
+    if flags:
         # Even identical scalar programs start fresh in a strict session.
         check_listener([*checker, "--stats"], reports, flags=flags)
     wires = []
@@ -808,6 +826,8 @@ for target, runner in targets:
                  published_edits(server, stats_checker, compiler, array_set_edits(),
                                  ("utf-16", "utf-8", "utf-32")),
                  published_edits(server, checker, compiler, loan_edits(strict=False), launcher=not runner),
+                 published_edits(server, checker, rebuilt, checked_edits(),
+                                 flags=("--checked",), launcher=not runner),
                  published_edits(server, checker, compiler, loan_edits(strict=True),
                                  flags=(strict_borrows,), launcher=not runner))
     for flags in [(), (strict_borrows,)]:

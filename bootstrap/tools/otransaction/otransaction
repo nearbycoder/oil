@@ -20,8 +20,9 @@ REQUEST = "oil.transaction.request.v1"
 REPLY = "oil.transaction.reply.v1"
 LIMIT = 16 * 1024 * 1024
 FLAGS = ["--must-use", "--strict-borrows"]
-USAGE = """Usage: otransaction describe PROJECT
-       otransaction validate PROJECT < REQUEST.json
+CHECKED = ["--checked"]
+USAGE = """Usage: otransaction describe PROJECT [--checked]
+       otransaction validate PROJECT [--checked] < REQUEST.json
 Describe returns the complete 'before' object. Validate uses private copies
 and runs both full test suites on the host. See README.md for the v1 contract."""
 
@@ -65,7 +66,11 @@ def request():
         encode(req)  # Reject unpaired surrogates in JSON escapes.
     except (ValueError, RecursionError) as exc:
         raise Refusal("invalid_json", "expected a single UTF-8 JSON object") from exc
-    fields(req, "schema before intent edits")
+    keys = "schema before intent edits"
+    if isinstance(req, dict) and "flags" in req:
+        require(req["flags"] == CHECKED, "invalid_request", "expected flags=[\"--checked\"]")
+        keys += " flags"
+    fields(req, keys)
     require(req["schema"] == REQUEST, "unsupported_version", "expected " + REQUEST)
     intent = req["intent"]
     fields(intent, "kind reason allowApiChange effectChanges")
@@ -199,22 +204,30 @@ def policy(before, after, intent):
             "api", "shared signature changes require an authorized migration")
 
 
-def evidence(work, directory, state, baseline=None):
+def project_report(command, directory, flags, *options):
     runner = TOOLS / "oproject/oproject"
+    report = json.loads(run("tests" if command == "test" else command,
+                            runner, command, directory, *flags, *options))
+    expected = dict(mustUse=True, strictBorrows=True, verified=True)
+    if flags == CHECKED:
+        expected["checked"] = True
+    require(encode(report.get("checks")) == encode(expected), "check", "project checks differ")
+    return report
+
+
+def evidence(work, directory, state, flags, baseline=None):
     guard = ["--baseline", baseline] if baseline else []
-    report = run("tests", runner, "test", directory, *FLAGS, "--timeout", "5", *guard)
-    actual = json.loads(report)
+    actual = project_report("test", directory, flags, "--timeout", "5", *guard)
     rows = [dict(file=t["file"], name=t["name"]) for t in actual["suite"]["tests"]]
     require(rows and rows == state["tests"] and actual["target"] == state["target"],
             "test_membership", "expected matching full-suite membership on this host")
     if not baseline:
-        (work / "baseline.json").write_bytes(report)
-    build = json.loads(run("build", runner, "build", directory, *FLAGS,
-                           "-o", work / (directory.name + ".image")))
+        (work / "baseline.json").write_bytes(encode(actual))
+    build = project_report("build", directory, flags, "-o", work / (directory.name + ".image"))
     return build["artifact"]["sha256"]
 
 
-def validate(work, req, before):
+def validate(work, req, before, flags):
     preconditions(req["before"], before)
     a, b = work / "a", work / "b"
     paths = [f["path"] for f in before["files"]]
@@ -244,9 +257,11 @@ def validate(work, req, before):
     require(restored == sources, "inverse", "inverse did not restore original bytes")
     intent = dict(req["intent"], effectChanges=effects(after, before))
     inverse = dict(schema=REQUEST, before=after, intent=intent, edits=undo)
+    if flags == CHECKED:
+        inverse["flags"] = CHECKED
     require(len(encode(inverse)) < LIMIT, "request_limit", "inverse exceeds 16 MiB")
-    old = evidence(work, a, before)
-    new = evidence(work, b, after, work / "baseline.json")
+    old = evidence(work, a, before, flags)
+    new = evidence(work, b, after, flags, work / "baseline.json")
     lock = dict(before=(a / "Oil.lock").read_bytes().decode(), after=(b / "Oil.lock").read_bytes().decode())
     return dict(req, schema=REPLY, ok=True, after=after, inverse=inverse, lock=lock,
                 images=dict(before=old, after=new))
@@ -256,11 +271,13 @@ def main():
     if sys.argv[1:] == ["--help"]:
         print(USAGE)
         return
-    require(len(sys.argv) == 3 and sys.argv[1] in ("describe", "validate") and sys.argv[2],
+    require(len(sys.argv) >= 3 and sys.argv[3:] in ([], CHECKED)
+            and sys.argv[1] in ("describe", "validate") and sys.argv[2],
             "usage", USAGE)
     host = HOSTS.get((os.uname().sysname, os.uname().machine))
     require(host, "target", "expected Linux x64/ARM64 or Apple silicon")
     req = request() if sys.argv[1] == "validate" else None
+    flags = CHECKED if sys.argv[3:] or (req and "flags" in req) else FLAGS
     project = Path(sys.argv[2]).resolve()
     scratch = Path(os.environ.get("TMPDIR") or "/tmp").resolve()
     require(project != scratch and project not in scratch.parents,
@@ -272,7 +289,14 @@ def main():
         run("bootstrap", HERE / "build.sh", work / "facts")
         original = unpack(work, project, work / "a")
         before = describe(work, work / "a")
-        reply = validate(work, req, before) if req else dict(schema=CONTEXT, ok=True, before=before)
+        if req:
+            reply = validate(work, req, before, flags)
+        else:
+            if flags == CHECKED:
+                project_report("check", work / "a", flags)
+            reply = dict(schema=CONTEXT, ok=True, before=before)
+        if flags == CHECKED:
+            reply["flags"] = CHECKED
         require(snapshot(work, project) == original, "conflict", "project changed during verification")
     sys.stdout.buffer.write(encode(reply) + b"\n")
 

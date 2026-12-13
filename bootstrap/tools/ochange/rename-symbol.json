@@ -1,0 +1,8 @@
+{
+  "schema": "oil.change.refactor.v1",
+  "operation": "renameSymbol",
+  "target": "rates::charge",
+  "allowApiChange": true,
+  "reason": "Make the result's unit explicit throughout the billing project.",
+  "new": "charge_cents"
+}

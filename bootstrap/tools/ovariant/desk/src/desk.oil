@@ -1,0 +1,38 @@
+// π — The display has its own seat and Enter.
+record Display(seat: u64, place: u64);
+enum Key { Enter(u64), Arrive(u64) }
+
+fn display(key: Key) -> u64 {
+    match key {
+        Key.Enter(seat) { Display(seat: seat, place: 3).seat }
+        Key.Arrive(place) { place }
+    }
+}
+
+fn pair(first: Admission, second: Admission) -> u64 {
+    match first {
+        Admission.Enter(p) {
+            match second {
+                Admission.Enter(q) { wrap_add(p.seat, q.seat) }
+                Admission.Leave(id) { id }
+            }
+        }
+        _ { 0 }
+    }
+}
+
+fn fee(scan: Admission) -> u64 {
+    match scan {
+        Admission.Enter(p) if (if p.seat == 2 { true } else { false }) { p.price }
+        _ { 50 }
+    }
+}
+
+fn all_scans(scan: Admission) -> u64 { match scan { _ { 1 } } }
+
+fn test_display() -> bool { display(Key.Enter(7)) == 7 }
+
+fn test_fee() -> bool {
+    let scan = Admission.Enter(Pass(price: 42, seat: 2));
+    pair(scan, admit(3)) == 5 && fee(scan) == 42 && all_scans(scan) == 1
+}

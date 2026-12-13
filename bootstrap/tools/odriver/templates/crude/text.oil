@@ -1,0 +1,388 @@
+// Five columns per glyph, seven bits per column. The alphabet is drawn
+// on the pixel grid and needs no system fonts.
+fn glyph(c: u64) -> bytes {
+    if c < 70 {
+        if c < 53 {
+            if c < 48 {
+                if c < 45 {
+                    if c < 43 {
+                        if c == 32 {
+                            "0000000000"
+                        } else {
+                            "7f415d417f"
+                        }
+                    } else {
+                        if c == 43 {
+                            "08083e0808"
+                        } else {
+                            "7f415d417f"
+                        }
+                    }
+                } else {
+                    if c < 46 {
+                        if c == 45 {
+                            "0808080808"
+                        } else {
+                            "7f415d417f"
+                        }
+                    } else {
+                        if c < 47 {
+                            if c == 46 {
+                                "0060600000"
+                            } else {
+                                "7f415d417f"
+                            }
+                        } else {
+                            if c == 47 {
+                                "6010080403"
+                            } else {
+                                "7f415d417f"
+                            }
+                        }
+                    }
+                }
+            } else {
+                if c < 50 {
+                    if c < 49 {
+                        if c == 48 {
+                            "3e4141413e"
+                        } else {
+                            "7f415d417f"
+                        }
+                    } else {
+                        if c == 49 {
+                            "00427f4000"
+                        } else {
+                            "7f415d417f"
+                        }
+                    }
+                } else {
+                    if c < 51 {
+                        if c == 50 {
+                            "6251494946"
+                        } else {
+                            "7f415d417f"
+                        }
+                    } else {
+                        if c < 52 {
+                            if c == 51 {
+                                "2241494936"
+                            } else {
+                                "7f415d417f"
+                            }
+                        } else {
+                            if c == 52 {
+                                "1814127f10"
+                            } else {
+                                "7f415d417f"
+                            }
+                        }
+                    }
+                }
+            }
+        } else {
+            if c < 58 {
+                if c < 55 {
+                    if c < 54 {
+                        if c == 53 {
+                            "2745454539"
+                        } else {
+                            "7f415d417f"
+                        }
+                    } else {
+                        if c == 54 {
+                            "3e49494932"
+                        } else {
+                            "7f415d417f"
+                        }
+                    }
+                } else {
+                    if c < 56 {
+                        if c == 55 {
+                            "0161190503"
+                        } else {
+                            "7f415d417f"
+                        }
+                    } else {
+                        if c < 57 {
+                            if c == 56 {
+                                "3649494936"
+                            } else {
+                                "7f415d417f"
+                            }
+                        } else {
+                            if c == 57 {
+                                "264949493e"
+                            } else {
+                                "7f415d417f"
+                            }
+                        }
+                    }
+                }
+            } else {
+                if c < 67 {
+                    if c < 65 {
+                        if c == 58 {
+                            "0036360000"
+                        } else {
+                            "7f415d417f"
+                        }
+                    } else {
+                        if c < 66 {
+                            if c == 65 {
+                                "7e0909097e"
+                            } else {
+                                "7f415d417f"
+                            }
+                        } else {
+                            if c == 66 {
+                                "7f49494936"
+                            } else {
+                                "7f415d417f"
+                            }
+                        }
+                    }
+                } else {
+                    if c < 68 {
+                        if c == 67 {
+                            "3e41414122"
+                        } else {
+                            "7f415d417f"
+                        }
+                    } else {
+                        if c < 69 {
+                            if c == 68 {
+                                "7f4141221c"
+                            } else {
+                                "7f415d417f"
+                            }
+                        } else {
+                            if c == 69 {
+                                "7f49494941"
+                            } else {
+                                "7f415d417f"
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    } else {
+        if c < 80 {
+            if c < 75 {
+                if c < 72 {
+                    if c < 71 {
+                        if c == 70 {
+                            "7f09090901"
+                        } else {
+                            "7f415d417f"
+                        }
+                    } else {
+                        if c == 71 {
+                            "3e41495132"
+                        } else {
+                            "7f415d417f"
+                        }
+                    }
+                } else {
+                    if c < 73 {
+                        if c == 72 {
+                            "7f0808087f"
+                        } else {
+                            "7f415d417f"
+                        }
+                    } else {
+                        if c < 74 {
+                            if c == 73 {
+                                "00417f4100"
+                            } else {
+                                "7f415d417f"
+                            }
+                        } else {
+                            if c == 74 {
+                                "204040403f"
+                            } else {
+                                "7f415d417f"
+                            }
+                        }
+                    }
+                }
+            } else {
+                if c < 77 {
+                    if c < 76 {
+                        if c == 75 {
+                            "7f08142241"
+                        } else {
+                            "7f415d417f"
+                        }
+                    } else {
+                        if c == 76 {
+                            "7f40404040"
+                        } else {
+                            "7f415d417f"
+                        }
+                    }
+                } else {
+                    if c < 78 {
+                        if c == 77 {
+                            "7f020c027f"
+                        } else {
+                            "7f415d417f"
+                        }
+                    } else {
+                        if c < 79 {
+                            if c == 78 {
+                                "7f0204087f"
+                            } else {
+                                "7f415d417f"
+                            }
+                        } else {
+                            if c == 79 {
+                                "3e4141413e"
+                            } else {
+                                "7f415d417f"
+                            }
+                        }
+                    }
+                }
+            }
+        } else {
+            if c < 85 {
+                if c < 82 {
+                    if c < 81 {
+                        if c == 80 {
+                            "7f09090906"
+                        } else {
+                            "7f415d417f"
+                        }
+                    } else {
+                        if c == 81 {
+                            "3e4151215e"
+                        } else {
+                            "7f415d417f"
+                        }
+                    }
+                } else {
+                    if c < 83 {
+                        if c == 82 {
+                            "7f09192946"
+                        } else {
+                            "7f415d417f"
+                        }
+                    } else {
+                        if c < 84 {
+                            if c == 83 {
+                                "2649494932"
+                            } else {
+                                "7f415d417f"
+                            }
+                        } else {
+                            if c == 84 {
+                                "01017f0101"
+                            } else {
+                                "7f415d417f"
+                            }
+                        }
+                    }
+                }
+            } else {
+                if c < 88 {
+                    if c < 86 {
+                        if c == 85 {
+                            "3f4040403f"
+                        } else {
+                            "7f415d417f"
+                        }
+                    } else {
+                        if c < 87 {
+                            if c == 86 {
+                                "1f2040201f"
+                            } else {
+                                "7f415d417f"
+                            }
+                        } else {
+                            if c == 87 {
+                                "7f2018207f"
+                            } else {
+                                "7f415d417f"
+                            }
+                        }
+                    }
+                } else {
+                    if c < 89 {
+                        if c == 88 {
+                            "6314081463"
+                        } else {
+                            "7f415d417f"
+                        }
+                    } else {
+                        if c < 90 {
+                            if c == 89 {
+                                "0304780403"
+                            } else {
+                                "7f415d417f"
+                            }
+                        } else {
+                            if c == 90 {
+                                "6151494543"
+                            } else {
+                                "7f415d417f"
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+fn hex_value(c: u64) -> u64 {
+    if c >= 97 {
+        minus(c, 87)
+    } else {
+        minus(c, 48)
+    }
+}
+
+// Custom bitmap alphabets keep their masks unless the optional outline
+// renderer handles the character. It preserves the same fixed cell pitch.
+fn styled_letter(x: u64, y: u64, ch: u64, scale: u64, ink: u64, bold: bool, italic: bool) -> bool needs { native } {
+    false
+}
+
+fn letter(x: u64, y: u64, ch: u64, scale: u64, color: u64) -> unit needs { native } {
+    ensure(scale > 0 && scale <= 16, "invalid text scale");
+    let upper = if ch >= 97 && ch <= 122 {
+        minus(ch, 32)
+    } else {
+        ch
+    };
+    let data = glyph(upper);
+    let rows = if scale > 0 { minimum(7, plus(minus(height(), y), minus(scale, 1)) / scale) } else { 0 };
+    for col in range(5) {
+        let k = times(col, 2);
+        let mask = plus(times(16, hex_value(byte_or(data, k, 48))), hex_value(byte_or(data, plus(k, 1), 48)));
+        let px = plus(x, times(scale, col));
+        let rest = fold row in range(if px < width() && mask != 0 { rows } else { 0 }) with bits = mask {
+            if (bits & 1) != 0 {
+                if scale == 1 { pixel(px, plus(y, row), color) }
+                else { panel(px, plus(y, times(scale, row)), scale, scale, 0, color) }
+            };
+            bits / 2
+        };
+    }
+}
+
+fn text(x: u64, y: u64, s: bytes, scale: u64, color: u64) -> unit needs { native } {
+    if len(s) > 0 {
+        ensure(scale > 0 && scale <= 16, "invalid text scale");
+        let pitch = times(scale, 6);
+        let space = if y < height() { minus(width(), x) } else { 0 };
+        if pitch > 0 {
+            let visible = plus(space, minus(pitch, 1)) / pitch;
+            for i in range(minimum(len(s), visible)) {
+                letter(plus(x, times(i, pitch)), y, byte_or(s, i, 32), scale, color)
+            }
+        }
+    }
+}

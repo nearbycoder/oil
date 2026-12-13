@@ -370,12 +370,14 @@ def rename(folder):
 
 
 def errors(folder):
-    for flag in ("--must-use", "--strict-borrows"):
+    for flag in ("--must-use", "--strict-borrows", "--checked"):
         assert flag.encode() in run(folder, DRIVER, "--help")
         assert not run(folder, DRIVER, "lock", flag, status=2, stderr=True)
         for command in ("check", "build", "test"):
             args = ["-o", "new"] if command == "build" else []
-            project(folder, command, flag, *args, "--json", flag, stage="usage", status=2)
+            error = project(folder, command, flag, *args, "--json", flag, stage="usage", status=2)
+            if flag == "--checked":
+                assert error["checks"] == dict(mustUse=True, strictBorrows=True, checked=True, verified=False)
     for args in [("check", "--bad"), ("test", "--target", HOST), ("check", ".", "."),
                  ("build", "-o"), ("build", "-o", "--json"), ("build", "--target", "bsd"),
                  ("test", "--locked", "--unlocked"), ("check", "-o", "output"),
@@ -1483,7 +1485,7 @@ def modes(host, runner):
     root = TMP / f"checks {host}"
     driver, compiler, wrapper, trace = mode_driver(root, host, runner)
     folder = shutil.copytree(EXAMPLE, root / "project")
-    must, loans = "--must-use", "--strict-borrows"
+    must, loans, checked = "--must-use", "--strict-borrows", "--checked"
     both = (must, loans)
     cache = ("--cache-dir", "cache")
     only = ("--only", "test_remaining")
@@ -1494,7 +1496,10 @@ def modes(host, runner):
     def invoke(command, *args, **kwargs):
         trace.write_text("")
         data = project(folder, command, *args, driver=driver, host=host, **kwargs)
-        if must in args or loans in args:
+        if checked in args:
+            assert data["checks"] == dict(mustUse=True, strictBorrows=True, checked=True,
+                                          verified=data["ok"] or data["stage"] == "test"), data
+        elif must in args or loans in args:
             verified = data["ok"] or data["stage"] == "test"
             assert data["checks"] == dict(mustUse=must in args, strictBorrows=loans in args,
                                           verified=verified), data
@@ -1509,7 +1514,7 @@ def modes(host, runner):
         commands.append(("build", ("-o", image, "--target", target)))
     keys = set()
     reports = {}
-    for flags in ((), (must,), (loans,), both):
+    for flags in ((), (must,), (loans,), both, (checked,)):
         expected = json.loads(run(folder, *compiler, "check", "--json", *flags, *PATHS))
         for command, args in commands:
             fresh = invoke(command, *args, *flags)
@@ -1535,7 +1540,8 @@ def modes(host, runner):
                     for entry in records:
                         assert entry["key"] not in keys
                         keys.add(entry["key"])
-                    calls = [" ".join(["check", "--json", *flags, "../probe.oil"])] * len(flags)
+                    probes = 3 if checked in flags else len(flags)
+                    calls = [" ".join(["check", "--json", *flags, "../probe.oil"])] * probes
                     calls.append(" ".join(["check", "--json", *flags, paths]))
                     if command != "check":
                         inputs = ".focused.oil" if command == "test" else paths
@@ -1559,41 +1565,49 @@ def modes(host, runner):
     guard = ("--baseline", before)
     for flags, report in reports.items():
         before.write_text(json.dumps(report))
-        guarded = invoke("test", *both, *guard, *cache)
+        guarded = invoke("test", checked, *guard, *cache)
         assert guarded["baseline"]["ok"] and guarded["cache"]["hit"]
         before.write_text(json.dumps(guarded))
-        assert invoke("test", *both, *guard, *cache) == guarded
+        assert invoke("test", loans, checked, must, *guard, *cache) == guarded
         before.write_text(json.dumps(report))
+        if checked in flags:
+            bad = invoke("test", *both, *guard, *cache, status=2, stage="baseline")
+            assert bad["cache"]["hit"] and checked in bad["message"] and "suite" not in bad
+        else:
+            assert invoke("test", *both, *guard, *cache)["baseline"]["ok"]
         for missing in flags:
             weaker = [flag for flag in flags if flag != missing]
             bad = invoke("test", *weaker, *guard, *cache, status=2, stage="baseline")
             assert bad["cache"]["hit"] and missing in bad["message"] and "suite" not in bad
     checks = reports[both]["checks"]
     for invalid in [None, {}, dict(checks, verified=False), dict(checks, mustUse=1),
-                    dict(checks, mustUse=False, strictBorrows=False), dict(checks, extra=True)]:
+                    dict(checks, mustUse=False, strictBorrows=False), dict(checks, extra=True),
+                    dict(checks, checked=1), dict(checks, checked=False),
+                    dict(checks, checked=True, mustUse=False), dict(checks, checked=True, strictBorrows=False)]:
         before.write_text(json.dumps(dict(reports[both], checks=invalid)))
-        invoke("test", *both, *guard, *cache, status=2, stage="baseline")
+        invoke("test", checked, *guard, *cache, status=2, stage="baseline")
 
     # A change outside the selected closure requires a new whole-project
     # check before the otherwise reusable runner can be looked up.
     vendor = folder / PATHS[0]
     source = vendor.read_text()
     for flag, other, body, token in [
-        (must, loans, "fn discard()->unit{let lost=ok(7);}", "lost"),
-        (loans, must, "fn change(s:slice)->result needs{native}{borrow v=s;slice_put(s,0,1)}", "slice_put"),
+        (must, (loans,), "fn discard()->unit{let lost=ok(7);}", "lost"),
+        (loans, (must,), "fn change(s:slice)->result needs{native}{borrow v=s;slice_put(s,0,1)}", "slice_put"),
+        (checked, both, "fn change(p:u64)->u64 needs{native}{borrow v=packed_slice(14,1);packed_set(p,0)}", "packed_set"),
     ]:
         vendor.write_text(source + body + "\n")
         stale = invoke("test", *both, *only, *cache, status=2, stage="pack")
         assert "cache" not in stale and not trace.read_text()
         (folder / "Oil.lock").write_bytes(run(folder, driver, "lock"))
-        edited = invoke("test", other, *only, *cache)
+        edited = invoke("test", *other, *only, *cache)
         assert not edited["cache"]["hit"] and edited["cache"]["runner"]["hit"]
-        assert trace.read_text().splitlines()[-1] == f"check --json {other} {paths}"
+        assert trace.read_text().splitlines()[-1] == f"check --json {' '.join(other)} {paths}"
         expected = json.loads(run(folder, *compiler, "check", "--json", flag, *PATHS, status=2))
         issue, = expected["diagnostics"]
         assert issue["file"] == PATHS[0] and issue["byte"] == vendor.read_bytes().index(token.encode())
         for command, args in commands:
-            for flags in ((flag,), both):
+            for flags in ([(checked,)] if flag == checked else [(flag,), both, (checked,)]):
                 bad = invoke(command, *args, *cache, *flags, status=2, stage="check")
                 assert bad["check"] == expected and "suite" not in bad and not image.exists()
                 assert not bad["cache"]["hit"] and "runner" not in bad["cache"]
@@ -1644,6 +1658,14 @@ done
 exec "${{compiler[@]}}" "${{args[@]}}"'''))
         rejected = invoke("check", *both, *cache, status=2, stage="check")
         assert flag in rejected["message"] and not (entries / rejected["cache"]["key"]).exists()
+    wrapper.write_text(script.replace(dispatch, '''
+args=()
+for arg in "$@"; do
+    if [[ $arg == --checked ]]; then args+=(--must-use --strict-borrows); else args+=("$arg"); fi
+done
+exec "${compiler[@]}" "${args[@]}"'''))
+    rejected = invoke("check", checked, *cache, status=2, stage="check")
+    assert checked in rejected["message"] and not (entries / rejected["cache"]["key"]).exists()
     for fault, stage in [
         ('''if [[ $1 == check && ${!#} != ../probe.oil ]]; then echo '{"ok":true}'; exit 0; fi''', "check"),
         ('''if [[ $output == */image ]]; then exit 0; fi''', "build"),

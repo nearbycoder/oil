@@ -1,0 +1,8 @@
+// Existing calls all pass 3. Verify that new clients can vary the price.
+fn main() -> unit needs { stdout } {
+    for units in range(17) {
+        for cents in range(9) {
+            print(charge(units, cents))
+        }
+    }
+}

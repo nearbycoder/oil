@@ -1,0 +1,169 @@
+// Appended to pack.oil. The supervisor retains opack's original, verified
+// package table. fork gives each worker its own scratch and bytes arena,
+// and lets the supervisor survive fatal compiler and resolver diagnostics.
+private fn changed_file(id: u64, key: u64, meta: bytes) -> bool needs { native, fs } {
+    // Copy the path without allocating bytes on every poll. The initial
+    // locked read already checked that every full path fits these cells.
+    let base = wrap_add(512, cell(0));
+    let size = if key == 0 { len(meta) } else { width(key) };
+    for i in range(size) {
+        set(wrap_add(base, i), if key == 0 { byte_or(meta, i, 0) } else { cell(wrap_add(key, i)) })
+    };
+    set(wrap_add(base, size), 0);
+    // Per-file statx data at 480000..496415. Ignore atime so reads alone
+    // never cause a restart. Compare inode and ctime as well as size and
+    // mtime to notice atomic saves and equal-length edits.
+    let row = wrap_add(480000, wrap_mul(16, id));
+    let error = match file_info_at(512, 32, false) {
+        ok(n) { 0 }
+        err(code) { code }
+    };
+    let failed = error != cell(row);
+    set(row, error);
+    fold i in range(14) with dirty = failed {
+        if error == 0 && i != 10 && i != 11 {
+            let at = wrap_add(wrap_add(row, 1), i);
+            let value = cell(wrap_add(32, i));
+            let previous = cell(at);
+            set(at, value);
+            dirty || previous != value
+        } else { dirty }
+    }
+}
+
+private fn changed() -> bool needs { native, fs } {
+    let manifest = changed_file(0, 0, "Oil.pack");
+    let lock = changed_file(1, 0, "Oil.lock");
+    fold i in range(cell(9)) with dirty = manifest || lock {
+        changed_file(wrap_add(i, 2), source_token(wrap_add(i, 1)), "") || dirty
+    }
+}
+
+private fn pinned(id: u64) -> bool needs { native } {
+    let offset = wrap_mul(id, 32);
+    fold i in range(32) with same = true {
+        let at = wrap_add(offset, i);
+        same && cell(wrap_add(400000, at)) == cell(wrap_add(440000, at))
+    }
+}
+
+// Re-read declared sources, with the original manifest and vendor digests
+// pinned for the session. Only root sources may diverge. The compiler and
+// tests consume a single snapshot, including any changed import order.
+private fn candidate(options: DriverOptions, fd: u64) -> unit needs { native, args, fs, stderr, stdout } {
+    let size = read_project("Oil.pack", 1048576, 131072);
+    sha256(1048576, size, 400000);
+    if !pinned(0) { fail("Oil.pack changed, restart dev with a reviewed lock", "") };
+    let lines = read_project("Oil.lock", 1048576, 200000);
+    let matches = fold i in range(lines) with same = lines == cell(15) {
+        same && cell(wrap_add(1048576, i)) == cell(wrap_add(200000, i))
+    };
+    if !matches { fail("Oil.lock changed, restart dev with a reviewed lock", "") };
+    if cell(24) < 200000 { set(24, 200000) };
+    // Reset the import traversal (including hash chains) and packed bytes.
+    driver_clear(161000, 16048);
+    driver_clear(16, 6);
+    stage(true);
+    for i in range(cell(9)) {
+        let id = wrap_add(i, 1);
+        if source_owner(id) != cell(5) && !pinned(id) {
+            set(23, id);
+            fail("Oil.lock mismatch: ", text(source_token(id)))
+        }
+    };
+    resolve_imports(false);
+    bundle(false);
+    let count = cell(18);
+    transfer(count);
+    driver_compile(count, options, fd);
+    process_exit(2)
+}
+
+private fn spawn() -> u64 needs { native, fs, stderr } {
+    let pid = odriver_fork();
+    if pid == 0 && odriver_mask(1) != 0 { fail("cannot unblock child signals", "") };
+    pid
+}
+
+private fn stop_child(pid: u64) -> unit needs { native, fs, stderr } {
+    if pid != 0 {
+        let killed = odriver_stop(pid);
+        let status = odriver_wait(pid, 0);
+        if status > 65536 { fail("cannot reap child", "") }
+    }
+}
+
+private fn poll_child(pid: u64) -> u64 needs { native, fs, stderr } {
+    let status = odriver_wait(pid, 1);
+    if status > 65536 { fail("cannot wait for child", "") };
+    status
+}
+
+// Supervisor slots 27..29 hold the running application, current worker
+// and its anonymous candidate descriptor. A child remains ours until
+// wait4 reaps it. No PID is retained after it may have been reused.
+private fn start_worker(options: DriverOptions) -> unit needs { native, args, fs, stderr, stdout } {
+    let fd = odriver_image("odriver-dev");
+    if fd > 2147483647 { fail("cannot create anonymous executable", "") };
+    let pid = spawn();
+    if pid == 0 { candidate(options, fd) };
+    if pid > 2147483647 { fail("cannot start worker", "") };
+    set(28, pid);
+    set(29, fd)
+}
+
+private fn finish_worker(options: DriverOptions, passed: bool) -> unit needs { native, fs, stderr } {
+    set(28, 0);
+    if passed {
+        note("odriver: tests passed, starting application\n");
+        stop_child(cell(27));
+        let pid = spawn();
+        if pid == 0 { driver_launch(cell(29), options.skip) };
+        if pid > 2147483647 { fail("cannot start application", "") };
+        set(27, pid)
+    } else {
+        note("odriver: candidate rejected, waiting for edits\n")
+    };
+    let closed = odriver_close(cell(29));
+    set(29, 0)
+}
+
+fn driver_watch(options: DriverOptions) -> unit needs { native, args, fs, stderr, stdout } {
+    if odriver_reapable() != 0 { fail("cannot configure child status", "") };
+    if odriver_mask(0) != 0 { fail("cannot block supervisor signals", "") };
+    for i in range(wrap_mul(32, wrap_add(1, cell(9)))) {
+        set(wrap_add(440000, i), cell(wrap_add(400000, i)))
+    };
+    let initial = changed();
+    note("odriver: watching root sources, press Ctrl-C to stop\n");
+    start_worker(options);
+    while true {
+        let signal = odriver_pause(100000000);
+        if signal != wrap_sub(0, 11) && signal != wrap_sub(0, 4) {
+            stop_child(cell(28));
+            stop_child(cell(27));
+            if signal > 64 { fail("cannot wait for signals", "") };
+            process_exit(wrap_add(128, signal))
+        };
+        if cell(27) != 0 {
+            let status = poll_child(cell(27));
+            if status != 0 {
+                set(27, 0);
+                if status != 1 { note("odriver: application failed, waiting for edits\n") }
+            }
+        };
+        if changed() {
+            if cell(28) != 0 {
+                stop_child(cell(28));
+                let closed = odriver_close(cell(29));
+                set(28, 0)
+            };
+            start_worker(options)
+        } else {
+            if cell(28) != 0 {
+                let status = poll_child(cell(28));
+                if status != 0 { finish_worker(options, status == 1) }
+            }
+        }
+    }
+}

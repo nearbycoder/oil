@@ -1,0 +1,377 @@
+// Local X11 wire protocol, little endian. The host owns cells 40..50,
+// a packet buffer at 50000..62999 and a key map at 63000..63511.
+// No display connection is needed to compile or run the headless views.
+fn x_result(r: result) -> u64 needs { native } {
+    match r {
+        ok(n) { n }
+        err(code) { fault("X11 local stream error", code) }
+    }
+}
+
+fn x_transfer(count: u64, sending: bool) -> unit needs { native, local } {
+    ensure(count <= 13000, "oversized X11 packet");
+    set_cell(41, 0);
+    while cell(41) < count {
+        let offset = cell(41);
+        let start = plus(50000, offset);
+        let n = minimum(4096, minus(count, offset));
+        let moved = if sending {
+            x_result(local_write(cell(40), start, n))
+        } else {
+            x_result(local_read(cell(40), start, n))
+        };
+        ensure(moved > 0, "X11 connection closed");
+        set_cell(41, plus(offset, moved))
+    }
+}
+
+fn x_byte(offset: u64) -> u64 needs { native } {
+    cell(plus(50000, offset)) & 255
+}
+
+fn x_short(offset: u64) -> u64 needs { native } {
+    plus(x_byte(offset), times(256, x_byte(plus(offset, 1))))
+}
+
+fn x_word(offset: u64) -> u64 needs { native } {
+    plus(x_short(offset), times(65536, x_short(plus(offset, 2))))
+}
+
+fn x_put(offset: u64, value: u64) -> unit needs { native } {
+    set_cell(plus(50000, offset), value & 255)
+}
+
+fn x_put16(offset: u64, value: u64) -> unit needs { native } {
+    x_put(offset, value);
+    x_put(plus(offset, 1), value / 256)
+}
+
+fn x_put32(offset: u64, value: u64) -> unit needs { native } {
+    x_put16(offset, value);
+    x_put16(plus(offset, 2), value / 65536)
+}
+
+fn x_pad(size: u64) -> u64 {
+    times(plus(size, 3) / 4, 4)
+}
+
+fn x_string(offset: u64, s: bytes) -> unit needs { native } {
+    for i in range(len(s)) { x_put(plus(offset, i), byte_or(s, i, 0)) }
+}
+
+fn x_begin(opcode: u64, detail: u64, size: u64) -> unit needs { native } {
+    ensure(size >= 4 && size % 4 == 0 && size <= 13000, "invalid X11 request");
+    for i in range(minimum(size, 256)) { x_put(i, 0) };
+    x_put(0, opcode);
+    x_put(1, detail);
+    x_put16(2, size / 4)
+}
+
+fn x_send() -> unit needs { native, local } {
+    x_transfer(times(x_short(2), 4), true)
+}
+
+fn x_packet() -> u64 needs { native, local } {
+    x_transfer(32, false);
+    let kind = x_byte(0) & 127;
+    if kind == 0 { let ignored = fault("X11 protocol error", x_byte(1)); };
+    kind
+}
+
+fn x_reply() -> u64 needs { native, local } {
+    ensure(x_packet() == 1, "expected an X11 reply");
+    times(x_word(4), 4)
+}
+
+fn x_hex_digit() -> u64 needs { stdin, native } {
+    let c = read_byte();
+    if c >= 48 && c <= 57 { minus(c, 48) } else {
+        let lower = c | 32;
+        ensure(lower >= 97 && lower <= 102, "invalid X11 cookie");
+        minus(lower, 87)
+    }
+}
+
+// Validate the server's ZPixmap format and the first screen's root visual
+// before sending pixels. A typical little-endian TrueColor display uses
+// 24 significant bits in each 32-bit BGRX pixel.
+fn x_screen(size: u64) -> unit needs { native } {
+    ensure(size >= 32 && x_byte(20) > 0 && x_byte(22) == 0, "expected little-endian X11 screen");
+    let base = x_word(4);
+    ensure((x_word(8) & 3) == 3 && x_short(18) >= 1024, "unsupported X11 resource limits");
+    set_cell(42, base | 1);
+    set_cell(43, base | 2);
+    set_cell(44, base | 3);
+    set_cell(46, x_byte(26));
+    set_cell(47, x_byte(27));
+    let formats = plus(32, x_pad(x_short(16)));
+    let root = plus(formats, times(8, x_byte(21)));
+    ensure(plus(root, 40) <= size && x_byte(plus(root, 38)) == 24, "expected 24-bit X11 root");
+    let packed = fold i in range(x_byte(21)) with found = false {
+        let at = plus(formats, times(i, 8));
+        found || (x_byte(at) == 24 && x_byte(plus(at, 1)) == 32)
+    };
+    ensure(packed, "unsupported X11 pixel format");
+    set_cell(45, x_word(root));
+    let visual = x_word(plus(root, 32));
+    set_cell(48, plus(root, 40));
+    let supported = fold d in range(x_byte(plus(root, 39))) with found = false {
+        let depth = cell(48);
+        ensure(plus(depth, 8) <= size, "truncated X11 depth");
+        let count = x_short(plus(depth, 2));
+        let start = plus(depth, 8);
+        let end = plus(start, times(24, count));
+        ensure(end <= size, "truncated X11 visuals");
+        set_cell(48, end);
+        fold j in range(count) with valid = found {
+            let v = plus(start, times(j, 24));
+            valid || (x_word(v) == visual && x_byte(plus(v, 4)) == 4 &&
+                x_word(plus(v, 8)) == 16711680 && x_word(plus(v, 12)) == 65280 &&
+                x_word(plus(v, 16)) == 255)
+        }
+    };
+    ensure(supported, "unsupported X11 visual")
+}
+
+fn x_connect(path: bytes, cookie: bool) -> unit needs { native, local, stdin } {
+    set_cell(40, x_result(local_connect(path)));
+    let size = if cookie { 48 } else { 12 };
+    for i in range(size) { x_put(i, 0) };
+    x_put(0, 108);
+    x_put16(2, 11);
+    if cookie {
+        x_put16(6, 18);
+        x_put16(8, 16);
+        x_string(12, "MIT-MAGIC-COOKIE-1");
+        for j in range(16) {
+            let hi = x_hex_digit();
+            x_put(plus(32, j), plus(times(hi, 16), x_hex_digit()))
+        }
+    };
+    x_transfer(size, true);
+    for j in range(size) { x_put(j, 0) };
+    x_transfer(8, false);
+    ensure(x_byte(0) == 1 && x_short(2) == 11, "X11 setup denied");
+    let extra = times(4, x_short(6));
+    x_transfer(extra, false);
+    x_screen(extra)
+}
+
+fn x_close() -> unit needs { native, local } {
+    let closed = x_result(local_close(cell(40)));
+    set_cell(40, 0)
+}
+
+fn x_atom(name: bytes) -> u64 needs { native, local } {
+    ensure(len(name) <= 240, "oversized X11 atom");
+    x_begin(16, 0, plus(8, x_pad(len(name))));
+    x_put16(4, len(name));
+    x_string(8, name);
+    x_send();
+    ensure(x_reply() == 0, "invalid X11 atom reply");
+    x_word(8)
+}
+
+// Ask the server for keysyms instead of assuming physical key codes.
+fn x_keyboard() -> unit needs { native, local } {
+    let first = cell(46);
+    let last = cell(47);
+    ensure(first >= 8 && last >= first, "invalid X11 keycode range");
+    let count = plus(minus(last, first), 1);
+    x_begin(101, 0, 8);
+    x_put(4, first);
+    x_put(5, count);
+    x_send();
+    let size = x_reply();
+    let stride = times(4, x_byte(1));
+    ensure(stride > 0 && size == times(stride, count), "invalid X11 key map");
+    x_transfer(size, false);
+    for i in range(count) {
+        let key = plus(first, i);
+        set_cell(plus(63000, key), x_word(times(i, stride)));
+        let shifted = if stride > 4 { x_word(plus(times(i, stride), 4)) } else { 0 };
+        set_cell(plus(63256, key), shifted)
+    }
+}
+
+fn x_property(name: u64, kind: u64, format: u64, count: u64) -> unit needs { native } {
+    x_begin(18, 0, plus(24, x_pad(times(format / 8, count))));
+    x_put32(4, cell(42));
+    x_put32(8, name);
+    x_put32(12, kind);
+    x_put(16, format);
+    x_put32(20, count)
+}
+
+// The window keeps its density while the browser visits scenes with
+// different local coordinate systems. Size hints and events use this scale.
+fn x_physical(n: u64) -> u64 needs { native } {
+    if cell(50) == 2 { times(2, n) } else { n }
+}
+
+fn x_logical(n: u64) -> u64 needs { native } {
+    if cell(50) == 2 { n / 2 } else { n }
+}
+
+fn x_pixmap() -> unit needs { native, local } {
+    // Upload to a server pixmap, then copy a complete frame in one request.
+    x_begin(53, 24, 16);
+    x_put32(4, cell(44));
+    x_put32(8, cell(42));
+    x_put16(12, x_physical(width()));
+    x_put16(14, x_physical(height()));
+    x_send()
+}
+
+fn x_replace_pixmap() -> unit needs { native, local } {
+    x_begin(54, 0, 8);
+    x_put32(4, cell(44));
+    x_send();
+    x_pixmap()
+}
+
+fn x_window_events(title: bytes, min_width: u64, min_height: u64, max_width: u64, max_height: u64, hover: bool) -> unit needs { native, local } {
+    ensure(width() <= max_width && height() <= max_height, "window larger than requested maximum");
+    ensure(min_width <= width() && min_height <= height(), "window smaller than requested minimum");
+    ensure(len(title) <= 220 && width() > 0 && height() > 0, "invalid window");
+    set_cell(50, raster_scale());
+    x_keyboard();
+    set_cell(48, x_atom("WM_PROTOCOLS"));
+    set_cell(49, x_atom("WM_DELETE_WINDOW"));
+    // InputOutput, inherited visual, background pixel and event mask.
+    x_begin(1, 0, 40);
+    x_put32(4, cell(42));
+    x_put32(8, cell(45));
+    x_put16(16, x_physical(width()));
+    x_put16(18, x_physical(height()));
+    x_put16(22, 1);
+    x_put32(28, 2050);
+    x_put32(32, cell(65536));
+    let motion = if hover { 32 | 64 } else { 256 };
+    x_put32(36, 1 | 4 | 8 | motion | 32768 | 131072 | 2097152);
+    x_send();
+    x_property(39, 31, 8, len(title));
+    x_string(24, title);
+    x_send();
+    x_property(cell(48), 4, 32, 1);
+    x_put32(24, cell(49));
+    x_send();
+    // WM_NORMAL_HINTS carries app minima and the software surface limits.
+    x_property(40, 41, 32, 18);
+    x_put32(24, 48);
+    x_put32(44, x_physical(min_width));
+    x_put32(48, x_physical(min_height));
+    x_put32(52, x_physical(max_width));
+    x_put32(56, x_physical(max_height));
+    x_send();
+    x_pixmap();
+    x_begin(55, 0, 20);
+    x_put32(4, cell(43));
+    x_put32(8, cell(42));
+    x_put32(12, 65536);
+    x_send();
+    x_begin(8, 0, 8);
+    x_put32(4, cell(42));
+    x_send()
+}
+
+fn x_window_limits(title: bytes, min_width: u64, min_height: u64, max_width: u64, max_height: u64) -> unit needs { native, local } {
+    x_window_events(title, min_width, min_height, max_width, max_height, false)
+}
+
+fn x_window(title: bytes, min_width: u64, min_height: u64) -> unit needs { native, local } {
+    x_window_limits(title, min_width, min_height, 2048, 2016)
+}
+
+fn x_expose() -> unit needs { native, local } {
+    x_begin(62, 0, 28);
+    x_put32(4, cell(44));
+    x_put32(8, cell(42));
+    x_put32(12, cell(43));
+    x_put16(24, x_physical(width()));
+    x_put16(26, x_physical(height()));
+    x_send()
+}
+
+fn x_present() -> unit needs { native, local } {
+    // A PutImage header and at most 1018 pixels fit one 4096-byte write.
+    let stride = x_physical(width());
+    for y in range(x_physical(height())) {
+        for tile in range(plus(stride, 1017) / 1018) {
+            let x = times(tile, 1018);
+            let n = minimum(1018, minus(stride, x));
+            x_begin(72, 2, plus(24, times(n, 4)));
+            x_put32(4, cell(44));
+            x_put32(8, cell(43));
+            x_put16(12, n);
+            x_put16(14, 1);
+            x_put16(16, x);
+            x_put16(18, y);
+            x_put(21, 24);
+            let row = plus(times(stride, y), x);
+            for j in range(n) {
+                let color = raster_read(65536, plus(row, j));
+                let slot = plus(50024, times(4, j));
+                set_cell(slot, color);
+                set_cell(plus(slot, 1), color / 256);
+                set_cell(plus(slot, 2), color / 65536);
+                set_cell(plus(slot, 3), 0)
+            };
+            x_send()
+        }
+    };
+    x_expose()
+}
+
+fn x_closed(event: u64) -> bool needs { native } {
+    let close = event == 33 && x_byte(1) == 32 && x_word(4) == cell(42) &&
+        x_word(8) == cell(48) && x_word(12) == cell(49);
+    close || event == 17
+}
+
+// Read one event. Closing the connection after a DestroyNotify, the window
+// manager's close action or Q releases all server resources for this client.
+fn x_next() -> bool needs { native, local } {
+    let event = x_packet();
+    let quit = event == 2 && cell(plus(63000, x_byte(1))) == 113;
+    !quit && !x_closed(event)
+}
+
+fn x_key() -> bytes needs { native } {
+    let symbol = cell(plus(63000, x_byte(1)));
+    if symbol == 65289 {
+        if (x_short(28) & 1) == 0 { "tab" } else { "back" }
+    } else {
+        if symbol < 65360 {
+            if symbol == 65307 { "escape" } else {
+                if symbol == 65293 || symbol == 32 { "press" } else { "" }
+            }
+        } else {
+            if symbol < 65364 {
+                if symbol == 65360 { "home" } else {
+                    if symbol == 65361 { "left" } else { if symbol == 65362 { "up" } else { "right" } }
+                }
+            } else {
+                if symbol == 65364 { "down" } else {
+                    if symbol == 65365 { "pageup" } else {
+                        if symbol == 65366 { "pagedown" } else { if symbol == 65367 { "end" } else { "" } }
+                    }
+                }
+            }
+        }
+    }
+}
+
+// Negative signed window coordinates occur during grabs beyond the left
+// or top edge. Saturate to the same endpoint used by scripted input.
+fn x_coordinate(offset: u64) -> u64 needs { native } {
+    let raw = x_short(offset);
+    if raw >= 32768 { 0 } else { x_logical(raw) }
+}
+
+fn x_applied(action: result) -> bool {
+    match action {
+        ok(i) { true }
+        err(code) { false }
+    }
+}

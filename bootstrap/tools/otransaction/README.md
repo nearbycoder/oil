@@ -61,6 +61,15 @@ validation output. The following semantic rules also apply.
   each against a fresh inventory before editing. Only locked paths from
   [opack](../opack/) are opened as project sources.
 
+Append [`--checked`](../../tests/helper-lifetimes/) to either command to
+require both safety checks and reject tracked writes whose destination
+cannot be proven disjoint from a live loan. `describe PROJECT --checked`
+checks the locked copy without running tests. `validate PROJECT --checked`
+enforces the policy on both full test suites and both builds. Successful
+checked replies include `"flags":["--checked"]`. A request can also
+select this policy with the same optional field. The inverse request
+retains it so a plain `validate PROJECT` replays the checked policy.
+
 ### State and conflict preconditions
 
 | Field | Meaning |
@@ -108,7 +117,7 @@ capability to the example's `main` needs this row.
 
 The validator regenerates the candidate lock and checks the whole
 application. Both versions must have the same nonempty set of test paths
-and names. It runs full locked `oproject test --must-use --strict-borrows`
+and names. By default it runs full locked `oproject test --must-use --strict-borrows`
 suites with a five-second execution timeout each, using the original
 report as the candidate baseline. It builds both host images with the same
 flags, verifies inverse byte replay and rechecks the original locked input

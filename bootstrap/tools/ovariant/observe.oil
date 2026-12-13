@@ -1,0 +1,17 @@
+// Compile separately with the updated gate and desk. The locked project
+// still constructs only the original variants after addVariant.
+fn main() -> unit needs { stdout } {
+    let zero = Admission.Reenter(Pass(0, 10));
+    let two = Admission.Reenter(Pass(2, 42));
+    let three = Admission.Reenter(Pass(3, 60));
+    print(number(zero));
+    print(number(two));
+    print(fee(two));
+    print(fee(three));
+    print(all_scans(three));
+    print(pair(admit(7), two));
+    print(pair(two, admit(8)));
+    print(pair(two, three));
+    print(pair(two, Admission.Leave(17)));
+    print(pair(Admission.Leave(17), three))
+}

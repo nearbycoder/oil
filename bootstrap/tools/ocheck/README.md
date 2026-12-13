@@ -35,8 +35,14 @@ client and a test dependency.
 
 ## Protocol
 
-Run `ocheck [--stats] [LABEL]`. The label appears in diagnostics and defaults to
+Run `ocheck [--stats] [--checked] [LABEL]`. The label appears in diagnostics and defaults to
 `<stdin>`. It is constant for the session and is never opened as a path.
+
+Use `ocheck --stats --checked edit.oil` for the compiler's
+[`--checked` policy](../../tests/helper-lifetimes/). It checks discarded
+results and conflicting borrows and rejects tracked writes whose destination
+cannot be proven disjoint. Every frame starts fresh, even after a successful
+check. A successful checked frame always reports `"reused":0`.
 
 - Send a four-byte unsigned little-endian length followed by exactly that
   many source bytes. The limit is **65,536 bytes**. No trailing delimiter
@@ -64,8 +70,8 @@ produce the compiler's usual JSON diagnostic.
 
 ## Reusing checked bodies
 
-The process keeps the previous program only if it was eligible and passed. Reuse runs
-in both modes. By default every response matches a fresh `check --json`,
+Without `--checked`, the process keeps the previous program only if it was
+eligible and passed. By default every response matches a fresh `check --json`,
 including `"reused":0`. Pass `--stats` before the label to set `reused` on
 success to the number of function bodies actually skipped in this frame.
 The remaining `count - reused` bodies were checked. Error responses stay

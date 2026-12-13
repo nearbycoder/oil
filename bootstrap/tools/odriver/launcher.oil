@@ -1,15 +1,61 @@
-// Only the temporary builder registers this primitive. The compiler inside
-// odriver uses the stock runtime, so project code cannot call it.
-//
-// Linux syscall templates, as in bootstrap/oil.oil. Arguments are the size
-// in rax/x0 and a name in rcx/x1. Preserve the name on the stack, create
-// memfd_create(name, MFD_CLOEXEC), then write(fd, 0x10000000 + 16000000,
-// size). Return negative errno on failure or -EIO for a short write. On
-// success replace this process with the generated ELF via execveat(fd, "",
-// [name, NULL], [NULL], AT_EMPTY_PATH). The empty string and environment
-// point to the argv terminator. There is no path lookup or fallback shell.
+// Linux operations for the trusted driver only. prepare.py registers them
+// in the temporary builder, never in the compiler that accepts projects.
+// Raw syscall results, including negative errno, fit one Oil word. As in
+// oil.oil, inputs arrive in rax, rcx or x0, x1. The original Linux stack
+// pointer (argc, argv, NULL, envp) lives in r15 or x28.
 fn odriver_add_launcher() -> unit needs { native, args, stdout } {
-    builtin("odriver_launch", 13, 1, 17,
-        "514889c24889cfbe01000000b83f0100000f054885c078404889c7be0024f410b8010000000f054885c0782c4839d07520586a004889e6504889e24989f241b800100000b8420100000f054883c408eb0748c7c0fbffffff4883c408",
-        "e17fbfa9e20300aae00301aa210080d2e82280d2010000d44002f8b7e90300aa018084d2811ea2f2080880d2010000d48001f8b71f0002eb21010054e00309aae1230091e2030091e30301aa040082d2282380d2010000d40200001480008092ff430091")
+    // mkdirat(AT_FDCWD, path, 0700). Never accept EEXIST.
+    builtin("odriver_mkdir", 3, 1, 17,
+        "4889c648c7c79cffffffbac0010000b8020100000f05",
+        "e10300aa600c8092023880d2480480d2010000d4");
+    // memfd_create(name, MFD_CLOEXEC).
+    builtin("odriver_image", 3, 1, 17,
+        "4889c7be01000000b83f0100000f05",
+        "210080d2e82280d2010000d4");
+    // write(fd, 0x10000000 + 16000000, size). Oil checks for a short write.
+    builtin("odriver_fill", 11, 1, 17,
+        "4889c74889cabe0024f410b8010000000f05",
+        "e20301aa018084d2811ea2f2080880d2010000d4");
+    // execveat(fd, "", argv + skip, envp, AT_EMPTY_PATH). An app uses the
+    // last consumed argument as argv[0]. For tests (skip = 0), use only
+    // the last argument and an empty environment. The NULL terminating
+    // argv supplies the empty path in either case.
+    builtin("odriver_exec", 11, 1, 17,
+        "4889c7498b07498d74c7084c8d56084885c975064889c14989f2498d54cf0841b800100000b8420100000f05",
+        "890340f98a0f098b43410091610000b5e10309aa43210091820f018b4220009141210091040082d2282380d2010000d4");
+    // close(fd).
+    builtin("odriver_close", 1, 1, 17,
+        "4889c7b8030000000f05",
+        "280780d2010000d4");
+    // Save getpid(), then clone(SIGCHLD, NULL, ...). In the child, set
+    // prctl(PR_SET_PDEATHSIG, SIGKILL) and recheck getppid() to cover a
+    // supervisor death before prctl. Exit 2 if either check fails.
+    builtin("odriver_fork", 0, 1, 17,
+        "b8270000000f054989c1bf1100000031f631d24531d24531c0b8380000000f054885c0752ebf01000000be09000000b89d0000000f054885c0750cb86e0000000f054c29c8740cbf02000000b83c0000000f05",
+        "881580d2010000d4e90300aa200280d2010080d2020080d2030080d2040080d2881b80d2010000d4a00100b5200080d2210180d2e81480d2010000d4a00000b5a81580d2010000d4000009eb80000054400080d2a80b80d2010000d4");
+    // wait4(pid, &status, flags, NULL). Return 0 for a live child and
+    // status + 1 after reaping. WNOHANG is 1.
+    builtin("odriver_wait", 11, 1, 17,
+        "4889c74889ca4531d241524889e6b83d0000000f05594885c07e04488d4101",
+        "e20301aa030080d2ff4300d1e1030091882080d2010000d4e90741b81f0000f100d4899a");
+    // kill(pid, SIGKILL). Only use an unreaped child PID.
+    builtin("odriver_stop", 1, 1, 17,
+        "4889c7be09000000b83e0000000f05",
+        "210180d2281080d2010000d4");
+    // rt_sigaction(SIGCHLD, SIG_DFL, NULL, 8). An inherited SIG_IGN
+    // would let Linux reap and reuse PIDs behind the supervisor's back.
+    builtin("odriver_reapable", 0, 1, 17,
+        "31d2525252524889e6bf1100000041ba08000000b80d0000000f054883c420",
+        "ff7fbfa9ff7fbfa9200280d2e1030091020080d2030180d2c81080d2010000d4ff830091");
+    // rt_sigprocmask(how, &0x4007, NULL, 8). Block HUP, INT, QUIT and
+    // TERM in the supervisor until it can stop and reap both children.
+    // Unblock them in each child.
+    builtin("odriver_mask", 1, 1, 17,
+        "4889c768074000004889e631d241ba08000000b80e0000000f0559",
+        "e90088d2e90f1ff8e1030091020080d2030180d2e81080d2010000d4ff430091");
+    // rt_sigtimedwait(&0x4007, NULL, {0, ns}, 8). Return the signal or
+    // -EAGAIN on timeout.
+    builtin("odriver_pause", 1, 1, 17,
+        "506a004889e268074000004889e731f641ba08000000b8800000000f054883c418",
+        "e90088d2ff03bfa9e2030091e90f1ff8e0030091010080d2030180d2281180d2010000d4ff830091");
 }

@@ -1,0 +1,9 @@
+{
+  "schema": "oil.change.refactor.v1",
+  "operation": "changeSignature",
+  "target": "rates::line_item",
+  "allowApiChange": true,
+  "reason": "Drop the unused archive flag and put the surcharge before the unit count.",
+  "order": ["surcharge", "units"],
+  "remove": ["archived"]
+}
