@@ -18,6 +18,7 @@ SCHEMA = "oil.project.context.v1"
 HOSTS = {("Linux", "x86_64"): "linux-x64", ("Linux", "aarch64"): "linux-arm64",
          ("Darwin", "arm64"): "macos-arm64"}
 GROUPS = ("files", "declarations", "tests", "samples", "references")
+MEMBERS = ("parameters", "typeParameters", "fields", "variants")
 
 
 class ContextError(Exception):
@@ -78,16 +79,22 @@ def capture(project, work):
     state = dict(target=agent["target"], snapshot=agent["snapshot"], files=files,
                  sessionSnapshot=index["sessionSnapshot"], manifestSha256=graph["manifestSha256"],
                  lockSha256=sha256(lock).hexdigest(), declarations=[], tests=[])
-    for row, details, test in index["rows"]:
+    for row, _, test in index["rows"]:
         state["declarations"].append(row)
         if test:
             state["tests"].append(dict(file=paths[row["file"]], name=row["name"]))
+    require(json.loads(run("lock", pack, "graph-locked", project)) == graph, "stale_snapshot")
     return state, tuple(sources), index
 
 
 def uint(n, top, code="invalid_request"):
     require(type(n) is int and 0 <= n <= top, code)
     return n
+
+
+def qualified(file, row):
+    scope = file["package"] + ("::" + file["path"] if row.get("private") else "")
+    return scope + "::" + row["name"]
 
 
 class Context:
@@ -127,9 +134,7 @@ class Context:
             # file-local offsets for identifiers. No separator enters a result.
             calls = detail.pop("calls")
             detail["bodyStart"] -= base
-            package = file["package"]
-            scope = package + ("::" + file["path"] if detail.get("private") else "")
-            decl = dict(detail, **row, package=package, qualified=scope + "::" + row["name"])
+            decl = dict(detail, **row, package=file["package"], qualified=qualified(file, detail))
             self._declarations.append(decl)
             self._names[row["name"]].append(i)
             self._names[decl["qualified"]].append(i)
@@ -141,7 +146,7 @@ class Context:
                 self._sites[f].append((location["byte"], location["endByte"], target))
 
             site(detail["location"], i)
-            for kind in ("parameters", "typeParameters", "fields", "variants"):
+            for kind in MEMBERS:
                 for member in detail.get(kind, ()):
                     loc = member["location"]
                     if kind == "parameters" or row["kind"] == "model":
@@ -237,9 +242,12 @@ class Context:
             refs = [site for i in ids for site in self._outgoing.get(i, ()) if site["target"] in distances]
         touched = {row["file"] for row in declarations}
         touched.update(site["file"] for site in refs)
-        files = [dict(file=i, path=self._state["files"][i]["path"], package=self._state["files"][i]["package"])
-                 for i in sorted(touched)]
-        tests = [self._tests[i] for i in ids if i in self._tests]
+        files = [dict(file=i, path=file["path"], package=file["package"])
+                 for i, file in enumerate(self._state["files"]) if mode == "all" or i in touched]
+        members = set(ids)
+        if mode == "refs":
+            members.update(site["owner"] for site in refs)
+        tests = [self._tests[i] for i in sorted(members) if i in self._tests]
         samples = []
         if root is not None and size:
             row = self._declarations[root]
@@ -267,9 +275,10 @@ class Context:
         require(budget, "invalid_budget")
         cursor = query.pop("cursor", "")
         require(isinstance(cursor, str) and (cursor or "cursor" not in request), "invalid_cursor")
-        if self._cached is None or self._cached.key != encode(query):
-            self._cached = _Pages(query, self._query(query))
-        return deepcopy(self._cached.page(cursor, budget, self._count))
+        pages = self._cached
+        if pages is None or pages.key != encode(query):
+            pages = self._cached = _Pages(query, self._query(query))
+        return deepcopy(pages.page(cursor, budget, self._count))
 
 
 PAGE = "oil.project.context.page.v1"
@@ -282,10 +291,21 @@ COLUMNS = {
     "samples": "id file start end source omittedBytes",
 }
 COLUMNS = {group: fields.split() for group, fields in COLUMNS.items()}
+LOCATION = ("byte", "endByte", "line", "column")
+
+
+def map_locations(declaration, transform):
+    declaration["location"] = transform(declaration["location"])
+    for key in MEMBERS:
+        if key in declaration:
+            declaration[key] = [dict(m, location=transform(m["location"])) for m in declaration[key]]
 
 
 def pack(group, row):
     keys = COLUMNS[group]
+    if group == "declarations":
+        row = row.copy()
+        map_locations(row, lambda site: [site[k] for k in LOCATION])
     result = [group] + [row[k] for k in keys]
     if group == "declarations":
         result.append({k: v for k, v in row.items() if k not in keys and k not in ("qualified", "package")})
@@ -302,9 +322,9 @@ def unpack(result, data, files):
     if group == "declarations":
         row.update(data[-1])
         file = files[row["file"]]
+        map_locations(row, lambda values: dict(zip(LOCATION, values), file=row["file"]))
         row["package"] = file["package"]
-        scope = file["package"] + ("::" + file["path"] if row.get("private") else "")
-        row["qualified"] = scope + "::" + row["name"]
+        row["qualified"] = qualified(file, row)
     if group == "references" and len(data) > 1 + len(COLUMNS[group]):
         row["callEnd"], row["arguments"] = data[-2:]
     result[group].append(row)
@@ -370,9 +390,10 @@ class _Pages:
 
         # An oversized signature or escaped sample must not block the rest of
         # the query. Split its encoded row on Unicode scalar boundaries only.
-        if self.fragment[0] != i:
-            self.fragment = (i, encode(self.rows[i]))
-        text = self.fragment[1]
+        fragment_row, text = self.fragment
+        if fragment_row != i:
+            text = encode(self.rows[i])
+            self.fragment = (i, text)
         require(char < len(text), "invalid_cursor")
 
         def part(n):
@@ -387,6 +408,7 @@ class _Pages:
 
 def read_pages(fetch, request):
     """Use a JSON-lines round trip or Context.page as fetch. Return the full query."""
+    require(isinstance(request, dict) and "cursor" not in request, "invalid_request")
     query = request.copy()
     files, pieces = {}, []
     result = None
@@ -411,4 +433,5 @@ def read_pages(fetch, request):
         if page["next"] is None:
             require(not pieces, "invalid_page")
             return result
+        require(page["next"] != query.get("cursor"), "invalid_page")
         query["cursor"] = page["next"]
