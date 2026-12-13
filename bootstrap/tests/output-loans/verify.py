@@ -160,7 +160,7 @@ def verify(compiler, host, tmp, name, marked, trace, data, verdict):
     source = tmp / (name.replace(".", "-") + ".oil")
     raw, sites = oracle.strip_markers(marked)
     source.write_bytes(raw)
-    for mode, flags in (("ordinary", ()), ("strict", (oracle.STRICT,)), ("checked", ("--checked",))):
+    for mode, flags in (("ordinary", ()), ("strict", ("--strict-borrows",)), ("checked", ("--checked",))):
         issue = oracle.check_oil(compiler, [source], flags)
         assert issue == oracle.check_oil(compiler, [source], ("--must-use", *flags))
         reject = (mode == "strict" and verdict == OVERLAP) or (mode == "checked" and verdict)
