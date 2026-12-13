@@ -1,0 +1,15 @@
+// Only the temporary builder registers this primitive. The compiler inside
+// odriver uses the stock runtime, so project code cannot call it.
+//
+// Linux syscall templates, as in bootstrap/oil.oil. Arguments are the size
+// in rax/x0 and a name in rcx/x1. Preserve the name on the stack, create
+// memfd_create(name, MFD_CLOEXEC), then write(fd, 0x10000000 + 16000000,
+// size). Return negative errno on failure or -EIO for a short write. On
+// success replace this process with the generated ELF via execveat(fd, "",
+// [name, NULL], [NULL], AT_EMPTY_PATH). The empty string and environment
+// point to the argv terminator. There is no path lookup or fallback shell.
+fn odriver_add_launcher() -> unit needs { native, args, stdout } {
+    builtin("odriver_launch", 13, 1, 17,
+        "514889c24889cfbe01000000b83f0100000f054885c078404889c7be0024f410b8010000000f054885c0782c4839d07520586a004889e6504889e24989f241b800100000b8420100000f054883c408eb0748c7c0fbffffff4883c408",
+        "e17fbfa9e20300aae00301aa210080d2e82280d2010000d44002f8b7e90300aa018084d2811ea2f2080880d2010000d48001f8b71f0002eb21010054e00309aae1230091e2030091e30301aa040082d2282380d2010000d40200001480008092ff430091")
+}

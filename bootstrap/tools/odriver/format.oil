@@ -1,0 +1,25 @@
+fn driver_format(count: u64, select: bool, path: bytes) -> unit needs { native, stdout } {
+    for i in range(count) {
+        let id = wrap_add(i, 1);
+        let source = driver_path(id);
+        if !select || equal(source, path) {
+            let n = driver_size(id);
+            if n > limit() { stop("input", "ofmt source exceeds byte limit", limit()) };
+            let copied = packed_copy(input_base(), driver_start(id), n);
+            let zero = packed_set(wrap_add(input_base(), n), 0);
+            let tail = packed_set(wrap_add(wrap_add(input_base(), n), 1), 0);
+            set(0, n);
+            set(22, 96);
+            scan();
+            groups();
+            layout();
+            if !select { write("// "); print(source) };
+            flush();
+            // The next input can be shorter, including empty. Restore all
+            // sentinel tokens, per-token flags and layout state to zero.
+            driver_clear(1000000, wrap_add(cell(4), 1));
+            driver_clear(2100000, wrap_add(cell(4), 1));
+            driver_clear(0, 2112)
+        }
+    }
+}

@@ -1,0 +1,57 @@
+// Snapshot rows occupy the compiler's unused import descriptors (1..1024).
+// Fields 0..3 are path start, path length, source start and source length.
+// Field 4 is the compiler's original file end. Paths are packed into the
+// remaining unused import space at byte 33120000 (128 KiB, bounded by the
+// manifest). The formatter and documentation index both stop below it.
+fn driver_row(id: u64) -> u64 {
+    wrap_add(4130000, wrap_mul(9, id))
+}
+
+fn driver_path(id: u64) -> bytes needs { native } {
+    let row = driver_row(id);
+    let n = cell(wrap_add(row, 1));
+    for i in range(n) {
+        let saved = put_cell(wrap_add(4156500, i), packed_get(wrap_add(cell(row), i)));
+    };
+    bytes_from_cells(4156500, n)
+}
+
+fn driver_start(id: u64) -> u64 needs { native } {
+    cell(wrap_add(driver_row(id), 2))
+}
+
+fn driver_size(id: u64) -> u64 needs { native } {
+    cell(wrap_add(driver_row(id), 3))
+}
+
+fn driver_clear(start: u64, count: u64) -> unit needs { native } {
+    for i in range(count) { let saved = put_cell(wrap_add(start, i), 0); }
+}
+
+fn main() -> unit needs { args, fs, native, stdout, stderr } {
+    let usage = "usage: odriver check|doc|lock DIR | format DIR [SOURCE] | build DIR -o NEW | test DIR [-o NEW]\n";
+    let command = arg(0);
+    if argc() == 1 && equal(command, "--help") {
+        write(usage);
+        print("Check Oil.pack and Oil.lock offline. Check and build use --must-use --strict-borrows.");
+        print("test runs pure test_* functions. Use -o to create a runner instead.");
+        print("format writes formatted sources. SOURCE selects one declared relative path.");
+        print("doc prints Markdown. lock prints a candidate Oil.lock without verifying the old one.");
+        process_exit(0)
+    };
+    let build = equal(command, "build");
+    let test = equal(command, "test");
+    let lock = equal(command, "lock");
+    let doc = equal(command, "doc");
+    let format = equal(command, "format");
+    let output = argc() == 4 && equal(arg(2), "-o") && len(arg(3)) != 0;
+    if !((argc() == 2 && (equal(command, "check") || test || doc || lock || format)) ||
+        (output && (build || test)) || (format && argc() == 3)) {
+        let _discard_usage = write_error(usage);
+        process_exit(2)
+    };
+    let count = driver_pack(arg(1), lock, format && argc() == 3, arg(2));
+    if format { driver_format(count, argc() == 3, arg(2)) } else {
+        if doc { driver_doc(count) } else { driver_compile(count, build, test, output) }
+    }
+}

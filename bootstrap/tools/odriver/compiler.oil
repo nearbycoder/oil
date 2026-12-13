@@ -1,0 +1,148 @@
+private fn source_path(file: u64) -> bytes needs { native } {
+    if file == 0 || file >= cell(81) { "<driver>" } else { driver_path(file) }
+}
+
+// opack has already resolved every use directive in depth-first order.
+// Lex each original file separately. Drop directives from the token stream
+// only, preserving the byte spans, the token budget and each private scope.
+private fn project_tokens(count: u64) -> unit needs { native, args, stdout } {
+    let first = add(cell(4), 1);
+    set(5, first);
+    set(86, 1);
+    for i in range(count) {
+        let d = module_slot(add(i, 1));
+        let start = add(cell(4), 1);
+        let end = getn(d, 4);
+        lex_span(sub(end, getn(d, 3)), end);
+        let next = add(cell(4), 1);
+        put(d, 5, start);
+        put(d, 6, next);
+        while getn(d, 5) < next && is_at(getn(d, 5), "use") {
+            let t = getn(d, 5);
+            require(add(t, 2) < next && kind(add(t, 1)) == 1 && is_at(add(t, 2), ";"),
+                "expected use name;", sub(pos(t), 10000));
+            put(d, 5, add(t, 3))
+        };
+        let body = getn(d, 5);
+        if body < next { mark_prefix(body, next, add(first, cell(84))) };
+        finish_module(d, true, true)
+    };
+    let dest = token(first);
+    for i in range(cell(84)) { set(add(dest, i), getn(3000000, i)) };
+    set(85, sub(add(cell(4), 1), add(first, cell(84))));
+    set(4, sub(add(first, cell(84)), 1));
+    tok(add(9999, cell(3)), 0, 0);
+    must(add(cell(4), cell(85)) <= 1048576, "too many tokens");
+    group_prefixes(first)
+}
+
+private fn suite_member(t: u64) -> bool needs { native } {
+    !private_helper(t) && size(t) >= 5 && fold i in range(5) with yes = true {
+        yes && token_byte(t, i) == byte_or("test_", i, 0)
+    }
+}
+
+// Discover tests from the checked descriptors, never by matching source
+// text. Only compiler-validated identifiers enter the generated Oil.
+// As with a model driver, $ names cannot be spelled in project sources.
+private fn suite_entry() -> u64 needs { native, args, stdout } {
+    set(23, 4210000);
+    sim_text("fn $report(name:bytes,pass:bool)->unit needs{native,stdout}{");
+    sim_text("if cell(0)!=0{write(\",\")};let n=put_cell(0,wrap_add(cell(0),1));");
+    sim_text("write(\"{\\\"name\\\":\\\"\");write(name);write(\"\\\",\\\"ok\\\":\");");
+    sim_text("if pass{write(\"true}\")}else{write(\"false}\");let failed=put_cell(1,wrap_add(cell(1),1));}}");
+    sim_text("fn $tests()->unit needs{native,stdout}{");
+    sim_text("write(\"{\\\"schema\\\":\\\"oil.driver.tests.v1\\\",\\\"tests\\\":[\");");
+    let found = fold i in range(sub(cell(6), cell(29))) with yes = false {
+        let d = fnbase(add(cell(29), i));
+        let t = cell(d);
+        if suite_member(t) {
+            require(getn(d, 2) == 0 && getn(d, 3) == 2 && getn(d, 4) == 0,
+                "expected pure fn test_*() -> bool", sub(pos(t), 10000));
+            // sim_byte's 4239998 boundary leaves 29,998 driver bytes.
+            // Reserve room for this call's punctuation and the footer.
+            require(add(cell(23), add(mul(2, size(t)), 192)) <= 4239998,
+                "test driver too large", sub(pos(t), 10000));
+            sim_text("$report(\"");
+            sim_copy(t);
+            sim_text("\",");
+            sim_copy(t);
+            sim_text("());");
+            true
+        } else { yes }
+    };
+    require(found, "no project tests", 0);
+    sim_text("write(\"],\\\"passed\\\":\");write(wrap_sub(cell(0),cell(1)));");
+    sim_text("write(\",\\\"failed\\\":\");write(cell(1));");
+    sim_text("if cell(1)==0{print(\",\\\"ok\\\":true}\")}else{print(\",\\\"ok\\\":false}\");process_exit(1)}}");
+    // Replace EOF and check this last pair of declarations in a fresh
+    // namespace for driver locals. No model, user main or private test runs.
+    dec(4);
+    lex_span(4210000, cell(23));
+    tok(cell(23), 0, 0);
+    must(add(cell(4), cell(85)) <= 1048576, "too many tokens");
+    set(119, 0);
+    set(1718788, 0);
+    declarations(false);
+    getn(by_label("$tests"), 1)
+}
+
+private fn report_check() -> unit needs { native, stdout } {
+    write("{\"schema\":\"oil.check.v1\",\"ok\":true,\"count\":");
+    write(sub(cell(6), cell(29)));
+    write(",\"sourceBytes\":");
+    write(sub(cell(3), 1));
+    write(",\"tokens\":");
+    write(sub(add(cell(4), cell(85)), add(cell(29), 1)));
+    write(",\"tokenSlots\":");
+    write(add(cell(4), cell(85)));
+    write(",\"imageBytes\":");
+    write(pc());
+    print(",\"reused\":0,\"diagnostics\":[]}")
+}
+
+fn driver_compile(count: u64, build: bool, test: bool, output: bool) -> unit needs { native, args, fs, stdout } {
+    set(2, is_arm64());
+    set(26, 1);
+    set(80, 1);
+    set(81, add(count, 1));
+    set(82, cell(81));
+    set(1718784, 1);
+    set(1718800, 1);
+    set(1719332, 2);
+    for i in range(63) { put(1719333, i, mul(result_bit(i), 2)) };
+    if !build && !test { set(24, 2); set(114, 1) };
+    for i in range(count) {
+        let id = add(i, 1);
+        let n = driver_size(id);
+        let start = add(10000, cell(3));
+        let copied = packed_copy(start, driver_start(id), n);
+        put(module_slot(id), 4, add(start, n));
+        set(3, add(add(cell(3), n), 1))
+    };
+    // No compiler table can observe opack's old cells or the snapshot.
+    driver_clear(3375000, add(cell(3), 7) / 8);
+    elf();
+    runtime();
+    set(29, cell(6));
+    set(44, pc());
+    ins("bf02000000b83c0000000f05", "400080d2a80b80d2010000d4");
+    project_tokens(count);
+    declarations(true);
+    if at_word("model") { sim_hooks() };
+    if test { set(11, suite_entry()) };
+    must(cell(11) != 0, "missing main");
+    link(cell(15), cell(11), true);
+    patch(96, pc());
+    patch(104, pc());
+    if cell(45) != 0 { patch(160, 109051912) };
+    if output {
+        let created = redirect(arg(3), 1);
+        write_span(16000000, pc())
+    } else {
+        if test {
+            let code = odriver_launch(pc(), "odriver-tests");
+            let ignored = fault("cannot launch tests (use test DIR -o NEW), errno", sub(0, code));
+        } else { report_check() }
+    }
+}

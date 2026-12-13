@@ -1,0 +1,33 @@
+// Supply oindex with the same file boundaries, sentinels and coordinates
+// as inputs(). Only use the verified snapshot for paths and source bytes.
+fn driver_doc(count: u64) -> unit needs { native, args, stdout } {
+    set(15, count);
+    set(40, 1);
+    set(41, 1);
+    for i in range(count) {
+        let id = wrap_add(i, 1);
+        let n = driver_size(id);
+        if wrap_add(wrap_add(cell(4), n), if i == 0 { 0 } else { 1 }) > 2097152 {
+            let ignored = fault("odoc combined input exceeds byte limit", 2097152);
+        };
+        if i > 0 {
+            let separator = packed_set(wrap_add(8192, cell(4)), 10);
+            inc(4);
+            inc(0)
+        };
+        set(5, i);
+        set(2, 1);
+        set(3, 1);
+        set(file(i), cell(4));
+        put(file(i), 1, n);
+        let copied = packed_copy(wrap_add(8192, cell(4)), driver_start(id), n);
+        set(4, wrap_add(cell(4), n));
+        scan()
+    };
+    driver_clear(3375000, wrap_add(cell(4), 7) / 8);
+    parse_surface();
+    comments();
+    coverage();
+    docs_markdown();
+    flush()
+}

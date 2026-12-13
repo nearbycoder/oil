@@ -1,0 +1,70 @@
+// opack slots 23 and 24 track the source under inspection and the largest
+// unpacked source respectively. A zero source attributes a lock error to
+// the root, or just to the driver before the root is known.
+private fn package_prefix() -> unit needs { native, stderr } {
+    note("odriver: ");
+    let p = if cell(23) == 0 { cell(5) } else { source_owner(cell(23)) };
+    if p != 0 { note("package "); note(text(cell(p))); note(": ") }
+}
+
+// Keep the exact resolved sources out of the formatter's token and group
+// tables (through cell 3148576). The compiler and indexer copy them into
+// their own input areas before using that high scratch for code or links.
+private fn transfer(count: u64) -> unit needs { native } {
+    driver_clear(1048576, cell(24));
+    set(25, 33120000);
+    set(26, 27000000);
+    for i in range(count) {
+        let id = cell(wrap_add(171000, i));
+        let key = source_token(id);
+        let row = driver_row(wrap_add(i, 1));
+        set(row, cell(25));
+        set(wrap_add(row, 1), width(key));
+        for j in range(width(key)) {
+            let saved = packed_set(cell(25), cell(wrap_add(key, j)));
+            inc(25)
+        };
+        let start = cell(wrap_add(161000, id));
+        let n = wrap_sub(cell(wrap_add(163000, id)), start);
+        set(wrap_add(row, 2), cell(26));
+        set(wrap_add(row, 3), n);
+        let copied = packed_copy(cell(26), start, n);
+        set(26, wrap_add(cell(26), n))
+    };
+    driver_clear(0, 1048576)
+}
+
+fn driver_pack(dir: bytes, lock: bool, select: bool, path: bytes) -> u64 needs { native, fs, stderr, stdout } {
+    project_dir(dir);
+    let size = read_project("Oil.pack", 10000, 131072);
+    sha256(10000, size, 400000);
+    parse_manifest(size);
+    if !lock { set(15, read_project("Oil.lock", 200000, 200000)) };
+    resolve();
+    if !lock { metadata("Oil.pack", 0, true, true) };
+    set(22, 1);
+    stage(true);
+    resolve_imports(false);
+    bundle(false);
+    if lock { metadata("Oil.pack", 0, true, false) };
+    let count = cell(18);
+    let found = fold i in range(count) with yes = false {
+        let id = cell(wrap_add(171000, i));
+        set(23, id);
+        let source = text(source_token(id));
+        metadata(source, id, true, !lock);
+        yes || equal(source, path)
+    };
+    set(23, 0);
+    if lock {
+        match packed_write(8388608, cell(10)) {
+            ok(n) { if n != cell(10) { process_exit(2) } }
+            err(code) { fail("cannot write Oil.lock", "") }
+        };
+        process_exit(0)
+    };
+    if cell(11) != cell(15) { fail("unexpected data after final Oil.lock entry", "") };
+    if select && !found { fail("unlisted source: ", path) };
+    transfer(count);
+    count
+}
