@@ -3,12 +3,10 @@
 
 import argparse
 import gzip
-from hashlib import sha256
 import io
 import json
 import os
 from pathlib import Path
-import re
 import shutil
 import subprocess
 import sys
@@ -16,19 +14,15 @@ import tarfile
 from tempfile import TemporaryDirectory
 
 
+sys.dont_write_bytecode = True
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from projects import digest, encode, fresh, locked_snapshot, run, test_suite
+
+
 ROOT = Path(__file__).resolve().parents[2]
 HOSTS = {"x86_64": "linux-x64", "aarch64": "linux-arm64"}
 EMULATORS = {"linux-x64": "QEMU_X86_64", "linux-arm64": "QEMU_AARCH64"}
-VERSION = r"(?:0|[1-9][0-9]{0,8})"
-RELEASE = rf"[a-zA-Z0-9_][a-zA-Z0-9_-]{{0,63}}@{VERSION}\.{VERSION}\.{VERSION}"
-
-
-def digest(data):
-    return sha256(data).hexdigest()
-
-
-def encode(value):
-    return (json.dumps(value, sort_keys=True, separators=(",", ":")) + "\n").encode()
+REGISTRY = ("registry", "publish", "resolve", "add", "install", "update")
 
 
 def host_seed(host):
@@ -40,16 +34,6 @@ def host_seed(host):
         raise ValueError(f"{path} does not match bootstrap/SHA256SUMS")
     return ROOT / path, {"seedTarget": host, "seedSha256": actual,
                          "sourceSha256": digest((ROOT / "oil.oil").read_bytes())}
-
-
-def run(*argv, **options):
-    # Keep internal diagnostics (including Oil JSON on stdout) off the
-    # successful command's machine-readable output channel.
-    result = subprocess.run(argv, stdout=subprocess.PIPE, **options)
-    if result.returncode:
-        sys.stderr.buffer.write(result.stdout)
-        sys.exit(result.returncode if result.returncode > 0 else 2)
-    return result.stdout
 
 
 def build_tool(work, tool, target):
@@ -64,49 +48,6 @@ def execute(temp, executable, *args):
     with executable.open("rb") as image:
         temp.cleanup()
         os.execve(image.fileno(), [str(executable), *map(str, args)], os.environ)
-
-
-def fresh(path):
-    if os.path.lexists(path):
-        raise ValueError(f"output already exists: {path}")
-
-
-def license_paths(project, paths):
-    # An API or desktop template carries a notice beside its vendored files.
-    # Never collect adjacent data, unlisted sources or unrelated directories.
-    notices = set()
-    for name in paths:
-        for directory in Path(name).parents:
-            license_path = directory / "LICENSE"
-            source = project / license_path
-            if os.path.lexists(source):
-                if source.is_symlink() or not source.is_file():
-                    raise ValueError(f"expected a regular license: {source}")
-                notices.add(str(license_path))
-    return sorted(notices)
-
-
-def locked_snapshot(opack, project, dest, *, distributing=True):
-    graph = json.loads(run(opack, "graph-locked", project))
-    paths = [m["path"] for m in graph["modules"]]
-    notices = license_paths(project, paths) if distributing else []
-    for name in ["Oil.pack", "Oil.lock", *paths, *notices]:
-        output = dest / name
-        output.parent.mkdir(parents=True, exist_ok=True)
-        shutil.copyfile(project / name, output)
-    if json.loads(run(opack, "graph-locked", dest)) != graph:
-        raise ValueError("project changed during snapshot")
-    return graph, notices
-
-
-def test_suite(work, driver, runner, project):
-    suite = work / "suite"
-    run(*runner, driver, "test", project, "--checked", "-o", suite)
-    report = run(*runner, suite, timeout=30, cwd=work)
-    result = json.loads(report)
-    if result.get("schema") != "oil.driver.tests.v1" or not result.get("ok") or not result["passed"]:
-        raise ValueError("expected a passing, non-empty project suite")
-    return report
 
 
 def package(args, work, driver, runner, opack, compiler):
@@ -154,112 +95,6 @@ def package(args, work, driver, runner, opack, compiler):
     print(json.dumps(receipt))
 
 
-def release_path(registry, release):
-    if not re.fullmatch(RELEASE, release):
-        raise ValueError("expected NAME@X.Y.Z")
-    name, version = release.split("@")
-    directory = registry / name
-    for path in (directory, directory / version):
-        if path.is_symlink():
-            raise ValueError(f"symlink in registry: {path}")
-    return directory / version
-
-
-def library_hash(project, graph, licenses, release):
-    if len(graph["packages"]) != 1 or graph["root"] != release.split("@")[0]:
-        raise ValueError("expected a single library package matching the requested name")
-    # The exact Oil.lock covers both the manifest and every ordered source.
-    files = {path: digest((project / path).read_bytes()) for path in ["Oil.lock", *licenses]}
-    return digest(encode({"schema": "oil.library.v1", "release": release, "files": files}))
-
-
-def publish(args, work, driver, opack, seed):
-    args.registry.mkdir(parents=True, exist_ok=True)
-    with TemporaryDirectory(dir=args.registry) as staging:
-        project = Path(staging) / "library"
-        graph, licenses = locked_snapshot(opack, args.directory, project)
-        release = f'{graph["root"]}@{args.version}'
-        dest = release_path(args.registry, release)
-        fresh(dest)
-        pin = library_hash(project, graph, licenses, release)
-        # A library must leave main available to the importing application.
-        entry = work / "consumer.oil"
-        entry.write_text("fn main() -> unit {}\n")
-        paths = [m["path"] for m in graph["modules"]]
-        run(seed, "check", "--json", "--all", "--checked", *paths, entry, cwd=project)
-        tests = json.loads(test_suite(work, driver, [], project))
-        dest.parent.mkdir(exist_ok=True)
-        project.rename(dest)
-    print(json.dumps({"schema": "oil.publish.v1", "release": release, "sha256": pin,
-                      "passed": tests["passed"]}))
-
-
-def extend_manifest(manifest, root, name, release, pin, modules):
-    # opack has validated the original grammar. Keep existing comments,
-    # package order, source order and line endings intact.
-    original = manifest.read_bytes()
-    newline = b"\r\n" if b"\r\n" in original else b"\n"
-    lines = original.splitlines(keepends=True)
-    position = next(i for i, line in enumerate(lines)
-                    if line.partition(b"#")[0].split() == [b"package", root.encode()])
-    lines.insert(position + 1, f"  dep {name}".encode() + newline)
-    lines.append(newline)
-    block = [f"# {release} sha256 {pin}", f"package {name}"]
-    block.extend(f'  source vendor/{name}/{m["path"]}' for m in modules)
-    manifest.write_bytes(b"".join(lines) + newline.join(line.encode() for line in block) + newline)
-
-
-def install(project, staged, name):
-    vendor = project / "vendor"
-    dest = vendor / name
-    fresh(dest)
-    for key in ("Oil.pack", "Oil.lock"):
-        shutil.copymode(project / key, staged / key)
-    backup = staged.parent / "original.pack"
-    os.link(project / "Oil.pack", backup)
-    vendor.mkdir(exist_ok=True)
-    (staged / "vendor" / name).rename(dest)
-    try:
-        (staged / "Oil.pack").replace(project / "Oil.pack")
-        try:
-            (staged / "Oil.lock").replace(project / "Oil.lock")
-        except OSError:
-            backup.replace(project / "Oil.pack")
-            raise
-    except OSError:
-        dest.rename(staged / "vendor" / name)
-        raise
-
-
-def add(args, work, driver, opack):
-    source = release_path(args.registry, args.release)
-    name = args.release.split("@")[0]
-    with TemporaryDirectory(dir=args.directory) as staging:
-        project = Path(staging) / "project"
-        graph, _ = locked_snapshot(opack, args.directory, project, distributing=False)
-        if any(pkg["name"] == name for pkg in graph["packages"]):
-            raise ValueError(f"package already present: {name}")
-        vendor = args.directory / "vendor"
-        if vendor.is_symlink():
-            raise ValueError(f"symlink in project: {vendor}")
-        fresh(vendor / name)
-        dep = project / "vendor" / name
-        library, licenses = locked_snapshot(opack, source, dep)
-        if library_hash(dep, library, licenses, args.release) != args.sha256:
-            raise ValueError(f"SHA-256 mismatch for {args.release}")
-        (dep / "Oil.pack").unlink()
-        (dep / "Oil.lock").unlink()
-        extend_manifest(project / "Oil.pack", graph["root"], name,
-                        args.release, args.sha256, library["modules"])
-        (project / "Oil.lock").write_bytes(run(driver, "lock", project))
-        run(driver, "check", project, "--checked")
-        tests = test_suite(work, driver, [], project)
-        if json.loads(run(opack, "graph-locked", args.directory)) != graph:
-            raise ValueError("project changed before installation")
-        install(args.directory, project, name)
-    sys.stdout.buffer.write(tests)
-
-
 def parse(arguments, host):
     parser = argparse.ArgumentParser(
         prog="oil", description=__doc__,
@@ -279,19 +114,32 @@ def parse(arguments, host):
             ("lock", "print a candidate Oil.lock"),
             ("graph", "show the verified package and source graph as JSON"),
             ("publish", "test and publish a locked library to a local registry"),
-            ("add", "test and install a pinned dependency into a locked project"),
-            ("package", "test and package a locked project in a fresh .tar.gz")]:
+            ("registry", "inspect local releases, checksums and requirements"),
+            ("resolve", "preview an add or update and print its SHA-256"),
+            ("add", "test and install reviewed dependencies into a locked project"),
+            ("update", "test and apply a reviewed dependency update"),
+            ("install", "restore missing dependencies using only exact pins"),
+            ("package", "test and package a locked project in a fresh .tar.gz"),
+            ("deploy", "verify and activate a package in a private local prefix"),
+            ("rollback", "switch to the previous verified local release")]:
         command = modes.add_parser(mode, help=help_text, description=help_text.capitalize(),
                                    allow_abbrev=False)
         if mode in ("check", "build", "run"):
             command.add_argument("inputs", nargs="*", metavar="DIR|SOURCE.oil")
-        elif mode in ("new", "add", "publish", "package"):
+        elif mode == "registry":
+            command.add_argument("name", metavar="NAME", nargs="?")
+        elif mode == "deploy":
+            command.add_argument("archive", metavar="ARCHIVE", type=Path)
+        elif mode == "rollback":
+            command.add_argument("name", metavar="NAME")
+        elif mode in ("new", "package", *REGISTRY):
             command.add_argument("directory", metavar="DIR", type=Path)
         else:
             command.add_argument("directory", metavar="DIR", type=Path, nargs="?", default=Path("."))
         if mode == "new":
             command.add_argument("--template", choices=["cli", "api", "desktop"], default="cli")
-        if mode in ("check", "build", "test", "run", "dev", "package"):
+        if mode in ("check", "build", "test", "run", "dev", "package", "add", "publish",
+                    "update", "install"):
             command.add_argument("--checked", action="store_true", help="already enabled")
         if mode == "check":
             command.add_argument("--json", action="store_true", help="already enabled")
@@ -305,13 +153,22 @@ def parse(arguments, host):
         if mode == "package":
             command.add_argument("--smoke", action="store_true",
                                  help="also require exit 0 from the app with args after --")
-        if mode in ("add", "publish"):
+        if mode in REGISTRY:
             command.add_argument("--registry", type=Path, metavar="STORE", required=True)
+        if mode in ("deploy", "rollback"):
+            command.add_argument("--prefix", type=Path, metavar="DIR", required=True)
         if mode == "publish":
             command.add_argument("--version", required=True, metavar="X.Y.Z")
-        if mode == "add":
-            command.add_argument("release", metavar="NAME@X.Y.Z")
-            command.add_argument("--sha256", required=True, metavar="DIGEST")
+        if mode in ("resolve", "add", "update"):
+            command.add_argument("requests", metavar="NAME@RANGE", nargs="+" if mode == "add" else "*",
+                                 help="exact X.Y.Z, ^X.Y.Z, ~X.Y.Z, X.Y.*, X.* or *")
+        if mode in ("add", "update", "deploy"):
+            pin_help = {"add": "oil resolve digest or single exact add receipt",
+                        "deploy": "archive receipt", "update": "oil resolve digest"}
+            command.add_argument("--sha256", required=True, metavar="DIGEST",
+                                 help=pin_help[mode])
+        if mode == "install":
+            command.add_argument("--frozen", action="store_true", help="already enabled")
     forward = []
     if "--" in arguments:
         boundary = arguments.index("--")
@@ -335,6 +192,9 @@ def main():
         print(json.dumps({"schema": "oil.checkout.v1", "compiler": compiler,
                           "target": host, "flags": ["--checked"]}))
         return
+    if mode in ("deploy", "rollback"):
+        from deployment import activate
+        return activate(args, host)
     if getattr(args, "output", None):
         fresh(args.output)
     temp = TemporaryDirectory()
@@ -351,8 +211,16 @@ def main():
                     execute(temp, output, *args.forward)
                 return
             args.directory = Path(args.inputs[0]) if args.inputs else Path(".")
-        if mode in ("package", "graph", "publish", "add") or (mode == "build" and args.target != host):
+        if mode in ("package", "graph", *REGISTRY) or (mode == "build" and args.target != host):
             opack = build_tool(work, "opack", host)
+            if mode in REGISTRY:
+                from registry import Registry, change, install, publish
+                if mode != "publish":
+                    registry = Registry(args.registry, work, opack)
+                    if mode == "registry":
+                        return registry.inspect(args.name)
+                    if mode == "resolve":
+                        return change(args, work, None, registry)
             if mode == "graph":
                 execute(temp, opack, "graph-locked", args.directory)
             if mode == "build":
@@ -376,8 +244,10 @@ def main():
             return package(args, work, driver, runner, opack, compiler)
         if mode == "publish":
             return publish(args, work, driver, opack, seed)
-        if mode == "add":
-            return add(args, work, driver, opack)
+        if mode in ("add", "update"):
+            return change(args, work, driver, registry)
+        if mode == "install":
+            return install(args, work, driver, registry)
         options = []
         if mode in ("check", "build", "run", "test", "dev"):
             options.append("--checked")
