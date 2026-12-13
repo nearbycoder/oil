@@ -1,4 +1,10 @@
-Oil 0.3.0 | Self-hosted Linux compiler
+Oil 0.3.1-dev | Self-hosted Linux compiler
+
+The development Linux seeds in bootstrap/SHA256SUMS include local_try_connect.
+Use the matching checkout for bootstrap/lib/web/async. The source extensions
+in bootstrap/tools/oextend require lowering before a native check. On Linux
+use odriver new DIR --template api and odriver dev DIR --checked to try an app.
+See bootstrap/examples/notebook/README.md for the typed API and storage demo.
 
 Pin v0.3.0 for the experimental release. Verify the exact revision and
 per-target SHA-256 in the download manifest. Release notes and limits
@@ -15,8 +21,9 @@ On Apple silicon use oil-macos-arm64 for ARM64 Mach-O. Its OS builtins
 differ from Linux. Windows x64 uses the PE console subset. Run
 .\oil.exe check --json hello.oil then .\oil.exe build hello.oil -o app.exe
 from oil-demo. Windows reports one error. Omit --all, --detail and Linux flags.
-Use the separate Wasm generator for browsers. The playground runs
-the Rust reference profile documented in llms-reference.txt.
+Use the separate Wasm generator for browsers. The homepage editor runs
+the Rust reference profile documented in llms-reference.txt. The separate
+lab uses the Oil compiler in Wasm runtime mode. See site/lab/README.md.
 
 Oil is an experimental systems programming language for coding agents.
 This guide covers the native compiler used to build Oil itself, command-line

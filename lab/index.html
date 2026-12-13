@@ -1,0 +1,122 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Oil playground · WebAssembly</title>
+  <meta name="description" content="Edit Oil examples, compile them locally in WebAssembly and search the standard library." />
+  <meta name="theme-color" content="#09090a" />
+  <link rel="icon" href="../icon.svg?v=2b93580d0860" />
+  <link rel="preload" href="../dm-sans.woff2?v=2b93580d0860" as="font" type="font/woff2" crossorigin />
+  <link rel="preload" href="../geist-mono.woff2?v=2b93580d0860" as="font" type="font/woff2" crossorigin />
+  <link rel="preload" href="../instrument-serif.woff2?v=2b93580d0860" as="font" type="font/woff2" crossorigin />
+  <link rel="stylesheet" href="../style.css?v=2b93580d0860" />
+  <link rel="stylesheet" href="./lab.css?v=2b93580d0860" />
+  <script type="module" src="./app.mjs?v=2b93580d0860"></script>
+</head>
+<body>
+  <header>
+    <nav class="wrap">
+      <a class="brand" href="../" aria-label="Oil home"><img src="../logo.svg?v=2b93580d0860" width="91" height="40" alt="Oil" /></a>
+      <a href="#library">Library</a>
+      <a href="../#playground">Rust editor</a>
+      <a href="../#start">Install</a>
+    </nav>
+  </header>
+  <main class="wrap">
+    <div class="intro">
+      <div>
+        <div class="release"><i></i>Oil v0.3.1-dev <span></span> WebAssembly</div>
+        <h1>Oil <em>playground</em></h1>
+      </div>
+      <p>Run the self-hosted Oil compiler in your browser. Edit an example and see what changes. Your source stays on this device.</p>
+    </div>
+    <noscript>Enable JavaScript to use the WebAssembly compiler and library search.</noscript>
+    <section aria-label="Executable examples" id="workbench">
+      <div class="studio">
+        <div class="tools">
+          <label for="example">Example</label>
+          <select id="example" aria-label="Example" disabled></select>
+          <button type="button" id="reset" disabled>Reset</button>
+          <button type="button" id="run" class="button gold" aria-keyshortcuts="Control+Enter Meta+Enter" disabled>
+            <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M6 4l13 8-13 8Z" fill="currentColor" /></svg>
+            <span>Run</span>
+          </button>
+        </div>
+        <div class="desk">
+          <div class="editor">
+            <div class="file">
+              <label for="source">main.oil</label>
+              <button type="button" id="save" disabled>Download source ↓</button>
+            </div>
+            <div class="edit">
+              <pre class="gutter" aria-hidden="true"></pre>
+              <pre id="color" aria-hidden="true"></pre>
+              <textarea id="source" aria-describedby="guide" aria-errormessage="problem" spellcheck="false"
+                autocapitalize="off" autocomplete="off" autocorrect="off" disabled></textarea>
+            </div>
+          </div>
+          <div class="display">
+            <div class="file">
+              <span>Output</span>
+              <span id="status" role="status">Loading compiler…</span>
+            </div>
+            <div id="report">
+              <canvas id="frame" width="128" height="96" role="img" aria-label="128 by 96 pixels drawn by this Oil program" hidden></canvas>
+              <pre id="stdout" tabindex="0" aria-label="Program output" hidden></pre>
+              <p id="message"></p>
+              <div id="problem" hidden>
+                <strong id="diagnostic"></strong>
+                <p id="hint-text"></p>
+                <button type="button" class="link" id="jump"></button>
+              </div>
+            </div>
+            <div id="input" hidden>
+              <label for="slider"></label>
+              <input type="range" id="slider" min="0" max="100" />
+              <output for="slider"></output>
+            </div>
+          </div>
+        </div>
+        <div class="lesson">
+          <div class="release">Try it</div>
+          <div><p id="guide"></p><p id="files" hidden></p></div>
+        </div>
+      </div>
+      <div class="limits">
+        <details>
+          <summary>Target, shortcuts and limits</summary>
+          <p>This <a href="https://github.com/nearbycoder/oil/tree/2b93580d0860ad00021dc19d7db9ed1ffb36cae0/bootstrap/examples/wasm-compiler">Oil compiler</a>
+            uses the <a href="https://github.com/nearbycoder/oil/tree/2b93580d0860ad00021dc19d7db9ed1ffb36cae0/bootstrap/targets/wasm">Wasm subset</a>
+            with <code>--runtime</code>. It accepts one source, including the example’s listed library files.
+            <strong>Download source</strong> includes them in compilation order. No file imports, recursion or OS services are available.
+            Check the final program with its target compiler.</p>
+          <p>Press Ctrl or ⌘ and Enter in the editor to run. Each edit starts a check.
+            The editor accepts 32 KiB of UTF-8. A fresh worker gets three seconds to compile and another gets two seconds to run.
+            Output is limited to 16 KiB. The slider sets cell 0. The canvas shows the first 128 × 96 RGBA pixels.
+            Example drafts last until you reload.</p>
+        </details>
+        <a class="link" href="../crossing/">Explore Crossing ↗</a>
+      </div>
+    </section>
+
+    <section id="library" aria-labelledby="library-title">
+      <h2 id="library-title">Standard library</h2>
+      <p>Find a function by name, type or effect. Search the Linux sources and builtins, or filter to library files bundled with an example and builtins checked with this Wasm compiler.</p>
+      <div class="filters">
+        <input type="search" id="search" aria-label="Search functions" maxlength="160" placeholder="Search functions, types or effects" disabled />
+        <select id="group" aria-label="Library module" disabled><option value="">All modules</option></select>
+        <label><input type="checkbox" id="available" disabled /> Browser support</label>
+      </div>
+      <p id="count" role="status">Loading functions…</p>
+      <ul id="results"></ul>
+      <button class="button" id="more" type="button" hidden>Show more</button>
+    </section>
+  </main>
+  <footer class="wrap">
+    <a class="brand" href="../" aria-label="Oil home"><img src="../logo.svg?v=2b93580d0860" width="80" height="35" alt="Oil" /></a>
+    <a href="https://github.com/nearbycoder/oil/tree/2b93580d0860ad00021dc19d7db9ed1ffb36cae0/bootstrap/lib">Library guide ↗</a>
+    <a href="#workbench">Back to editor ↑</a>
+  </footer>
+</body>
+</html>
