@@ -3,7 +3,7 @@ import json
 import subprocess
 import sys
 
-from corpus import NATIVE
+from oil_tokens import NATIVE, code, lex
 
 
 def verify(command):
@@ -23,8 +23,8 @@ def verify(command):
         raw = invoke(source, "--compact", "--json")
         assert raw == invoke(source, "--json", "--compact")
         assert raw.isascii() and raw.endswith(b"\n") and raw.count(b"\n") == 1
-        before = [m for m in NATIVE.finditer(source) if not m.group().startswith(b"//")]
-        after = list(NATIVE.finditer(output))
+        before = code(source)
+        after = list(lex(output, NATIVE))
         assert [m.group() for m in before] == [m.group() for m in after]
         rows = [[i, *a.span(), *b.span()] for i, (a, b) in enumerate(zip(before, after))]
         assert json.loads(raw) == {
@@ -90,18 +90,29 @@ def verify(command):
     for pair in (b"->", b"==", b"!=", b"<=", b">=", b"&&", b"||", b"//"):
         case(pair[:1] + b" // gap\n" + pair[1:], pair[:1] + b" " + pair[1:])
     case(b"! ==; = ==; < ==; > ==; - >=; & &&; | ||", b"! ==;= ==;< ==;> ==;- >=;& &&;| ||")
+    # Preserve the boundaries distinguishing a template from an ordinary
+    # string, an opening field from a doubled brace and two colons from ::.
+    case(b'f  // keep gap\n "ordinary"; x f"{1}"; 3 f""; f"{{x}}";f"{ {1} }"',
+         b'f "ordinary";x f"{1}";3 f"";f"{{x}}";f"{ {1}}"')
+    case(b'enum E <T> {A(T), B} E<u64> :: A(42);E: // broken\n: B', b'enum E<T>{A(T),B}E<u64>::A(42);E: :B')
+    text = (b'on_exit done(x); write(f"//  { if y { write(f" }}}} { n }"); "}" } else { "x" } }{{'
+            b'{ 1 + // hidden }\r\n2 } // raw  "); format(1, 2, f"{try value}");')
+    projection = (b'on_exit done(x);write(f"//  {if y{write(f" }}}} {n}");"}"}else{"x"}}{{'
+                  b'{1+2} // raw  ");format(1,2,f"{try value}");')
+    case(text, projection)
+    case(invoke(text, "--width", "40", "--crlf"), projection)
     # Several buffer flushes and a final partial chunk.
     assert case(b"  x = 1; // skip\n" * 2500, b"x=1;" * 2500) > 3 * 65536
 
     limit = 2**21
     case(b"y" * (limit - 1), b"y" * (limit - 1))
-    for source, code in [(b"//\n" + b"x" * limit, "input"), (b"x" * limit, "output"),
+    for source, category in [(b"//\n" + b"x" * limit, "input"), (b"x" * limit, "output"),
                          (b"x = 1;\n" * 5000 + b"\0", "lex"), (b"(]", "groups")]:
         invoke(source, "--compact", status=2)
         failure = json.loads(invoke(source, "--compact", "--json", status=2))
         normal = json.loads(invoke(source, "--json", status=2))
         assert failure == {**normal, "schema": "oil.compact.v1"}
-        assert not failure["ok"] and failure["code"] == code and "tokens" not in failure
+        assert not failure["ok"] and failure["code"] == category and "tokens" not in failure
     print("Verified compact boundaries, byte maps, streaming and rejection before output")
 
 

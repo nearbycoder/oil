@@ -82,6 +82,16 @@ and the same fallback behavior. A match that handles the chosen variant
 only through `_` needs no edits. Constructors inside copied bodies keep
 their original tags. Review those choices before using the new variant.
 
+For a [generic enum](../../tests/native-enums/), target the declaration
+by its package and name. One plan covers every instance. In
+[queue.oil](queue.oil), adding `Available` like `Value` appends
+`Available(V)`. Both the numeric and boolean matches receive an arm
+with their own payload type. Adding `Pending` like `Empty` instead
+appends a tag without parentheses. The planner keeps explicit type
+arguments and the original `.` or `::` separator on each copied arm.
+Renaming `Queue.Empty` leaves `Light.Empty` unchanged. The candidate
+must preserve the declared type parameters in order.
+
 An enum accepts eight tags. Deeply nested matches can multiply the copied
 source. The planner bounds the expanded project at 2 MiB and the transaction
 at 16,384 edits. Compiler, index and transaction limits still apply.
@@ -89,5 +99,5 @@ The policy cannot choose a different payload or supply custom arm bodies.
 
 Run `bootstrap/tools/ovariant/verify.sh` for all three plans, independent
 program output checks, exact rollback and refusals. It also exercises
-`--checked` with three levels of nested patterns, CRLF input and a
-constructor inside a copied arm.
+`--checked` with three levels of nested patterns, CRLF input, guarded
+payload-free tags and a constructor inside a copied arm.

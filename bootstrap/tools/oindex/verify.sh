@@ -37,6 +37,8 @@ for target in "$host" "$other"; do
     python3 tools/oindex/tests/option_fields.py "$tmp/$target" "$tmp/context-$target" "$tmp/rewrite-$target" \
         "./seeds/oil-$target" "${runner[@]}"
     tools/osession/build.sh "$tmp/session-$target" "$target"
+    python3 -IB tools/oindex/tests/readings.py "$tmp/$target" "$tmp/session-$target" \
+        "$tmp/context-$target" "$tmp/rewrite-$target" "$staged/oil-$target" "$target" "${runner[@]}"
     route_compiler=
     if (( lang2 )); then route_compiler="$staged/oil-$target"; fi
     python3 -IB tools/oindex/tests/record_arrays.py "$tmp/$target" "$tmp/session-$target" "$tmp/rewrite-$target" \

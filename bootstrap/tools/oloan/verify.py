@@ -83,14 +83,18 @@ def report(conflicts, unknowns, loans, *, source=None, files=(), cwd=None, flags
     assert doc["loans"] == loans, (source, doc)
     assert doc["status"] == ("conflict" if conflicts else "unknown" if unknowns else "clear")
     assert sum(d["kind"] == "conflict" for d in findings) == conflicts
-    assert [d["combinedByte"] for d in findings] == sorted(d["combinedByte"] for d in findings)
+    def delayed(d):
+        return raw[:d["combinedByte"]].rstrip().endswith(b"on_exit")
+    ordinary = [d["combinedByte"] for d in findings if not delayed(d)]
+    assert ordinary == sorted(ordinary)
     for d in findings:
         assert d["kind"] in ("conflict", "unknown") and d["message"]
         assert (d["kind"] == "conflict") == (d["code"] == "write-during-borrow")
         assert d["evidence"] in ("same-root", "packed-overlap", "unknown")
         assert {"owner", "root", "borrow", "scopeEnd", "accessRoot"} <= d.keys()
         assert spelling(d["scopeEnd"], parts) == b"}"
-        assert d["borrow"]["combinedByte"] < d["combinedByte"] < d["scopeEnd"]["combinedByte"]
+        assert d["combinedByte"] < d["scopeEnd"]["combinedByte"]
+        assert d["borrow"]["combinedByte"] < d["combinedByte"] or delayed(d)
         if d["argument"] is None:
             assert d["argumentSpan"] is None
             site = d.get("effectSite", d)
@@ -145,6 +149,10 @@ def examples():
         (["tests/borrows/packet.oil"], (0, 0, 4)),
         (["tests/native-arrays/window.oil"], (0, 0, 0)),
         (["tests/array-with/copy.oil"], (0, 0, 0)),
+        (["tests/native-cleanup/lifetimes.oil"], (0, 0, 2)),
+        (["tests/native-enums/pass/slices.oil"], (0, 0, 1)),
+        ([f"tests/native-enums/pass/imports/{name}.oil" for name in ("types", "readings", "main")], (0, 0, 0)),
+        (["tests/native-interpolation/tickets.oil"], (0, 0, 0)),
         (["examples/frames/src/protocol.oil", "examples/frames/src/main.oil"], (0, 0, 3)),
         (["tests/typed/pass/borrow.oil"], (0, 0, 2)),
         (["tests/generics/pass/mixed.oil"], (0, 1, 2)),
@@ -1074,6 +1082,77 @@ def caller_captures():
             assert invoke([*runner, image]) == (0, f"65\n{after}\n1\n".encode())
 
 
+def native_features():
+    overlap = "write overlaps borrowed slice"
+    loan = "borrow v=packed_slice(8,2);"
+    touch = "fn touch(i:u64)->unit needs{native}{let a=packed_set(i,65);}"
+    commit = "fn commit()->unit needs{native,stdout}{let _discard_x=capture_end();}"
+    enums = "enum Choice<T,K>{Value(T),Code(K),Missing}"
+
+    def source(body, extra=""):
+        return extra + " fn main()->unit needs{native,stdout}{" + body + "}"
+
+    # The second call runs first. Both use the loan that starts later.
+    src = source("on_exit touch(8);on_exit touch(9);" + loan, touch)
+    issues = strict_case(src, 2, 0, 1, overlap)
+    assert [d["byte"] for d in issues] == [src.index("touch(9)"), src.index("touch(8)")]
+    for d in issues:
+        assert spelling(d["effectSite"], [src.encode()]) == b"packed_set"
+        assert d["byte"] < d["borrow"]["byte"]
+    strict_case(source("on_exit touch(8);if true {" + loan + "};", touch), 0, 0, 1)
+    strict_case(source("on_exit later(8);" + loan, touch +
+                       "fn later(i:u64)->unit needs{native}{on_exit touch(i);}"), 1, 0, 1, overlap)
+    strict_case(source("let on_exit=8;on_exit on_exit(on_exit);" + loan,
+                       touch.replace("touch", "on_exit")), 1, 0, 1, overlap)
+    # A nested call in a registered argument runs at registration.
+    before = "fn before()->u64 needs{native}{let a=packed_set(8,65);42}"
+    strict_case(source("on_exit print(before());" + loan, before), 0, 0, 1)
+    strict_case(source(loan + "on_exit print(before());", before), 1, 0, 1, overlap)
+    pending = "let _discard_open=capture_begin(1,8);" + loan
+    d, = strict_case(source('on_exit commit();on_exit write("A");' + pending, commit), 1, 0, 1, overlap)
+    assert d["accessRoot"]["byte"] > d["byte"]
+    strict_case(source('on_exit write("A");on_exit commit();' + pending, commit), 0, 0, 1)
+
+    # Braces, UTF-8 and decimal output use exactly six cells. Test the
+    # last committed byte and first untouched byte of both destinations.
+    for at, n in [(55, 1), (56, 0)]:
+        span = f"borrow v=packed_slice({at},1);"
+        body = span + 'let _discard_text=format(1,8,f"{{é{42}}}");'
+        strict_case(source(body), n, 0, 1, overlap if n else None)
+        body = ('let _discard_open=capture_begin(1,8);write(f"{{é{42}}}");' +
+                span + 'let _discard_end=capture_end();')
+        strict_case(source(body), n, 0, 1, overlap if n else None)
+    program(source(loan + 'let x=8;let _discard_text=format(1,8,f"{x}");'), 0, 1, 1)
+    program(source(loan + 'let x=8;let _discard_text=format(2,8,f"{x}");'), 0, 0, 1)
+    strict_case(source(loan + 'print(f"λ {before()}");', before), 1, 0, 1, overlap)
+    strict_case(source(loan + "format(1);", "fn format(i:u64)->unit{}"), 0, 0, 1)
+    src = source(loan + "show(1);", 'fn show(i:u64)->unit needs{native,stdout}{let _discard_text=format(i,8,f"a");}')
+    d, = strict_case(src, 1, 0, 1, overlap)
+    assert spelling(d["effectSite"], [src.encode()]) == b"format"
+
+    write = "let a=packed_set(8,65);"
+    src = source("""let e=Choice<slice,bytes>::Value(packed_slice(8,2));
+        borrow v=match e {
+            Choice.Missing if true {packed_slice(9,1)}
+            Choice<slice,bytes>.Value(s){on_exit print(1);s}
+            _ {packed_slice(20,1)}
+        };""" + write, enums)
+    strict_case(src, 1, 0, 1, overlap)
+    empty = "let e:Choice<slice,bytes>=Choice.Missing;"
+    strict_case(source(empty + """borrow v=match e {
+            Choice.Value(s){s}
+            Choice<slice,bytes>::Missing{packed_slice(8,2)}
+            _ {packed_slice(20,1)}
+        };""" + write, enums), 1, 0, 1, overlap)
+    program(source(empty + """borrow v=match e {
+            Choice.Missing if true {packed_slice(8,2)}
+            _ {packed_slice(20,1)}
+        };""" + write, enums), 0, 1, 1)
+    # Keep the comma in a generic qualifier inside the first argument.
+    act = "fn act(item:Choice<slice,bytes>,i:u64)->unit needs{native}{let a=packed_set(i,65);}"
+    strict_case(source(loan + "act(Choice<slice,bytes>::Missing,8);", enums + act), 1, 0, 1, overlap)
+
+
 def ownership_probes():
     # Use the generator's oracle and marked operations. Do not count an
     # unrelated diagnostic, or treat an unknown as a detected conflict.
@@ -1271,6 +1350,7 @@ def limits():
         ("unclosed_body", prefix + b"fn g()->unit{"),
         ("mismatched_delimiter", b"fn g()->unit{(}"),
         ("invalid_binding", prefix + b"fn g()->unit{borrow v=;}"),
+        ("expected_semicolon", prefix + b"fn g()->unit{on_exit print(1)}"),
         ("invalid_scope", b"fn g()->unit{f(let x=1;)}"),
         ("invalid_scope", b"fn g()->unit{let a=[1;2];}"),
         ("expected_array_type", b"fn g()->unit{let a:[u64;]=[1];}"),
@@ -1340,6 +1420,7 @@ captures()
 helpers()
 caller_inputs()
 caller_captures()
+native_features()
 ownership_probes()
 record_probes()
 field_probes()

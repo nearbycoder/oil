@@ -319,8 +319,8 @@ fn read_prefix(d: u64) -> unit needs { native, args, stdout } {
         put(d, 10, if record_type { RECORD } else { ENUM });
         inc(7);
         declare(d, upper_name());
+        if here("<") { type_parameters(d) };
         if record_type {
-            if here("<") { type_parameters(d) };
             read_formals(d);
             if get(d, 4) == 0 { syntax(cell(7), "empty_record") };
             expect(";", "expected_semicolon")

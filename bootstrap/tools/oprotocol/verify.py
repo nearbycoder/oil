@@ -201,6 +201,21 @@ out = program("trivia", trivia, b'T::get(v, 1) // "T" 4\n')
 assert literal.replace(b"\n", b"\r\n") in out and b"// dispatch\r\n" in out
 assert b"take(v, Flag(get: get(1)).get)" in out
 
+# A protocol qualifier may still have trivia between its colons. A
+# native enum qualifier stays in the program, including inside templates.
+separated = changed(b"T::get", b"T: // between colons\n :get")
+assert b"// between colons\n " in program("separated", separated, b"4\n")
+native = b"enum Reading<X,Y>{Value(X),Failed(Y),Empty}\n" + changed(
+    b"(v: T) -> u64 { T::get(v, 1) }", b'''(v: T) -> u64 needs { stdout } {
+    let item = Reading<u64,bytes>::Value(T::get(v, 1));
+    on_exit write("done ");
+    print(f"T::get {T::get(v, 1)}");
+    match item { Reading::Value(n) { n } _ { 0 } }
+}''')
+out = program("native", native, b"T::get 4\ndone 4\n")
+assert b"Reading<u64,bytes>::Value(take(v, 1))" in out and b"Reading::Value(n)" in out
+assert b'print(f"T::get {take(v, 1)}")' in out
+
 # Both names have FNV-1a bucket 12192 in the shared declaration table.
 collision = base.replace(b"record A(", b"record Cell575(").replace(b"record B(", b"record Cell940(")
 collision = collision.replace(b"for A ", b"for Cell575 ").replace(b"a: A", b"a: Cell575")

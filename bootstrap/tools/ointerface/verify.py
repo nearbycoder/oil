@@ -48,7 +48,7 @@ def pair(name, api, saved, consumer):
     return paths
 
 
-def program(name, paths, expected):
+def program(name, paths, expected, flags=flags):
     images = {}
     for cpu, prefix in runners.items():
         compiler = prefix + [seeds / f"oil-{cpu}"]
@@ -138,6 +138,47 @@ for old, new, name in [
     changed = source("changed.oil", raw.replace(old, new))
     mismatch(package, changed, pin, name)
 
+# Concrete payloads may differ in width. Keep the template and its empty
+# variants distinct from a zero-sized or single-word specialization.
+readings = demo.parent.parent / "oindex" / "examples" / "readings"
+api = readings / "library.oil"
+saved = work / "readings.oi"
+saved.write_bytes(tool("emit", package, api))
+surface = emitted(api, saved)
+reading = surface["Reading"]
+assert reading["typeParameters"] == ["Data", "Problem"] and reading["words"] is None
+assert reading["variants"] == [
+    {"name": "Missing", "type": None, "tag": 0, "words": 0},
+    {"name": "Found", "type": "Data", "tag": 1, "words": None},
+    {"name": "Fault", "type": "Problem", "tag": 2, "words": None},
+    {"name": "Closed", "type": None, "tag": 3, "words": 0}]
+assert surface["summarize"]["parameters"] == ["transit.core::Reading<transit.core::Stop,bytes>"]
+report = pair("readings", api, saved, readings / "main.oil")
+provider, consumer = [p.read_text() for p in report]
+pfx, cfx = ["OiP" + n.encode().hex() + "_" for n in (package, client)]
+assert pfx + "Reading<" + pfx + "Stop, bytes>::Found(s)" in provider
+assert 'format(100, 32, f"{{West}} {try ' + pfx + 'passengers(s.count)}")' in provider
+assert 'format(100, 32, f"next {' + cfx + 'format(on_exit)}",)' in consumer
+assert "on_exit " + pfx + "finish(on_exit);" in consumer
+program("readings", report, "{West} 42\nabsent\nnext 42\nλ ready\ndone 42\n".encode(), ["--checked"])
+for old, new in [("Data, Problem", "Problem, Data"), (", Closed }", ", Closed(u64) }")]:
+    mismatch(package, source("changed-enum.oil", api.read_text().replace(old, new)), saved, "Reading")
+fixed = source("fixed.oil", """// ovis export Tag
+// ovis export Row
+// ovis export Item
+// ovis export probe
+enum Tag{Cold,Hot}
+record Row(a:[u64;6]);
+enum Item<T>{Value(T),Missing,Fixed(Row)}
+fn probe(x:Item<slice>)->result<Item<Row>,Item<bytes>>{}
+""")
+fixed_pin = work / "fixed.oi"
+fixed_pin.write_bytes(tool("emit", package, fixed))
+layouts = emitted(fixed, fixed_pin)
+assert layouts["Tag"]["words"] == 2 and [v["words"] for v in layouts["Tag"]["variants"]] == [0, 0]
+assert layouts["Item"]["variants"][2]["words"] == 6
+assert layouts["probe"]["returns"] == "result<transit.core::Item<transit.core::Row>,transit.core::Item<bytes>>"
+
 # Both programs use labels. The reordered layout builds after an explicit
 # pin update even though the old contract correctly blocked both builds.
 swapped = source("swapped.oil", raw.replace("id: u64, limit: option<T>", "limit: option<T>, id: u64"))
@@ -204,6 +245,9 @@ for text, reason in [
     ("// ovis export f\nconst SIZE:u64=1;fn f(x:[u64;SIZE])->unit{}", "private_signature"),
     ("// ovis export SIZE\nconst N:u64=1;const SIZE:u64=N+1;", "private_signature"),
     ("// ovis export Tag\nrecord Hidden(x:u64);enum Tag{X(Hidden)}", "private_signature"),
+    ("// ovis export Tag\n// ovis export read\nrecord Hidden(x:u64);"
+     "enum Tag<T>{X(T),Empty}fn read(x:Tag<Hidden>)->unit{}", "private_signature"),
+    ("record Row(a:[u64;7]);enum Tag<T>{X(T)}fn f()->result<Tag<Row>,u64>{}", "result_payload_limit"),
     ("record R(x:R);", "recursive record layout byte 9"),
     ("record R(x:[option<R>;2]);", "recursive record layout byte 9"),
     ("record R(a:[u64;8],b:[u64;8],c:u64);", "record_word_limit"),

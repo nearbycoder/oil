@@ -4,14 +4,18 @@ fn arm_byte(t: u64) -> u64 needs { native } {
     wrap_sub(start(t), cell(file(get(token(t), 4))))
 }
 
-fn arm_end(binding_token: u64) -> u64 needs { native } {
-    let body = variant_body(binding_token);
+fn arm_end(key: u64, stop: u64) -> u64 needs { native } {
+    // The scanner has already checked the shape of this pattern. A tag
+    // with no payload can still have a guard with its own nested blocks.
+    let after = wrap_add(key, if variant_has_payload(key) { 4 } else { 1 });
+    let body = if first(after) == 123 { after } else { control_body(wrap_add(after, 1), stop) };
     if body == 0 { 0 } else {
         let close = cell(link(body));
         let next = wrap_add(close, 1);
         // A control expression in the guard can have its own braces.
         // Require that the selected body ends at a sibling or match end.
-        if first(next) == 125 || is_name(next, "_") || variant_binding(wrap_add(next, 4)) {
+        if close > body && next <= stop &&
+            (first(next) == 125 || is_name(next, "_") || variant_pattern(qualified_variant(next))) {
             wrap_add(arm_byte(close), 1)
         } else { 0 }
     }
@@ -28,29 +32,30 @@ fn main() -> unit needs { native, fs, args, stdout } {
     if d == 0 { process_exit(2) };
     argument_pairs();
     let last = variant_token(d, wrap_sub(get(d, 4), 1));
+    let tail = if variant_has_payload(last) { wrap_add(last, 3) } else { last };
     out("{\"sessionSnapshot\":\"");
     out(digest);
     out("\",\"enum\":");
     number(symbol_id(d));
     out(",\"insert\":");
-    number(wrap_add(arm_byte(wrap_add(last, 3)), 1));
+    number(wrap_add(arm_byte(tail), size(tail)));
     out(",\"arms\":[");
     for n in range(cell(8)) {
         let row = decl(n);
         if get(row, 10) == 0 {
             for j in range(body_length(row)) {
                 let t = wrap_add(body_start(row), j);
-                if same_name(t, cell(d)) && is_name(wrap_add(t, 2), arg(1)) && variant_binding(wrap_add(t, 4)) {
+                if role(t) == 7 && target(t) == d && is_name(t, arg(1)) && variant_pattern(t) {
                     comma(cell(40));
                     inc(40);
                     out("[");
                     number(n);
                     out(",");
+                    number(arm_byte(variant_qualifier(t)));
+                    out(",");
                     number(arm_byte(t));
                     out(",");
-                    number(arm_byte(wrap_add(t, 2)));
-                    out(",");
-                    number(arm_end(wrap_add(t, 4)));
+                    number(arm_end(t, get(row, 3)));
                     out("]")
                 }
             }

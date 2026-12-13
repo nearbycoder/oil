@@ -13,6 +13,13 @@ body to its closing brace. Reports point at the `for` keyword. Use the
 explicit `slice(expr)` loop wrapper for an opaque producer. The pass
 reserves one additional binding slot for a possible implicit loan.
 
+For [`on_exit`](../../tests/native-cleanup/), the pass visits arguments
+at registration and checks each outer call in reverse order before the
+block's loans expire. A later borrow can therefore conflict with an
+earlier registration. A borrow in a completed inner block has expired.
+The pass checks each lexical block once. A possible earlier `try` or
+loop jump can make a cleanup's incoming capture uncertain.
+
 ## Try it
 
 Run from the repository root with Bash on Linux x64. Use
@@ -174,6 +181,10 @@ can vary independently. A known option, result or enum tag can select
 an unguarded match arm. A successful `try` can carry the `ok` payload.
 A matching guard, an opaque helper result or a changing fold can leave
 the selected span unknown. The pass still checks writes in every arm.
+It accepts [generic enum](../../tests/native-enums/) qualifications with
+`.` or `::`, including empty variants. A simple helper returning a single
+constructor can supply a known span through its first unguarded match
+arm when that arm returns the payload unchanged.
 
 ### Writes through helpers
 
@@ -252,6 +263,7 @@ pass can rule out overlap.
 | `packed_usage_in` | 2 | 6 cells |
 | `local_poll` | 1 | Only the third cell in each of up to 18 triples |
 | `bytes_to_cells` | 2 | One cell per text byte, bounded by argument 3 |
+| `format` with an interpolated argument | 1 | One cell per formatted byte, bounded by argument 2 |
 | `capture_end` | 1 of `capture_begin` | One cell per captured byte, bounded by the begin capacity |
 
 For text and [stdout capture](../../README.md#capturing-stdout), a known
@@ -260,6 +272,14 @@ uses its decoded UTF-8 byte length. An unknown payload can still be
 disjoint when the entire capacity lies outside the loan. Source ranges
 for file, stream and stdout output are reads. Pixels and immutable
 strings have separate storage.
+
+For [interpolated output](../../tests/native-interpolation/), the pass
+counts literal UTF-8 bytes, escapes, doubled braces and literal decimal
+or string fields. Dynamic widths use the capacity bound. A `format`
+operation leaves a caller's capture unchanged. Calls in its fields
+still run before formatting and receive their own checks. The lexical
+walk includes fields a failed `{try ...}` might skip. A user-defined
+`format` without an interpolated argument follows ordinary call rules.
 
 The pass records a local `capture_begin` even before a borrow starts.
 It counts direct `write` and `print` calls (including the numeric and text
@@ -283,7 +303,9 @@ A completed analysis has `schema: "oil.loan.v1"` and `ok: true`. Check
 `status` (`conflict`, `unknown`, or `clear` in descending priority),
 `loans`, `conflicts`, `unknowns` and `count` (total diagnostics). Each
 file records `path` (null for stdin), combined `start` and byte length
-`bytes`. Diagnostics appear in call-token order, then argument order.
+`bytes`. Ordinary diagnostics appear in call-token order, then argument
+order. Delayed calls appear at block exit in reverse registration order.
+Their spans still select the original call names.
 
 - `kind` is `conflict` or `unknown`. Each entry has a `code`, `message`
   and `evidence`. One witness per argument is selected, preferring

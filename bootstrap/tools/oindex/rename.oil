@@ -107,7 +107,8 @@ fn local_word(i: u64) -> unit needs { native, stdout, args } {
         inc(785)
     };
     if cell(783) != 0 && !annotation_colon(wrap_sub(i, 1)) && same_name(i, cell(782)) &&
-        !borrow_statement(i) && !payload_annotation(i) && !option_marker(i) &&
+        !borrow_statement(i) && !on_exit_statement(i) && !interpolation_try(i) &&
+        !payload_annotation(i) && !option_marker(i) &&
         !collection_wrapper(i) { set(link(i), cell(783)) }
 }
 fn local_links(d: u64) -> unit needs { native, stdout, args } {
@@ -178,14 +179,15 @@ fn select_local(d: u64) -> unit needs { native, stdout, args } {
         if i > scope_start(key) && i < scope_end(key) && cell(link(i)) == 0 &&
             !annotation_colon(wrap_sub(i, 1)) && !projection_member(i) && label_callee(i) == 0 &&
             same_name(i, replacement()) &&
-            !borrow_statement(i) && !payload_annotation(i) && !option_marker(i) && !collection_wrapper(i) {
+            !borrow_statement(i) && !on_exit_statement(i) && !interpolation_try(i) &&
+            !payload_annotation(i) && !option_marker(i) && !collection_wrapper(i) {
             syntax(i, "rename_conflict")
         };
         // A value shadows a bare callback argument or enum qualifier.
         // A callback parameter additionally shadows calls and handlers.
         if i > scope_start(key) && i < scope_end(key) && !scope_key(i) && same_name(i, replacement()) &&
-            ((role(i) == 6 && (first(wrap_add(i, 1)) == 46 || callback_reference(i))) ||
-             (indirect && role(i) >= 1 && role(i) <= 4)) {
+            ((role(i) == 6 && (qualified_variant(i) != 0 || callback_reference(i))) ||
+             (indirect && role(i) >= 1 && role(i) <= 4 && !format_call(i))) {
             syntax(i, "rename_conflict")
         }
     }
@@ -218,7 +220,7 @@ fn check_value_capture(d: u64) -> unit needs { native, stdout, args } {
         if get(owner, 10) == 0 && fold j in range(body_length(owner)) with found = false {
             let i = wrap_add(body_start(owner), j);
             found || (target(i) == d && role(i) == 6 &&
-                (first(wrap_add(i, 1)) == 46 || callback_reference(i)))
+                (qualified_variant(i) != 0 || callback_reference(i)))
         } {
             for p in range(get(owner, 4)) {
                 let key = parameter_token(owner, p);
@@ -243,6 +245,7 @@ fn check_constant_name() -> unit needs { native, stdout, args } {
             for j in range(sites_length(d)) {
                 let i = wrap_add(sites_start(d), j);
                 if same_name(i, replacement()) && !bare_pattern(i) && !collection_wrapper(i) &&
+                    !on_exit_statement(i) && !interpolation_try(i) &&
                     !projection_member(i) && label_callee(i) == 0 &&
                     !annotation_name(i) && !(get(d, 10) == 2 && first(wrap_add(i, 1)) == 58) {
                     syntax(i, "rename_conflict")
@@ -276,7 +279,7 @@ fn check_global(d: u64) -> unit needs { native, stdout, args } {
         // Only an unresolved site where the new name is visible can
         // acquire a target. Use the site's file even in a split caller.
         for i in range(cell(1)) {
-            if role(i) != 0 && target(i) == 0 && same_name(i, replacement()) && visible_from(d, i) {
+            if role(i) != 0 && target(i) == 0 && !format_call(i) && same_name(i, replacement()) && visible_from(d, i) {
                 syntax(i, "rename_conflict")
             };
             if get(d, 10) == 0 && target(i) == d && role(i) >= 1 && role(i) <= 4 {
@@ -288,13 +291,16 @@ fn check_global(d: u64) -> unit needs { native, stdout, args } {
             if nominal_declaration(d) && same_name(i, replacement()) && annotation_name(i) {
                 syntax(i, "rename_conflict")
             };
-            if get(d, 10) == 3 && first(wrap_add(i, 1)) == 46 && same_name(i, replacement()) {
+            if get(d, 10) == 3 && same_name(i, replacement()) && qualified_variant(i) != 0 {
                 syntax(i, "rename_conflict")
             }
         }
     };
     for j in range(cell(8)) {
         let other = decl(j);
+        if nominal_declaration(d) && type_parameter(other, replacement()) != 0 {
+            syntax(type_parameter(other, replacement()), "rename_conflict")
+        };
         if same_name(cell(other), replacement()) && declarations_conflict(d, other) {
             syntax(cell(other), "rename_conflict")
         }

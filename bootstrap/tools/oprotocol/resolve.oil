@@ -55,7 +55,7 @@ fn edit_slot(t: u64) -> u64 needs { native } {
 
 fn data_type(t: u64) -> bool needs { native } {
     let d = resolve(t);
-    concrete(d) || (d != 0 && get(d, 10) == ENUM)
+    concrete(d) || (d != 0 && get(d, 10) == ENUM && type_parameter_count(d) == 0)
 }
 
 fn variable_use(d: u64, t: u64) -> bool needs { native } {
@@ -389,7 +389,7 @@ fn argument_count(open: u64) -> u64 needs { native, args, stdout } {
     while cell(43) < end {
         if first(cell(43)) == 44 { syntax(cell(43), "empty_argument") };
         inc(44);
-        while cell(43) < end && first(cell(43)) != 44 {
+        while cell(43) < end && (first(cell(43)) != 44 || loop_comma(cell(43), end)) {
             // In method(f<Pair<A,B>>(x)), the comma belongs to Pair.
             // Move to f's argument list and skip that whole group below.
             let t = cell(43);
@@ -409,9 +409,27 @@ fn member_name(i: u64) -> bool needs { native } {
     first(previous(i)) == 46 && first(wrap_sub(i, 2)) != 46
 }
 
+// The shared scanner keeps adjacent colons in a single token. Preserve
+// legacy protocol dispatch with comments or whitespace between colons.
+fn qualifier(i: u64) -> bool needs { native } {
+    is_name(i, "::") || (is_name(i, ":") && is_name(next_token(i), ":"))
+}
+
+fn method_token(head: u64) -> u64 needs { native } {
+    wrap_add(head, if is_name(next_token(head), "::") { 2 } else { 3 })
+}
+
+fn enum_qualifier(i: u64) -> bool needs { native } {
+    let head = variant_qualifier(next_token(i));
+    if head == 0 { false } else {
+        let d = resolve(head);
+        d != 0 && get(d, 10) == ENUM
+    }
+}
+
 fn dispatch(d: u64, i: u64) -> unit needs { native, args, stdout } {
     let p = get(d, 13);
-    let name = wrap_add(i, 3);
+    let name = method_token(i);
     let open = next_token(name);
     if open >= get(d, 3) || !alpha(first(name)) || !is_name(open, "(") {
         syntax(i, "expected_method_call")
@@ -424,10 +442,6 @@ fn dispatch(d: u64, i: u64) -> unit needs { native, args, stdout } {
     let slot = method_slot(p, m);
     if (cell(link(get(d, 12))) & slot_bit(slot)) != 0 { syntax(name, "shadowed_method_target") };
     mark_edit(i, slot)
-}
-
-fn qualifier(i: u64) -> bool needs { native } {
-    is_name(i, ":") && is_name(next_token(i), ":")
 }
 
 fn call_at(i: u64, end: u64) -> bool needs { native } {
@@ -467,7 +481,7 @@ fn check_body(d: u64) -> unit needs { native, args, stdout } {
                 if edit_slot(i) != 1 { syntax(i, "ambiguous_type_use") }
             }
         } else {
-            if qualifier(i) && edit_slot(previous(i)) < 2 { syntax(i, "unknown_qualifier") };
+            if qualifier(i) && edit_slot(previous(i)) < 2 && !enum_qualifier(i) { syntax(i, "unknown_qualifier") };
             // Skip variant constructors and qualified methods, but still
             // check a plain call after a record label or update prefix.
             if alpha(first(i)) && call_at(i, get(d, 3)) && !member_name(i) &&
@@ -487,7 +501,7 @@ fn validate() -> unit needs { native, args, stdout } {
     for i in range(cell(8)) {
         let d = decl(i);
         let kind = get(d, 10);
-        if kind == RECORD || kind == FUNCTION { check_scalar_parameters(d) };
+        if kind == RECORD || kind == ENUM || kind == FUNCTION { check_scalar_parameters(d) };
         if kind == METHOD || kind == TEMPLATE { check_contract(d) }
     };
     for i in range(cell(8)) {

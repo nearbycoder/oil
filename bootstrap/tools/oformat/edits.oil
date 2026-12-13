@@ -80,7 +80,8 @@ fn collect_edits() -> unit needs { native, stdout } {
         let start = start_of(i);
         let size = width(i);
         set(GAP_END, cursor.output);
-        while cell(GAP_END) < cell(2) && whitespace(output_byte(cell(GAP_END))) {
+        while kind(i) != 266 && cell(GAP_END) < cell(2) &&
+            whitespace(output_byte(cell(GAP_END))) {
             add_to(GAP_END, 1)
         };
         let formatted = cell(GAP_END);

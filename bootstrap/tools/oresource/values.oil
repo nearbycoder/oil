@@ -46,7 +46,7 @@ fn expression(begin: u64, end: u64) -> Argument needs { native } {
 // the whole expression here so its commas cannot shift later arguments.
 fn argument(begin: u64, end: u64) -> Argument needs { native } {
     set(72, begin);
-    while cell(72) < end && first(cell(72)) != 44 {
+    while cell(72) < end && (first(cell(72)) != 44 || loop_comma(cell(72), end)) {
         let i = cell(72);
         set(72, next(if opening_delimiter(first(i)) { mate(i) } else { i }))
     };

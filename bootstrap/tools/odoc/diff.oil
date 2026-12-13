@@ -10,12 +10,12 @@ fn after(i: u64) -> u64 needs { native } {
         if in_scope(d) && get(d, 15) == 0 { d } else { 0 }
     }
 }
-// Record annotations bind arguments in declaration order. Function calls
+// Record and enum annotations bind arguments in declaration order. Calls
 // infer type variables from inputs, so identify each by its first input
 // position. Reserve five slots per input for a direct type or up to four
 // record arguments. Read the links before comments() reuses their storage.
 fn type_parameter_position(d: u64, key: u64) -> u64 needs { native } {
-    if get(d, 10) == 2 {
+    if nominal_declaration(d) {
         fold i in range(type_parameter_count(d)) with pos = 0 {
             if type_parameter_token(d, i) == key { wrap_add(i, 1) } else { pos }
         }
@@ -169,7 +169,10 @@ fn variants_delta(a: u64, b: u64) -> u64 needs { native } {
         if y == 0 {
             if left == right { delta | 524288 } else { delta }
         } else {
-            if same_name(wrap_add(x, 2), wrap_add(y, 2)) { delta } else { delta | 1048576 }
+            if variant_has_payload(x) == variant_has_payload(y) &&
+                (!variant_has_payload(x) || same_type_name(a, wrap_add(x, 2), b, wrap_add(y, 2))) {
+                delta
+            } else { delta | 1048576 }
         }
     };
     if (flags & (262144 | 524288)) == 0 && fold i in range(left) with moved = false {
@@ -231,7 +234,9 @@ fn interface_delta(a: u64, b: u64) -> u64 needs { native } {
         if b == 0 { 1 } else {
             let renamed = if same_name(cell(a), cell(b)) { 0 } else { 256 };
             if get(a, 10) >= 3 {
-                let delta = if get(a, 10) == 4 { constant_delta(a, b) } else { variants_delta(a, b) };
+                let delta = if get(a, 10) == 4 { constant_delta(a, b) } else {
+                    variants_delta(a, b) | type_parameters_delta(a, b)
+                };
                 delta | renamed
             } else {
                 let ret = if get(a, 10) == 2 || same_annotation(a, get(a, 5), b, get(b, 5)) { 0 } else { 32 };

@@ -79,6 +79,15 @@ unchanged and in order. For example, `fn clear(a:u64)->result needs{native}
 {arena_reset(a)}` is modeled. A conditional wrapper or a helper that
 extracts a result payload receives no inferred contract.
 
+The pass also recognizes a `unit` wrapper with just one binding such as
+`let _discard_reset = region_reset(key);`. Its outcome stays unknown.
+With [`on_exit`](../../tests/native-cleanup/) the arguments run immediately
+and the outer calls run in reverse order when the block ends. For example,
+after `on_exit inspect(key);` a successful `try region_reset(key)` makes
+the later cleanup stale if `inspect` forwards to `region_len`. Its diagnostic
+points to `inspect` at registration, which can precede the invalidator in
+the source. Other helpers receiving tracked handles yield `unknown-call`.
+
 Local names have declaration tokens. A direct `let` alias, type annotation
 or pair of parentheses preserves identity. Saved result aliases refer to
 the original call, even if unwrapped after another operation. Calls take
@@ -110,6 +119,11 @@ every literal element and in the receiver and replacement of
 slot. In `region_copy(dest, [0, 1][0], source, 0, 1)`, `source` remains
 argument 3. The pass does not track identities through array slots, so
 `region_len(keys[0])` reports `unknown-handle`.
+
+The reader visits calls inside [interpolated fields](../../tests/native-interpolation/),
+including `{try ...}` in `format`, and accepts generic enum qualifications,
+empty alternatives and guarded arms. Enum payloads do not preserve handle
+identities. Passing a tracked handle to a variant raises `unknown-call`.
 
 ## Report
 
@@ -160,8 +174,11 @@ not establish memory safety. Keep runtime checks and run the compiler
 first for syntax, types, scope and effects.
 
 The pass follows each loop body once and skips simple literal dead arms,
-zero-trip ranges and direct block exits. It does not solve arbitrary
-conditions, short-circuit reachability or loop-carried values. It cannot
+zero-trip ranges and direct block exits. It checks cleanups on the single
+modeled path through each block. It does not enumerate each possible
+failed `try`, including skipped fields after a failed `format` field,
+or solve arbitrary conditions, short-circuit reachability or
+loop-carried values. It cannot
 reconstruct handles from arithmetic, records, indirect calls, workspace
 contents or merged expression results. Different parameters may alias.
 Hidden effects, forged keys, overlapping workspace reservations and

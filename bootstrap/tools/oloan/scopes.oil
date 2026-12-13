@@ -15,8 +15,9 @@ fn assignment(key: u64) -> u64 needs { native } {
 
 // Reuse the parser stack. Cell 50 counts delimiters, 51 visible names
 // and 52 pending control headers. One frame holds the opener, saved name
-// count and beginning of the current statement. Only braces start scopes.
-fn frame(depth: u64) -> u64 { wrap_add(4050000, wrap_mul(depth, 3)) }
+// count and beginning of the current statement. During analysis replace
+// that last field by the saved loans and add a cleanup head and exit count.
+fn frame(depth: u64) -> u64 { wrap_add(4050000, wrap_mul(depth, 5)) }
 fn reserve_name(key: u64) -> unit needs { native, stdout, args } {
     if cell(51) == 64 { syntax(key, "binding_limit") };
     inc(51)
@@ -28,13 +29,15 @@ fn statement(p: u64, stop: u64) -> unit needs { native, stdout, args } {
         let key = next(i);
         let eq = assignment(key);
         if first(stop) != 59 || !alpha(first(key)) || next(eq) >= stop ||
-            !(is_name(eq, "=") || (is_name(eq, ">=") && typed_result_at(wrap_add(key, 2)))) {
+            !(is_name(eq, "=") || (is_name(eq, ">=") && first(next(key)) == 58 &&
+                annotation_arguments(wrap_add(key, 2)) != 0)) {
             syntax(i, "invalid_binding")
         };
         set(link(stop), key);
         set(link(key), stop);
         reserve_name(key)
     };
+    if i < stop && on_exit_statement(i) && role(next(i)) != 1 { syntax(i, "invalid_cleanup") };
     put(p, 2, next(stop))
 }
 

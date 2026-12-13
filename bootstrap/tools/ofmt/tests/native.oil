@@ -1,0 +1,51 @@
+enum Answer<T> {
+    Number(T), Offline
+}
+
+fn mark(n: u64) -> u64 needs { stdout } {
+    write(n);
+    n
+}
+
+fn done(n: u64) -> unit needs { stdout } {
+    print(f"cleanup {n}")
+}
+
+fn main() -> unit needs { native, stdout } {
+    on_exit done(mark(1));
+    let msg = Answer<u64>::Number(7);
+    match msg {
+        Answer<u64>.Number(n) if n > 0 {
+            let text = format(
+                400,
+                64,
+                f"🧭 {{{if n > 4 {
+                    "yes"
+                } else {
+                    "no"
+                }}}} {mark(2)}if{mark(3)}  // {n} "
+            );
+            match text {
+                ok(value) {
+                    print(value)
+                }
+                err(code) {
+                    print(f"err {code}")
+                }
+            }
+        }
+        Answer::Offline {
+            print("offline")
+        }
+        _ {
+            print("zero")
+        }
+    };
+    write(f" {if true {
+        write(f"[{mark(4)}]");
+        "}"
+    } else {
+        "no"
+    }} ");
+    print(f"")
+}

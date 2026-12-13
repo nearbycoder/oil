@@ -3,20 +3,20 @@ import json
 import subprocess
 import sys
 
-from corpus import NATIVE, TOKEN, tokens
+from oil_tokens import code, lex, tokens
 
 
 def native_code(data):
     # The formatter's ..= token can hide a change from '= =' to '=='.
-    return [t for t in NATIVE.findall(data) if not t.startswith(b"//")]
+    return [m[0] for m in code(data)]
 
 
 def gaps(data):
     cursor = 0
-    for token in TOKEN.finditer(data):
+    for token in lex(data):
         yield cursor, token.start(), data[cursor:token.start()]
         raw = token.group()
-        if raw.startswith(b"//"):
+        if token.lastgroup == "comment":
             raw = raw.rstrip(b"\r")
         cursor = token.start() + len(raw)
     yield cursor, len(data), data[cursor:]
@@ -107,6 +107,9 @@ def verify(command):
          b"match e{E.V(n)if n<p.y{Pair(x:n,. .p)}E// fallback\n.V(n){p}}",
          "--width", "40", "--crlf")
     case(b"P(.. = x)")
+    case(('enum Line < T > {Data(T),End}on_exit done(n);let t=Line < u64 > ::Data(n);'
+          'print(f"  🌻 {if y{write(f"{{ {n} }}"); "h"}else{"}"}}  // {1 + // α\r\n 2}   ");'
+          'format(1, 8, f" {try (x)}  {{  }}  ");f""').encode(), "--width", "40", "--crlf")
     case(b"x" * (2**21 - 1))  # Seven-digit offset, exact-fit formatted result.
     case(b"f(a,b); " * 4000, "--crlf")  # Several 64 KiB output buffers.
     for bad in (b"(}", b"//\0", b'"\n"', b"{" * 800 + b"}" * 800):

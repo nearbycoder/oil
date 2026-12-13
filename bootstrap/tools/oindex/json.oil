@@ -34,7 +34,7 @@ fn site_fields(i: u64) -> unit needs { native, stdout } {
     };
     if role(i) == 7 {
         if variant_site(i) {
-            out(if variant_binding(wrap_add(i, 2)) { "pattern" } else { "variant" })
+            out(if variant_pattern(i) { "pattern" } else { "variant" })
         } else { out("field") }
     };
     out("\"");
@@ -213,7 +213,7 @@ fn typed_members(d: u64) -> unit needs { native, stdout } {
         name(t);
         location(t);
         out(",\"type\":");
-        type_name(wrap_add(t, 2));
+        if member_has_type(d, t) { type_name(wrap_add(t, 2)) } else { out("null") };
         if get(d, 10) == 0 && borrowed_parameter(t) { out(",\"borrowed\":true") };
         out("}")
     };
@@ -225,6 +225,7 @@ fn record_fields(d: u64) -> unit needs { native, stdout } {
     typed_members(d)
 }
 fn enum_fields(d: u64) -> unit needs { native, stdout } {
+    type_parameter_fields(d);
     out(",\"variants\":[");
     typed_members(d)
 }

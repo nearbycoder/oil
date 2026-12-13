@@ -1,0 +1,29 @@
+// ovis export Stop
+// ovis export Reading
+// ovis export summarize
+// ovis export finish
+
+// Last passenger count reported by a stop.
+record Stop(count: u64, active: bool);
+
+// Missing and Closed carry no data.
+enum Reading<Data, Problem> { Missing, Found(Data), Fault(Problem), Closed }
+
+private fn passengers(n: u64) -> result { ok(n) }
+
+// Render the report once, including the literal braces around West.
+fn summarize(input: Reading<Stop, bytes>) -> result<bytes, u64> needs { native, stdout } {
+    match input {
+        Reading<Stop, bytes>::Found(s) if s.active {
+            format(100, 32, f"{{West}} {try passengers(s.count)}")
+        }
+        Reading.Found(s) { ok("inactive") }
+        Reading.Fault(message) { ok(message) }
+        Reading.Missing if false { ok("waiting") }
+        Reading::Missing { ok("absent") }
+        Reading.Closed { ok("closed") }
+    }
+}
+
+// Called when the reporting block ends.
+fn finish(n: u64) -> unit needs { stdout } { print(f"done {n}") }

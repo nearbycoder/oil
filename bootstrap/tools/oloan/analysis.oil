@@ -84,6 +84,7 @@ fn enter(i: u64, loans: bool) -> unit needs { native } {
     set(p, i);
     put(p, 1, cell(51));
     put(p, 2, cell(58));
+    put(p, 3, 0);
     let arm = wrap_sub(i, 2);
     let header = cell(link(i)) / 524288;
     if header == 0 {
@@ -201,7 +202,7 @@ fn actuals(i: u64, d: u64, input: Span, base: u64) -> unit needs { native } {
 // continues above the caller's frames while the loan list stays fixed.
 // Cell 78 bounds total expansion across the bundle, including repeated
 // calls in a diamond. Field 13 marks functions on the active path.
-fn invocation(n: u64) -> u64 { wrap_add(2922000, wrap_mul(n, 9)) }
+fn invocation(n: u64) -> u64 { wrap_add(2922000, wrap_mul(n, 10)) }
 
 // Expansion visits the call token before its arguments. Only inherit a
 // pending capture when argument evaluation cannot append or replace it.
@@ -209,11 +210,11 @@ fn invocation(n: u64) -> u64 { wrap_add(2922000, wrap_mul(n, 9)) }
 fn quiet_arguments(i: u64) -> bool needs { native } {
     let first_arg = wrap_add(i, 2);
     let count = wrap_sub(mate(next(i)), first_arg);
-    count <= 128 && fold j in range(count) with quiet = true {
+    on_exit_statement(prev(i)) || (count <= 128 && fold j in range(count) with quiet = true {
         let t = wrap_add(first_arg, j);
         quiet && (!alpha(first(t)) || (!runs_plan(t) &&
             (role(t) != 1 || (call_effects(t, target(t)) & (unknown_flag() | 4)) == 0)))
-    }
+    })
 }
 
 fn follow(i: u64, d: u64, input: Span) -> unit needs { native, stdout } {
@@ -231,6 +232,9 @@ fn follow(i: u64, d: u64, input: Span) -> unit needs { native, stdout } {
             save_pending(wrap_add(p, 3));
             put(p, 7, cell(73));
             put(p, 8, cell(94));
+            // A cleanup must resume at the same closing brace so that
+            // older registrations run before this scope is popped.
+            put(p, 9, cell(77));
             actuals(i, d, input, slot(next(cell(76)), 0));
             inc(76);
             put(d, 13, 1);
@@ -249,7 +253,7 @@ fn resume_caller() -> unit needs { native, stdout } {
     set(50, prev(cell(50)));
     set(76, prev(cell(76)));
     let p = invocation(cell(76));
-    set(77, next(cell(p)));
+    set(77, get(p, 9));
     set(57, get(p, 1));
     set(51, get(p, 2));
     let pending = cell(71);
@@ -257,7 +261,8 @@ fn resume_caller() -> unit needs { native, stdout } {
     if cell(71) == 0 && pending != 0 { set(71, unknown()) };
     set(73, get(p, 7));
     set(94, get(p, 8));
-    if cell(76) == 0 { report_helper(cell(p)) }
+    if cell(76) == 0 { report_helper(cell(p)) };
+    if on_exit_statement(prev(cell(p))) { capture_call(mate(next(cell(p)))) }
 }
 
 // Creating a plan never executes its handler. More complex compositions
@@ -301,11 +306,11 @@ fn inspect_call(i: u64) -> unit needs { native, stdout } {
 // Evaluate the payload with the helper's names, never the caller's.
 fn returned_view(call: u64, d: u64, arm: u64) -> View needs { native } {
     let result = inner(Span(body_start(d), get(d, 3)));
-    let tag = wrap_add(result.begin, 2);
+    let tag = qualified_variant(result.begin);
     let pattern = wrap_sub(arm, 2);
     let body = wrap_add(arm, 2);
     let value = inner(Span(next(body), mate(body)));
-    if tag < result.end && first(next(result.begin)) == 46 && whole_call(Span(tag, result.end)) &&
+    if tag != 0 && tag < result.end && whole_call(Span(tag, result.end)) &&
         role(tag) == 7 && target(tag) != 0 && get(target(tag), 10) == 3 &&
         target(get(d, 5)) == target(tag) && target(pattern) == target(tag) && same_name(pattern, tag) &&
         next(value.begin) == value.end && same_name(value.begin, arm) {
@@ -332,20 +337,51 @@ fn returned_view(call: u64, d: u64, arm: u64) -> View needs { native } {
 
 fn binding_value(s: Span) -> u64 needs { native } {
     let a = inner(s);
-    let call = next(a.begin);
-    if is_name(a.begin, "match") && call < a.end && role(call) == 1 && target(call) != 0 &&
+    let open = if is_name(a.begin, "match") && first(prev(a.end)) == 125 {
+        mate(prev(a.end))
+    } else { 0 };
+    let subject = if open > next(a.begin) {
+        local_source(Span(next(a.begin), open))
+    } else { Span(0, 0) };
+    let call = subject.begin;
+    if whole_call(subject) && role(call) == 1 && target(call) != 0 &&
         get(target(call), 10) == 0 && get(target(call), 7) == 0 && cell(76) < 64 {
-        let open = next(mate(next(call)));
-        let arm = wrap_add(open, 5);
+        let tag = qualified_variant(next(open));
+        let arm = wrap_add(tag, 2);
         let work = wrap_add(cell(78), next(body_length(target(call))));
         if work <= 4194304 && open < a.end && first(open) == 123 && next(mate(open)) == a.end &&
-            variant_binding(arm) && !guarded_binding(arm) {
+            tag != 0 && variant_binding(arm) && !guarded_binding(arm) {
             set(78, work);
             let v = returned_view(call, target(call), arm);
             save_value(operand(0), v, unknown())
         } else { save_value(operand(0), opaque(a.begin, false), unknown()) };
         operand(0)
     } else { evaluate(a) }
+}
+
+// Only the outer call is delayed. The marker has no reference role and
+// can link registrations in reverse order. Bindings in a checked block
+// are immutable and cannot be shadowed before their cleanup executes.
+fn complete_call(stop: u64) -> unit needs { native, stdout } {
+    let marker = wrap_sub(mate(stop), 2);
+    if on_exit_statement(marker) {
+        let p = frame(prev(cell(50)));
+        if get(p, 3) == 0 { put(p, 4, cell(99)) };
+        set(link(marker), get(p, 3));
+        put(p, 3, next(marker))
+    } else { capture_call(stop) }
+}
+
+fn take_cleanup() -> u64 needs { native } {
+    let p = frame(prev(cell(50)));
+    let call = get(p, 3);
+    if call != 0 {
+        put(p, 3, cell(link(prev(call))));
+        // An earlier exit can reach the same cleanup with a different
+        // capture or prefix. Do not infer a disjoint copy from one path.
+        if get(p, 4) != cell(99) { set(71, unknown()); put(p, 4, cell(99)) }
+    };
+    call
 }
 
 fn lexical_step(i: u64, loans: bool) -> unit needs { native, stdout } {
@@ -367,9 +403,10 @@ fn lexical_step(i: u64, loans: bool) -> unit needs { native, stdout } {
         set(58, get(p, 2))
     };
     // The right-hand side may be skipped, even within a call.
-    if (c == 38 || c == 124) && size(i) == 2 { set(73, 1) };
+    if ((c == 38 || c == 124) && size(i) == 2) || interpolation_try(i) { set(73, 1) };
+    if alpha(c) && (try_initializer(i) || loop_keyword(i)) { inc(99) };
     if c == 59 && statement_end(i) { set(73, 0) };
-    if c == 41 { capture_call(i) };
+    if c == 41 { complete_call(i) };
     if c == 59 && cell(link(i)) != 0 {
         let key = cell(link(i));
         let end = if loans && borrow_statement(prev(key)) { mate(cell(frame(prev(cell(50))))) } else { 0 };
@@ -383,35 +420,47 @@ fn lexical_step(i: u64, loans: bool) -> unit needs { native, stdout } {
 // reference from main fixes the arguments of a non-exported function.
 // Any additional site (including a callback or deferred use) prevents
 // substitution. Field 15 points into a bounded pool of argument slots.
+fn collect_input(i: u64) -> unit needs { native } {
+    let to = target(i);
+    let base = wrap_add(cell(91), 4);
+    let end = binding_at(base, get(to, 4));
+    if get(to, 10) == 0 && get(to, 12) != 0 && (get(to, 4) != 0 || cell(71) != 0) {
+        let pending = if quiet_arguments(i) { cell(71) } else { unknown() };
+        if get(to, 8) == 0 && get(to, 14) == i &&
+            ((cell(link(i)) / 33554432) & 524287) == 0 && end <= 4194304 {
+            put(to, 15, cell(91));
+            save_pending(cell(91));
+            set(cell(91), pending);
+            actuals(i, to, Span(0, 0), base);
+            for param in range(get(to, 4)) {
+                if get(binding_at(base, param), 10) != 0 { set(95, cell(94)) }
+            };
+            set(91, end)
+        } else {
+            // A local begin could fail against an incoming capture.
+            if pending != 0 { put(to, 15, unknown()) }
+        }
+    }
+}
+
 fn collect_inputs(d: u64) -> unit needs { native, stdout } {
     set(57, d);
     set(51, 0);
     set(91, 4118000);
     enter(get(d, 2), false);
-    for j in range(body_length(d)) {
+    for j in range(next(body_length(d))) {
         let i = wrap_add(body_start(d), j);
-        lexical_step(i, false);
-        if alpha(first(i)) && role(i) == 1 && target(i) != 0 {
-            let to = target(i);
-            let base = wrap_add(cell(91), 4);
-            let end = binding_at(base, get(to, 4));
-            if get(to, 10) == 0 && get(to, 12) != 0 && (get(to, 4) != 0 || cell(71) != 0) {
-                let pending = if quiet_arguments(i) { cell(71) } else { unknown() };
-                if get(to, 8) == 0 && get(to, 14) == i &&
-                    ((cell(link(i)) / 33554432) & 524287) == 0 && end <= 4194304 {
-                    put(to, 15, cell(91));
-                    save_pending(cell(91));
-                    set(cell(91), pending);
-                    actuals(i, to, Span(0, 0), base);
-                    for param in range(get(to, 4)) {
-                        if get(binding_at(base, param), 10) != 0 { set(95, cell(94)) }
-                    };
-                    set(91, end)
-                } else {
-                    // A local begin could fail against an incoming capture.
-                    if pending != 0 { put(to, 15, unknown()) }
-                }
+        if first(i) == 125 {
+            while true {
+                let call = take_cleanup();
+                if call == 0 { break };
+                if target(call) != 0 { collect_input(call) };
+                capture_call(mate(next(call)))
             }
+        };
+        lexical_step(i, false);
+        if alpha(first(i)) && role(i) == 1 && target(i) != 0 && !on_exit_statement(prev(i)) {
+            collect_input(i)
         }
     };
     set(50, 0)
@@ -420,7 +469,7 @@ fn collect_inputs(d: u64) -> unit needs { native, stdout } {
 fn visit(i: u64) -> unit needs { native, stdout } {
     let c = first(i);
     lexical_step(i, cell(76) == 0);
-    if cell(58) != 0 && alpha(c) {
+    if cell(58) != 0 && alpha(c) && !on_exit_statement(prev(i)) {
         if role(i) == 1 { inspect_call(i) } else {
             if runs_plan(i) { inspect_run(i) } else {
                 if cell(76) == 0 && role(i) == 0 && call_syntax(i) && !projection_member(i) {
@@ -457,8 +506,18 @@ fn analyze(d: u64) -> unit needs { native, stdout } {
     enter(get(d, 2), false);
     put(d, 13, 1);
     set(77, body_start(d));
-    while cell(76) != 0 || cell(77) < get(d, 3) {
+    while true {
+        if first(cell(77)) == 125 {
+            let call = take_cleanup();
+            if call != 0 {
+                let depth = cell(76);
+                if cell(58) != 0 { inspect_call(call) };
+                if cell(76) == depth { capture_call(mate(next(call))) };
+                continue
+            }
+        };
         if cell(77) == get(cell(57), 3) {
+            if cell(76) == 0 { break };
             resume_caller()
         } else {
             let i = cell(77);

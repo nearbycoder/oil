@@ -5,9 +5,8 @@ it against a consumer's saved copy before emitting compilable source. The
 Linux executable is written in Oil. It runs offline, starts no subprocesses
 and writes only to stdout and stderr. The [build script](build.sh) uses
 Bash and awk to select shared Oil code from [oindex](../oindex/),
-[ovis](../ovis/), [olint](../olint/) and [odoc](../odoc/). Use the 0.3
-checkout with the array-field and record-result parser. The 0.2 Linux
-seed can build the tool and run the first example.
+[ovis](../ovis/), [olint](../olint/) and [odoc](../odoc/). Use the 0.4
+Linux checkout to check, build and run the examples.
 
 ## Build two independent consumers
 
@@ -76,8 +75,11 @@ in provider-first order, including when building for a different target.
   lowercase hex bytes of the package ID and an underscore. This includes
   native export symbols. The consumer's `main` keeps its spelling. Source
   identifiers starting with `OiP` are reserved. Fields, variant names,
-  strings, comments, type parameters and local bindings keep their names.
-  Generated source is for the compiler. Header comments still refer to the
+  literal text, comments, type parameters and local bindings keep their names.
+  Calls in interpolated expressions and `on_exit` statements receive the
+  same package prefix as ordinary calls. A direct template call to
+  the native `format` operation keeps its spelling even when the consumer
+  defines a function named `format`. Generated source is for the compiler. Header comments still refer to the
   original source names.
 * The [saved contract](example/core.oi) is one compact LF-terminated
   `oil.interface.v1` JSON object. It carries `package`, `wordBytes` (8)
@@ -91,7 +93,12 @@ in provider-first order, including when building for a different target.
   zero-based word offset and width in declaration order. Scalar fields
   take one word, options take two, and fixed arrays repeat the element
   width. Enums record zero-based tags in declaration order and payload
-  widths. The largest payload plus one tag determines enum width.
+  widths. A bare tag has `"type":null` and `"words":0`. A concrete enum
+  takes one tag word plus the larger of one word or its widest payload.
+  A generic enum template and each variant carrying a type parameter
+  have `"words":null`. Their widths depend on the concrete arguments.
+  Fixed payloads still have numeric widths. The checker validates record
+  widths in each specialization used in a result.
   Offsets describe the logical value. Target-specific register placement,
   padding and calling conventions belong to the compiler.
 * The check requires exact canonical bytes. It rejects unknown versions,
@@ -119,7 +126,7 @@ alone cannot attest to implementation bytes or body effects. Always
 check and build the emitted program on the intended compiler. Diagnostics
 from that compiler refer to the emitted files.
 
-## Verification and 0.3 fixture
+## Verification
 
 Run `bootstrap/tools/ointerface/verify.sh` from the root. It builds and
 checks both Linux ELF targets and runs on the host. Set `QEMU_AARCH64`
@@ -128,6 +135,13 @@ seeds' images and check identical command responses. Bash and Python 3
 drive the tests. They exercise both consumers, compatible body edits,
 stale pins, private references, malformed inputs, callbacks and bounds.
 A missing body effect must fail the compiler even with a matching pin.
+
+The [0.4 provider](../oindex/examples/readings/library.oil) exports
+`Reading<Data, Problem>` and `summarize`. Its pin names the parameter
+`transit.core::Reading<transit.core::Stop,bytes>`. The verifier checks
+that the [consumer](../oindex/examples/readings/main.oil) builds with
+`--checked`, prints the report and ends with `done 42` from cleanup.
+Changing a bare tag into a payload variant invalidates the old pin.
 
 The separate [0.3 provider](example/stops.oil) and [client](example/read.oil)
 pass a seven-word `Route<u64>` through a typed result. The [pin](example/stops.oi)

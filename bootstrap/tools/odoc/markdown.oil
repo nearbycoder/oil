@@ -69,9 +69,11 @@ fn md_callable_or_type(d: u64) -> unit needs { native, stdout } {
         let t = parameter_token(d, i);
         if kind == 0 && borrowed_parameter(t) { out("borrow ") };
         raw_token(t);
-        out(if kind == 3 { "(" } else { ": " });
-        raw_type(wrap_add(t, 2));
-        if kind == 3 { out(")") }
+        if member_has_type(d, t) {
+            out(if kind == 3 { "(" } else { ": " });
+            raw_type(wrap_add(t, 2));
+            if kind == 3 { out(")") }
+        }
     };
     if kind == 0 {
         out(") -> ");

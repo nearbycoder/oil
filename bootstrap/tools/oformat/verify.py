@@ -9,7 +9,7 @@ import subprocess
 import sys
 
 sys.path.insert(0, "tools/ofmt/tests")
-from corpus import tokens
+from oil_tokens import tokens
 
 formatter, native, emulator, other = sys.argv[1:]
 commands = [[native]] + ([[emulator, other]] if emulator else [])
@@ -144,12 +144,15 @@ def examples():
         ('write("🌱");let r:result<[u64;// width π\r\nN],u64>=// update\n'
          'match array_set(a,i,wrap_add(a[0],1)){ok(b){ok(b)}err(i){err(i)}};'
          'let b=try(r);show("🍵",array_set(b,0,b[1]))').encode(),
+        ('enum Key < T > {Value(T), End}on_exit done(x);let y=Key < u64 > :: Value(3);'
+         'print(f"  🧭 {{ {if x{write(f"  {n} "); "🍵"}else{"}"}} // {1 + // 🌻\r\n 2}   ");'
+         'format(1,4,f" {try (x)}  {{  }}");print(f"")').encode(),
         b"match e{E.V(n)if n<p.y{some(n)}E// fallback\n.V(n){none}}",
     ):
         check(source, version=-(1 << 31), again=True)
         check(source, "--width", "40", "--crlf", version=(1 << 31)-1, ascii=True, again=True)
     check(b"a+b", "--crlf", "--width", "240", version=0, path="x" * 4096)
-    for name in ("arrays", "array-set"):
+    for name in ("arrays", "array-set", "native"):
         arrays = Path("tools/ofmt/tests", name + ".oil").read_bytes()
         compact = subprocess.check_output([formatter, "--compact"], input=arrays, timeout=10)
         restored, edits = check(compact, again=True)
@@ -264,6 +267,11 @@ def diagnostics():
             points.append([utf16_point(data[:byte].decode()) for byte in direct])
         assert [move_point(p, edits) for p in points[0]] == points[1], points
 
+    source = 'fn main()->unit needs{stdout}{print(f"🧭  // {{ { //🧵\r\n true  } tail")}'.encode()
+    case(source, "expected bytes or u64 or i64", [source.index(b"true")])
+    source = b"enum R<T>{V(T),M}fn main()->unit{let x=R<u64>: // separated\n:M;}"
+    case(source, "expected ::", [source.rindex(b":")])
+
     # Two '=' characters following '>' can start different compiler tokens.
     head = 'fn main()->unit{let label="🌱π";let x:result<option<bytes>,u64'.encode()
     for suffix, message in [(b">= @=ok(none)", "expected expression"),
@@ -328,6 +336,8 @@ def errors():
                          (b"f(a,b);" * 6000 + b"(", "groups")):
         problem = refused(request(source), code)
         assert 0 <= problem["byte"] <= len(source)
+    source = 'write(f"🌱 {{ {n}  }")'.encode()
+    assert refused(request(source), "lex")["byte"] == source.rindex(b"}")
     source = "let a:[u64;2]=[[1,2] // 🌱 ]\r\n[0),3];".encode()
     assert refused(request(source), "groups")["byte"] == source.index(b")")
     source = 'write("🌱");let r:result<[u64;2],u64>=array_set([1,2],0,wrap_add(4,2]);'.encode()

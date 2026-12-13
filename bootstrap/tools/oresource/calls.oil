@@ -48,7 +48,9 @@ fn prior_use(call: u64, pos: u64, a: Argument, family: u64) -> unit needs { nati
         set(75, 0);
         while cell(73) > p {
             let e = cell(73);
-            if get(e, 8) <= call && get(e, 7) != 2 && get(target(cell(e)), 11) == family {
+            // The call runs at the closing delimiter or at block exit.
+            // Its source token can precede an intervening invalidation.
+            if get(e, 8) <= cell(7) && get(e, 7) != 2 && get(target(cell(e)), 11) == family {
                 let code = relation(p, e, pos);
                 if code != 0 {
                     let certain = get(e, 7) == 1 && code != UNKNOWN_ALIAS;

@@ -288,6 +288,47 @@ def declarations():
         "fn read(x:u64[0..=LIMIT])->option<u64>"]
 
 
+def readings():
+    # Include adjacent empty and typed variants, and put a multibyte
+    # literal before the hole that calls the same-named user function.
+    text = readings_source().replace("next {format", "🌱 {{format}} {format")
+    cases = [("Data)", "Data"), ("bytes>::Found", "Found"),
+             ("Stop, bytes>::", "Stop"), ("Missing if", "Missing"),
+             ("s.active", "active"), ("s.count", "count"), ("try passengers", "passengers"),
+             ("on_exit finish", "finish"), ("{format(on_exit)", "format")]
+    # Offsets for declaration targets are independent of the CLI. The
+    # header comments deliberately contain the public declaration names.
+    start = text.index("record Stop")
+    sites = [(text.index(name, text.index(marker)), name) for marker, name in cases]
+    sites.extend((text.index(at), None) for at in ("on_exit finish", "format(100", "format}}"))
+    at = text.index("Missing if")
+    enum = "enum Reading<Data, Problem> { Missing, Found(Data), Fault(Problem), Closed }"
+    for encoding in ("utf-8", "utf-16", "utf-32"):
+        caps = {"general": {"positionEncodings": [encoding]}}
+        _, outline_row, hover, *rest = run(
+            rpc("initialize", 0, {"capabilities": caps}) + opened(text) + query("outline")
+            + query("hover", "hover", point(text, at, encoding))
+            + b"".join(query(i, "definition", point(text, pos, encoding))
+                       for i, (pos, _) in enumerate(sites)) + finish)
+        children = outline_row["result"][1]["children"]
+        assert [child["range"] for child in children] == [
+            span(text, item, text.index(enum), encoding)
+            for item in ("Missing", "Found(Data)", "Fault(Problem)", "Closed")]
+        assert hover["result"] == {"contents": {"kind": "plaintext", "value": enum},
+                                   "range": span(text, "Missing", at, encoding)}
+        for (pos, name), reply in zip(sites, rest[:-1], strict=True):
+            begin = text.index(enum) if name in ("Data", "Found", "Missing") else start
+            if name == "format":
+                begin = text.index("fn format")
+            expected = dict(uri=uri, range=span(text, name, begin, encoding)) if name else None
+            assert reply["result"] == expected, (pos, reply, expected)
+
+
+def readings_source():
+    return "\r\n".join(Path("tools/oindex/examples/readings", n + ".oil").read_text()
+                       for n in ("library", "main"))
+
+
 def edits():
     a = "fn original()->unit{}"
     b = "fn replacement()->unit{}"
@@ -312,6 +353,9 @@ def recovery():
         "fn", "fn foo(", "fn bad(a:u64, a:u64)->u64{}", "use bad", 'fn x()->unit{"',
         'fn x()->bytes{"bad\\q"}', 'fn x()->bytes{"bad\\', "//\0", "fn x()->u64{(}",
         "record Broken(", "record Bad(x:u64,x:u64);", "enum E{A(u64),A(u64)}",
+        "enum E<T>{Empty}", "enum E<T>{Value(T)}fn a(e:E<unit>)->unit{}",
+        'fn bad()->unit{print(f"{1")}', 'fn bad()->unit{print(f"{}")}',
+        'fn bad()->unit{print(f"{n:02}")}', "fn bad()->unit{on_exit close()}",
         "const BAD:u64 = (4 + );", "const LIMIT: u64 = 2 *", "record Box<T>(x:u64);",
         "fn bad(x:option<>)->unit{}", "fn bad()->option<u64{none}",
         "fn bad(x:i64[-2..=])->bool{true}", "fn f()->unit{let n:i64[-1..=]=0;}",
@@ -391,6 +435,6 @@ def limits():
 if __name__ == "__main__":
     index, native, emulator, other = sys.argv[1:]
     commands = [[native]] + ([[emulator, other]] if emulator else [])
-    for test in [protocol, encodings, navigation, declarations, edits, recovery, corpus, limits]:
+    for test in [protocol, encodings, navigation, declarations, readings, edits, recovery, corpus, limits]:
         test()
         print(f"olsp {test.__name__} passed on {len(commands)} target(s)", flush=True)

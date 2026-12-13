@@ -84,7 +84,9 @@ def report(files, expected=(), *, data=b"", flags=(), models=73, forwarders=0):
         if d["kind"] == "conflict":
             assert {"owner", "origin", "binding", "declaration", "invalidator"} <= d.keys()
             assert token(d["invalidator"], parts) == token(d["invalidatorDeclaration"], parts)
-            assert d["origin"]["combinedByte"] < d["invalidator"]["combinedByte"] < d["combinedByte"]
+            origin, invalidate, use = d["origin"]["combinedByte"], d["invalidator"]["combinedByte"], d["combinedByte"]
+            assert origin < min(invalidate, use)
+            assert invalidate < use or raw[:use].rstrip().endswith(b"on_exit")
     return doc
 
 
@@ -361,6 +363,53 @@ match data {
     Item.Other(n) {region_len(k)}
 }""", [(reset, "region_len", 1)],
         extra="record Pair(value:u64);enum Item{Pair(Pair),Other(u64)}")
+
+# Delayed wrappers run in reverse order. Their spans still point to the
+# original calls, including the one registered before a confirmed reset.
+cleanup = """
+fn reset(k:u64)->unit needs{native}{let _discard_reset=region_reset(k);}
+fn inspect(k:u64)->unit needs{native}{let _discard_use=region_len(k);}
+"""
+doc = program(key + """
+on_exit inspect(k);
+let x=try region_reset(k);
+on_exit inspect(x);
+on_exit reset(x);
+ok(0)""", [("unknown-outcome", "inspect", 1), (reset, "inspect", 1)],
+              extra=cleanup, forwarders=2)
+later, earlier = doc["diagnostics"]
+assert later["combinedByte"] > earlier["invalidator"]["combinedByte"] > earlier["combinedByte"]
+assert later["invalidator"]["combinedByte"] > later["combinedByte"]
+assert "invalidatorApiDeclaration" in later and "apiDeclaration" in earlier
+assert doc["calls"] == 5
+program(key + "on_exit reset(k);on_exit inspect(k);region_len(k)", extra=cleanup, forwarders=2)
+program(key + "if true {on_exit reset(k);};region_len(k)",
+        [("unknown-outcome", "region_len", 1)], extra=cleanup, forwarders=2)
+program(key + "on_exit opaque(k);ok(0)", [("unknown-call", "opaque", 1)],
+        extra="fn opaque(key:u64)->unit{let saved=key;}")
+eager = "on_exit print(match region_len(k){ok(n){n} err(e){e}});"
+program(key + probe + eager + "ok(0)", [(reset, "region_len", 1)])
+program(key + eager + probe + "ok(0)")
+
+# The first call argument contains a qualifier comma. The second handle
+# remains argument 2, including across guarded and empty patterns.
+program(key + """
+let n=pick(Pair<u64,bytes>::Missing, k);
+let q=Pair<u64,bytes>.Left(k);
+match q {
+    Pair.Missing if false { ok(0) }
+    Pair<u64,bytes>::Missing { ok(1) }
+    Pair.Left(v) { region_len(v) }
+    _ { ok(2) }
+}""", [("unknown-call", "pick", 2), ("unknown-call", "Left", 1),
+       ("unknown-handle", "region_len", 1)], extra="""
+enum Pair<A,B>{Left(A),Right(B),Missing}
+fn pick(q:Pair<u64,bytes>,k:u64)->u64{k}
+""")
+program(key + probe + """
+let message=format(1,8,f"{try region_len(k)}");
+print(f"λ {match region_get(k,0) {ok(n){n} err(e){e}}}");
+ok(0)""", [(reset, "region_len", 1), (reset, "region_get", 1)])
 
 # Derive all access calls from the library signatures independently of
 # the checker. Every handle position must report, no scalar position may.

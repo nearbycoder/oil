@@ -1,0 +1,43 @@
+// Queue.Empty and Light.Empty are distinct tags.
+enum Queue<V, E> {
+    Value(V),
+    Failed(E),
+    Empty,
+}
+
+enum Light { Idle, Empty }
+
+fn reading(item: Queue<u64, bytes>, state: Queue<bool, bytes>) -> u64 {
+    match item {
+        Queue<u64, bytes>::Value(n) if n > 10 { n }
+        Queue.Empty if match state {
+            Queue<bool, bytes>.Value(enabled) { enabled }
+            Queue::Empty { false }
+            _ { false }
+        } {
+            let sentinel = Queue<u64, bytes>.Empty;
+            match state {
+                Queue.Value(flag) { if flag { 7 } else { 5 } }
+                Queue<bool, bytes>::Empty { 8 }
+                _ { 9 }
+            }
+        }
+        Queue::Value(n) { wrap_add(n, 1) }
+        Queue<u64, bytes>.Empty { 0 }
+        Queue.Failed(note) { len(note) }
+    }
+}
+
+fn signal(light: Light) -> u64 {
+    match light {
+        Light.Empty if true { 15 }
+        Light.Idle { 1 }
+        Light.Empty { 2 }
+    }
+}
+
+fn test_queue() -> bool {
+    reading(Queue.Value(41), Queue.Empty) == 41 &&
+        reading(Queue<u64, bytes>::Empty, Queue::Value(true)) == 7 &&
+        reading(Queue.Empty, Queue.Empty) == 0 && signal(Light.Empty) == 15
+}

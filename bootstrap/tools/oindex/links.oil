@@ -47,12 +47,6 @@ fn field_token(d: u64, i: u64) -> u64 needs { native } {
         if cell(794) < end { cell(794) } else { 0 }
     }
 }
-// A two-name loop can contain a comma at the top level of a call
-// argument. Both argument spans and lint arity checks skip this one.
-fn loop_comma(i: u64, close: u64) -> bool needs { native } {
-    i >= 2 && wrap_add(i, 2) < close && is_name(wrap_add(i, 2), "in") &&
-        (is_name(wrap_sub(i, 2), "fold") || is_name(wrap_sub(i, 2), "for"))
-}
 // The source can start with a grouped expression. Only a bytes or slice
 // call directly after this separator is a collection type assertion.
 fn collection_in(i: u64) -> bool needs { native } {
@@ -138,7 +132,8 @@ fn payload_annotation(i: u64) -> bool needs { native } {
         let step = wrap_mul(wrap_add(j, 1), 2);
         let t = wrap_sub(i, step);
         found || (i > step && record_argument_count(t) > j &&
-            (annotation_colon(wrap_sub(t, 1)) || is_name(wrap_sub(t, 1), "->") || result_payload_name(t)))
+            (annotation_colon(wrap_sub(t, 1)) || is_name(wrap_sub(t, 1), "->") || result_payload_name(t) ||
+                qualified_variant(t) != 0))
     }
 }
 // Only a direct unannotated let initializer introduces propagation.
@@ -153,7 +148,7 @@ fn call_syntax(i: u64) -> bool needs { native } {
         !is_name(i, "defer") && !is_name(i, "and_then") && !is_name(i, "recover") && !is_name(i, "run") &&
         !(is_name(i, "range") && is_name(wrap_sub(i, 1), "in")) && !collection_in(i) && !collection_wrapper(i) &&
         !is_name(i, "ok") && !is_name(i, "err") && !is_name(i, "some") && !is_name(i, "none") &&
-        !try_initializer(i)
+        !try_initializer(i) && !interpolation_try(i)
 }
 fn callback(i: u64) -> u64 needs { native } {
     let before = wrap_sub(i, 1);
@@ -219,7 +214,16 @@ fn nominal_type(i: u64) -> u64 needs { native } {
 }
 fn payload_site(i: u64, caller: u64) -> unit needs { native } {
     let d = nominal_type(i);
-    if d != 0 { add_site(i, 6, caller, d) }
+    if d != 0 {
+        add_site(i, 6, caller, d);
+        if get(d, 10) == 3 {
+            for j in range(record_argument_count(i)) {
+                let arg = annotation_argument(i, j);
+                let item = nominal_type(arg);
+                if item != 0 { add_site(arg, 6, caller, item) }
+            }
+        }
+    }
 }
 
 // An identifier in a constant expression always names a constant.
@@ -254,21 +258,65 @@ fn type_site(i: u64, caller: u64) -> unit needs { native } {
         } }
     } else { payload_site(i, caller) }
 }
-// A nominal receiver is a declaration address. For a result, keep its
-// annotation token (always below decl(0)) until a match or try unwraps it.
+// Keep result annotations and generic enum instance tokens (always below
+// decl(0)) until a match or try unwraps them. Records and plain enums
+// use declaration addresses.
+fn nominal_receiver(i: u64) -> u64 needs { native } {
+    let d = nominal_type(i);
+    if d != 0 && get(d, 10) == 3 && type_parameter_count(d) != 0 { i } else { d }
+}
 fn receiver_type(i: u64) -> u64 needs { native } {
     // Arrays, concrete options and their u64 errors cannot own projections.
     let value = wrap_add(i, 2);
-    if typed_result_at(i) && first(value) != 91 && !typed_option_at(value) { i } else { nominal_type(i) }
+    if typed_result_at(i) && first(value) != 91 && !typed_option_at(value) { i } else { nominal_receiver(i) }
 }
 fn payload_receiver(t: u64, success: bool) -> u64 needs { native } {
-    if t != 0 && t < decl(0) { nominal_type(annotation_argument(t, if success { 0 } else { 1 })) } else { 0 }
+    if t != 0 && t < decl(0) && typed_result_at(t) {
+        nominal_receiver(annotation_argument(t, if success { 0 } else { 1 }))
+    } else { 0 }
 }
-// Resolve the declared payload directly. The enum can occur after the
-// function in a partial bundle, before its own sites have been linked.
-fn variant_receiver(key: u64) -> u64 needs { native } {
-    if role(key) == 7 && get(target(key), 10) == 3 {
-        nominal_type(wrap_add(field_token(target(key), key), 2))
+// An unqualified argument list can inherit type information from a prior
+// branch. Remember which parameter, if any, the actual payload supplies.
+fn inferred_parameter(key: u64) -> u64 needs { native } {
+    let member = field_token(target(key), key);
+    if member != 0 && variant_has_payload(member) { type_parameter_ref(wrap_add(member, 2)) } else { 0 }
+}
+// Store an inferred record on the otherwise unused dot.
+fn enum_constructor_receiver(key: u64, argument: u64) -> u64 needs { native } {
+    let d = target(key);
+    let head = variant_qualifier(key);
+    if type_parameter_count(d) == 0 { d } else {
+        if record_argument_count(head) == 0 && argument >= decl(0) &&
+            get(argument, 10) == 2 && inferred_parameter(key) != 0 {
+            set(link(wrap_add(head, 1)), argument)
+        };
+        head
+    }
+}
+fn enum_argument_receiver(t: u64, j: u64) -> u64 needs { native } {
+    if record_argument_count(t) > j { nominal_type(annotation_argument(t, j)) } else {
+        let dot = wrap_add(t, 1);
+        if first(dot) == 46 && cell(link(dot)) != 0 &&
+            inferred_parameter(wrap_add(t, 2)) == type_parameter_token(target(t), j) { cell(link(dot)) } else { 0 }
+    }
+}
+// A direct record owns the arm projection. A type parameter takes the
+// instance from an explicit pattern or from its enclosing match subject.
+fn variant_receiver(key: u64, subject: u64) -> u64 needs { native } {
+    let d = target(key);
+    if role(key) == 7 && get(d, 10) == 3 {
+        let member = field_token(d, key);
+        let payload = wrap_add(member, 2);
+        let parameter = type_parameter_ref(payload);
+        if !variant_has_payload(member) { 0 } else {
+            if parameter == 0 { nominal_type(payload) } else {
+                let head = variant_qualifier(key);
+                let t = if record_argument_count(head) > 0 { head } else { subject };
+                if t == 0 || t >= decl(0) || nominal_type(t) != d { 0 } else {
+                    enum_argument_receiver(t, wrap_sub(parameter, type_parameter_token(d, 0)) / 2)
+                }
+            }
+        }
     } else { 0 }
 }
 
@@ -313,7 +361,7 @@ fn nominal_call(i: u64) -> u64 needs { native } {
             if nominal_declaration(d) { d } else { receiver_type(get(d, 5)) }
         }
     } else {
-        if role(callee) == 7 && get(target(callee), 10) == 3 { target(callee) } else {
+        if role(callee) == 7 && get(target(callee), 10) == 3 { enum_constructor_receiver(callee, cell(790)) } else {
             if is_name(callee, "some") { 0 } else { cell(790) }
         }
     }
@@ -326,13 +374,17 @@ fn nominal_call(i: u64) -> u64 needs { native } {
 // and folds so disagreeing receiver types stay unresolved.
 // A match's subject can itself be Enum.Variant(name) followed by '{'.
 // Only an arm starts immediately after the match's '{' or a sibling's '}'.
+fn variant_pattern(key: u64) -> bool needs { native } {
+    let head = variant_qualifier(key);
+    if head == 0 || (first(wrap_sub(head, 1)) != 123 && first(wrap_sub(head, 1)) != 125) { false } else {
+        let payload = variant_has_payload(key);
+        let next = wrap_add(key, if payload { 4 } else { 1 });
+        next < cell(1) && (first(next) == 123 || is_name(next, "if")) &&
+            (!payload || (alpha(first(wrap_add(key, 2))) && first(wrap_add(key, 3)) == 41))
+    }
+}
 fn variant_binding(i: u64) -> bool needs { native } {
-    i >= 5 && i < cell(1) && wrap_add(i, 2) < cell(1) &&
-        (first(wrap_sub(i, 5)) == 123 || first(wrap_sub(i, 5)) == 125) &&
-        record_name(wrap_sub(i, 4)) && first(wrap_sub(i, 3)) == 46 &&
-        record_name(wrap_sub(i, 2)) && first(wrap_sub(i, 1)) == 40 &&
-        alpha(first(i)) && first(wrap_add(i, 1)) == 41 &&
-        (first(wrap_add(i, 2)) == 123 || is_name(wrap_add(i, 2), "if"))
+    i >= 5 && i < cell(1) && first(wrap_sub(i, 1)) == 40 && variant_pattern(wrap_sub(i, 2))
 }
 fn guarded_binding(i: u64) -> bool needs { native } {
     variant_binding(i) && is_name(wrap_add(i, 2), "if")
@@ -389,8 +441,8 @@ fn arm_binding(i: u64) -> bool needs { native } {
 // subject and the body can still refer to ordinary names.
 fn bare_pattern(i: u64) -> bool needs { native } {
     let before = first(wrap_sub(i, 1));
-    (before == 123 || before == 125) && first(wrap_add(i, 1)) == 123 &&
-        (is_name(i, "none") || is_name(i, "_"))
+    first(wrap_add(i, 1)) == 123 && (((before == 123 || before == 125) &&
+        (is_name(i, "none") || is_name(i, "_"))) || (before == 46 && variant_pattern(i)))
 }
 // Option coverage checks need the narrower predicate.
 fn none_pattern(i: u64) -> bool needs { native } {
@@ -429,17 +481,21 @@ fn binding(i: u64) -> bytes needs { native } {
 // Activate the payload before evaluating the guard. Stash the enclosing
 // scope and any previous branch result above the body's 19-bit closer.
 // Nested matches in the guard may change both before the body opens.
-fn nominal_guard(arm: u64) -> unit needs { native } {
-    let open = variant_body(arm);
+fn nominal_guard(tag: u64, condition: u64) -> unit needs { native } {
+    let open = control_body(wrap_add(condition, 1), cell(1));
+    let arm = wrap_add(tag, 2);
     if open != 0 {
         let saved = wrap_mul(wrap_add(cell(791), 1), 524288);
-        let join = if first(wrap_sub(arm, 5)) == 125 { wrap_add(cell(795), 1) } else { 0 };
+        let join = if first(wrap_sub(variant_qualifier(tag), 1)) == 125 { wrap_add(cell(795), 1) } else { 0 };
         set(link(open), cell(link(open)) | saved | wrap_mul(join, 549755813888));
-        nominal_bind(arm, variant_receiver(wrap_sub(arm, 2)))
+        if variant_has_payload(tag) {
+            let subject = get(4050000, wrap_sub(cell(793), 1)) / 274877906944;
+            nominal_bind(arm, variant_receiver(tag, subject))
+        }
     } else {
         // In a partial guard, hide any same-named outer receiver until
         // the match closes. A projection here cannot authorize a rename.
-        nominal_bind(arm, 0)
+        if variant_has_payload(tag) { nominal_bind(arm, 0) }
     }
 }
 fn nominal_enter(i: u64) -> unit needs { native } {
@@ -458,15 +514,20 @@ fn nominal_enter(i: u64) -> unit needs { native } {
         let variant = variant_binding(arm);
         let subject = get(4050000, wrap_sub(depth, 1)) / 274877906944;
         let tag = wrap_sub(i, 4);
-        nominal_bind(arm, if variant { variant_receiver(tag) } else {
+        nominal_bind(arm, if variant { variant_receiver(tag, subject) } else {
             if is_name(tag, "some") { 0 } else { payload_receiver(subject, is_name(tag, "ok")) }
         });
-        if first(wrap_sub(i, if variant { 7 } else { 5 })) == 125 {
+        let boundary = if variant { wrap_sub(variant_qualifier(tag), 1) } else { wrap_sub(i, 5) };
+        if first(boundary) == 125 {
             put(4080000, depth, wrap_add(cell(795), 1))
         }
     } else {
         let bare = bare_pattern(wrap_sub(i, 1));
-        if bare && first(wrap_sub(i, 2)) == 125 { put(4080000, depth, wrap_add(cell(795), 1)) };
+        if bare {
+            let head = variant_qualifier(wrap_sub(i, 1));
+            let boundary = if head == 0 { wrap_sub(i, 2) } else { wrap_sub(head, 1) };
+            if first(boundary) == 125 { put(4080000, depth, wrap_add(cell(795), 1)) }
+        };
         if pending < 524288 && !bare && cell(792) != 0 {
             set(792, wrap_sub(cell(792), 1));
             let header = get(4060000, cell(792));
@@ -493,6 +554,7 @@ fn nominal_enter(i: u64) -> unit needs { native } {
 // Compare payload names when their annotation tokens differ.
 fn same_receiver(a: u64, b: u64) -> bool needs { native } {
     a == b || (a > 0 && a < decl(0) && b > 0 && b < decl(0) &&
+        typed_result_at(a) && typed_result_at(b) &&
         fold j in range(2) with same = true {
             let x = annotation_argument(a, j);
             let y = annotation_argument(b, j);
@@ -503,14 +565,38 @@ fn same_receiver(a: u64, b: u64) -> bool needs { native } {
                 }
         })
 }
+// A later constructor can inherit arguments from the first branch. A
+// bare tag imposes no new constraint, but a payload cannot turn an
+// earlier record into a scalar or another record with the same fields.
+fn compatible_enum_branch(a: u64, b: u64) -> bool needs { native } {
+    if a == 0 || a >= decl(0) || b == 0 || b >= decl(0) || !record_name(a) || !same_name(a, b) {
+        false
+    } else {
+        let d = nominal_type(a);
+        let explicit = record_argument_count(b) != 0;
+        let parameter = if explicit { 0 } else { inferred_parameter(wrap_add(b, 2)) };
+        d != 0 && d == nominal_type(b) && fold j in range(type_parameter_count(d)) with ok_slot = true {
+            if explicit && record_argument_count(a) != 0 {
+                ok_slot && same_name(annotation_argument(a, j), annotation_argument(b, j))
+            } else {
+                ok_slot && ((!explicit && type_parameter_token(d, j) != parameter) ||
+                    enum_argument_receiver(a, j) == enum_argument_receiver(b, j))
+            }
+        }
+    }
+}
 fn nominal_leave(i: u64) -> unit needs { native } {
     set(793, wrap_sub(cell(793), 1));
     nominal_pop(get(4050000, cell(793)) & 524287);
     let join = get(4080000, cell(793));
-    if join != 0 && !same_receiver(wrap_sub(join, 1), cell(790)) { set(790, 0) };
+    if join != 0 && !same_receiver(wrap_sub(join, 1), cell(790)) {
+        let a = wrap_sub(join, 1);
+        let b = cell(790);
+        set(790, if compatible_enum_branch(a, b) { a } else { 0 })
+    };
     if is_name(wrap_add(i, 1), "else") || is_name(wrap_add(i, 1), "err") ||
         is_name(wrap_add(i, 1), "ok") || is_name(wrap_add(i, 1), "some") ||
-        bare_pattern(wrap_add(i, 1)) || variant_binding(wrap_add(i, 5)) {
+        bare_pattern(wrap_add(i, 1)) || variant_pattern(qualified_variant(wrap_add(i, 1))) {
         set(795, cell(790))
     }
 }
@@ -527,7 +613,7 @@ fn constant_read(i: u64, caller: u64) -> unit needs { native } {
     let prev = wrap_sub(i, 1);
     let next = wrap_add(i, 1);
     if d != 0 && first(next) != 40 && !annotation_colon(prev) && !payload_annotation(i) &&
-        !borrow_statement(i) && len(binding(i)) == 0 &&
+        !borrow_statement(i) && !on_exit_statement(i) && !interpolation_try(i) && len(binding(i)) == 0 &&
         !(is_name(i, "in") && len(binding(prev)) != 0) &&
         !(is_name(i, "with") && first(prev) == 41) &&
         !(is_name(i, "else") && first(prev) == 125) {
@@ -538,9 +624,14 @@ fn nominal_word(i: u64, caller: u64) -> unit needs { native } {
     let prev = first(wrap_sub(i, 1));
     let callee = label_callee(i);
     if projection_member(i) || callee != 0 {
-        let d = if callee != 0 { constructor_target(callee) } else { projection_owner(wrap_sub(i, 2)) };
+        let head = variant_qualifier(i);
+        let d = if callee != 0 { constructor_target(callee) } else {
+            projection_owner(if head != 0 { head } else { wrap_sub(i, 2) })
+        };
         if d != 0 && field_token(d, i) != 0 { add_site(i, 7, caller, d) };
-        set(790, 0)
+        set(790, if role(i) == 7 && get(d, 10) == 3 && !variant_has_payload(i) {
+            enum_constructor_receiver(i, 0)
+        } else { 0 })
     } else {
         if annotation_colon(wrap_sub(i, 1)) { type_site(i, caller) };
         if borrow_statement(i) || (is_name(i, "let") && (prev == 123 || prev == 59)) {
@@ -564,10 +655,12 @@ fn nominal_word(i: u64, caller: u64) -> unit needs { native } {
         set(790, if role(i) == 0 { nominal_lookup(i) } else { 0 });
         // A local of the same name shadows a constructor qualifier, even
         // when its type is unknown. Match patterns always name the enum.
-        if role(i) == 0 && first(wrap_add(i, 1)) == 46 && record_name(i) &&
-            (cell(796) == 0 || variant_binding(wrap_add(i, 4))) {
-            let d = nominal_type(i);
-            if d != 0 && get(d, 10) == 3 { add_site(i, 6, caller, d) }
+        if role(i) == 0 && record_name(i) {
+            let key = qualified_variant(i);
+            if key != 0 && (cell(796) == 0 || variant_pattern(key)) {
+                let d = nominal_type(i);
+                if d != 0 && get(d, 10) == 3 { payload_site(i, caller) }
+            }
         };
         if cell(789) != 0 && cell(796) == 0 && cell(link(i)) == 0 { constant_read(i, caller) }
     }
@@ -591,7 +684,7 @@ fn nominal_step(i: u64, caller: u64) -> unit needs { native } {
             put(4050000, slot, state & 524287)
         }
     };
-    if alpha(c) && !bare_pattern(i) {
+    if alpha(c) && (!bare_pattern(i) || projection_member(i)) && !on_exit_statement(i) && !interpolation_try(i) {
         if cell(link(i)) == 1048576 {
             set(link(i), 0);
             let local = nominal_lookup(i);
@@ -601,13 +694,13 @@ fn nominal_step(i: u64, caller: u64) -> unit needs { native } {
             };
             set(790, 0)
         } else {
-            if c == 105 && is_name(i, "if") && guarded_binding(wrap_sub(i, 2)) {
-                nominal_guard(wrap_sub(i, 2));
+            if c == 105 && is_name(i, "if") && (guarded_binding(wrap_sub(i, 2)) || variant_pattern(wrap_sub(i, 1))) {
+                nominal_guard(if first(wrap_sub(i, 1)) == 41 { wrap_sub(i, 4) } else { wrap_sub(i, 1) }, i);
                 set(790, 0)
             } else { nominal_word(i, caller) }
         }
     } else {
-        if c != 46 && c != 41 && c != 125 { set(790, 0) }
+        if c != 46 && c != 41 && c != 125 && !(c == 44 && first(wrap_add(i, 1)) == 41) { set(790, 0) }
     }
 }
 fn nominal_sites(d: u64, caller: u64) -> unit needs { native } {
@@ -641,7 +734,10 @@ fn references() -> unit needs { native } {
             for j in range(get(d, 4)) { bound_sites(wrap_add(parameter_token(d, j), 2), n) }
         };
         if get(d, 10) == 3 {
-            for j in range(get(d, 4)) { payload_site(wrap_add(variant_token(d, j), 2), n) }
+            for j in range(get(d, 4)) {
+                let key = variant_token(d, j);
+                if variant_has_payload(key) { payload_site(wrap_add(key, 2), n) }
+            }
         };
         if get(d, 10) < 2 {
             for j in range(body_length(d)) {
@@ -657,8 +753,8 @@ fn references() -> unit needs { native } {
                     } else {
                         if call_syntax(i) { 1 } else { callback(i) }
                     };
-                    if kind > 0 && callback_parameter(d, i) == 0 {
-                        let to = resolve(i);
+                    if kind > 0 && (format_call(i) || callback_parameter(d, i) == 0) {
+                        let to = if format_call(i) { 0 } else { resolve(i) };
                         // Neither an enum nor a constant is callable.
                         add_site(i, kind, n, if to != 0 && get(to, 10) >= 3 { 0 } else { to })
                     }

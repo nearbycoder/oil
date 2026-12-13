@@ -193,19 +193,14 @@ fn closes_block(i: u64, k: u64) -> bool needs { native } {
     (k == 125 && !effect(i)) || (closing(k) && expanded(i))
 }
 
-// Comments may separate private from fn, an enum name from its dot,
-// or a wildcard from its body. Leave the comments attached in layout.
-fn next_code(i: u64) -> u64 needs { native } {
-    set(3, wrap_add(i, 1));
-    while kind(cell(3)) == 258 {
-        add_to(3, 1)
-    };
-    cell(3)
-}
-
 fn enum_arm(i: u64) -> bool needs { native } {
-    let next = kind(next_code(i));
-    next == 46 || (is_word(i, "_") && next == 123)
+    let name = next_code(i);
+    let next = if kind(name) == 261 {
+        kind(next_code(partner(name)))
+    } else {
+        kind(name)
+    };
+    next == 46 || next == 58 || (is_word(i, "_") && next == 123)
 }
 
 fn structural_breaks(
@@ -294,7 +289,7 @@ fn wrap_expression(i: u64, indent: u64) -> bool needs { native } {
             if space_before(j) {
                 add_to(19, 1)
             };
-            if (k == 40 && !typed) || k == 91 || k == 261 {
+            if (k == 40 && !typed) || k == 91 || k == 261 || k == 267 {
                 add_to(19, cell(metadata(j)) / 4294967296);
                 set(18, wrap_add(partner(j), 1))
             } else {
@@ -372,7 +367,7 @@ fn layout() -> unit needs { native, stdout } {
                 }
             }
         };
-        if k == 40 || k == 91 || k == 261 || (k == 123 && effect(i)) {
+        if k == 40 || k == 91 || k == 261 || k == 267 || (k == 123 && effect(i)) {
             choose_layout(i)
         };
         if k == 123 && !effect(i) && cell(20) == BINDING_CONTINUATION {

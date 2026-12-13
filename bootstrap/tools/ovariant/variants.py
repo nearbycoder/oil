@@ -56,6 +56,10 @@ def audit(prior, updated, spec):
     def layout(query):
         return [(m["name"], m["type"]) for m in query["declarations"][0][key]]
 
+    def parameters(query):
+        return [p["name"] for p in query["declarations"][0].get("typeParameters", ())]
+
+    require(parameters(prior) == parameters(updated), "signature", "type parameter list changed")
     expected = layout(prior)
     if adding:
         expected.append((new, dict(expected)[old]))
@@ -121,14 +125,18 @@ def add_variant(ctx, row, patterns, like, new):
         require(remaining >= 0, "source_limit", "expanded project exceeds 2 MiB")
         result.append(dict(id=owner, file=file, start=pos, end=pos, old="", new=text.decode()))
 
-    # Append after the last payload, before a possible trailing comma.
+    # Append after the last complete variant, before a possible trailing comma.
     # Existing variant ordinals, constructors and pattern order stay fixed.
-    last = row["variants"][-1]["location"]["byte"]
+    tail = row["variants"][-1]
+    last = tail["location"]["byte"]
     source = ctx.sources[row["file"]]
     pos = report["insert"]
-    require(last < pos < row["end"] and source[pos-1:pos] == b")", "span", "invalid enum tail")
-    insert(row["id"], row["file"], pos, b"," + spacing(source, last) +
-           (new + "(" + like["type"] + ")").encode())
+    end = tail["location"]["endByte"]
+    require(last < end <= pos < row["end"] and source[last:end] == tail["name"].encode()
+            and (pos == end if tail["type"] is None else source[pos-1:pos] == b")"),
+            "span", "invalid enum tail")
+    payload = "" if like["type"] is None else "(" + like["type"] + ")"
+    insert(row["id"], row["file"], pos, b"," + spacing(source, last) + (new + payload).encode())
 
     # Copy each explicit arm immediately before its template, changing only
     # the pattern tag. A nested match needs the new arms in both copies.

@@ -355,7 +355,10 @@ retries 3
   A parameter that collides with a declaration is ambiguous. Other uses
   of its exact identifier, including fields, labels, shadowing bindings,
   constructors and scalar type arguments, are rejected. Matching text in
-  comments and string literals does not trigger substitution.
+  comments and literal text does not trigger substitution. Within a
+  template such as `f"T::get {T::get(v, 1)}"`, only the call inside
+  braces is a method dispatch. Oil 0.4 enum qualifiers such as
+  `Reading<u64, bytes>::Value` pass through to the compiler.
 
 ## Contract types
 
@@ -369,7 +372,7 @@ parameters and the return type can use these forms.
 | Non-generic record or enum | Same declaration, even for identical layouts |
 | `Limits<u64, bool>` | Same generic record, arity and ordered scalar arguments. Option payload positions exclude `slice`. |
 | `option<bytes>` | Same payload from `u64`, `bool`, `bytes` |
-| `result<Self, Fault>` | Both payloads must agree after substitution. Use unrestricted `u64`, `bool`, `bytes`, `slice`, a non-generic record or an enum. |
+| `result<Self, Fault>` | Both payloads must agree after substitution. Use unrestricted `u64`, `bool`, `bytes`, `slice`, a non-generic record or a non-generic enum. |
 | Parameter-only `fn(u64, bool) -> bool` | Same ordered inputs and return under the [pure callback rules](../../tests/callbacks/). A trailing comma is optional. |
 
 [Signed bounds](../../tests/signed-native/) are decimal literals with

@@ -8,7 +8,7 @@ fn prepare(d: u64) -> unit needs { native, stdout, args } {
         let i = wrap_add(body_start(d), j);
         let c = first(i);
         if c == 41 || c == 123 { set(link(mate(i)), i) };
-        if c == 123 && !arm_binding(wrap_sub(i, 2)) && !none_pattern(prev(i)) {
+        if c == 123 && !arm_binding(wrap_sub(i, 2)) && !bare_pattern(prev(i)) {
             if cell(45) == 0 { syntax(i, "missing_header") };
             set(45, prev(cell(45)));
             set(link(i), mate(i) | wrap_mul(get(3335000, cell(45)), 524288))
@@ -24,9 +24,10 @@ fn prepare(d: u64) -> unit needs { native, stdout, args } {
     if cell(45) != 0 { syntax(get(d, 3), "missing_body") }
 }
 
-// Each brace saves its opener, statement start, live names, effect head
-// and outcome stack. A pending initializer cannot shadow its own RHS.
-fn frame(depth: u64) -> u64 { wrap_add(4050000, wrap_mul(depth, 5)) }
+// Each brace saves its opener, statement start, live names, effect head,
+// outcome stack and most recent cleanup. A pending initializer cannot
+// shadow its own RHS.
+fn frame(depth: u64) -> u64 { wrap_add(4050000, wrap_mul(depth, 6)) }
 fn top() -> u64 needs { native } { frame(prev(cell(44))) }
 
 fn statement(stop: u64) -> unit needs { native, args, stdout } {
@@ -85,6 +86,7 @@ fn enter(open: u64) -> unit needs { native, args, stdout } {
     put(f, 2, cell(43));
     put(f, 3, cell(47));
     put(f, 4, cell(48));
+    put(f, 5, 0);
     let key = wrap_sub(open, 2);
     if cell(44) != 0 && arm_binding(key) {
         let parent = cell(top());
@@ -128,6 +130,11 @@ fn leave(i: u64) -> unit needs { native, args, stdout } {
     let f = top();
     let open = cell(f);
     if mate(open) != i { syntax(i, "invalid_scope") };
+    while get(f, 5) != 0 {
+        let stop = get(f, 5);
+        put(f, 5, cell(link(wrap_sub(mate(stop), 2))));
+        visit_call(stop)
+    };
     set(43, get(f, 2));
     restore(get(f, 4));
     set(44, prev(cell(44)));
@@ -167,7 +174,17 @@ fn analyze(d: u64) -> unit needs { native, args, stdout } {
         let i = cell(7);
         let c = first(i);
         if c == 123 { enter(i) };
-        if c == 41 { visit_call(i) };
+        if c == 41 {
+            // Arguments have already run. Link just the outer call from
+            // the marker, whose token has no reference role. Its immutable
+            // bindings and nested result IDs remain live through leave().
+            let marker = wrap_sub(mate(i), 2);
+            if on_exit_statement(marker) {
+                if role(next(marker)) != 1 { syntax(marker, "invalid_cleanup") };
+                set(link(marker), get(top(), 5));
+                put(top(), 5, i)
+            } else { visit_call(i) }
+        };
         if statement_end(i) { statement(i) };
         if c == 125 { leave(i) };
         inc(7)

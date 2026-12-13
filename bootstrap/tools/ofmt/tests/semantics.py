@@ -5,17 +5,19 @@ import subprocess
 import sys
 from pathlib import Path
 
-from corpus import tokens
+from oil_tokens import code, lex, tokens
 
 STRICT = ("--must-use", "--strict-borrows")
 
 
 def perturb(source, rng):
     pieces = []
-    for token in tokens(source):
-        pieces.append(rng.choice([b"\t", b"\r\n", b" ", b"\n\n", b" // test ) \" }\n"]))
-        pieces.append(token)
-        if token.startswith(b"//"):
+    for token in lex(source):
+        qualifier = token[0] == b":" and token.start() > 0 and source[token.start() - 1] == 58
+        if not qualifier and token.lastgroup not in ("literal", "field", "final"):
+            pieces.append(rng.choice([b"\t", b"\r\n", b" ", b"\n\n", b" // test ) \" }\n"]))
+        pieces.append(token[0])
+        if token.lastgroup == "comment":
             pieces.append(b"\n")
     return b"".join(pieces)
 
@@ -139,6 +141,11 @@ def diagnostics(work, compiler, formatter):
     # Mark the exact token the compiler should blame, on either side of
     # comments in array lengths and nested projections.
     for fragment, code, message in [
+        (b'fn f()->unit needs{stdout}{print(f"{{ { // note\r\n@true} // }}")}', "check",
+         "expected bytes or u64 or i64"),
+        (b'fn f()->unit needs{stdout}{print(f"{{{1@/ // shifted\n0}}}")}', "range", "possible division by zero"),
+        (b"enum R<T>{V(T),M}fn f()->R<u64>{R<u64>: // split\n@:M}",
+         "check", "expected ::"),
         (b"fn f(x:[u64; // length\r\n@MISSING])->unit{}", "name", "unknown constant"),
         (b"fn f()->[u64;2@/ // divisor\n0]{[1]}", "range", "possible division by zero"),
         (b"fn f()->[u64;@(WIDTH+7)]{[1]}", "range", "array length must be 1..8"),
@@ -244,6 +251,22 @@ def verify(temp, host, other, emulator):
     ]:
         cases.append((name, "build", (Path(path).read_bytes(),), (), 0))
         examples[name] = output
+    checked = {"native", "messages", "tickets", "lifetimes", "values", "enum-imports"}
+    for name, folder in (("native", "tools/ofmt/tests"), ("messages", "tests/native-interpolation"),
+                         ("tickets", "tests/native-interpolation"), ("values", "tests/native-cleanup"),
+                         ("lifetimes", "tests/native-cleanup")):
+        source = Path(folder, name + ".oil")
+        cases.append((name, "build", (source.read_bytes(),), (), 0))
+        if name not in ("native", "messages"):
+            examples[name] = source.with_suffix(".out").read_bytes()
+    examples["native"] = "123🧭 {yes} 2if3  // 7 \n4[4] } \ncleanup 1\n".encode()
+    examples["messages"] = ('{West} yes }\n-9223372036854775808 18446744073709551615\n'
+                            '\\ " \r\n\t {} é\n78order 78\n12[2]41 3 4\n0 = 41\n1 = 42\nf"{plain}"\n').encode()
+    enums = Path("tests/native-enums/pass/imports")
+    modules["enum-imports"] = ("main.oil", "readings.oil", "types.oil")
+    files = tuple((enums / file).read_bytes() for file in modules["enum-imports"])
+    cases.append(("enum-imports", "build", files, (), 0))
+    examples["enum-imports"] = (enums / "main.out").read_bytes()
     narrow = [work / host, "--width", "40", "--crlf"]
     for name, verb, files, args, status in cases:
         tags = ("original", "canonical", "perturbed", "formatted", "narrow-crlf", "compact")
@@ -256,7 +279,7 @@ def verify(temp, host, other, emulator):
             command = [work / host, "--compact"]
             compact = subprocess.check_output(command, input=shuffled, timeout=15)
             assert compact == subprocess.check_output(command, input=source, timeout=15), name
-            if name in ("arrays", "array-set"):
+            if name in ("arrays", "array-set", "native"):
                 assert checked_format([work / host], compact, name) == source
             for tag, payload in zip(versions, (source, canonical, shuffled, formatted, windows, compact)):
                 if name in modules:
@@ -272,6 +295,12 @@ def verify(temp, host, other, emulator):
                     versions[tag].append(path)
         outputs = []
         flags = STRICT if name in ("array-set", "update", *lookups) else ()
+        if name in checked:
+            flags = ("--checked",)
+            expected_count = sum(len(code(data)) for data in files)
+            for paths in versions.values():
+                result = json.loads(run([compiler], ["check", "--json", "--all", *flags, *paths], 0))
+                assert result["tokens"] == expected_count, (name, result)
         for arch in (host, other):
             images = []
             for tag, paths in versions.items():
@@ -305,7 +334,7 @@ def verify(temp, host, other, emulator):
                     assert json.loads(trace)["trace"] == report["trace"]
             outputs.append(output)
         assert outputs[0] == outputs[-1], name
-    print("Verified imports, private helpers, constants, native arrays, array_set, unsigned bounds, borrowed slices, "
+    print("Verified interpolation, on_exit, generic enums, imports, private helpers, constants, native arrays, array_set, unsigned bounds, borrowed slices, "
           "typed results, optional successes, options, option fields, generic records, updates, try, effects, folds, loops, match guards, "
           "signed arithmetic, wildcards and replay after formatting and compaction")
 

@@ -9,8 +9,18 @@ fn put(i: u64, field: u64, n: u64) -> unit needs { native } { set(wrap_add(i, fi
 fn src(i: u64) -> u64 needs { native } { packed_get(wrap_add(8192, i)) }
 fn token(i: u64) -> u64 { wrap_add(300000, wrap_mul(i, 5)) }
 fn start(i: u64) -> u64 needs { native } { cell(token(i)) }
-fn size(i: u64) -> u64 needs { native } { get(token(i), 1) }
-fn first(i: u64) -> u64 needs { native } { src(start(i)) }
+// Keep every original byte, including the f prefix and both bytes of ::.
+// The low 22 bits suffice for a whole source file. The next byte gives
+// interpolated text, field groups and :: their structural token classes.
+fn size(i: u64) -> u64 needs { native } { get(token(i), 1) & 4194303 }
+fn token_shape(i: u64) -> u64 needs { native } { (get(token(i), 1) / 4194304) & 255 }
+fn first(i: u64) -> u64 needs { native } {
+    let shape = token_shape(i);
+    if shape == 0 { src(start(i)) } else { shape }
+}
+fn interpolation_literal(i: u64) -> bool needs { native } { token_shape(i) == 34 }
+fn interpolation_open(i: u64) -> bool needs { native } { token_shape(i) == 40 }
+fn interpolation_close(i: u64) -> bool needs { native } { token_shape(i) == 41 }
 fn alpha(c: u64) -> bool { (c >= 65 && c <= 90) || (c >= 97 && c <= 122) || c == 95 }
 fn digit(c: u64) -> bool { c >= 48 && c <= 57 }
 
@@ -150,29 +160,85 @@ fn skip_plain(end: u64) -> unit needs { native } {
     set(3, wrap_add(cell(3), wrap_sub(stop, cell(0))));
     set(0, stop)
 }
+// The top scanner frame stores the f prefix token above a brace count.
+// Report truncated input at that prefix, including a missing field close
+// whose final quote would otherwise start an unterminated inner string.
+fn truncated_string() -> unit needs { native, args, stdout } {
+    if cell(12) == 0 { error("unterminated_string") } else {
+        let prefix = cell(wrap_add(4049999, cell(12))) / 4194304;
+        set(0, start(prefix));
+        set(2, get(token(prefix), 2));
+        set(3, get(token(prefix), 3));
+        error("unclosed_interpolation")
+    }
+}
+fn string_byte() -> unit needs { native, stdout, args } {
+    if peek() == 92 {
+        advance();
+        if cell(0) == cell(4) { truncated_string() };
+        let c = peek();
+        if c == 0 { error("nul") };
+        if c != 34 && c != 92 && c != 110 && c != 114 && c != 116 { error("unsupported_escape") }
+    } else {
+        if peek() > 0 && peek() < 32 { error("invalid_string_byte") }
+    };
+    advance()
+}
 fn scan_string() -> unit needs { native, stdout, args } {
     while cell(0) < cell(4) && peek() != 34 {
         // Stop on quote, backslash, any control byte, or a non-ASCII byte.
         skip_plain(packed_find_special(wrap_add(8192, cell(0)), wrap_sub(cell(4), cell(0)), 34 + 92 * 256));
-        if cell(0) < cell(4) && peek() != 34 {
-            if peek() == 92 {
-                advance();
-                if cell(0) == cell(4) { error("unterminated_string") };
-                let c = peek();
-                if c == 0 { error("nul") };
-                if c != 34 && c != 92 && c != 110 && c != 114 && c != 116 { error("unsupported_escape") }
-            } else {
-                if peek() > 0 && peek() < 32 { error("invalid_string_byte") }
-            };
-            advance()
-        }
+        if cell(0) < cell(4) && peek() != 34 { string_byte() }
     };
-    if cell(0) == cell(4) { error("unterminated_string") };
+    if cell(0) == cell(4) { truncated_string() };
     advance()
 }
-fn scan_token(c: u64, next: u64) -> unit needs { native, stdout, args } {
+fn begin_token() -> unit needs { native, stdout, args } {
     if cell(1) == 524288 { error("token_limit") };
-    mark();
+    mark()
+}
+fn finish_token(shape: u64) -> unit needs { native } {
+    put(token(cell(1)), 1, wrap_sub(cell(0), start(cell(1))) | wrap_mul(shape, 4194304));
+    inc(1)
+}
+// An interpolation field is a group, not a block. The ordinary scanner
+// handles its expressions, comments and quoted strings. Reuse the idle
+// delimiter stack to count real braces within each nested field. No
+// recursion or rescanning is needed, even for adjacent fields.
+fn scan_fragment(prefix: bool) -> unit needs { native, stdout, args } {
+    begin_token();
+    if prefix {
+        if cell(12) == 8192 { error("nesting_limit") };
+        put(4050000, cell(12), wrap_mul(cell(1), 4194304));
+        inc(12);
+        advance();
+        advance()
+    };
+    while true {
+        if cell(0) == cell(4) { truncated_string() };
+        let c = peek();
+        if c == 34 {
+            advance();
+            finish_token(34);
+            set(12, wrap_sub(cell(12), 1));
+            break
+        };
+        if c == 123 || c == 125 {
+            if src(wrap_add(cell(0), 1)) != c {
+                if c == 125 { error("unexpected_interpolation_close") };
+                if cell(0) != start(cell(1)) { finish_token(34) };
+                begin_token();
+                advance();
+                finish_token(40);
+                break
+            };
+            advance();
+            advance()
+        } else { string_byte() }
+    }
+}
+fn scan_token(c: u64, next: u64) -> unit needs { native, stdout, args } {
+    begin_token();
     advance();
     if alpha(c) {
         while alpha(peek()) || digit(peek()) { advance() }
@@ -181,11 +247,11 @@ fn scan_token(c: u64, next: u64) -> unit needs { native, stdout, args } {
         while digit(peek()) { advance() }
     };
     if c == 34 { scan_string() };
-    if (c == 45 && next == 62) || (next == 61 && (c == 33 || c == 61 || c == 60 || c == 62)) || ((c == 38 || c == 124) && c == next) {
+    let qualifier = c == 58 && next == 58;
+    if qualifier || (c == 45 && next == 62) || (next == 61 && (c == 33 || c == 61 || c == 60 || c == 62)) || ((c == 38 || c == 124) && c == next) {
         advance()
     };
-    put(token(cell(1)), 1, wrap_sub(cell(0), start(cell(1))));
-    inc(1)
+    finish_token(if qualifier { 46 } else { 0 })
 }
 fn scan() -> unit needs { native, stdout, args } {
     while cell(0) < cell(4) {
@@ -198,10 +264,26 @@ fn scan() -> unit needs { native, stdout, args } {
             if c == 32 || c == 10 || c == 9 || c == 13 {
                 advance()
             } else {
+                if c == 102 && next == 34 { scan_fragment(true); continue };
+                if cell(12) != 0 {
+                    let frame = wrap_add(4049999, cell(12));
+                    if c == 123 { inc(frame) };
+                    if c == 125 {
+                        if (cell(frame) & 4194303) == 0 {
+                            begin_token();
+                            advance();
+                            finish_token(41);
+                            scan_fragment(false);
+                            continue
+                        };
+                        set(frame, wrap_sub(cell(frame), 1))
+                    }
+                };
                 scan_token(c, next)
             }
         }
     };
+    if cell(12) != 0 { truncated_string() };
     mark()
 }
 

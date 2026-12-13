@@ -56,19 +56,6 @@ fn row(start: u64, left: u64, n: u64) -> unit needs { native, stdin, stdout } {
     add_to(ORDINAL, 1)
 }
 
-fn separator(prev: u64, i: u64) -> bool needs { native } {
-    let k = kind(prev);
-    let a = source_byte(start_of(prev));
-    let b = source_byte(start_of(i));
-    if k == 256 || k == 257 {
-        kind(i) == 256 || kind(i) == 257
-    } else {
-        if k == 260 || a == 46 { b == 61 } else {
-            width(prev) == 1 && (pair(a, b) || (a == 47 && b == 47))
-        }
-    }
-}
-
 fn consume(c: u64) -> unit needs { native, stdout } {
     let at = cell(OUTPUT_AT);
     if at >= cell(OUTPUT_SIZE) || packed_get(wrap_add(COMPACT, at)) != c { reject("compact") };
@@ -101,7 +88,7 @@ fn verify_map() -> unit needs { native, stdin, stdout } {
         if kind(i) == 258 || start < cell(INPUT_END) {
             prev
         } else {
-            if prev != 0 && separator(prev, i) { consume(32) };
+            if prev != 0 && compact_space(prev, i) { consume(32) };
             let left = cell(OUTPUT_AT);
             set(INPUT_END, wrap_add(start, width(i)));
             if kind(i) == 260 {

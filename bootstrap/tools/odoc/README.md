@@ -140,7 +140,8 @@ array. Each row has `kind` set to `record`, a name, a location, documentation
 and an ordered `fields` array. Each field has a name, type and location.
 Similarly, inputs declaring enums include an `enums` array with `kind` set
 to `enum` and ordered `variants`. Each variant has a name, payload `type`
-and location. These arrays retain source order and can be empty after
+and location. Bare tags have `"type":null`. Generic enums include ordered
+`typeParameters` with locations. These arrays retain source order and can be empty after
 filtering. Each selected declaration counts once in coverage, regardless
 of its number of fields or variants. The `matched` total counts printed
 functions, records, enums and constants.
@@ -158,7 +159,7 @@ functions, records, enums and constants.
   an internal function. Type and effect spans follow signature order.
   A range span includes the original source from the integer type through `]`.
   A fixed array span includes both brackets and the entire length expression.
-  Options, typed results and record instances span the type name through `>`.
+  Options, typed results, record and enum instances span the type name through `>`.
   Callback spans run from `fn` through the callback return type.
   Spans include intervening comments. A borrowed
   parameter has `"borrowed":true` and keeps its base type `slice`.
@@ -167,7 +168,8 @@ functions, records, enums and constants.
   For a record, `bodyStart` points at `(`, `end` follows the semicolon,
   and `spans.fieldTypes` holds a pair of offsets per field.
   For an enum, `bodyStart` points at `{`, `end` follows `}` and
-  `spans.variantTypes` holds a pair of offsets per payload type.
+  `spans.variantTypes` holds a pair of offsets per payload type and null
+  for each bare tag. Generic enums also have `spans.typeParameters`.
 
 ### Native fixed arrays
 
@@ -357,6 +359,25 @@ leaving the field types untouched changes the meaning of
 (`type_parameter_count`). For generic functions, the comparison tracks
 which input and which record argument first supplies each inferred type.
 
+### Generic enums in Oil 0.4
+
+The [stop report](../oindex/examples/readings/library.oil) distinguishes
+two empty tags from two variants carrying generic payloads.
+
+```sh
+file=bootstrap/tools/oindex/examples/readings/library.oil
+out/odoc --all --contract --name Reading "$file"
+out/odoc --all --signature 'Reading<Stop,bytes> -> result<bytes,u64>' "$file"
+```
+
+The contract retains `Data` and `Problem` in declaration order. Both
+`Missing` and `Closed` have a null payload type. The selector finds
+`summarize` with `Stop` in the first argument slot. A selector can also
+name a generic enum inside a result, such as `result<Reading<Stop,bytes>,u64>`.
+Include the enum declaration when selecting an instance with a record
+or slice argument in a result. When the instance occurs in a proposed
+export, the public surface includes the concrete record.
+
 ### Array fields and record results in Oil 0.3
 
 The [route example](../oindex/examples/routes/library.oil) declares a
@@ -420,7 +441,8 @@ Each entry preserves the record's name and the ordered names and types of
 its fields. This captures positional construction and named field access.
 Matching enums appear in `enums`, sorted by enum name. Each entry preserves
 the enum name and its `variants` in declaration order, including each
-variant's name and payload type.
+variant's name and payload type. Generic records and enums retain
+`typeParameters` in declaration order.
 The optional `constants` array is sorted by name and preserves `name`,
 `type` and `value` for each selected constant.
 
@@ -532,7 +554,10 @@ from the public contract, even if its declaration remains in the source.
 Changing the variant count (`variant_count`) breaks exhaustive matches,
 even when the change only adds a variant. With the same count, a different
 set of names produces `variant_name`. Payloads are compared by variant name
-(`variant_type`). Reordering the same names produces `variant_order` and
+(`variant_type`). Adding or removing a payload on an existing tag is
+breaking. A consistent type parameter rename is advisory, while changing
+which parameter a variant carries produces `variant_type`.
+Reordering the same names produces `variant_order` and
 changes contract bytes. Oil source still names constructors and match arms
 the same way, so a pure reorder is advisory for source compatibility.
 
@@ -544,7 +569,8 @@ out/odoc --all --diff --impact --markdown old.oil new.oil
 
 `--impact` finds other declarations in the old release that could reach a
 breaking declaration. Each caller appears once in old source order.
-Traversal follows resolved calls, named functions supplied as callback
+Traversal follows resolved calls, including `on_exit` calls and calls in
+interpolated expressions, named functions supplied as callback
 arguments, `defer`, `and_then` and `recover` callbacks,
 constant reads in expressions and bounds, record references,
 enum annotations, constructors and match
@@ -680,8 +706,9 @@ delimiters, four type parameters, 16 value parameters, eight fields per
 record, eight variants per enum and 256 effects per declaration. A record
 with an array field can occupy 16 words, or 15 in a result. Other records
 can occupy eight words, or seven in a result. Each optional value uses
-two words. Each variant carries a `u64`, `bool`, `bytes`, `slice` or an
-earlier concrete record with up to seven words.
+two words. A variant may have no payload or carry a type parameter,
+`u64`, `bool`, `bytes`, `slice` or an earlier concrete record with up to
+seven words. The record limit is six words for an enum in a result.
 Identifiers used as CLI arguments and search text accept 1–256 bytes.
 
 Run `bootstrap/tools/odoc/verify.sh` to verify executable images, limit

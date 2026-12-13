@@ -4,7 +4,9 @@
 // Single punctuation, strings and opening delimiters use their ASCII code.
 // Tags 256..260 are word, number, comment, operator pair and inclusive range.
 // Groups reserve 261 and 262 for angles and 264 for prefix minus.
-// Tag 263 starts a record update.
+// Tag 263 starts a record update. Tags 265..269 are the opening f",
+// literal text, field opener, field closer and final quote. Tag 270 is
+// the second colon in a qualified variant.
 fn source_byte(i: u64) -> u64 needs { native } {
     packed_get(wrap_add(input_base(), i))
 }
@@ -135,6 +137,17 @@ fn dot_kind(start: u64) -> u64 needs { native, stdout } {
     }
 }
 
+fn escape(start: u64) -> unit needs { native, stdout } {
+    add_to(1, 1);
+    let escaped = peek();
+    if escaped == 0 {
+        stop("lex", "ofmt unterminated string at byte", start)
+    };
+    if escaped != 110 && escaped != 114 && escaped != 116 && escaped != 34 && escaped != 92 {
+        stop("lex", "ofmt unsupported escape at byte", cell(1))
+    }
+}
+
 fn string_end(start: u64) -> unit needs { native, stdout } {
     while peek() != 34 {
         let c = peek();
@@ -153,15 +166,7 @@ fn string_end(start: u64) -> unit needs { native, stdout } {
             set(1, wrap_sub(stop_at, input_base()))
         } else {
             if c == 92 {
-                add_to(1, 1);
-                let escaped = peek();
-                if escaped == 0 {
-                    stop("lex", "ofmt unterminated string at byte", start)
-                };
-                if escaped != 110 && escaped != 114 && escaped != 116 && escaped != 34 &&
-                    escaped != 92 {
-                    stop("lex", "ofmt unsupported escape at byte", cell(1))
-                }
+                escape(start)
             };
             // A whole word with every high bit set cannot contain any
             // ASCII delimiter or control. Never skip an escaped byte.
@@ -177,51 +182,129 @@ fn string_end(start: u64) -> unit needs { native, stdout } {
     add_to(1, 1)
 }
 
+// Borrow the delimiter stack during lexing. Each active interpolation
+// holds its opening byte and the number of ordinary braces in its field.
+// Stop on a field to resume normal scanning, including strings, nested
+// templates and comments. No whitespace in the text is a layout gap.
+fn scan_text(start: u64) -> unit needs { native, stdout } {
+    set(3, cell(1));
+    while true {
+        let p = cell(1);
+        let c = peek();
+        if c == 0 {
+            stop("lex", "ofmt unclosed interpolated string at byte", start)
+        };
+        if c < 32 {
+            stop("lex", "ofmt invalid string byte at byte", p)
+        };
+        if (c == 123 || c == 125) && source_byte(wrap_add(p, 1)) == c {
+            add_to(1, 2);
+            record(cell(3), cell(1), 266, 0);
+            set(3, cell(1))
+        } else {
+            if c == 125 {
+                stop("lex", "ofmt unmatched interpolation brace at byte", p)
+            };
+            if c == 34 || c == 123 {
+                if cell(3) < p {
+                    record(cell(3), p, 266, 0)
+                };
+                add_to(1, 1);
+                if c == 34 {
+                    record(p, cell(1), 269, 0);
+                    set(8, wrap_sub(cell(8), 1))
+                } else {
+                    record(p, cell(1), 267, 0)
+                };
+                break
+            };
+            if c == 92 {
+                escape(start)
+            };
+            add_to(1, 1)
+        }
+    }
+}
+
+fn ordinary_kind(start: u64, c: u64, next: u64) -> u64 needs { native, stdout } {
+    if letter(c) {
+        while letter(peek()) || digit(peek()) {
+            add_to(1, 1)
+        };
+        256
+    } else {
+        if digit(c) {
+            while digit(peek()) {
+                add_to(1, 1)
+            };
+            257
+        } else {
+            if pair(c, next) {
+                add_to(1, 1);
+                259
+            } else {
+                if c == 46 {
+                    dot_kind(start)
+                } else {
+                    if !punctuation(c) {
+                        stop("lex", "ofmt unexpected character at byte", start)
+                    };
+                    if c == 34 {
+                        string_end(start)
+                    };
+                    c
+                }
+            }
+        }
+    }
+}
+
 fn scan_token(lines: u64) -> unit needs { native, stdout } {
     let start = cell(1);
     let c = peek();
     add_to(1, 1);
     let next = peek();
-    if c == 47 && next == 47 {
-        set(1, comment_end(cell(1)));
-        // A CRLF terminator is separate from the comment content.
-        set(3, cell(1));
-        while source_byte(wrap_sub(cell(3), 1)) == 13 {
-            set(3, wrap_sub(cell(3), 1))
+    if c == 102 && next == 34 {
+        if cell(8) == 2048 {
+            stop("groups", "ofmt too deeply nested at byte", start)
         };
-        record(start, cell(3), 258, lines)
-    } else {
-        let tag = if letter(c) {
-            while letter(peek()) || digit(peek()) {
-                add_to(1, 1)
-            };
-            256
+        set(wrap_add(64, cell(8)), wrap_mul(start, 4294967296));
+        add_to(8, 1);
+        add_to(1, 1);
+        // The native empty template has three tokens. Give each one
+        // a nonempty disjoint map row covering its corresponding byte.
+        if peek() == 34 {
+            record(start, wrap_add(start, 1), 265, lines);
+            record(wrap_add(start, 1), cell(1), 266, 0)
         } else {
-            if digit(c) {
-                while digit(peek()) {
-                    add_to(1, 1)
-                };
-                257
-            } else {
-                if pair(c, next) {
-                    add_to(1, 1);
-                    259
-                } else {
-                    if c == 46 {
-                        dot_kind(start)
-                    } else {
-                        if !punctuation(c) {
-                            stop("lex", "ofmt unexpected character at byte", start)
-                        };
-                        if c == 34 {
-                            string_end(start)
-                        };
-                        c
-                    }
-                }
-            }
+            record(start, cell(1), 265, lines)
         };
-        record(start, cell(1), tag, lines)
+        scan_text(start)
+    } else {
+        if c == 47 && next == 47 {
+            set(1, comment_end(cell(1)));
+            // A CRLF terminator is separate from the comment content.
+            set(3, cell(1));
+            while source_byte(wrap_sub(cell(3), 1)) == 13 {
+                set(3, wrap_sub(cell(3), 1))
+            };
+            record(start, cell(3), 258, lines)
+        } else {
+            let tag = ordinary_kind(start, c, next);
+            let top = wrap_add(63, cell(8));
+            if cell(8) != 0 && c == 125 && (cell(top) & 4294967295) == 0 {
+                record(start, cell(1), 268, lines);
+                scan_text(cell(top) / 4294967296)
+            } else {
+                if cell(8) != 0 && c == 123 {
+                    add_to(top, 1)
+                };
+                if cell(8) != 0 && c == 125 {
+                    set(top, wrap_sub(cell(top), 1))
+                };
+                record(start, cell(1), tag, lines)
+            }
+        }
     }
 }
 
@@ -237,5 +320,12 @@ fn scan() -> unit needs { native, stdout } {
         if cell(1) < cell(0) {
             scan_token(cell(5))
         }
+    };
+    if cell(8) != 0 {
+        stop(
+            "lex",
+            "ofmt unclosed interpolation at byte",
+            cell(wrap_add(63, cell(8))) / 4294967296
+        )
     }
 }

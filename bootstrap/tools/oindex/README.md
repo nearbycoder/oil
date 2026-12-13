@@ -633,8 +633,9 @@ on line 46. A constant or callback named `_` also keeps its usual
 references inside the body. Use `oil check` to enforce coverage, arm
 order and the prohibition on shadowing live bindings.
 
-Each variant carries one `u64`, `bool`, `bytes`, `slice` or a record
-declared earlier in the supplied files with at most seven fields.
+A variant can be a bare tag or carry one value. Concrete payloads can be
+`u64`, `bool`, `bytes`, `slice` or an earlier nongeneric record occupying
+at most seven words. A record in a result's enum payload fits six words.
 For example, in `enum Event { Move(Point), Data(bytes), Region(slice) }`,
 `Point` is a `type` reference from `Event`. A record rename updates this
 site. In an arm such as `Event.Move(p) { p.x }`, a field rename follows
@@ -647,6 +648,41 @@ with an uppercase ASCII letter. Invalid replacements give
 `invalid_enum_name` or `invalid_variant_name`. The planner conservatively
 rejects a new enum spelling that could be shadowed by a binding in a
 function using the enum's qualified variants.
+
+### Generic enums, interpolation and cleanup in Oil 0.4
+
+The [stop report](examples/readings/library.oil) declares
+`enum Reading<Data, Problem> { Missing, Found(Data), Fault(Problem), Closed }`.
+The [caller](examples/readings/main.oil) constructs
+`Reading<Stop, bytes>::Found(...)` and `Reading.Missing`.
+
+```bash
+report=(bootstrap/tools/oindex/examples/readings/{library,main}.oil)
+out/oindex --name Reading "${report[@]}"
+out/oindex --arguments --refs passengers "${report[@]}"
+out/oindex --rename-position 0 18 58 total "${report[@]}"
+```
+
+The first query lists `typeParameters` in declaration order. A tag without
+a payload has `"type":null`. Its use has no `arguments` or `callEnd`. Both
+`.` and `::` resolve the same variant. An explicit type argument such as
+`Stop` is itself a type reference. Its comma stays inside the annotation
+when the indexer counts arguments of an enclosing call.
+
+The second query finds the call in `{try passengers(s.count)}`. The rename
+at `count` in that expression also reaches the definition on `Stop` and the
+constructor label in the other file. The guarded arm binds `s` to the
+record supplied for `Data`. The indexer follows known payloads through
+typed parameters, constructors, result arms and `try`.
+
+A template argument span includes the `f` prefix and both quotes. Only
+expressions between single braces contribute references. Literal text,
+doubled braces and comments do not. In `format(100, 32, f"next {format(on_exit)}")`
+the outer call targets the native operation and the inner call resolves to
+the program's `format` function. In `on_exit finish(on_exit);` the first
+`on_exit` is a marker and the last reads the local. The function `finish`
+is a direct call site. The dependency graph records the reference without
+predicting when cleanup will run.
 
 ## Planning a rename
 
@@ -752,7 +788,7 @@ include Linux `errno`. An interrupted output stream can leave partial JSON.
 ## Scope and verification
 
 The scanner understands the self-hosted declaration grammar, records, enums,
-line comments, byte strings and a trailing model. It checks signature
+line comments, byte strings, interpolation, cleanup calls and a trailing model. It checks signature
 punctuation, duplicate names, delimiters and string escapes. It accepts incomplete bundles,
 unknown signature types, forward references and cycles to support navigation
 while editing. Enum payload records must already be in scope.
@@ -802,12 +838,12 @@ three images must match byte for byte on each target for each example.
 The readings program prints `missing`, `high`, `normal` and
 `18446744073709551615` on separate lines.
 
-The v0.2.0 seeds can build the tools and run the [route navigation
-checks](tests/record_arrays.py). With 0.3 Linux compilers in a separate
-directory, run `bootstrap/tools/oindex/verify.sh --lang2 "$staged"`.
-This also checks, builds and runs the route program before and after
-the field rename with `--must-use --strict-borrows` and compares the
-two executables.
+The [stop report tests](tests/readings.py) require Linux 0.4 compilers.
+They check navigation in the index, agent and session tools. They also
+check, build and run the report with `--checked` and compare each renamed
+executable with the original. Add `--lang2` before the optional compiler
+directory to run the [route program](tests/record_arrays.py) before and
+after its field rename with `--must-use --strict-borrows`.
 
 The [wildcard checks](tests/wildcards.py) exercise agent context selection,
 repair rejected bindings under `--strict-borrows` and verify the 2 MiB

@@ -1,21 +1,9 @@
 """Check token identity and idempotence against every bootstrap Oil source."""
-import re
 import subprocess
 import sys
 from pathlib import Path
 
-# Independent lexical oracle. A leading slash starts a comment only if a
-# second slash follows. Horizontal comment whitespace is part of its text.
-NATIVE = re.compile(
-    rb'//[^\n]*|"(?:\\.|[^"\\])*"|[a-zA-Z_][a-zA-Z_0-9]*|[0-9]+|->|[!=<>]=|&&|\|\||[^ \t\r\n]'
-)
-
-# The formatter treats an inclusive range as a single token.
-TOKEN = re.compile(rb'\.\.=|' + NATIVE.pattern)
-
-
-def tokens(data):
-    return [token.rstrip(b"\r") if token.startswith(b"//") else token for token in TOKEN.findall(data)]
+from oil_tokens import tokens
 
 
 def verify(native, emulator, other):
@@ -29,7 +17,7 @@ def verify(native, emulator, other):
         assert formatted == subprocess.check_output([native], input=formatted, timeout=15), path
         command = [native, "--compact"]
         compact = subprocess.check_output(command, input=source, timeout=15)
-        code = [token for token in original if not token.startswith(b"//")]
+        code = tokens(source, comments=False)
         assert code == tokens(compact), f"compact token drift in {path}"
         assert compact == subprocess.check_output(command, input=compact, timeout=15), path
         assert compact == subprocess.check_output(command, input=formatted, timeout=15), path

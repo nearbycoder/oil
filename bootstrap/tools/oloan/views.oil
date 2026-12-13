@@ -62,7 +62,7 @@ fn lookup(i: u64) -> View needs { native } {
 // The token walk in analyze still inspects calls in every element.
 fn argument(begin: u64, end: u64) -> Span needs { native } {
     set(60, begin);
-    while cell(60) < end && first(cell(60)) != 44 {
+    while cell(60) < end && (first(cell(60)) != 44 || loop_comma(cell(60), end)) {
         let i = cell(60);
         set(60, next(if opening_delimiter(first(i)) { mate(i) } else { i }))
     };
@@ -242,10 +242,11 @@ fn bind_value(key: u64, p: u64, typed: bool, end: u64) -> unit needs { native } 
 
 fn tag_token(a: Span) -> u64 needs { native } {
     let i = a.begin;
-    let variant = wrap_add(i, 2);
+    let variant = qualified_variant(i);
     if (is_name(i, "ok") || is_name(i, "err") || is_name(i, "some")) && whole_call(a) { i } else {
-        if variant < a.end && first(next(i)) == 46 && role(variant) == 7 && target(variant) != 0 &&
-            get(target(variant), 10) == 3 && whole_call(Span(variant, a.end)) { variant } else { 0 }
+        if variant != 0 && variant < a.end && role(variant) == 7 && target(variant) != 0 &&
+            get(target(variant), 10) == 3 &&
+            (next(variant) == a.end || whole_call(Span(variant, a.end))) { variant } else { 0 }
     }
 }
 
@@ -262,16 +263,14 @@ fn selected_arm(data: u64, open: u64) -> u64 needs { native } {
     set(98, 0);
     while data != 0 && cell(data) < decl(0) && cell(96) < mate(open) {
         let i = cell(96);
-        let bare = bare_pattern(i);
-        let variant = first(next(i)) == 46;
-        let tag = if variant { wrap_add(i, 2) } else { i };
-        let arm = wrap_add(tag, 2);
-        let body = if bare { next(i) } else {
-            if variant { variant_body(arm) } else { wrap_add(arm, 2) }
-        };
+        let variant = qualified_variant(i);
+        let tag = if variant != 0 { variant } else { i };
+        let after = wrap_add(tag, if variant_has_payload(tag) { 4 } else { 1 });
+        let guarded = is_name(after, "if");
+        let body = if guarded { control_body(next(after), mate(open)) } else { after };
         if body <= i || body >= mate(open) || first(body) != 123 { break };
-        if (bare && is_name(i, "_")) || matching_tag(data, tag) {
-            if !variant || !guarded_binding(arm) { set(98, body) };
+        if (variant == 0 && is_name(i, "_")) || matching_tag(data, tag) {
+            if !guarded { set(98, body) };
             break
         };
         set(96, next(mate(body)))
@@ -371,9 +370,16 @@ fn yield_value(p: u64) -> unit needs { native } {
 }
 
 // Leading lets in an arm can name descriptors which escape in its
-// result. Resolve them in order, without starting loans or visiting
-// effects a second time. Other statements leave the value opaque.
-fn arm_value(p: u64, begin: u64, end: u64) -> unit needs { native } {
+// result. Skip cleanup registrations, whose effects the lexical walk
+// already visits. Other statements leave the value opaque.
+fn arm_value(p: u64, start: u64, end: u64) -> unit needs { native } {
+    set(96, start);
+    while cell(96) < end && on_exit_statement(cell(96)) {
+        let close = mate(wrap_add(cell(96), 2));
+        if close <= cell(96) || close >= end { break };
+        set(96, wrap_add(close, 2))
+    };
+    let begin = cell(96);
     let i = next(begin);
     if begin >= end { yield_value(p) } else {
         if is_name(begin, "let") && mate(i) > i && mate(i) < end && cell(51) < 64 {
@@ -515,9 +521,14 @@ fn start_call(p: u64, a: Span) -> unit needs { native } {
     if d != 0 && whole_call(a) { start_record(p, i, d) } else {
         if view_primitive(i, "subslice") && whole_call(a) { start_subslice(p, a) } else {
             if tag != 0 {
-                put(p, 13, eval_wrap_payload());
-                put(p, 14, tag);
-                push_value(argument(wrap_add(tag, 2), prev(a.end)))
+                if variant_has_payload(tag) {
+                    put(p, 13, eval_wrap_payload());
+                    put(p, 14, tag);
+                    push_value(argument(wrap_add(tag, 2), prev(a.end)))
+                } else {
+                    put(p, 10, aggregate(tag, 0));
+                    yield_value(p)
+                }
             } else {
                 save_value(p, base_view(a), scalar(a));
                 yield_value(p)
@@ -627,15 +638,17 @@ fn expression(s: Span) -> View needs { native } {
 fn bind_arm(arm: u64) -> unit needs { native } {
     let tag = wrap_sub(arm, 2);
     let d = target(tag);
-    let typed = variant_binding(arm) && role(tag) == 7 && d != 0 && get(d, 10) == 3 &&
-        is_name(wrap_add(field_token(d, tag), 2), "slice");
+    let variant = variant_binding(arm) && role(tag) == 7 && d != 0 && get(d, 10) == 3;
+    let payload = if variant { wrap_add(field_token(d, tag), 2) } else { 0 };
+    let typed = variant && is_name(payload, "slice");
     let open = cell(frame(prev(cell(50))));
     let header = cell(link(open)) / 524288;
     let data = if header != 0 && is_name(header, "match") {
         get(evaluate(Span(next(header), open)), 10)
     } else { 0 };
     if matching_tag(data, tag) { bind_value(arm, member(data, 0), typed, 0) } else {
-        bind(arm, opaque(arm, typed), typed, 0, unknown())
+        let possible = typed || (variant && type_parameter_ref(payload) != 0);
+        bind(arm, opaque(arm, possible), possible, 0, unknown())
     }
 }
 

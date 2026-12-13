@@ -1,0 +1,17 @@
+fn show(report: result<bytes, u64>) -> unit needs { stdout } {
+    match report {
+        ok(text) { print(text) }
+        err(code) { print(f"error {code}") }
+    }
+}
+
+fn format(n: u64) -> u64 { n }
+
+fn main() -> unit needs { native, stdout } {
+    let on_exit = 42;
+    on_exit finish(on_exit);
+    show(summarize(Reading<Stop, bytes>::Found(Stop(count: on_exit, active: true))));
+    show(summarize(Reading.Missing));
+    show(format(100, 32, f"next {format(on_exit)}",));
+    print(f"λ {if on_exit == 42 { "ready" } else { "wait" }}")
+}

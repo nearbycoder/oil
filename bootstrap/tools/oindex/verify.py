@@ -381,7 +381,7 @@ for bad, code in [
     (b"record Box<T>(x:T);enum E{A(Box)}", "expected_variant_type"),
     (b"fn f(x:Box<T,>)->unit{}", "expected_comma"),
     (b"fn f()->Box<T>={}", "expected_record_close"),
-    (b"enum Box<T>{Item(T)}", "expected_body"),
+    (b"enum Box<T>{Item(bool)}", "unused_type_parameter"),
 ]:
     query(bad, error=code)
 
@@ -939,7 +939,7 @@ query(b"enum E{" + variants + b",Last(bool)}", error="variant_limit")
 for source, code in [
     (b"enum lower{A(u64)}", "invalid_enum_name"), (b"enum E{}", "expected_variant"),
     (b"enum E{a(u64)}", "invalid_variant_name"), (b"enum E{A(u64),A(bool)}", "duplicate_variant"),
-    (b"enum E{A}", "expected_payload"), (b"enum E{A()}", "expected_variant_type"),
+    (b"enum E{A B}", "expected_comma"), (b"enum E{A()}", "expected_variant_type"),
     (b"enum E{A(result)}", "expected_variant_type"), (b"enum E{A(u64[0..=1])}", "expected_close"),
     (b"enum E{A(E)}", "expected_variant_type"), (b"enum F{A(u64)}enum E{A(F)}", "expected_variant_type"),
     (b"enum E{A(R)}record R(x:u64);", "expected_variant_type"),

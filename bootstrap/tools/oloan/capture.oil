@@ -66,6 +66,33 @@ fn display_length(part: Span) -> u64 needs { native } {
     } else { text_length(a) }
 }
 
+// The first and last fragments include f" and the closing quote.
+// Use delimiter links to skip whole fields, including nested strings.
+// Any dynamic field makes the committed width unknown.
+fn printed_length(part: Span) -> u64 needs { native } {
+    if !interpolation_literal(part.begin) { display_length(part) } else {
+        set(100, part.begin);
+        set(101, 0);
+        while cell(100) < part.end {
+            let i = cell(100);
+            let n = if interpolation_literal(i) {
+                let first_byte = wrap_add(start(i), if i == part.begin { 2 } else { 0 });
+                let after = wrap_add(start(i), size(i));
+                literal_bytes(first_byte, if next(i) == part.end { prev(after) } else { after }, true)
+            } else {
+                if interpolation_open(i) && mate(i) > i && mate(i) < part.end {
+                    set(100, mate(i));
+                    display_length(Span(next(i), mate(i)))
+                } else { unknown() }
+            };
+            if n == unknown() { set(101, unknown()); break };
+            set(101, wrap_add(cell(101), n));
+            inc(100)
+        };
+        cell(101)
+    }
+}
+
 fn output_length(i: u64, end: u64) -> u64 needs { native } {
     if is_name(i, "emit_byte") { 1 } else {
         if is_name(i, "packed_write") || is_name(i, "write_cells") {
@@ -79,7 +106,7 @@ fn output_length(i: u64, end: u64) -> u64 needs { native } {
         } else {
             let newline = is_name(i, "print") || is_name(i, "print1") || is_name(i, "print3");
             if newline || is_name(i, "write") || is_name(i, "write1") || is_name(i, "write3") {
-                let n = display_length(argument(wrap_add(i, 2), end));
+                let n = printed_length(argument(wrap_add(i, 2), end));
                 if newline && n != unknown() { next(n) } else { n }
             } else { unknown() }
         }
@@ -95,7 +122,9 @@ fn call_effects(i: u64, d: u64) -> u64 needs { native } {
             mask | capability(wrap_add(get(d, 6), wrap_mul(j, 2)))
         }
     } else {
-        if is_name(i, "array_get") || is_name(i, "array_with") || is_name(i, "array_set") { 0 } else { builtin(i) }
+        if format_call(i) { 5 } else {
+            if is_name(i, "array_get") || is_name(i, "array_with") || is_name(i, "array_set") { 0 } else { builtin(i) }
+        }
     }
 }
 
@@ -128,7 +157,9 @@ fn capture_output(i: u64, end: u64, d: u64) -> unit needs { native } {
 // functions from the primitives, including shadowed output names.
 fn capture_call(end: u64) -> unit needs { native, stdout } {
     let i = prev(mate(end));
-    if alpha(first(i)) && role(i) == 1 {
+    // A format call cannot replace or append to a caller's capture.
+    // Its argument and field calls have each been visited separately.
+    if alpha(first(i)) && role(i) == 1 && !format_call(i) {
         let d = target(i);
         if d == 0 && is_name(i, "capture_begin") {
             set(71, if cell(71) == 0 && cell(73) == 0 { i } else { unknown() });

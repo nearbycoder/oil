@@ -1,13 +1,12 @@
 """Independent byte-level oracle for Oil compaction and diagnostic coordinates."""
 
 import json
-import re
+import sys
+from pathlib import Path
 
-# Mirror the compiler's lexical units. In particular, the formatter groups
-# '..=' as one range marker but the compiler counts three punctuation tokens.
-LEXEME = re.compile(
-    rb'//[^\n]*|"(?:\\.|[^"\\])*"|[a-zA-Z_][a-zA-Z_0-9]*|[0-9]+|->|[!=<>]=|&&|\|\||[^ \t\r\n]'
-)
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "tools/ofmt/tests"))
+from oil_tokens import NATIVE, code, lex
+
 SCHEMA = "oil.compact.v1"
 
 
@@ -27,10 +26,6 @@ def report(raw):
     return json.loads(raw, object_pairs_hook=unique)
 
 
-def code(source):
-    return [m for m in LEXEME.finditer(source) if not m[0].startswith(b"//")]
-
-
 def verify(source, compact, raw):
     doc = report(raw)
     rows = doc.pop("tokens")
@@ -40,7 +35,7 @@ def verify(source, compact, raw):
             "expected one terminal LF")
     original = code(source)
     # Keep any accidental comments in the compact text to detect slash merging.
-    output = list(LEXEME.finditer(compact))
+    output = list(lex(compact, NATIVE))
     require(isinstance(rows, list) and len(rows) == len(original) == len(output),
             ("token counts", len(original), len(output), len(rows)))
     for ordinal, (a, b, row) in enumerate(zip(original, output, rows, strict=True)):

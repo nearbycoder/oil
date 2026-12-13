@@ -166,15 +166,21 @@ fn install(d: u64, bit: u64) -> unit needs { native } {
 }
 
 // A single call forwarding every parameter unchanged, once and in order,
-// has exactly the callee's result and effect. Field 14 is free after
-// references(). Save the underlying API declaration there for reporting.
+// has the callee's contract. A unit wrapper that discards that call's
+// result leaves its outcome unknown. Field 14 is free after references().
+// Save the underlying API declaration there for reporting.
 fn forward(d: u64) -> unit needs { native } {
-    let i = body_start(d);
+    let start = body_start(d);
     let count = get(d, 4);
     let end = get(d, 3);
+    let result = get(d, 5);
+    let discard = is_name(result, "unit") && is_name(start, "let") &&
+        alpha(first(wrap_add(start, 1))) && is_name(wrap_add(start, 2), "=") && first(wrap_sub(end, 1)) == 59;
+    let i = if discard { wrap_add(start, 3) } else { start };
+    let close = wrap_sub(end, if discard { 2 } else { 1 });
     if get(d, 11) == 0 && get(d, 10) == 0 && count != 0 && role(i) == 1 &&
-        target(i) != 0 && is_name(get(d, 5), "result") && !typed_result_at(get(d, 5)) &&
-        body_length(d) == wrap_add(wrap_mul(count, 2), 2) && first(wrap_sub(end, 1)) == 41 {
+        target(i) != 0 && (discard || (is_name(result, "result") && !typed_result_at(result))) &&
+        close == wrap_add(wrap_add(i, 1), wrap_mul(count, 2)) && first(close) == 41 {
         let callee = target(i);
         let family = get(callee, 11);
         if family != 0 && family < PRIVATE && get(callee, 14) == 0 && count == get(callee, 4) &&

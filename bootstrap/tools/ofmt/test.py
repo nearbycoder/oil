@@ -27,6 +27,15 @@ def tokens():
     check(b'\n\n\nfoo_2(00, "// {} \\"\\\\\\t\\n\\r"); // abc\r\n// end',
           b'256 2 foo_2\n40 0 (\n257 0 00\n44 0 ,\n34 0 "// {} \\"\\\\\\t\\n\\r"\n'
           b'41 0 )\n59 0 ;\n258 0 // abc\n258 1 // end\n')
+    check(b'f"  {{{n}}} // {x + 1}" f""',
+          b'265 0 f"\n266 0   {{\n267 0 {\n256 0 n\n268 0 }\n266 0 }}\n266 0  // \n'
+          b'267 0 {\n256 0 x\n43 0 +\n257 0 1\n268 0 }\n269 0 "\n265 0 f\n266 0 "\n269 0 "\n')
+    check(b' f"abc', status=2, stderr=b"ofmt unclosed interpolated string at byte 1\n")
+    check(b' f"{2', status=2, stderr=b"ofmt unclosed interpolation at byte 1\n")
+    check(b'f"\\x"', status=2, stderr=b"ofmt unsupported escape at byte 3\n")
+    check(b'f"bad\t"', status=2, stderr=b"ofmt invalid string byte at byte 5\n")
+    check(b'f"bad }"', status=2, stderr=b"ofmt unmatched interpolation brace at byte 6\n")
+    check(b'f"{' * 2049, status=2, stderr=b"ofmt too deeply nested at byte 6144\n")
     pairs = b"-> != == <= >= || &&".split()
     check(b" ".join(pairs), b"".join(b"259 0 " + item + b"\n" for item in pairs))
     check(b"u64[0..=255]", b"256 0 u64\n91 0 [\n257 0 0\n260 0 ..=\n257 0 255\n93 0 ]\n")
@@ -53,6 +62,8 @@ def groups():
     check(b"x:result<u64,bool]", status=2, stderr=b"ofmt mismatched closer at byte 17\n")
     check(b"fn first<T,U", status=2, stderr=b"ofmt unclosed delimiter at byte 8\n")
     check(b"fn first<T,U)", status=2, stderr=b"ofmt mismatched closer at byte 12\n")
+    check(b"enum Pair<T", status=2, stderr=b"ofmt unclosed delimiter at byte 9\n")
+    check(b"Pair<T>::A", b"256 0 Pair\n261 0 <\n256 0 T\n262 0 >\n58 0 :\n270 0 :\n256 0 A\n")
     check(b"record Pair<T", status=2, stderr=b"ofmt unclosed delimiter at byte 11\n")
     check(b"let p:Pair<u64]", status=2, stderr=b"ofmt mismatched closer at byte 14\n")
     check(b"{}\n(", status=2, stderr=b"ofmt unclosed delimiter at byte 3\n")
@@ -85,6 +96,26 @@ def literals():
             start = b'"' + letter * n
             check(start + b'\x1f"', status=2, stderr=f"ofmt invalid string byte at byte {n+1}\n".encode())
             check(start, status=2, stderr=b"ofmt unterminated string at byte 0\n")
+
+
+def native_syntax():
+    canonical(b'print(f"  {{{if y{"}"}else{"x"}}}} {n}if{n}  ")',
+              b'print(f"  {{{if y {\n    "}"\n} else {\n    "x"\n}}}} {n}if{n}  ")\n')
+    canonical(b'write(f"  {if y{write(f" {n} ");7}else{0}} ")',
+              b'write(f"  {if y {\n    write(f" {n} ");\n    7\n} else {\n    0\n}} ")\n')
+    canonical(b'print(f" { // } comment\n1+2  // trailing\n}  ok ")',
+              b'print(f" { // } comment\n    1 + 2 // trailing\n}  ok ")\n')
+    canonical(b'format(0,4,f"{try  (value)}")', b'format(0, 4, f"{try (value)}")\n')
+    canonical(b'f "regular";name f"ignored"; E: :X', b'f "regular";\nname f"ignored";\nE: : X\n')
+    canonical(b'on_exit done(a,b);let x=Choice < u64 ,bytes > :: Right("x");on_exit(x)',
+              b'on_exit done(a, b);\nlet x = Choice<u64, bytes>::Right("x");\non_exit(x)\n')
+    canonical(b'enum Choice <L,R> {Left(L), Right(R),Missing}',
+              b'enum Choice<L, R> {\n    Left(L), Right(R), Missing\n}\n')
+    canonical(b'match m{Choice <u64,bytes> :: Right(v)if v<len(s) {v} '
+              b'Choice<u64,bytes>.Left(x){x}Choice::Missing {0}}',
+              b'match m {\n    Choice<u64, bytes>::Right(v) if v < len(s) {\n        v\n    }\n'
+              b'    Choice<u64, bytes>.Left(x) {\n        x\n    }\n    Choice::Missing {\n'
+              b'        0\n    }\n}\n')
 
 
 def widths():
@@ -588,6 +619,7 @@ def fragment_boundaries():
 
 def formatting():
     literals()
+    native_syntax()
     widths()
     crlf()
     modules_and_bindings()

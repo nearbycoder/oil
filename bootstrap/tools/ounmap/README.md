@@ -111,6 +111,13 @@ all token bytes, separators, sizes and rows, including those after the last
 requested byte. A changed token in only one file or a shifted span fails
 validation.
 
+In [interpolated strings](../../tests/native-interpolation/), spaces and
+`//` inside literal text map back to the same bytes. Spaces between tokens
+in an expression can disappear during compaction. Each expression token has
+its own row, including both colons in a qualified variant. The
+[formatter's map format](../ofmt/README.md) describes the rows for
+doubled braces and empty strings.
+
 The map stores positions without a source digest. Different inputs can
 produce identical compact bytes and maps. For instance, replacing ` // a\n`
 between two words with six spaces preserves both spans but changes the

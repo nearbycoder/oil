@@ -9,7 +9,7 @@
 fn decl(i: u64) -> u64 { wrap_add(3000000, wrap_mul(i, 16)) }
 fn symbol_id(d: u64) -> u64 { wrap_sub(d, decl(0)) / 16 }
 fn is_name(i: u64, word: bytes) -> bool needs { native } {
-    size(i) == len(word) && fold j in range(size(i)) with yes = true {
+    size(i) == len(word) && !interpolation_literal(i) && fold j in range(size(i)) with yes = true {
         yes && src(wrap_add(start(i), j)) == byte_or(word, j, 0)
     }
 }
@@ -28,7 +28,7 @@ fn ident() -> u64 needs { native, stdout, args } {
     i
 }
 fn same_name(a: u64, b: u64) -> bool needs { native } {
-    size(a) == size(b) && fold j in range(size(a)) with equal_byte = true {
+    size(a) == size(b) && !interpolation_literal(a) && !interpolation_literal(b) && fold j in range(size(a)) with equal_byte = true {
         equal_byte && src(wrap_add(start(a), j)) == src(wrap_add(start(b), j))
     }
 }
@@ -203,7 +203,7 @@ fn callback_trailing_comma(t: u64) -> u64 needs { native } {
     let end = callback_type_end(t);
     if end != 0 && first(wrap_sub(end, 4)) == 44 { wrap_sub(end, 4) } else { 0 }
 }
-// A record instance carries one to four scalar names. Recognize the
+// A record or enum instance carries one to four type names. Recognize the
 // annotation even when its declaration is in a later file. As with
 // result<T,E>, a local binding may end the list with a single >= token.
 fn record_argument_count(t: u64) -> u64 needs { native } {
@@ -224,6 +224,30 @@ fn annotation_arguments(t: u64) -> u64 needs { native } {
 fn annotation_argument(t: u64, j: u64) -> u64 needs { native } {
     if j == 1 && is_name(t, "result") { wrap_add(result_comma(wrap_add(t, 2)), 1) } else {
         wrap_add(wrap_add(t, 2), wrap_mul(j, 2))
+    }
+}
+// A qualified variant may have an explicit application before the dot
+// or double colon. Only match the complete bounded form. In particular
+// a comparison in a call argument must not hide an argument separator.
+fn qualified_variant(head: u64) -> u64 needs { native } {
+    if head >= cell(1) || !record_name(head) { 0 } else {
+        let n = record_argument_count(head);
+        let dot = if n == 0 { wrap_add(head, 1) } else { wrap_add(head, wrap_add(2, wrap_mul(2, n))) };
+        let key = wrap_add(dot, 1);
+        if key < cell(1) && first(dot) == 46 && record_name(key) &&
+            (n == 0 || is_name(wrap_sub(dot, 1), ">")) { key } else { 0 }
+    }
+}
+fn variant_qualifier(key: u64) -> u64 needs { native } {
+    if key < 2 || key >= cell(1) || !record_name(key) || first(wrap_sub(key, 1)) != 46 { 0 } else {
+        let left = wrap_sub(key, 2);
+        if first(left) != 62 { if record_name(left) { left } else { 0 } } else {
+            fold i in range(4) with head = 0 {
+                let steps = wrap_add(5, wrap_mul(i, 2));
+                let t = wrap_sub(key, steps);
+                if key >= steps && qualified_variant(t) == key { t } else { head }
+            }
+        }
     }
 }
 // Only interpret these spellings at a type position. Zero distinguishes
@@ -415,27 +439,30 @@ fn check_annotation(t: u64) -> unit needs { native, stdout, args } {
             };
             for j in range(count) {
                 let arg = annotation_argument(t, j);
-                if signed_type_at(arg) { syntax(arg, "unsupported_signed_payload") };
-                if is_name(t, "result") {
-                    for k in range(record_argument_count(arg)) {
-                        let item = annotation_argument(arg, k);
-                        if !option_scalar_at(item) { syntax(item, "invalid_type_argument") }
-                    }
-                }
-            };
-            if count == 2 && is_name(t, "result") {
-                // The record may be defined in a later input. Chain result
-                // tokens until the entire bundle has been registered.
-                set(link(t), cell(798));
-                set(798, t)
+                if signed_type_at(arg) { syntax(arg, "unsupported_signed_payload") }
             }
         }
     }
 }
-// Each variant is Name ( type ) with a comma between adjacent variants.
-// Its type is two tokens after its name, as with parameters and fields.
+// A type may be declared in a later input. Chain its annotation token
+// only after binding any local type parameter, whose link must survive.
+fn pending_annotation(t: u64) -> unit needs { native } {
+    if (record_name(t) && type_parameter_ref(t) == 0) || typed_result_at(t) {
+        set(link(t), cell(798));
+        set(798, t)
+    }
+}
+// A variant has either no payload or one type two tokens after its name.
+// Walk at most seven earlier variants. This also works in odoc after
+// comments have overwritten the token links.
+fn variant_has_payload(key: u64) -> bool needs { native } { first(wrap_add(key, 1)) == 40 }
 fn variant_token(d: u64, index: u64) -> u64 needs { native } {
-    wrap_add(wrap_add(get(d, 2), 1), wrap_mul(index, 5))
+    fold j in range(index) with key = wrap_add(get(d, 2), 1) {
+        wrap_add(key, if variant_has_payload(key) { 5 } else { 2 })
+    }
+}
+fn member_has_type(d: u64, key: u64) -> bool needs { native } {
+    get(d, 10) != 3 || variant_has_payload(key)
 }
 // A function parameter may itself be named borrow. Only skip the marker
 // when another identifier follows, both while parsing and when revisiting.
@@ -532,6 +559,7 @@ fn signature_type(d: u64) -> u64 needs { native, stdout, args } {
         if first(bracket) == 91 { set(link(bracket), wrap_sub(end, 1)) }
     };
     if type_parameter_count(d) != 0 { bind_type_parameter(d, t) };
+    pending_annotation(t);
     set(7, end);
     t
 }
@@ -719,12 +747,19 @@ fn variant_payload(i: u64) -> bool needs { native } {
     is_name(i, "u64") || is_name(i, "bool") || is_name(i, "bytes") || is_name(i, "slice") ||
         (d != 0 && get(d, 10) == 2 && type_parameter_count(d) == 0 && record_words(d) <= 7)
 }
+fn enum_parameter_used(d: u64, parameter: u64) -> bool needs { native } {
+    fold k in range(get(d, 4)) with used = false {
+        let key = variant_token(d, k);
+        used || (variant_has_payload(key) && type_parameter_ref(wrap_add(key, 2)) == parameter)
+    }
+}
 fn enum_body(d: u64) -> unit needs { native, args, stdout } {
     inc(7);
     put(d, 10, 3);
     set(d, ident());
     if !record_name(cell(d)) { syntax(cell(d), "invalid_enum_name") };
     register(d);
+    if here("<") { type_parameters(d) };
     put(d, 2, cell(7));
     expect("{", "expected_body");
     if here("}") { syntax(cell(7), "expected_variant") };
@@ -735,12 +770,20 @@ fn enum_body(d: u64) -> unit needs { native, args, stdout } {
         for i in range(get(d, 4)) {
             if same_name(key, variant_token(d, i)) { syntax(key, "duplicate_variant") }
         };
-        expect("(", "expected_payload");
-        if !variant_payload(cell(7)) { syntax(cell(7), "expected_variant_type") };
-        inc(7);
-        expect(")", "expected_close");
+        if here("(") {
+            inc(7);
+            let t = cell(7);
+            bind_type_name(d, t);
+            if type_parameter_ref(t) == 0 && !variant_payload(t) { syntax(t, "expected_variant_type") };
+            inc(7);
+            expect(")", "expected_close")
+        };
         inc(wrap_add(d, 4));
         if !here("}") { expect(",", "expected_comma") }
+    };
+    for j in range(type_parameter_count(d)) {
+        let parameter = type_parameter_token(d, j);
+        if !enum_parameter_used(d, parameter) { syntax(parameter, "unused_type_parameter") }
     };
     put(d, 3, cell(7));
     inc(7)
@@ -764,6 +807,25 @@ fn requirements(d: u64) -> unit needs { native, stdout, args } {
         inc(7)
     }
 }
+// Commas in a two-name loop or an explicit enum qualifier can occur
+// at the top level of one call argument. All arity readers skip them.
+fn loop_comma(i: u64, close: u64) -> bool needs { native } {
+    (i >= 2 && wrap_add(i, 2) < close && is_name(wrap_add(i, 2), "in") &&
+        (is_name(wrap_sub(i, 2), "fold") || is_name(wrap_sub(i, 2), "for"))) ||
+        (i >= 3 && wrap_add(i, 4) < close && alpha(first(wrap_add(i, 1))) &&
+            fold j in range(3) with found = false {
+                let step = wrap_add(3, wrap_mul(2, j));
+                let t = wrap_sub(i, step);
+                found || (i >= step && record_argument_count(t) > wrap_add(j, 1) && qualified_variant(t) != 0)
+            })
+}
+fn on_exit_statement(i: u64) -> bool needs { native } {
+    i > 0 && is_name(i, "on_exit") && alpha(first(wrap_add(i, 1))) &&
+        (first(wrap_sub(i, 1)) == 123 || first(wrap_sub(i, 1)) == 59)
+}
+fn interpolation_try(i: u64) -> bool needs { native } {
+    i > 0 && is_name(i, "try") && interpolation_open(wrap_sub(i, 1))
+}
 // Keep the opener on ')' for calls and the closer on '{' and '[' to
 // skip nested blocks and literals. The delimiter stack has 8,192 entries.
 fn opening_delimiter(c: u64) -> bool { c == 40 || c == 91 || c == 123 }
@@ -776,8 +838,16 @@ fn push_open(i: u64) -> unit needs { native, args, stdout } {
 fn close(i: u64, wanted: u64) -> unit needs { native, args, stdout } {
     set(12, wrap_sub(cell(12), 1));
     let opener = get(4050000, cell(12));
-    if first(opener) != wanted { syntax(i, "mismatched_delimiter") };
-    if wanted == 40 { set(link(i), opener) } else { set(link(opener), i) }
+    if first(opener) != wanted || interpolation_open(opener) != interpolation_close(i) {
+        syntax(i, "mismatched_delimiter")
+    };
+    if wanted == 40 {
+        if on_exit_statement(wrap_sub(opener, 2)) && first(wrap_add(i, 1)) != 59 {
+            syntax(wrap_add(i, 1), "expected_semicolon")
+        };
+        set(link(opener), 0);
+        set(link(i), opener)
+    } else { set(link(opener), i) }
 }
 // Save the enclosing callee on a label's colon. Its token index fits
 // below the role bits, and the declaration may be in a later file.
@@ -807,7 +877,57 @@ fn body_colon(d: u64, i: u64) -> unit needs { native, stdout, args } {
                 }
             }
         };
-        if type_parameter_count(d) != 0 { bind_type_parameter(d, t) }
+        if type_parameter_count(d) != 0 { bind_type_parameter(d, t) };
+        pending_annotation(t)
+    }
+}
+// Only a direct template argument selects the builtin format operation.
+// Mark its head above the token's length and structural class. Ordinary
+// format calls continue to resolve as user functions or callbacks.
+fn format_call(i: u64) -> bool needs { native } {
+    (get(token(i), 1) & 1073741824) != 0
+}
+fn template_argument(i: u64) -> unit needs { native, args, stdout } {
+    let open = get(4050000, wrap_sub(cell(12), 1));
+    let head = wrap_sub(open, 1);
+    let prev = wrap_sub(i, 1);
+    if !interpolation_close(prev) {
+        if first(open) != 40 || on_exit_statement(wrap_sub(head, 1)) {
+            syntax(i, "expected_interpolation_call")
+        };
+        if is_name(head, "format") {
+            if cell(link(open)) != 2 || first(prev) != 44 { syntax(i, "expected_format_arguments") };
+            put(token(head), 1, get(token(head), 1) | 1073741824)
+        } else {
+            if open != prev || (!is_name(head, "print") && !is_name(head, "write")) {
+                syntax(i, "expected_interpolation_call")
+            }
+        }
+    };
+    let next = wrap_add(i, 1);
+    if !interpolation_open(next) {
+        let stop = if first(next) == 44 { wrap_add(next, 1) } else { next };
+        if first(stop) != 41 { syntax(stop, "expected_interpolation_end") }
+    }
+}
+fn template_group(i: u64, c: u64) -> unit needs { native, args, stdout } {
+    let open = get(4050000, wrap_sub(cell(12), 1));
+    let head = wrap_sub(open, 1);
+    if interpolation_open(i) {
+        let next = wrap_add(i, 1);
+        if interpolation_close(next) { syntax(i, "empty_interpolation") };
+        if interpolation_try(next) && (!format_call(head) || interpolation_close(wrap_add(i, 2))) {
+            syntax(next, "unsupported_interpolation_try")
+        }
+    };
+    if interpolation_open(open) {
+        if c == 58 { syntax(i, "unsupported_format_specifier") };
+        if c == 59 || (c == 44 && !loop_comma(i, cell(1))) { syntax(i, "expected_single_expression") }
+    };
+    // Use the opening parenthesis link only while parsing the argument
+    // list. A nested call and a two-name loop have their own separators.
+    if c == 44 && first(open) == 40 && is_name(head, "format") && !loop_comma(i, cell(1)) {
+        inc(link(open))
     }
 }
 fn body(d: u64) -> unit needs { native, stdout, args } {
@@ -817,6 +937,18 @@ fn body(d: u64) -> unit needs { native, stdout, args } {
     while cell(12) != 0 {
         if cell(7) == cell(1) { syntax(cell(7), "unclosed_body") };
         let c = first(cell(7));
+        if interpolation_literal(cell(7)) { template_argument(cell(7)) };
+        if c == 44 || c == 58 || c == 59 || interpolation_open(cell(7)) {
+            template_group(cell(7), c)
+        };
+        if c == 111 && on_exit_statement(cell(7)) && first(wrap_add(cell(7), 2)) != 40 {
+            syntax(wrap_add(cell(7), 1), "expected_exit_call")
+        };
+        let prev = wrap_sub(cell(7), 1);
+        if record_name(cell(7)) && first(wrap_add(cell(7), 1)) == 60 &&
+            qualified_variant(cell(7)) != 0 && (first(prev) != 58 || cell(link(prev)) != 0) {
+            pending_annotation(cell(7))
+        };
         if c == 58 { body_colon(d, cell(7)) };
         if opening_delimiter(c) { push_open(cell(7)) };
         if c == 125 { close(cell(7), 123) };
@@ -853,29 +985,52 @@ fn skip_imports() -> unit needs { native, stdout, args } {
         expect(";", "expected_semicolon")
     }
 }
-// Check both sides against this bundle. Leave unknown names in a partial
-// input unresolved. A generic function's own T can shadow a global record.
-fn check_record_results() -> unit needs { native, stdout, args } {
-    while cell(798) != 0 {
-        let t = cell(798);
-        set(798, cell(link(t)));
-        set(link(t), 0);
-        for j in range(2) {
-            let arg = annotation_argument(t, j);
-            if record_name(arg) && type_parameter_ref(arg) == 0 {
-                let d = resolve(arg);
-                if d != 0 && nominal_declaration(d) && record_argument_count(arg) != type_parameter_count(d) {
-                    syntax(arg, "type_argument_count")
-                };
-                if d != 0 && get(d, 10) == 2 {
-                    let words = record_words(d);
-                    if words > 15 || (words > 7 && !record_has_array(d)) { syntax(arg, "result_payload_limit") }
-                }
+// A value's largest payload determines its width. All declared enum
+// parameters occur in at least one payload, so checking each argument
+// once covers every variant referring to that parameter.
+fn check_nominal_argument(arg: u64, paired: bool) -> unit needs { native, stdout, args } {
+    if record_name(arg) && type_parameter_ref(arg) == 0 {
+        let d = resolve(arg);
+        let count = record_argument_count(arg);
+        let enumeration = d != 0 && get(d, 10) == 3;
+        if (enumeration || (paired && d != 0 && get(d, 10) == 2)) && count != type_parameter_count(d) {
+            syntax(arg, "type_argument_count")
+        };
+        for k in range(count) {
+            let item = annotation_argument(arg, k);
+            if enumeration {
+                if type_parameter_ref(item) != 0 || !variant_payload(item) { syntax(item, "invalid_type_argument") };
+                if paired && record_name(item) && record_words(resolve(item)) > 6 { syntax(arg, "result_payload_limit") }
+            } else {
+                if paired && !option_scalar_at(item) { syntax(item, "invalid_type_argument") }
+            }
+        };
+        if paired && d != 0 && get(d, 10) == 2 {
+            let words = record_words(d);
+            if words > 15 || (words > 7 && !record_has_array(d)) { syntax(arg, "result_payload_limit") }
+        };
+        if paired && enumeration && count != 0 {
+            for j in range(get(d, 4)) {
+                let key = variant_token(d, j);
+                let t = wrap_add(key, 2);
+                if variant_has_payload(key) && type_parameter_ref(t) == 0 && record_name(t) &&
+                    record_words(resolve(t)) > 6 { syntax(arg, "result_payload_limit") }
             }
         }
     }
 }
+fn check_pending_annotations() -> unit needs { native, stdout, args } {
+    while cell(798) != 0 {
+        let t = cell(798);
+        set(798, cell(link(t)));
+        set(link(t), 0);
+        if typed_result_at(t) {
+            for j in range(2) { check_nominal_argument(annotation_argument(t, j), true) }
+        } else { check_nominal_argument(t, false) }
+    }
+}
 fn parse() -> unit needs { native, stdout, args } {
+    let begin = cell(8);
     set(798, 0);
     skip_imports();
     while cell(7) < cell(1) {
@@ -907,5 +1062,20 @@ fn parse() -> unit needs { native, stdout, args } {
         inc(8);
         skip_imports()
     };
-    check_record_results()
+    // Enum parameters cannot shadow a constant or nominal declaration,
+    // including one supplied by a later file. Package readers may keep a
+    // same-named private declaration in the lookup table for diagnostics.
+    for n in range(wrap_sub(cell(8), begin)) {
+        let d = decl(wrap_add(begin, n));
+        if get(d, 10) == 3 {
+            for j in range(type_parameter_count(d)) {
+                let parameter = type_parameter_token(d, j);
+                let other = resolve(parameter);
+                if other != 0 && get(other, 10) >= 2 && declarations_conflict(d, other) {
+                    syntax(parameter, "ambiguous_type_parameter")
+                }
+            }
+        }
+    };
+    check_pending_annotations()
 }

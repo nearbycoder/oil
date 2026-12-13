@@ -7,6 +7,34 @@ fn is_word(i: u64, name: bytes) -> bool needs { native } {
     }
 }
 
+fn keep_gap(prev: u64, i: u64) -> bool needs { native } {
+    // Neither a literal {{ nor a qualified :: can contain trivia.
+    // Preserve a separating gap even when formatting incomplete input.
+    (kind(prev) == 267 && kind(i) == 123) ||
+        (kind(prev) == 58 && kind(i) == 58 && wrap_add(start_of(prev), 1) != start_of(i))
+}
+
+// Shared with ounmap so map validation and compaction agree. A separate
+// name f and string must stay separate. A template starts with a letter,
+// and spaces and punctuation inside its literal runs belong to the text.
+fn compact_space(prev: u64, i: u64) -> bool needs { native } {
+    let k = kind(prev);
+    if k == 256 || k == 257 {
+        kind(i) == 256 || kind(i) == 257 || kind(i) == 265 ||
+            (kind(i) == 34 && is_word(prev, "f"))
+    } else {
+        // Test the spelling, since grouping retags angles and prefix minus.
+        // An existing two-byte operator cannot absorb another character.
+        let a = source_byte(start_of(prev));
+        let b = source_byte(start_of(i));
+        if k == 260 || (k != 266 && a == 46) {
+            b == 61
+        } else {
+            keep_gap(prev, i) || (width(prev) == 1 && (pair(a, b) || (a == 47 && b == 47)))
+        }
+    }
+}
+
 fn metadata(i: u64) -> u64 {
     wrap_add(2100000, i)
 }
@@ -24,27 +52,53 @@ fn propagates(i: u64) -> bool needs { native } {
 }
 
 fn opening(k: u64) -> bool {
-    k == 40 || k == 91 || k == 123 || k == 261
+    k == 40 || k == 91 || k == 123 || k == 261 || k == 267
 }
 
 fn closing(k: u64) -> bool {
-    k == 41 || k == 93 || k == 125 || k == 262
+    k == 41 || k == 93 || k == 125 || k == 262 || k == 268
 }
 
 fn opener(depth: u64) -> u64 needs { native } {
     cell(wrap_add(63, depth))
 }
 
-// Functions and records declare type parameters. Records, options and
-// results take arguments in annotations. A constructor infers them, so
-// comparisons in its labeled fields stay ordinary expressions.
+// Comments may separate private from fn, an enum name from its dot,
+// or a wildcard from its body. Leave the comments attached in layout.
+fn next_code(i: u64) -> u64 needs { native } {
+    set(3, wrap_add(i, 1));
+    while kind(cell(3)) == 258 {
+        add_to(3, 1)
+    };
+    cell(3)
+}
+
+// A constructor or pattern with explicit enum arguments ends its
+// type in a variant qualifier. A comparison such as n < limit does not.
+fn variant_arguments(i: u64) -> bool needs { native } {
+    set(3, next_code(i));
+    while kind(cell(3)) == 256 {
+        let after = next_code(cell(3));
+        if kind(after) != 44 {
+            break
+        };
+        set(3, next_code(after))
+    };
+    let end = cell(3);
+    kind(end) == 62 &&
+        (kind(next_code(end)) == 46 ||
+        (kind(next_code(end)) == 58 && kind(next_code(next_code(end))) == 58))
+}
+
 fn angle_delimiter(i: u64, k: u64, depth: u64) -> u64 needs { native } {
     if k == 60 && kind(cell(6)) == 256 {
         let before = cell(7);
         let annotation = (kind(before) == 58 && partner(before) == 0) ||
             (kind(before) == 259 && source_byte(start_of(before)) == 45);
-        let parameters = depth == 0 && (is_word(before, "fn") || is_word(before, "record"));
-        if parameters || annotation || (depth != 0 && kind(opener(depth)) == 261) {
+        let parameters = depth == 0 &&
+            (is_word(before, "fn") || is_word(before, "record") || is_word(before, "enum"));
+        if parameters || annotation || (depth != 0 && kind(opener(depth)) == 261) ||
+            variant_arguments(i) {
             261
         } else {
             k
@@ -65,7 +119,7 @@ fn prefix_minus() -> bool needs { native } {
     let prev = cell(6);
     let k = kind(prev);
     if k == 256 {
-        kind(cell(7)) != 46 &&
+        kind(cell(7)) != 46 && kind(cell(7)) != 270 &&
             (is_word(prev, "if") || is_word(prev, "while") || is_word(prev, "match"))
     } else {
         k != 34 && k != 257 && !closing(k)
@@ -91,11 +145,13 @@ fn requires_space(i: u64, b: u64) -> bool needs { native } {
     // Keep separate tokens from merging into !=, <=, ..= or -> in partial input.
     let tight = (a == 33 || a == 46 || a == 261 || (a == 264 && b != 62)) && b != 61 &&
         b != 259;
-    let joined = a == 40 || b == 46 || tight || call || parameters || (a == 123 && b == 125) ||
-        b == 261 || b == 262;
+    let template = a == 265 || a == 266 || a == 267 || a == 268 || b == 268;
+    let joined = template || a == 270 || b == 270 || a == 40 || b == 46 || tight || call ||
+        parameters || (a == 123 && b == 125) || b == 261 || b == 262;
     // A closing angle can be either > or >=. Neither may absorb a minus.
     let arrow = b == 262 && (a == 45 || a == 264);
-    b == 258 || arrow || (!joined && !bounds && b != 41 && b != 44 && b != 58 && b != 59)
+    b == 258 || arrow || keep_gap(prev, i) ||
+        (!joined && !bounds && b != 41 && b != 44 && b != 58 && b != 59)
 }
 
 fn constant_break(k: u64) -> bool {
@@ -173,8 +229,8 @@ fn close_group(depth: u64, i: u64) -> u64 needs { native, stdout } {
         stop("groups", "ofmt unexpected closer at byte", start_of(i))
     };
     let open = opener(depth);
-    // Parentheses and angle tags are consecutive. Brackets and braces differ by two.
-    let expected = if kind(open) == 40 || kind(open) == 261 {
+    // Brackets and block braces differ by two. Other tags are consecutive.
+    let expected = if kind(open) == 40 || kind(open) == 261 || kind(open) == 267 {
         wrap_add(kind(open), 1)
     } else {
         wrap_add(kind(open), 2)
@@ -214,7 +270,12 @@ fn groups() -> unit needs { native, stdout } {
             if raw == 45 && prefix_minus() {
                 264
             } else {
-                raw
+                if raw == 58 && kind(cell(6)) == 58 &&
+                    start_of(i) == wrap_add(start_of(cell(6)), 1) {
+                    270
+                } else {
+                    raw
+                }
             }
         };
         if k != raw {
@@ -235,7 +296,9 @@ fn groups() -> unit needs { native, stdout } {
                 (kind(cell(6)) != 256 || is_word(cell(7), "record") || is_word(cell(7), "fn")) {
                 add_to(metadata(i), 268435456)
             };
-            if k == 123 && depth == 0 && kind(cell(6)) == 256 && is_word(cell(7), "enum") {
+            if depth == 0 && (k == 123 || k == 261) &&
+                ((kind(cell(6)) == 256 && is_word(cell(7), "enum")) ||
+                (kind(cell(6)) == 262 && (cell(metadata(partner(cell(6)))) & 536870912) != 0)) {
                 add_to(metadata(i), 536870912)
             };
             set(wrap_add(64, depth), i);
@@ -259,7 +322,9 @@ fn groups() -> unit needs { native, stdout } {
             set(metadata(i), cell(7))
         };
         if k != 258 {
-            if k == 256 && kind(cell(6)) == 61 && is_word(cell(9), "let") && is_word(i, "try") {
+            if k == 256 &&
+                (kind(cell(6)) == 267 || (kind(cell(6)) == 61 && is_word(cell(9), "let"))) &&
+                is_word(i, "try") {
                 set(metadata(i), 134217728)
             };
             set(9, cell(7));

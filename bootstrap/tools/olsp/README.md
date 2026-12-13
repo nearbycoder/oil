@@ -154,8 +154,13 @@ fn second()->unit{first()}
   name. `textDocument/hover` returns the owning declaration's signature
   as plaintext and highlights the name at the cursor. Both use exact
   [oindex](../oindex/) sites such as calls, callback arguments, constant
-  reads, resolved types, generic function and record type parameters,
-  fields and variants. Positions are zero-based, count code units in
+  reads, resolved types, type parameters on functions, records and enums,
+  fields and variants. Both `Reading<Stop, bytes>::Found` and `Reading.Found`
+  navigate to the same variant. A bare tag's child range covers its name.
+  References inside interpolated expressions and the callee in
+  `on_exit finish(n);` support navigation. Literal text, the cleanup marker
+  and the native template form of `format` have no definition.
+  Positions are zero-based, count code units in
   the selected encoding and treat CRLF, CR and LF as line breaks.
   Ends are exclusive. Unresolved names, ordinary local variables, comments,
   spaces, positions inside a scalar and positions past the line return `null`.

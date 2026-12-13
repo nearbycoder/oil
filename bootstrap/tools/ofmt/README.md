@@ -122,7 +122,10 @@ For example, `let n: option<u64> = none;` becomes `let n:option<u64> =none;`.
 Joining `> =` into `>=` would lose a token. An existing `>=` stays intact.
 This matters during an edit. In `u64>==ok(none)` the lexer sees `>=` then
 `=`. In `u64> ==ok(none)` it sees `>` then `==`. The two mistakes have
-different compiler diagnostics. Likewise, `/ /` stays separate.
+different compiler diagnostics. Likewise, `/ /`, `: :` and `f "text"` stay
+separate. In `print(f"  // { a + b } ")`, compact mode produces
+`print(f"  // {a+b} ")`. Both spaces before the slashes and the space
+after the closing brace are part of the output string.
 Output ends with exactly one LF, even for empty or comment-only input.
 Repeating `--compact` gives identical bytes.
 
@@ -137,7 +140,12 @@ compacts to `x+y` followed by LF and produces this map.
 Each row is `[ordinal, inputStart, inputEnd, compactStart, compactEnd]`.
 Ordinals start at zero per file and follow the native compiler's lexer.
 For example, `..=` has three rows. Byte offsets start at zero and ends
-are exclusive. Comments, whitespace and EOF have no rows. To translate
+are exclusive. Comments, whitespace between tokens and EOF have no rows.
+An [interpolated string](../../tests/native-interpolation/) has rows for
+`f"`, each literal run, each field brace, every token in the field and the
+final quote. Doubled braces end a literal run. For `f""` the opening marker,
+empty text and closing quote each get one byte so the rows never overlap.
+Both colons in `Choice::Left` have their own rows. To translate
 a diagnostic within a token, find the row containing its compact file
 offset and add `offset - compactStart` to `inputStart`. In the example,
 the `y` at byte 2 maps to input byte 11. For imports, use each file's
@@ -161,6 +169,11 @@ with schema `oil.compact.v1` and omit `tokens`.
 - Keep the spelling of identifiers, numbers, literals and operators.
   In formatting mode, preserve comments and placement. Normalize line endings
   to LF by default, removing terminal CR bytes from line comments.
+- Preserve spaces, escapes, doubled braces and literal `//` text in
+  `print(f"…")`, `write(f"…")` and `format(start, capacity, f"…")`.
+  Format expressions inside braces as Oil, including nested strings,
+  blocks, comments and `{try expression}`. Keep [cleanup registrations](../../tests/native-cleanup/)
+  such as `on_exit done(n);` in place and keep ordinary `on_exit(n)` calls intact.
 - Put each sibling import such as `use math;` on its own line. Keep the
   input order and duplicates. Formatting stdin never resolves imports.
 - Give `private fn pick<T>(a: T, b: T) -> T` the same separation as
@@ -193,6 +206,9 @@ with schema `oil.compact.v1` and omit `tokens`.
 - Keep enum payloads attached to their variants, as in `Move(Point)`,
   `Data(bytes)` and `Region(slice)`. Put each variant on its own line
   when the indented list exceeds the target width or contains comments.
+  Attach [generic enum](../../tests/native-enums/) parameters and arguments,
+  as in `enum Choice<L, R>` and `Choice<u64, bytes>::Right(text)`.
+  Preserve the written qualifier in constructors and patterns.
 - Start each match arm on a new line. Keep an enum guard with its
   binding, as in `Value.Number(n) if n != 0 {`. Long predicates can wrap
   after `if`, `&&` or `||`. Keep guarded arms and fallbacks in source order.
@@ -298,6 +314,11 @@ build six source variants of the [checked updates](tests/array-set.oil),
 the [evaluation trace](../../tests/array-set/update.oil) and the
 [optional success examples](../../tests/result-options/) for each Linux target.
 The suite checks identical images per target and runs the compact builds.
+It also checks six layouts of the [cleanup and interpolation example](tests/native.oil),
+the [ticket formatter](../../tests/native-interpolation/tickets.oil) and
+[imported enum matches](../../tests/native-enums/pass/imports/) with
+`--checked`. The tests compare compiler token counts and verify the order
+of field evaluation and registered calls in stdout.
 The [nested array reads](tests/arrays.oil),
 [array window](../../tests/native-arrays/window.oil),
 [unsigned integer example](tests/unsigned.oil),

@@ -156,6 +156,7 @@ fn expose_type(t: u64) -> unit needs { native } {
 fn parse_surface() -> unit needs { native, stdout, args } {
     let begin = cell(8);
     parse();
+    check_signature_enums();
     set(93, 0);
     set(94, 0);
     for i in range(wrap_sub(cell(8), begin)) {
@@ -176,8 +177,11 @@ fn parse_surface() -> unit needs { native, stdout, args } {
             expose_constants(body_start(d), get(d, 3))
         } else {
             for j in range(get(d, 4)) {
-                let t = wrap_add(parameter_token(d, j), 2);
-                if get(d, 10) == 3 || unsigned_type_at(t) || first(t) == 91 { expose_type(t) }
+                let key = parameter_token(d, j);
+                let t = wrap_add(key, 2);
+                if member_has_type(d, key) && (get(d, 10) == 3 || unsigned_type_at(t) || first(t) == 91) {
+                    expose_type(t)
+                }
             }
         }
     }

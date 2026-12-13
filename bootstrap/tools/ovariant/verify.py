@@ -132,6 +132,79 @@ fn order(scan: Key) -> u64 { match scan { Key.Arrive(v) { v } _ { 5 } } }
     assert tree(app) == original
 
 
+def queue_edits(work):
+    """Exercise two concrete instances, empty tags and a separate same-named tag."""
+    source = work / "source"
+    source.mkdir(parents=True)
+    (source / "Oil.pack").write_text("root demo\npackage demo\n  source queue.oil\n  source main.oil\n")
+    (source / "queue.oil").write_bytes((HERE / "queue.oil").read_bytes().replace(b"\n", b"\r\n"))
+    (source / "main.oil").write_text("""fn main() -> unit needs { stdout } {
+    print("Queue.Empty");
+    print(reading(Queue.Value(2), Queue.Empty));
+    print(reading(Queue.Empty, Queue.Value(true)));
+    print(signal(Light.Empty))
+}
+""")
+    (source / "Oil.lock").write_bytes(check(RUN, "lock", source))
+    client = Client(work, source)
+    app = client.app
+    original = tree(app)
+    start = client.call("inspect", app)
+    before = start["snapshot"]
+    seed = HERE.parents[1] / "seeds" / ("oil-" + start["target"])
+    flags = ["--checked"]
+    for i, (owner, tag, new, observer, expected) in enumerate([
+        ("Queue", "Empty", "Closed", "", b""),
+        ("Queue", "Value", "Open", "", b""),
+        ("Queue", "Empty", "Pending", """
+            print(reading(Queue.Pending, Queue.Value(true)));
+            print(reading(Queue<u64, bytes>::Pending, Queue.Pending))
+        """, b"7\n0\n"),
+        ("Queue", "Value", "Available", """
+            print(reading(Queue.Available(41), Queue.Empty));
+            print(reading(Queue<u64, bytes>.Available(2), Queue.Empty));
+            print(reading(Queue.Empty, Queue::Available(true)))
+        """, b"41\n3\n7\n"),
+        ("Light", "Empty", "Offline", "print(signal(Light::Offline))", b"15\n"),
+    ]):
+        spec = dict(policy("add-variant" if observer else "rename-variant"),
+                    target="demo::" + owner, new=new, reason="Exercise both queue instances.")
+        spec["like" if observer else "old"] = tag
+        reply = client.call("plan", app, before, *flags, data=encode(spec))
+        key = reply["planSha256"]
+        tx = client.report(key)["transaction"]
+        assert tx["before"]["tests"] == tx["after"]["tests"] and reply["tests"] == 1
+        assert client.pages("show", key, "inverse", budget=8192) == tx["inverse"]["edits"]
+        client.call("apply", app, before, key, *flags)
+        text = (app / "queue.oil").read_bytes()
+        assert text.startswith(b"// Queue.Empty and Light.Empty") and b"\n" not in text.replace(b"\r\n", b"")
+        assert b"Light.Empty if true" in text
+        image = work / f"queue-{i}"
+        check(RUN, "build", app, *flags, "-o", image)
+        assert check(image) == b"Queue.Empty\n3\n7\n15\n"
+        if not observer:
+            assert tx["images"]["before"] == tx["images"]["after"]
+            assert b"Queue<u64, bytes>::" + new.encode() in text
+        else:
+            if owner == "Light":
+                assert b"enum Light { Idle, Empty, Offline }" in text
+            elif tag == "Empty":
+                assert b"Empty,\r\n    Pending," in text and b"Pending(" not in text
+                assert text.count(b"Queue<bool, bytes>::Pending") == 2
+                assert text.count(b"let sentinel = Queue<u64, bytes>.Empty;") == 2
+            else:
+                assert b"Empty,\r\n    Available(V)," in text and b"Queue::Available(n)" in text
+            # The project's tests construct only pre-existing tags.
+            trial = work / f"trial-{i}.oil"
+            trial.write_text("fn main()->unit needs{stdout}{" + observer + "}")
+            binary = work / f"trial-{i}"
+            check(seed, "check", "--json", "--all", *flags, app / "queue.oil", trial)
+            check(seed, "build", *flags, app / "queue.oil", trial, "-o", binary)
+            assert check(binary) == expected
+        client.call("rollback", app, reply["after"], key, *flags)
+        assert tree(app) == original
+
+
 def reject(work):
     client = Client(work, HERE / "desk")
     app = client.app
@@ -180,5 +253,6 @@ if __name__ == "__main__":
         root = Path(folder)
         reject(root / "conflicts")
         nested_guard(root / "guard")
+        queue_edits(root / "queue")
         print(json.dumps({name: cycle(root / name, name)
                           for name in ("rename-field", "rename-variant", "add-variant")}, indent=2))

@@ -107,7 +107,7 @@ fn report_edits(changed: bool) -> unit needs { native, stdout } {
         for t in range(cell(4)) {
             let i = wrap_add(t, 1);
             set(30, cell(27));
-            while cell(30) < cell(2) && whitespace(output_byte(cell(30))) {
+            while kind(i) != 266 && cell(30) < cell(2) && whitespace(output_byte(cell(30))) {
                 add_to(30, 1)
             };
             edit_gap(start_of(i), cell(30));
@@ -134,23 +134,6 @@ fn compact_span(i: u64) -> bool needs { native } {
             set(26, wrap_add(start, width(i)))
         };
         true
-    }
-}
-
-fn compact_space(prev: u64, i: u64) -> bool needs { native } {
-    let k = kind(prev);
-    if k == 256 || k == 257 {
-        kind(i) == 256 || kind(i) == 257
-    } else {
-        // Test the spelling, since grouping retags angles and prefix minus.
-        // An existing two-byte operator cannot absorb another character.
-        let a = source_byte(start_of(prev));
-        let b = source_byte(start_of(i));
-        if k == 260 || a == 46 {
-            b == 61
-        } else {
-            width(prev) == 1 && (pair(a, b) || (a == 47 && b == 47))
-        }
     }
 }
 

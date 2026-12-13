@@ -24,9 +24,19 @@ fn variant_words(t: u64) -> u64 needs { native } {
     if r == 0 { 1 } else { record_words(r) }
 }
 
-fn enum_words(d: u64) -> u64 needs { native } {
-    let width = fold i in range(get(d, 4)) with largest = 0 {
-        let n = variant_words(wrap_add(variant_token(d, i), 2));
+// Even an enum of empty tags has a reserved payload word. A generic
+// instance can also carry a concrete record through a type parameter.
+fn enum_words(d: u64, instance: u64) -> u64 needs { native } {
+    let width = fold i in range(get(d, 4)) with largest = 1 {
+        let key = variant_token(d, i);
+        let t = wrap_add(key, 2);
+        let n = if !variant_has_payload(key) { 0 } else {
+            let parameter = type_parameter_ref(t);
+            if parameter == 0 { variant_words(t) } else {
+                let j = wrap_sub(parameter, type_parameter_token(d, 0)) / 2;
+                variant_words(annotation_argument(instance, j))
+            }
+        };
         if n > largest { n } else { largest }
     };
     wrap_add(width, 1)
@@ -46,12 +56,13 @@ fn check_nominal(d: u64, t: u64, paired: bool) -> unit needs { native, args, std
         if n != type_parameter_count(to) { syntax(t, "type_argument_count") };
         for i in range(n) {
             let item = annotation_argument(t, i);
-            if !option_scalar_at(item) && (paired || (!is_name(item, "slice") && type_parameter(d, item) == 0)) {
-                syntax(item, "invalid_type_argument")
-            }
+            let valid = if get(to, 10) == 3 { variant_payload(item) } else {
+                option_scalar_at(item) || (!paired && (is_name(item, "slice") || type_parameter(d, item) != 0))
+            };
+            if !valid { syntax(item, "invalid_type_argument") }
         };
         if paired {
-            let width = if get(to, 10) == 2 { record_words(to) } else { enum_words(to) };
+            let width = if get(to, 10) == 2 { record_words(to) } else { enum_words(to, t) };
             let limit = if get(to, 10) == 2 && record_has_array(to) { 15 } else { 7 };
             if width > limit { syntax(t, "result_payload_limit") }
         }
@@ -92,7 +103,10 @@ fn check_declaration(d: u64) -> unit needs { native, args, stdout } {
             syntax(t, "ambiguous_type_parameter")
         }
     };
-    for p in range(get(d, 4)) { check_type(d, wrap_add(parameter_token(d, p), 2)) };
+    for p in range(get(d, 4)) {
+        let member = parameter_token(d, p);
+        if member_has_type(d, member) { check_type(d, wrap_add(member, 2)) }
+    };
     if kind == 0 || kind == 4 { check_type(d, get(d, 5)) };
     for j in range(get(d, 7)) {
         let cap = wrap_add(get(d, 6), wrap_mul(j, 2));
@@ -106,7 +120,7 @@ fn check_declaration(d: u64) -> unit needs { native, args, stdout } {
                 if kind == 4 && to == 0 { syntax(i, "unresolved_constant") };
                 // Allow unresolved calls only in a draft contract. Native
                 // array operations fall back to special forms after lookup.
-                if cell(15) == 2 && role(i) != 0 && to == 0 && builtin(i) == unknown_flag() &&
+                if cell(15) == 2 && role(i) != 0 && to == 0 && !format_call(i) && builtin(i) == unknown_flag() &&
                     !is_name(i, "array_get") && !is_name(i, "array_set") && !is_name(i, "array_with") {
                     syntax(i, "unresolved_reference")
                 };
@@ -169,21 +183,24 @@ fn signature(d: u64) -> unit needs { native, args, stdout } {
 fn layout(d: u64) -> unit needs { native, args, stdout } {
     let variants = get(d, 10) == 3;
     write(",\"words\":");
-    write(if variants { enum_words(d) } else { record_words(d) });
+    if variants && type_parameter_count(d) != 0 { write("null") } else {
+        write(if variants { enum_words(d, 0) } else { record_words(d) })
+    };
     write(if variants { ",\"variants\":[" } else { ",\"fields\":[" });
     let total = fold j in range(get(d, 4)) with offset = 0 {
         let key = parameter_token(d, j);
         let t = wrap_add(key, 2);
-        let words = if variants { variant_words(t) } else { record_field_words(t) };
+        let typed = member_has_type(d, key);
+        let words = if variants { if typed { variant_words(t) } else { 0 } } else { record_field_words(t) };
         comma(j);
         write("{\"name\":");
         quoted(key);
         write(",\"type\":");
-        type_text(t, after_type(t), false);
+        if typed { type_text(t, after_type(t), false) } else { write("null") };
         write(if variants { ",\"tag\":" } else { ",\"offset\":" });
         write(if variants { j } else { offset });
         write(",\"words\":");
-        write(words);
+        if variants && typed && type_parameter_ref(t) != 0 { write("null") } else { write(words) };
         write("}");
         wrap_add(offset, words)
     };

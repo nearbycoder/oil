@@ -53,7 +53,7 @@ fn member_contains(d: u64, t: u64) -> bool needs { native } {
     // Search an entire compact field, e.g. note:option<bytes>. Stop at
     // the type boundary so a match cannot extend into another field.
     if get(d, 10) == 2 { tokens_contain(t, after_type(ty)) } else {
-        token_contains(t) || type_contains(ty) ||
+        token_contains(t) || (member_has_type(d, t) && type_contains(ty)) ||
             (borrowed_parameter(t) && token_contains(wrap_sub(t, 1)))
     }
 }
@@ -135,9 +135,23 @@ fn sig_payload(text: bytes) -> unit needs { native, stdout } {
     let word = sig_word(text);
     if sig_signed(word) || equal(word, "option") { doc_error("invalid_signature") }
 }
-// Inside a result a record instance takes one to four concrete scalar
-// arguments. An option (including an array element) takes exactly one.
-fn sig_concrete_arguments(text: bytes, limit: u64) -> unit needs { native, stdout } {
+// The selector is read before the files. Remember a result payload
+// requiring an enum (slice or a named record argument) until parse().
+// At most two names per input and result fit in 2942600..2942667.
+fn check_signature_enums() -> unit needs { native, stdout } {
+    for i in range(cell(96)) {
+        let slot = wrap_add(2942600, wrap_mul(i, 2));
+        if !fold j in range(cell(8)) with found = false {
+            let d = decl(j);
+            found || (get(d, 10) == 3 && type_parameter_count(d) != 0 &&
+                index_match(cell(d), cell(slot), get(slot, 1), false))
+        } { doc_error("invalid_signature") }
+    }
+}
+fn sig_concrete_arguments(text: bytes, owner: u64) -> unit needs { native, stdout } {
+    let limit = if owner == 0 { 1 } else { 4 };
+    let start_at = wrap_sub(cell(89), owner);
+    set(97, 0);
     sig_consume(text, 60);
     for i in range(limit) {
         if i != 0 {
@@ -147,8 +161,16 @@ fn sig_concrete_arguments(text: bytes, limit: u64) -> unit needs { native, stdou
         sig_space(text);
         let item = sig_word(text);
         if !(equal(item, "u64") || equal(item, "bool") || equal(item, "bytes")) {
-            doc_error("invalid_signature")
+            let c = byte_or(item, 0, 0);
+            if owner == 0 || (!equal(item, "slice") && (c < 65 || c > 90)) { doc_error("invalid_signature") };
+            set(97, 1)
         }
+    };
+    if cell(97) != 0 {
+        let slot = wrap_add(2942600, wrap_mul(cell(96), 2));
+        set(slot, wrap_add(2942000, start_at));
+        put(slot, 1, owner);
+        inc(96)
     };
     sig_consume(text, 62);
     sig_space(text)
@@ -158,7 +180,7 @@ fn sig_result_name(text: bytes, word: bytes) -> unit needs { native, stdout } {
     if sig_char(text) == 60 {
         let initial = byte_or(word, 0, 0);
         if initial < 65 || initial > 90 { doc_error("invalid_signature") };
-        sig_concrete_arguments(text, 4)
+        sig_concrete_arguments(text, len(word))
     }
 }
 fn sig_result_value(text: bytes) -> bool needs { native, stdout } {
@@ -169,7 +191,7 @@ fn sig_result_value(text: bytes) -> bool needs { native, stdout } {
     } else {
         let word = sig_word(text);
         if equal(word, "option") {
-            sig_concrete_arguments(text, 1);
+            sig_concrete_arguments(text, 0);
             true
         } else {
             sig_result_name(text, word);
@@ -253,7 +275,7 @@ fn sig_array(text: bytes, paired: bool) -> u64 needs { native, stdout } {
     sig_space(text);
     let item = sig_word(text);
     let optional = equal(item, "option");
-    if optional { sig_concrete_arguments(text, 1) } else {
+    if optional { sig_concrete_arguments(text, 0) } else {
         if !equal(item, "u64") { doc_error("invalid_signature") }
     };
     sig_consume(text, 59);

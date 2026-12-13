@@ -11,7 +11,7 @@ import subprocess
 import sys
 import tempfile
 
-from verify import changed, closed, finish, init, mib, opened, parse, point, query, rpc, span, uri
+from verify import changed, closed, finish, init, mib, opened, parse, point, query, readings_source, rpc, span, uri
 from result_options import option_result_edits
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "tests"))
@@ -627,6 +627,27 @@ def checked_edits():
     ])
 
 
+def reading_edits():
+    source = readings_source()
+    return marked_edits([
+        (uri, 1, source, 0),
+        (uri, 2, source.replace("::Found(s)", "::@Lost(s)"), "unknown variant"),
+        (uri, 3, source.replace("::Missing {", "::Missing@(m) {"), "variant takes no payload"),
+        (uri, 4, source.replace("Reading<Stop, bytes>::Found(s)", "@Reading<Stop, u64>::Found(s)"),
+         "wrong enum instance"),
+        (uri, 5, source, 0),
+        (uri, 6, source.replace("λ {if", "λ 🌱 {@missing()} {if"), "unknown function"),
+        (uri, 7, source.replace("s.count)}", "s.count)@:02}"), "format specifiers are unsupported"),
+        (uri, 8, source.replace("λ {if", "λ {@try passengers(on_exit)} {if"),
+         "use {try expression} only in format"),
+        (uri, 9, source.replace("on_exit finish(", "on_exit @format("),
+         "on_exit requires a function returning unit"),
+        (uri, 10, source.replace("on_exit finish(on_exit);\n    show", "on_exit finish(on_exit)\n    @show"),
+         "expected ';' after on_exit"),
+        (uri, 11, source, 0),
+    ])
+
+
 def published_edits(server, checker, compiler, edits, encodings=("utf-16",), *,
                     flags=(), launcher=False, navigation=None):
     data = b""
@@ -828,6 +849,8 @@ for target, runner in targets:
                  published_edits(server, checker, compiler, loan_edits(strict=False), launcher=not runner),
                  published_edits(server, checker, rebuilt, checked_edits(),
                                  flags=("--checked",), launcher=not runner),
+                 published_edits(server, checker, rebuilt, reading_edits(),
+                                 ("utf-16", "utf-8", "utf-32"), flags=("--checked",)),
                  published_edits(server, checker, compiler, loan_edits(strict=True),
                                  flags=(strict_borrows,), launcher=not runner))
     for flags in [(), (strict_borrows,)]:

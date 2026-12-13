@@ -80,6 +80,10 @@ It trims each changed gap from `ofmt --edits` by its common prefix and then
 suffix, treating CRLF as indivisible on both sides. This gives at most one
 edit per gap, in order, without crossing a token or splitting a scalar.
 Comment text, including trailing spaces, and literal spelling survive.
+In `print(f"  🧭 {n+1}  ")`, the adapter inserts spaces around `+` and
+keeps both pairs of literal spaces. It uses UTF-16 positions for the edits,
+counting the compass as two units. Expressions can contain quoted strings,
+comments and nested [interpolations](../../tests/native-interpolation/).
 Before emitting edits it checks the stored ranges, whitespace and unchanged
 bytes against the complete formatted output.
 
@@ -119,10 +123,11 @@ targets, checks their ELF layouts and compares each bootstrap source against
 both plain `ofmt` and `ofmt --edits`. Tests apply edits in an independent
 UTF-16 buffer, check token identity and exercise mixed line endings, Unicode,
 stale guards, malformed requests and limits. They reconstruct the
-[native array](../ofmt/tests/arrays.oil) and [checked update](../ofmt/tests/array-set.oil)
+[native array](../ofmt/tests/arrays.oil), [checked update](../ofmt/tests/array-set.oil)
+and [enum, cleanup and interpolation](../ofmt/tests/native.oil)
 examples from compact input. The tests cover UTF-16 positions after a
 supplementary character, comments inside array result types, joined `>=`
-tokens and nested calls with CRLF output.
+tokens, separated variant qualifiers and nested calls with CRLF output.
 
 The verifier rebuilds the native compiler and checks the
 [optional success examples](../../tests/result-options/) after applying

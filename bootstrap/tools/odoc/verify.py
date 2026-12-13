@@ -1213,6 +1213,47 @@ assert contract == docs(right + left, "--all", "--contract")
 assert "records" not in docs(left + right, "--all", "--contract", "--name", "Z")
 assert docs(left + b"export fn f()->Z{Z.Out(0)}")["enums"][0]["name"] == "Z"
 assert docs(left + b"export fn f(z:Z)->unit{}", "--contract")["enums"] == contract["enums"][1:]
+
+# Nullable variant types and spans use the same positions as source tags.
+readings = b"\n".join(Path("tools/oindex/examples/readings", f).read_bytes()
+                      for f in ("library.oil", "main.oil"))
+reading, = docs(readings, "--all", "--name", "Reading")["enums"]
+types = [None, "Data", "Problem", None]
+assert [v["type"] for v in reading["variants"]] == types
+assert [readings[slice(*s)].decode() if s else None for s in reading["spans"]["variantTypes"]] == types
+assert [readings[slice(*s)] for s in reading["spans"]["typeParameters"]] == [b"Data", b"Problem"]
+assert docs(readings, "--all", "--contract")["enums"] == [{
+    "name": "Reading", "typeParameters": ["Data", "Problem"],
+    "variants": [{"name": name, "type": ty} for name, ty in zip(("Missing", "Found", "Fault", "Closed"), types)]
+}]
+assert b"enum Reading<Data, Problem> { Missing, Found(Data), Fault(Problem), Closed }" in run(
+    readings, "--all", "--markdown")
+tags = b"enum Flag{Off,On}fn next()->unit{}"
+assert docs(tags, "--all", "--search", "On")["enums"][0]["name"] == "Flag"
+assert docs(tags, "--all", "--search", "fn")["matched"] == 0
+renamed = diff(readings, readings.replace(b"Data", b"Payload"), "--all", "--impact")
+assert renamed["changes"][0]["reasons"] == ["type_parameter_name"] and not renamed["impact"]["callers"]
+for before, after, reasons in [(b", Closed }", b", Closed(u64) }", ["variant_type"]),
+                               (b"Data, Problem", b"Problem, Data", ["type_parameter_name", "variant_type"])]:
+    report = diff(readings, readings.replace(before, after), "--all", "--impact", status=1)
+    assert report["changes"][0]["reasons"] == reasons
+    assert [c["name"] for c in report["impact"]["callers"]] == ["summarize", "main"]
+for fn, expected in [(b"finish", ["main"]), (b"passengers", ["summarize", "main"])]:
+    before = readings.replace(b"private fn", b"fn")
+    after = before.replace(fn + b"(n: u64)", fn + b"(n: bytes)")
+    report = diff(before, after, "--all", "--impact", status=1)
+    assert [c["name"] for c in report["impact"]["callers"]] == expected
+    assert report["impact"]["callers"][0]["site"]["name"] == fn.decode()
+
+# An exported instance brings the concrete record into the surface.
+instances = (b"record R(x:u64);enum E<T>{Some(T),None}"
+             b"export fn load(x:E<slice>)->result<E<R>,E<slice>>{}")
+surface = docs(instances, "--contract")
+assert surface["records"][0]["name"] == "R" and surface["enums"][0]["name"] == "E"
+selector = "E<slice> -> result<E<R>, E<slice>>"
+assert docs(instances, "--signature", selector)["functions"][0]["name"] == "load"
+assert docs(instances, "--signature", selector.replace("E<R>", "E<u64>"))["matched"] == 0
+
 # A proposed export exposes the record through its enum payload, but an
 # unrelated private enum must not pull in its own record.
 events = (b"record Point(x:u64,y:u64);record Hidden(n:u64);enum Private{Other(Hidden)}"

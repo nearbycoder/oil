@@ -105,7 +105,7 @@ fn follow_calls(d: u64, owner: u64) -> unit needs { native, args, stdout } {
             }
         } else {
             if slot >= 2 && callback_named(d, get(get(owner, 15), slot)) {
-                syntax(wrap_add(i, 3), "shadowed_method_target")
+                syntax(method_token(i), "shadowed_method_target")
             }
         }
     }

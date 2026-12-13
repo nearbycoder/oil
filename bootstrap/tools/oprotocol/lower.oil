@@ -71,7 +71,7 @@ fn copy_edits(begin: u64, end: u64, from: u64, owner: u64) -> unit needs { nativ
                 copy_span(start(record), end_of(previous(after_type(record))));
                 end_of(t)
             } else { if slot < CALL_BASE {
-                let last = wrap_add(t, 3);
+                let last = method_token(t);
                 gaps(t, last);
                 copy_token(get(get(owner, 15), slot));
                 end_of(last)

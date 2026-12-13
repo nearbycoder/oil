@@ -98,6 +98,9 @@ class Test:
             b"", b"// comment only\r\n", b"x //why\n + y",
             b'// \xff\r\nfn name(n:bytes)->bytes{"a \\" // \xff \xc3\xa9"}\nfn name2()->bytes{name("name")}',
             b"i64[-9..=-1] x - -2  / // not a comment token\r\n / 2",
+            b'f // distinct\n "x";name f""; E::A; E: // split\n: B;',
+            ('print(f" 🧭  // { if x {write(f" {n} "); "🧵"} else {"}"} }'
+             '  {{ { 1 + // 🪡\r\n 2 } }}  ")').encode(),
             b"0..== =1 0..= =1 1..===2 P(. // update\n .base)",
             b"let a: option<u64> // initializer\n = none; let b: option<u64>=none;",
         ]:
@@ -299,6 +302,10 @@ class Test:
             raw = run(self.work, self.tool, *extra, "--all", saved, original, compact.name, table, status=2)
             equal(report(raw), dict(schema="oil.unmap.v1", ok=False, error=dict(code=reason)))
 
+        data = ('fn main()->unit needs{stdout}{ print(f" // 🧭  {{ {'
+                'if true { "🧵" } else { "}" }}  { // 🪡\r\n absent } }}") }').encode()
+        row, = check_batch(data, 1, compiler=self.compiler)
+        equal(row["byte"], data.index(b"absent"))
         # Dependency order visits second before earlier. Include a quoted,
         # non-ASCII path and a control byte escaped by the native compiler.
         rows = check_batch(b"// header\r\nfn first()->u64 { second() }\nfn earlier()->u64 { missing }\n"

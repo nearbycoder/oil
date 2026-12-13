@@ -93,7 +93,8 @@ fn signature_spans(d: u64) -> unit needs { native, stdout } {
     };
     for i in range(get(d, 4)) {
         comma(i);
-        signature_span(wrap_add(parameter_token(d, i), 2))
+        let key = parameter_token(d, i);
+        if member_has_type(d, key) { signature_span(wrap_add(key, 2)) } else { out("null") }
     };
     if get(d, 10) == 0 {
         if fold j in range(get(d, 4)) with found = false {
@@ -301,7 +302,7 @@ fn contract_type(d: u64) -> unit needs { native, stdout } {
         out("{\"name\":");
         name(t);
         out(",\"type\":");
-        type_name(wrap_add(t, 2));
+        if member_has_type(d, t) { type_name(wrap_add(t, 2)) } else { out("null") };
         out("}")
     };
     out("]}")
