@@ -1,0 +1,109 @@
+// Fixed-step transit v1. Reserve 128 cells for one live simulation.
+// The first four cells hold tick, applied ID and validation bit masks.
+// The body holds exactly three bytes per stop and seven per route.
+const TRANSIT_STATE: u64 = 1500000;
+const TRANSIT_STOPS: u64 = (TRANSIT_STATE + 4) * 8;
+const TRANSIT_ROUTES: u64 = TRANSIT_STOPS + 16 * 3;
+
+record TransitStop(placed: bool, x: u64, y: u64);
+record TransitRoute(active: bool, a: u64, b: u64, reverse: bool, progress: u64, wait: u64, dwell: u64);
+
+fn transit_reset() -> unit needs { native } {
+    for i in range(128) { let clear = put_cell(TRANSIT_STATE + i, 0); }
+}
+
+fn transit_tick() -> u64 needs { native } { cell(TRANSIT_STATE) }
+fn transit_applied() -> u64 needs { native } { cell(TRANSIT_STATE + 1) }
+
+fn transit_stop(id: u64) -> TransitStop needs { native } {
+    if id >= 16 {
+        TransitStop(placed: false, x: 0, y: 0)
+    } else {
+        let pos = TRANSIT_STOPS + (id & 15) * 3;
+        TransitStop(placed: packed_get(pos) != 0, x: packed_get(pos + 1), y: packed_get(pos + 2))
+    }
+}
+
+fn transit_route(id: u64) -> TransitRoute needs { native } {
+    if id >= 8 {
+        TransitRoute(active: false, a: 0, b: 0, reverse: false, progress: 0, wait: 0, dwell: 0)
+    } else {
+        let pos = TRANSIT_ROUTES + (id & 7) * 7;
+        TransitRoute(active: packed_get(pos) != 0, a: packed_get(pos + 1), b: packed_get(pos + 2),
+                     reverse: packed_get(pos + 3) != 0, progress: packed_get(pos + 4),
+                     wait: packed_get(pos + 5), dwell: packed_get(pos + 6))
+    }
+}
+
+// Only reached after transit_accept has checked subject, payload and dependencies.
+private fn transit_edit(e: TransitEvent) -> unit needs { native } {
+    if e.kind == 1 {
+        let pos = TRANSIT_STOPS + (e.subject & 15) * 3;
+        let placed = packed_set(pos, 1);
+        let x = packed_set(pos + 1, e.a & 255);
+        let y = packed_set(pos + 2, e.b & 255);
+    } else {
+        let pos = TRANSIT_ROUTES + (e.subject & 7) * 7;
+        if e.kind == 2 {
+            let active = packed_set(pos, 1);
+            let a = packed_set(pos + 1, e.a & 255);
+            let b = packed_set(pos + 2, e.b & 255);
+            for i in range(4) { let clear = packed_set(pos + 3 + i, 0); }
+        } else {
+            // An already running wait retains its old deadline.
+            let dwell = packed_set(pos + 6, e.a & 255);
+        }
+    }
+}
+
+fn transit_apply(event: TransitEvent) -> result needs { native } {
+    let tick = transit_tick();
+    if event.tick != tick {
+        err(10)
+    } else {
+        let prefix = TransitPrefix(count: transit_applied(), tick: tick,
+                                   stops: cell(TRANSIT_STATE + 2), routes: cell(TRANSIT_STATE + 3));
+        let next = try transit_accept(prefix, event);
+        transit_edit(event);
+        let applied = put_cell(TRANSIT_STATE + 1, next.count);
+        let stops = put_cell(TRANSIT_STATE + 2, next.stops);
+        let routes = put_cell(TRANSIT_STATE + 3, next.routes);
+        ok(next.count)
+    }
+}
+
+private fn transit_advance(id: u64[0..=7], route: TransitRoute) -> unit needs { native } {
+    let pos = TRANSIT_ROUTES + id * 7;
+    if route.wait != 0 {
+        let remaining = packed_set(pos + 5, sat_sub(route.wait, 1) & 255);
+    } else {
+        let progress = (route.progress & 255) + 16;
+        if progress >= 256 {
+            let reverse = packed_set(pos + 3, if route.reverse { 0 } else { 1 });
+            let reset = packed_set(pos + 4, 0);
+            let wait = packed_set(pos + 5, route.dwell & 255);
+        } else {
+            let moved = packed_set(pos + 4, progress & 255);
+        }
+    }
+}
+
+// FNV-1a over two little-endian u32s and the dense body. Never include
+// validation masks, scratch space, the input file or record ABI padding.
+private fn transit_hash_bytes(hash: u64, start: u64[0..=TRANSIT_STOPS], size: u64[0..=104]) -> u64 needs { native } {
+    fold i in range(size) with h = hash {
+        wrap_mul(h ^ packed_get(start + i), 1099511628211)
+    }
+}
+
+fn transit_step() -> u64 needs { native } {
+    for id in range(8) {
+        let route = transit_route(id);
+        if route.active { transit_advance(id, route) }
+    };
+    let tick = transit_hash_bytes(14695981039346656037, TRANSIT_STATE * 8, 4);
+    let applied = transit_hash_bytes(tick, (TRANSIT_STATE + 1) * 8, 4);
+    let hash = transit_hash_bytes(applied, TRANSIT_STOPS, 104);
+    let next = put_cell(TRANSIT_STATE, wrap_add(transit_tick(), 1));
+    hash
+}

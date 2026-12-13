@@ -1,0 +1,29 @@
+// Both Wasm modes use the same no-import ABI. The host supplies the
+// packed bytes at 0 and their length in the command cell. Read the status
+// before using the returned tick count and the dense array of u64 hashes.
+const TRANSIT_STATUS: u64 = TRANSIT_STATE + 126;
+const TRANSIT_COMMAND: u64 = TRANSIT_STATE + 127;
+const TRANSIT_HASHES: u64 = TRANSIT_SNAPSHOT / 8 + TRANSIT_BYTES / 8;
+
+private fn play() -> result needs { native } {
+    let ticks = try transit_load(cell(TRANSIT_COMMAND));
+    fold i in range(ticks % 65537) with state = ok(ticks) {
+        let count = try state;
+        let hash = try transit_next_checked();
+        let saved = put_cell(TRANSIT_HASHES + i, hash);
+        ok(count)
+    }
+}
+
+fn main() -> unit needs { native } {
+    match play() {
+        ok(ticks) {
+            let count = put_cell(TRANSIT_COMMAND, ticks);
+            let status = put_cell(TRANSIT_STATUS, 0);
+        }
+        err(code) {
+            let count = put_cell(TRANSIT_COMMAND, 0);
+            let status = put_cell(TRANSIT_STATUS, code);
+        }
+    }
+}

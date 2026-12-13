@@ -1,0 +1,93 @@
+// Direct API tests. Trace comparisons alone can't check error atomicity,
+// accessor behavior or the state of a replay between ticks.
+private fn expect(condition: bool, test: u64) -> unit needs { stdout } {
+    if !condition { write("failed test "); print(test) }
+}
+
+private fn value(r: result) -> u64 needs { stdout } {
+    match r { ok(n) { n } err(code) { write("unexpected error "); print(code); 0 } }
+}
+
+private fn reject(r: result, expected: u64) -> unit needs { stdout } {
+    match r {
+        ok(n) { write("unexpected success "); print(n) }
+        err(code) { expect(code == expected, expected) }
+    }
+}
+
+private fn event(id: u64, tick: u64, kind: u64, subject: u64, a: u64, b: u64) -> TransitEvent {
+    TransitEvent(id: id, tick: tick, kind: kind, subject: subject, a: a, b: b, reserved: 0)
+}
+
+private fn live() -> unit needs { native, stdout } {
+    transit_reset();
+    expect(!transit_stop(0).placed && !transit_route(7).active, 100);
+    expect(value(transit_apply(event(1, 0, 1, 15, 31, 23))) == 1, 101);
+    reject(transit_apply(event(2, 0, 2, 7, 15, 0)), 15);
+    reject(transit_apply(event(2, 1, 1, 0, 0, 0)), 10);
+    reject(transit_apply(event(3, 0, 1, 0, 0, 0)), 9);
+    expect(!transit_stop(0).placed && transit_applied() == 1, 102);
+    expect(value(transit_apply(event(2, 0, 1, 0, 31, 23))) == 2, 103);
+    expect(value(transit_apply(event(3, 0, 2, 7, 15, 0))) == 3, 104);
+    expect(value(transit_apply(event(4, 0, 3, 7, 2, 0))) == 4, 105);
+    for i in range(15) { let step = transit_step(); };
+    let before = transit_route(7);
+    expect(before.a == 15 && before.b == 0 && before.progress == 240 && !before.reverse, 106);
+    reject(transit_apply(event(5, 15, 2, 7, 0, 0)), 14);
+    reject(transit_apply(event(5, 15, 3, 7, 256, 0)), 16);
+    expect(value(transit_apply(event(5, 15, 1, 0, 1, 2))) == 5, 107);
+    let arrive = transit_step();
+    let at_b = transit_route(7);
+    expect(at_b.active && at_b.reverse && at_b.progress == 0 && at_b.wait == 2, 108);
+    expect(value(transit_apply(event(6, 16, 3, 7, 255, 0))) == 6, 109);
+    let waiting = transit_step();
+    expect(transit_route(7).wait == 1 && transit_route(7).dwell == 255, 110);
+    for i in range(17) { let step = transit_step(); };
+    expect(!transit_route(7).reverse && transit_route(7).wait == 255, 111);
+    expect(value(transit_apply(event(7, 34, 2, 7, 0, 15))) == 7, 112);
+    let depart = transit_step();
+    let reset = transit_route(7);
+    expect(!reset.reverse && reset.progress == 16 && reset.wait == 0 && reset.dwell == 0, 113);
+    expect(transit_stop(0).x == 1 && transit_stop(0).y == 2 && transit_stop(15).placed, 114);
+    expect(!transit_stop(16).placed && !transit_route(18446744073709551615).active, 115)
+}
+
+private fn saved_run() -> result needs { native } {
+    let size = try transit_begin(1);
+    let first = try transit_append(transit_empty(), event(1, 0, 1, 0, 4, 5));
+    let second = try transit_append(first, event(2, 2, 1, 0, 6, 7));
+    ok(48)
+}
+
+private fn reload() -> unit needs { native, stdout } {
+    let size = value(saved_run());
+    expect(value(transit_load(size)) == 3, 201);
+    expect(!transit_route(7).active && transit_tick() == 0, 202);
+    let first = transit_next();
+    expect(transit_applied() == 1 && transit_stop(0).x == 4, 203);
+    // Corrupt the last edit of a candidate. Even a valid earlier edit
+    // in that candidate must have no effect on the running replay.
+    let x = packed_set(26, 31);
+    let bad = packed_set(42, 32);
+    reject(transit_load(size), 525);
+    reject(transit_load(47), 7);
+    expect(transit_tick() == 1 && transit_applied() == 1 && transit_stop(0).x == 4, 204);
+    let gap = transit_next();
+    expect(transit_applied() == 1 && transit_stop(0).x == 4, 205);
+    let last = transit_next();
+    expect(transit_applied() == 2 && transit_stop(0).x == 6, 206);
+    reject(transit_next_checked(), 18);
+    expect(transit_next() == 0 && transit_tick() == 3, 207);
+    let empty = value(transit_begin(1));
+    expect(value(transit_load(empty)) == 0 && transit_next() == 0, 208);
+    expect(!transit_stop(0).placed && transit_tick() == 0 && transit_applied() == 0, 209)
+}
+
+fn main() -> unit needs { native, stdout } {
+    let left = put_cell(1499999, 55);
+    let right = put_cell(1500128, 77);
+    live();
+    expect(cell(1499999) == 55 && cell(1500128) == 77, 300);
+    reload();
+    print("end of transit tests")
+}

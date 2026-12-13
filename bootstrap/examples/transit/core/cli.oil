@@ -1,0 +1,50 @@
+// Portable native file adapter. Validate every argument before creating
+// an exclusive output file. The generator enforces the schema's bounds.
+private fn number(text: bytes) -> u64 needs { native } {
+    if len(text) == 0 || len(text) > 10 { let bad = fault("invalid decimal length", len(text)); };
+    fold i in range(len(text)) with n = 0 {
+        let digit = byte_or(text, i, 0);
+        if digit < 48 || digit > 57 { let bad = fault("invalid decimal at byte", i); };
+        wrap_add(wrap_mul(n, 10), sat_sub(digit, 48))
+    }
+}
+
+private fn require(value: result, message: bytes) -> u64 needs { native } {
+    match value {
+        ok(n) { n }
+        err(code) { fault(message, code) }
+    }
+}
+
+private fn record_file(path: bytes, seed: u64, count: u64) -> unit needs { native, fs, stdout } {
+    let size = require(transit_generate(seed, count), "invalid transit parameters");
+    let output = redirect(path, 2);
+    let sent = require(packed_write(0, size), "cannot write transit file");
+    if sent != size { let bad = fault("short transit write", sent); }
+}
+
+private fn replay_file(path: bytes) -> unit needs { native, fs, stdout } {
+    // file_read writes one byte per cell. Pack from a disjoint staging area.
+    let size = require(file_read(path, 2000000, TRANSIT_BYTES), "cannot read transit file");
+    for i in range(size) {
+        let byte = packed_set(i, cell(wrap_add(2000000, i)) & 255);
+    };
+    let ticks = require(transit_load(size), "invalid transit file");
+    for tick in range(ticks) { print(require(transit_next_checked(), "replay failed")) }
+}
+
+fn main() -> unit needs { args, native, fs, stdout } {
+    if argc() == 2 && equal(arg(0), "replay") {
+        replay_file(arg(1))
+    } else {
+        if argc() == 2 && equal(arg(0), "record") {
+            record_file(arg(1), 42, 10000)
+        } else {
+            if argc() == 4 && equal(arg(0), "record") {
+                record_file(arg(1), number(arg(2)), number(arg(3)))
+            } else {
+                let bad = fault("usage transit record NEW [SEED COUNT] or transit replay FILE, arguments", argc());
+            }
+        }
+    }
+}

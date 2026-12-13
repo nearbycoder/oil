@@ -1,0 +1,49 @@
+// Keep a committed replay separate from the incoming packed bytes at 0.
+// The cursor is transit_applied(), so a tick only visits its own edits
+// and at most the first edit of a later tick.
+const TRANSIT_COUNT: u64 = TRANSIT_STATE + 17;
+const TRANSIT_END: u64 = TRANSIT_STATE + 18;
+const TRANSIT_FAULT: u64 = TRANSIT_STATE + 19;
+const TRANSIT_SNAPSHOT: u64 = (TRANSIT_STATE + 128) * 8;
+
+fn transit_load(size: u64) -> result needs { native } {
+    let prefix = try transit_prefix(size);
+    let ticks = if prefix.count == 0 { 0 } else { (prefix.tick & 65535) + 1 };
+    transit_reset();
+    let length = ((prefix.count & 65535) + 1) * TRANSIT_WIDTH;
+    let saved = packed_copy(TRANSIT_SNAPSHOT, 0, length);
+    let count = put_cell(TRANSIT_COUNT, prefix.count);
+    let end = put_cell(TRANSIT_END, ticks);
+    ok(ticks)
+}
+
+// Use exactly the number of ticks returned by transit_load. Don't mix
+// live edits into a replay. After its last tick the world stays still.
+fn transit_next_checked() -> result needs { native } {
+    let tick = transit_tick();
+    if tick >= cell(TRANSIT_END) {
+        err(18)
+    } else {
+        let done = transit_applied() & 65535;
+        let remaining = sat_sub(cell(TRANSIT_COUNT), done) & 65535;
+        for i in range(remaining) {
+            let event = transit_event_at(TRANSIT_SNAPSHOT, done + i + 1);
+            if event.tick > tick { break };
+            match transit_apply(event) {
+                ok(id) {}
+                err(code) {
+                    // The live world diverged from the validated prefix.
+                    let failed = put_cell(TRANSIT_FAULT, code);
+                    break
+                }
+            }
+        };
+        let failure = cell(TRANSIT_FAULT);
+        if failure == 0 { ok(transit_step()) } else { err(failure) }
+    }
+}
+
+// For consumers that already bound the loop by the returned tick count.
+fn transit_next() -> u64 needs { native } {
+    match transit_next_checked() { ok(hash) { hash } err(code) { 0 } }
+}
