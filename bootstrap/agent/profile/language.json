@@ -218,6 +218,13 @@
       "dialect": "bootstrap",
       "genericFunctions": true,
       "targets": ["linux-x64", "linux-arm64"],
+      "collectionLoops": {
+        "sources": ["fixedArray", "optionArray", "bytes", "slice"],
+        "forms": ["for item in source", "for index, item in source"],
+        "sliceNeeds": ["native"],
+        "indexBase": 0,
+        "sourceEvaluations": 1
+      },
       "checked": {"flag": "--checked", "implies": ["--must-use", "--strict-borrows"], "rejectsUnprovedTrackedWrites": true},
       "checkArgs": ["check", "--json", "--must-use", "--strict-borrows", "{source}"],
       "checkModes": ["--all", "--detail"],
@@ -236,6 +243,13 @@
     "macos-arm64": {
       "dialect": "bootstrap",
       "genericFunctions": true,
+      "collectionLoops": {
+        "sources": ["fixedArray", "optionArray", "bytes", "slice"],
+        "forms": ["for item in source", "for index, item in source"],
+        "sliceNeeds": ["native"],
+        "indexBase": 0,
+        "sourceEvaluations": 1
+      },
       "checked": {"flag": "--checked", "implies": ["--must-use", "--strict-borrows"], "rejectsUnprovedTrackedWrites": true},
       "checkArgs": ["check", "--json", "--must-use", "--strict-borrows", "{source}"],
       "checkModes": ["--all", "--detail"],

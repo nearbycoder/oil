@@ -84,13 +84,13 @@ Decoding and query validation finish before any success output.
 ## Reading the limits
 
 The `limits` object reports integer budgets from the inspected image.
-The current Linux seeds have 100 registrations, 104 signatures
+The current Linux seeds have 103 registrations, 107 signatures
 and ten effects.
 
 | Fields | Current values and accounting |
 | --- | --- |
 | `sourceBytes` | 4,194,304 combined input bytes including separators |
-| `tokenSlots`, `functions` | 1,048,576 slots and 16,384 descriptors, both including registrations. EOF uses another token. This leaves 1,048,475 user tokens and 16,284 user functions before map or model overhead. |
+| `tokenSlots`, `functions` | 1,048,576 slots and 16,384 descriptors, both including registrations. EOF uses another token. This leaves 1,048,472 user tokens and 16,281 user functions before map or model overhead. |
 | `imageBytes` | 16,777,216 bytes including the ELF headers, generated runtime and literals |
 | `importFiles`, `importPathBytes`, `mapInputs` | 2,048 files in an import graph, 4,095 bytes per import path, 2,048 mapped inputs. Plain explicit bundles without imports or maps can contain more files. |
 | `constants`, `constantDepth` | 2,048 module constants and 512 constant-expression frames |

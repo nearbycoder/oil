@@ -66,7 +66,8 @@ fn unreachable(open: u64, h: u64) -> bool needs { native } {
         } else {
             if is_name(h, "for") || is_name(h, "fold") {
                 let paren = wrap_add(h, 4);
-                paren < open && first(paren) == 40 && mate(paren) == wrap_add(paren, 2) &&
+                paren < open && is_name(prev(paren), "range") && first(paren) == 40 &&
+                    mate(paren) == wrap_add(paren, 2) &&
                     is_name(next(paren), "0")
             } else {
                 (is_name(h, "if") || is_name(h, "while")) && wrap_add(h, 2) == open &&
@@ -100,12 +101,14 @@ fn enter(open: u64) -> unit needs { native, args, stdout } {
     };
     if iteration(h) && !is_name(h, "while") {
         let paren = wrap_add(h, 4);
-        if paren >= open || first(paren) != 40 { syntax(h, "invalid_loop") };
         bind(next(h), 0);
         if is_name(h, "fold") {
+            if paren >= open || first(paren) != 40 { syntax(h, "invalid_loop") };
             let acc = wrap_add(mate(paren), 2);
             if acc >= open { syntax(h, "invalid_loop") };
             bind(acc, 0)
+        } else {
+            if first(wrap_add(h, 2)) == 44 { bind(prev(paren), 0) }
         }
     };
     inc(44);
@@ -114,7 +117,8 @@ fn enter(open: u64) -> unit needs { native, args, stdout } {
 
 fn single_iteration(h: u64) -> bool needs { native } {
     let paren = wrap_add(h, 4);
-    !is_name(h, "while") && mate(paren) == wrap_add(paren, 2) && is_name(next(paren), "1")
+    !is_name(h, "while") && is_name(prev(paren), "range") &&
+        mate(paren) == wrap_add(paren, 2) && is_name(next(paren), "1")
 }
 
 // Events inside an arm can affect later statements, never a sibling.

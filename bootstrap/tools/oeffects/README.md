@@ -244,6 +244,13 @@ pure caller without granting it filesystem access.
   the checker also counts effects in each override and the base expression,
   including a base whose optional value is replaced. A final wildcard arm also
   contributes its effects. Only identifiers can witness an effect.
+* In a [collection loop](../../tests/native-iteration/visits.oil), the
+  optional index and item are visible only inside the body. Iterating
+  an array or byte string is pure. A slice loop needs `native` for the
+  implicit read, including in `for b in slice(data) {}`. Its witness
+  uses `"builtin":"for"` at the `for` keyword. This marks a language
+  operation outside the primitive inventory. The source expression and
+  body contribute their own effects, including for empty collections.
 * In `result<option<T>, u64>`, `T` can be `u64`, `bool` or `bytes`.
   An `ok` arm or `try` binds the option. Only a nested `some` arm binds
   its scalar. In `ok(some(argc()))`, the call requires `args`.

@@ -589,6 +589,9 @@ fn main()->unit{}
     assert [r["name"] for r in rows] == ["valid", "valid"]
     make(p, {"api.oil": guarded.replace("Item(other){other}", "Item(other){n}"), "lib.oil": predicate})
     check(p, 2, ["unresolved_binding"])
+    make(p, {"main.oil": Path("tests/native-iteration/visits.oil").read_bytes()})
+    compiled(p)
+    check(p)
     for group in ("callbacks", "generic-records/pass", "match-guards/pass", "option/pass"):
         for fixture in sorted((Path("tests") / group).glob("*.oil")):
             make(p, {"main.oil": fixture.read_bytes()})
@@ -612,6 +615,9 @@ def errors(p):
         ("fn f()->unit{let x=1}", "invalid_scope"),
         ("fn f(x:u64)->u64{let x=1;x}", "shadowed_binding"),
         ("fn f(i:u64)->unit{for i in range(4){}}", "shadowed_binding"),
+        ("fn f(i:u64)->unit{for j,i in [1,2]{}}", "shadowed_binding"),
+        ('fn f()->unit{for j,v in bytes("ok"){};print(v)}', "unresolved_binding"),
+        ('fn f()->unit{for v in range{}}', "unresolved_binding"),
         ("fn f()->unit{} record X(n:u64);", "misplaced_type"),
         ("fn f()->unit{}use lib;", "misplaced_import"),
         ('fn f()->unit{print("}', "unterminated_string"),

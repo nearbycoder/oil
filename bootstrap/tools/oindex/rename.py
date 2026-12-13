@@ -176,6 +176,38 @@ query("--rename-at", conflicts.index(b"v:"), "N", source=conflicts, error="renam
 query("--rename", "N", "Other", source=conflicts + b"const M:u64=Other;", error="rename_conflict")
 plan("k", "index", "for", ["definition", "read"],
      b"fn main()->unit needs{stdout}{for @k in range(3){print(@k)};for k in range(2){print(k)}}")
+# Both names start at the body. The source may have its own blocks or
+# pass a callback with the same spelling as the new iteration variable.
+plan("index", "pos", "for", ["definition", "read"],
+     b"fn main()->unit needs{stdout}{for @index,item in if true{let index=1;[index,2]}else{[3,4]}"
+     b"{for n in [@index,item]{print(n)}}}")
+plan("next", "item", "for", ["definition", "read"], apply,
+     b"fn next(x:u64)->u64{wrap_add(x,1)}fn main()->unit needs{stdout}{"
+     b"for i,@next in [apply(next,40)]{print(wrap_add(i,@next))};for next in [1]{print(next)}}")
+plan("next", "step", "function", ["definition", "callback"], apply,
+     b"fn @next(x:u64)->u64{wrap_add(x,1)}fn main()->unit needs{stdout}{"
+     b"for next in [apply(@next,40)]{print(next)}}")
+plan("bytes", "text", "let", ["definition", "read", "read"],
+     b'fn main()->unit{let @bytes="hello";for b in bytes(@bytes){};for b in @bytes{}}')
+plan("N", "bytes", "const", ["definition", "const"],
+     b'const @N:u64=1;fn main()->unit needs{stdout}{for b in bytes("x"){print(@N)}}')
+plan("input", "slice", "let", ["definition", "read", "read"],
+     b"fn main()->unit needs{native}{let @input=packed_slice(1,2);for i,b in slice(@input){};for b in @input{}}")
+plan("bytes", "read", "function", ["definition", "call"],
+     b'fn @bytes(x:bytes)->bytes{x}fn main()->unit{for b in bytes("hi"){};for b in (@bytes("hi")){}}')
+direct = b'fn source(x:bytes)->bytes{x}fn main()->unit{for i,b in source("a"){}}'
+indirect = b'fn show(f:fn(bytes)->bytes)->unit{for b in f("x"){}}'
+for name in ("bytes", "slice"):
+    query("--rename", "source", name, source=direct, error="rename_conflict")
+    query("--rename-at", indirect.index(b"f:"), name, source=indirect, error="rename_conflict")
+    wrapper = b"fn f(input:" + name.encode() + b")->unit{for b in " + name.encode() + b"(input){}}"
+    query("--rename-at", wrapper.rindex(name.encode()), "text", source=wrapper, error="rename_not_found")
+paired = b"fn f()->unit{for i,x in [1,2]{};let y=x;}"
+query("--rename-at", paired.index(b"x in"), "i", source=paired, error="rename_conflict")
+query("--rename-at", paired.rindex(b"x"), "item", source=paired, error="rename_not_found")
+for incomplete in (b"", b"bytes()", b"[1];", b"range(1) trailing"):
+    broken = b"fn f()->unit{for x in " + incomplete + b"{}}"
+    query("--rename-at", broken.index(b"x"), "n", source=broken, error="invalid_scope")
 plan("i", "j", "fold", ["definition", "read"],
      b"fn main()->unit needs{stdout}{print(fold @i in range(2) with a=if true{let i=1;i}else{0}{wrap_add(a,@i)})}")
 plan("a", "sum", "accumulator", ["definition", "read"],

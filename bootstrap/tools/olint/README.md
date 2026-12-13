@@ -127,7 +127,7 @@ default status. The default checks favor local evidence.
 | `option-payload` | An option payload is unsupported, a constructor has the wrong arity or a known value has the wrong option type for a field, binding, argument or return |
 | `option-arms` | The known subject type disagrees with the option patterns, or an option match fails to cover `some(value)` and `none` exactly once each |
 | `unused-result` | An unread binding holds a known result, including one produced by a branch or fold |
-| `missing-effect` | A direct call or `run` requires capabilities absent from the caller |
+| `missing-effect` | A direct call, `run` or slice loop requires capabilities absent from the enclosing function |
 | `invalid-handler` | A deferred handler is a callback parameter or has the wrong parameter types, ranges, arity or return type |
 | `service-mismatch` | Adjacent handlers disagree on a service type, or `run` supplies a different type |
 | `service-count` | Adjacent handlers or `run` disagree on how many services the plan requires |
@@ -157,7 +157,7 @@ default status. The default checks favor local evidence.
 | `unused-binding` | An unread simple value, alias, record or variant constructor or direct field access |
 | `unused-parameter` | An unread parameter outside exported, callback, deferred handler and model hook signatures |
 | `unused-function` | A helper has no incoming call, callback, deferred handler or model reference |
-| `unused-effect` | No resolved direct call or executed plan accounts for a declared capability |
+| `unused-effect` | No resolved direct call, executed plan or slice loop accounts for a declared capability |
 | `unchecked-diagnostic` | The result of a best-effort stderr write is unread |
 | `stale-handle` | A socket operation reuses a named handle after a direct `local_close` |
 
@@ -178,6 +178,14 @@ with literal or named arguments in this position. The linter recognizes
 `break` and `continue` with an optional semicolon before `}`. A call or a
 read of an existing binding with either name keeps its usual meaning.
 Exiting an iteration does not make the statement after the loop unreachable.
+
+In a [collection loop](../../tests/native-iteration/visits.oil), the item
+and optional index enter scope at the opening brace of the body. For
+`for i, x in [some(0), none]`, `x` holds an option and `--must-use`
+reports an unread one. Array and byte string iteration adds no effects.
+Reading a slice requires `native`, even if the body ignores the item.
+The linter reports this requirement at `for` and checks calls in the
+source expression and body separately.
 
 ### Requiring record labels
 
@@ -206,7 +214,7 @@ to isolate the result checks.
 | --- | --- |
 | `discarded-result` | An unread result binding, parameter or fold accumulator, or a result expression followed by a semicolon |
 | `swallowed-error` | A complete result match has an empty error arm, only copies its error into an unread local, returns `ok(literal)` on failure or returns the same literal in both arms |
-| `discarded-option` | An unread option binding, parameter or fold accumulator, or a known option expression followed by a semicolon |
+| `discarded-option` | An unread option binding, parameter, collection item or fold accumulator, or a known option expression followed by a semicolon |
 | `redundant-option-match` | The complete bodies of both option arms are the same literal, allowing outer parentheses |
 | `redundant-enum-arm` | An unconditional named arm and the final wildcard have the same literal as their complete body |
 

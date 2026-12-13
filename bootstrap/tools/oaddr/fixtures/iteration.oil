@@ -1,0 +1,32 @@
+fn show(n: option<u64>) -> unit needs { stdout } {
+    match n { some(x) { print(x) } none { print("-") } }
+}
+
+fn main() -> unit needs { native, stdout } {
+    print(packed_set(0, 255));
+    for n in [12, 7] { print(n) };
+    for i, n in [some(0), none] { write(i); show(n) };
+    for b in bytes("é") { print(b) };
+    for b in slice(packed_slice(0, 2)) { print(b) };
+
+    // The first option straddles the near and far frame displacements.
+    let pad0 = [0, 0, 0, 0, 0, 0, 0, 0];
+    let pad8 = [0, 0, 0];
+    for n in [12, 7] { print(n) };
+    for i, n in [some(0), none] { write(i); show(n) };
+    for b in bytes("é") { print(b) };
+    for b in slice(packed_slice(0, 2)) { print(b) };
+
+    // Leave exactly eight slots for the index, limit, array and option.
+    let pad11 = [0, 0, 0, 0, 0, 0, 0, 0];
+    let pad19 = [0, 0, 0, 0, 0, 0, 0, 0];
+    let pad27 = [0, 0, 0, 0, 0, 0, 0, 0];
+    let pad35 = [0, 0, 0, 0, 0, 0, 0, 0];
+    let pad43 = [0, 0, 0, 0, 0, 0, 0, 0];
+    let pad51 = [0, 0, 0, 0, 0];
+    for n in [12, 7] { print(n) };
+    for i, n in [some(0), none] { write(i); show(n) };
+    for b in bytes("é") { print(b) };
+    for b in slice(packed_slice(0, 2)) { print(b) };
+    print(42)
+}

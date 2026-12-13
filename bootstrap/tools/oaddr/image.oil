@@ -58,7 +58,7 @@ fn inspect_elf(length: u64, hash: u64) -> Image needs { native, stderr } {
 }
 
 fn prologue_at(p: u64, arm: bool) -> bool needs { native } {
-    // stp x29,x30 / mov x29,sp / sub sp,sp,#512 or
+    // stp x29,x30 / mov x29,sp / sub sp,sp,#1024 or
     // push rbp / mov rbp,rsp / sub rsp,512 (11 bytes, overlap one).
     if arm {
         packed_word(p) == 10448355523509058557 && (packed_word(wrap_add(p, 8)) & 4294967295) == 3507487743

@@ -92,6 +92,9 @@ fn main() -> unit needs { stdout } {
     yield "lang.while", {
         "source": "fn main() -> unit needs { stdout } { while false { print(0) }; print(42) }\n",
         "stdout": "42\n"}
+    yield "lang.collection-loop", {
+        "source": "fn main() -> unit needs { stdout } { for i, item in [10, 31] { print(wrap_add(i, item)) } }\n",
+        "stdout": "10\n32\n"}
     yield "lang.array-with", {
         "source": """fn main() -> unit needs { stdout } {
     let a: [u64; 2] = [10, 32];

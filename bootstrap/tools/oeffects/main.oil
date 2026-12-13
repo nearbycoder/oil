@@ -160,7 +160,7 @@ fn evidence_rows(d: u64) -> unit needs { native, stdout } {
             if to != 0 && private_function(to) {
                 out(",\"callFile\":"); number(file_id(cell(to)))
             };
-            if role(i) != 1 {
+            if role(i) >= 2 && role(i) <= 4 {
                 if cell(920) != 0 {
                     out(",\"handler\":");
                     out(if role(i) == 2 { "\"defer\"" } else {

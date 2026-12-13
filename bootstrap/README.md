@@ -197,8 +197,12 @@ The self-build requires only a seed, Oil source and a Linux kernel.
 * Supports forward calls, immutable bindings, signed and unsigned integers, booleans,
   NUL-free byte strings, checked binary slices, if/else, while and range loops, folds, capabilities and a
   parameterless unit main. Calls are checked for arity, types and effects.
-  [`break` and `continue`](tests/loop-control/) target the nearest while
-  or range loop. A transfer cannot cross a fold or pending operands.
+  [`break` and `continue`](tests/loop-control/) target the nearest
+  `while` or `for` loop. The development Linux and Apple silicon compilers
+  support [collection loops](tests/native-iteration/). Write `for item in xs`
+  or `for index, item in xs` for fixed arrays, arrays of options, byte
+  strings and slices. A slice stays borrowed for the body. A transfer
+  cannot cross a fold or pending operands.
   [Integer bounds](bounds.oil) propagate through immutable locals, both
   arms of `if` and `match`, and the exclusive limit of a range. A fold's
   changing accumulator has no implied bound from its initial value. Use
@@ -813,6 +817,20 @@ arena stops the program with status 2. Validate untrusted input first.
 
 ### Private data files
 
+On the Linux development seeds, `dir_lock() -> result needs { fs }`
+requests an exclusive, nonblocking advisory lock on the working directory
+with `flock`. It returns `ok(0)`, `err(11)` when another owner holds a
+conflicting lock, `err(16)` if this process already holds one, or the
+underlying Linux error. The lock covers all filenames in the directory.
+Every writer must cooperate. Use a private local filesystem with directory
+locking support. A lock does not prevent changes by unrelated programs.
+
+Release with `dir_unlock() -> result needs { fs }`. It returns `ok(0)` or
+`err(9)` if no lock is held. A close error invalidates the slot too.
+Process exit releases the descriptor. Directory selection, `dir_release`
+and network listeners use separate slots. The [Oil store](lib/store/)
+holds this lock from open through close.
+
 `file_read_at(name, start, capacity)`, `file_write_new_at(name, start, count)`,
 `file_replace_at(name, start, count)` and `file_remove_at(name)` accept a
 single filename component stored at cell `name` (1–255 bytes and a zero cell).
@@ -826,9 +844,9 @@ through a power loss. See the [notes store](examples/notes/storage.oil).
 
 ## Local streams and time
 
-Both Linux targets support one blocking stream, up to 16 nonblocking accepted
+Both Linux targets support one blocking stream, up to 16 nonblocking
 streams and one listener per process. Choose a Unix-domain socket or an IPv4
-loopback listener. These functions return `result`.
+loopback connection. These functions return `result`.
 Match `ok(value)` or `err(errno)` with positive Linux error numbers. The
 pathname has type `bytes` and the other arguments and payloads are `u64`.
 
@@ -836,6 +854,7 @@ pathname has type `bytes` and the other arguments and payloads are `u64`.
 | --- | --- | --- |
 | `loopback_listen(port)` | `network, local` | Listen on 127.0.0.1. Port 0 lets the kernel choose. Ports above 65535 return `err(22)`. |
 | `loopback_port(listener)` | `network, local` | Assigned TCP port, in host order |
+| `loopback_try_connect(port)` | `network, local` | Nonblocking TCP stream to 127.0.0.1, port 1–65535 |
 | `local_listen(path)` | `local` | New listener handle for a private pathname of 1–107 bytes |
 | `local_accept(listener)` | `local` | Block for a connection and return its stream handle |
 | `local_try_accept(listener)` | `local` | Return a nonblocking stream handle or `err(11)` when no connection is queued |
@@ -882,7 +901,16 @@ suffix and retry on a later event loop turn. `ok(0)` on a read means EOF.
 Both listener types use the same `local_wait`, both accept calls, stream I/O and
 `local_close` operations. Only one listener can be active at a time. A TCP
 listener accepts requests from other processes on the local machine.
-It never creates or removes a socket file. The runtime has no TCP client.
+It never creates or removes a socket file.
+
+`loopback_try_connect` opens a nonblocking stream to 127.0.0.1 only.
+It shares the same 16 slots as `local_try_connect` and `local_try_accept`.
+Invalid ports return `err(22)`. A successful call can still have a TCP
+handshake in progress. Use `local_poll` with mask 4 and a finite deadline
+before the first write. Check the write result even when polling reports
+readiness, since a refused connection can surface there as `err(111)`.
+Close the handle on every path, including timeout. The
+[HTTP client](lib/web/client/) shows GET and POST with bounded replies.
 
 For Unix sockets use a private directory that other processes cannot modify. Binding
 creates a socket with mode 0600, restores the process umask, and refuses

@@ -323,7 +323,7 @@ class LayoutTests(unittest.TestCase):
                 ("extended_write", "cell(row) & 256", "cell(row) & 128"),
                 ("uncertain_write", "set(1950199, 1)", "set(1950200, 1)"),
                 ("unknown_loan", "getn(1719808, i)", "getn(1719809, i)"),
-                ("statements", "set(1718794, 33554433)", "set(1718794, 33554432)"),
+                ("begin_loan", "set(1718794, 33554433)", "set(1718794, 33554432)"),
                 ("overlaps_loan", "span != 33554433", "span != 33554432"),
             ]:
                 mutate(oil, old, new, f"{fn}: expected", fn=fn)
@@ -495,8 +495,15 @@ class LayoutTests(unittest.TestCase):
             mutate(oil, "put(1719744, index, 0)", "put(1719744, slot, 0)", "bind: expected")
             mutate(oil, "sub(v, variable(0)) / 7", "sub(v, variable(0)) / 6", "read_name: expected")
             mutate(oil, "put(1719744, slot,", "put(1719744, add(slot, 1),", "statements: expected")
-            mutate(oil, "put(1719808, cell(1718795),", "put(1719808, slot,", "statements: expected")
-            mutate(oil, "inc(1718795)", "inc(1718795); inc(1718795)", "statements: expected")
+            mutate(oil, "put(1719808, cell(1718795),", "put(1719808, slot,", "push_loan: expected")
+            mutate(oil, "inc(1718795)", "inc(1718795); inc(1718795)", "push_loan: expected")
+            for fn, old, new in [
+                ("collection_limit", "require(end <= 64,", "require(end <= 65,"),
+                ("collection_item", "reserve_slots(type_width(ty))", "reserve_slots(1)"),
+                ("loop_start", "f(8) == 9", "f(8) == 6"),
+                ("loop_start", "begin_loan()", "push_loan()"),
+            ]:
+                mutate(oil, old, new, f"{fn}: expected", fn=fn)
             mutate(oil, "range(cell(1718795))", "range(add(cell(1718795), 1))", "overlaps_loan: expected")
             mutate(oil, "set(1718795, 0)", "set(1718795, 1)", "header: expected")
             mutate(oil, "save(13, cell(1718795))", "save(12, cell(1718795))", "block: expected")
@@ -766,7 +773,7 @@ class LayoutTests(unittest.TestCase):
                 ("skipped_position", "sub(loans, mul(add(i, 1), 3))", "sub(loans, mul(add(i, 1), 4))"),
                 ("slice_parameter", "(span / 67108864) & 31", "(span / 67108864) & 15"),
                 ("header", "put(1719744, i,", "put(1719744, add(i, 1),"),
-                ("statements", "slice_parameter(cell(1718794)) != 0", "slice_parameter(cell(1718794)) == 0"),
+                ("begin_loan", "slice_parameter(cell(1718794)) != 0", "slice_parameter(cell(1718794)) == 0"),
                 ("narrow_span", "parent & 67108863", "parent & 33554431"),
                 ("finish_body", "save(9, 128)", "save(9, 129)"),
                 ("finish_body", "save(10, fact)", "save(12, fact)"),

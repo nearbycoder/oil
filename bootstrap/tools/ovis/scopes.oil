@@ -73,8 +73,9 @@ fn check_read(i: u64) -> unit needs { native, args, stdout } {
             put(4080000, cell(807), i);
             inc(807)
         } else {
-            let loop_word = (is_name(i, "in") && is_name(next, "range")) ||
-                (is_name(i, "range") && is_name(prev, "in")) ||
+            let loop_word = collection_in(i) || collection_wrapper(i) ||
+                (is_name(i, "in") && is_name(next, "range")) ||
+                (is_name(i, "range") && is_name(prev, "in") && first(next) == 40) ||
                 (is_name(i, "with") && alpha(first(next)));
             if !loop_word && !special_word(i) && !try_initializer(i) && !loop_keyword(i) {
                 let ty = nominal_lookup(i);

@@ -41,20 +41,29 @@ fn statement(p: u64, stop: u64) -> unit needs { native, stdout, args } {
 // Control expressions can nest in a range, fold initializer or match
 // subject. Only the matching header's body introduces the loop variables.
 fn loop_scope(header: u64, open: u64) -> unit needs { native, stdout, args } {
-    let paren = wrap_add(header, 4);
-    if paren >= open || !alpha(first(next(header))) || !is_name(wrap_add(header, 2), "in") ||
-        !is_name(prev(paren), "range") || first(paren) != 40 {
+    let pair = first(wrap_add(header, 2)) == 44;
+    let source = wrap_add(header, if pair { 5 } else { 3 });
+    if source >= open || !alpha(first(next(header))) || !is_name(prev(source), "in") ||
+        (pair && (!alpha(first(wrap_add(header, 3))) || is_name(header, "fold"))) {
         syntax(header, "invalid_loop")
     };
-    let after_range = next(mate(paren));
     reserve_name(next(header));
-    if is_name(header, "fold") {
-        if wrap_add(after_range, 3) >= open || !is_name(after_range, "with") ||
-            !alpha(first(next(after_range))) || !is_name(wrap_add(after_range, 2), "=") {
-            syntax(header, "invalid_loop")
-        };
-        reserve_name(next(after_range))
-    } else { if after_range != open { syntax(header, "invalid_loop") } };
+    if pair { reserve_name(wrap_add(header, 3)) };
+    if (is_name(source, "range") && first(next(source)) == 40) || is_name(header, "fold") {
+        let paren = next(source);
+        if paren >= open || !is_name(source, "range") || first(paren) != 40 { syntax(header, "invalid_loop") };
+        let after_range = next(mate(paren));
+        if is_name(header, "fold") {
+            if wrap_add(after_range, 3) >= open || !is_name(after_range, "with") ||
+                !alpha(first(next(after_range))) || !is_name(wrap_add(after_range, 2), "=") {
+                syntax(header, "invalid_loop")
+            };
+            reserve_name(next(after_range))
+        } else { if after_range != open { syntax(header, "invalid_loop") } }
+    } else {
+        // One extra slot can hold the implicit slice loan, keyed by for.
+        reserve_name(header)
+    };
     set(link(open), wrap_mul(header, 524288))
 }
 

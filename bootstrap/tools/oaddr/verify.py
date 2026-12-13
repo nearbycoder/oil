@@ -10,6 +10,7 @@ import sys
 sys.path.insert(0, "tests/targets")
 from check_elf import check_elf
 from verify_breaks import imported_batch, large_batch, pinned, reject_breaks, verify_breaks
+from verify_iteration import ITERATION, verify_iteration
 from verify_stack import (ARRAY_GET, BINARY32_OUTPUT, CALL_SOURCE, OPTION_OUTPUT, OPTION_PATHS, PRIVATE_PATHS,
                           SET_OUTPUT, array_set_fixtures, binary32_sources, call_target, fingerprint, frame_limit,
                           invalid_requests, mac_frames, snapshot, source_options, verify_array_get, verify_array_set,
@@ -245,6 +246,12 @@ for target in [host, other]:
     if target in runners:
         assert run(*runners[target], exe) == b"42\n7\n"
     verify_array_get(query, target, exe, side, decode(target, exe, side, [ARRAY_GET]))
+    exe, side = build("iteration", target, "--checked", ITERATION)
+    if target in runners:
+        assert run(*runners[target], exe) == b"255\n" + b"12\n7\n00\n1-\n195\n169\n255\n0\n"*3 + b"42\n"
+    rows = decode(target, exe, side, [ITERATION])
+    verify_iteration(query, target, exe, side, rows)
+    verify_breaks(query, exe, side, [ITERATION], rows, escape)
     for path in sets:
         exe, side = build(path.stem, target, "--must-use", "--strict-borrows", path, compare_seed=False)
         if target in runners:

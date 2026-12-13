@@ -421,6 +421,16 @@ the eight-word result passed to and returned from the helper.
 Only the address immediately after each call is a valid saved return.
 The tests reconstruct both the hit and miss stacks from the helper back
 to `main` and check signed Mach-O lookups at file offsets and a slid base.
+
+The Linux [collection loop fixture](fixtures/iteration.oil) visits
+arrays, optional elements, UTF-8 bytes and a packed slice with 0, 11
+and 56 local slots already in use. The middle case puts an option's
+tag and payload on opposite sides of the short displacement limit.
+The last case uses all 64 slots. The verifier checks the empty-loop
+jump, the back edge and the source location and instruction neighbors
+at every byte of each item load, including the return from `slice_get`.
+It also resolves breakpoints on each `for` and its body.
+
 The suite also compares source snapshots with Python, tests corruptions
 and exact limits, and checks file and pipe results byte for byte. Breakpoint
 checks compare TSV and JSON against decoded rows and forward lookups,

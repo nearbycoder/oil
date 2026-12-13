@@ -2,8 +2,9 @@
 
 Use the inventory and profile from the same checkout as the compiler.
 The [development Linux compiler](../../docs/releases/v0.3.1-dev.md)
-registers `local_try_connect`. The [v0.3.0 seeds](../../docs/releases/v0.3.0.md)
-predate that operation. The `v1` suffixes identify response schemas.
+registers `local_try_connect`, `loopback_try_connect`, `dir_lock` and
+`dir_unlock`. The [v0.3.0 seeds](../../docs/releases/v0.3.0.md) predate
+those operations. The `v1` suffixes identify response schemas.
 
 [builtins.json](builtins.json) lists the signatures and effects registered
 by the [self-hosted compiler](../oil.oil) for `linux-x64` and `linux-arm64`.

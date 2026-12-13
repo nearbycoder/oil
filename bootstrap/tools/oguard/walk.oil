@@ -351,9 +351,12 @@ fn iteration(f: u64, state: u64) -> unit needs { native, args, stdout } {
         pop()
     } else {
         if state == 23 {
-            expect(")", "guard_expected_range");
-            put(f, 4, if cell(43) == 6 { cell(56) } else { 0 });
-            put(f, 9, if cell(43) == 6 { cell(57) } else { 18446744073709551615 })
+            // Only range limits supply integer visit counts. In particular
+            // a collection item may never be equal to its visit index.
+            if get(f, 6) == 0 { expect(")", "guard_expected_range") };
+            let bounded = get(f, 6) == 0 && cell(43) == 6;
+            put(f, 4, if bounded { cell(56) } else { 0 });
+            put(f, 9, if bounded { cell(57) } else { 18446744073709551615 })
         };
         if state == 23 && take("with") {
             put(f, 5, ident());
@@ -373,6 +376,7 @@ fn iteration(f: u64, state: u64) -> unit needs { native, args, stdout } {
             set(f, 24);
             block(cell(41));
             if get(f, 2) != 0 { introduce(get(f, 2), 0) };
+            if state == 23 && get(f, 7) != 0 { introduce(get(f, 7), 0) };
             if state == 26 { start_fold(f) }
         }
     }

@@ -765,6 +765,21 @@ source = b"record Seen(n:u64,ok:bool); fn read()->Seen needs{stdin}{Seen(" + fol
 seen, = query(source, "--arguments", "--name", "read")["declarations"]
 constructor, = [site for site in seen["calls"] if site["kind"] == "call"]
 assert [source[a:b] for a, b in constructor["arguments"]] == [fold_arg, b"true"]
+# A grouped collection source does not call 'in'. A nested call still
+# resolves normally, even with the same name as a collection wrapper.
+loops = b"""fn bytes(x:bytes)->bytes{x}
+fn slice(x:bytes)->bytes{x}
+fn f(x:bytes,s:slice)->unit{
+    for b in bytes(bytes(x)){};
+    for i,b in slice(s){};
+    for i,b in (slice(x)){}
+}"""
+doc = query(loops, "--external", "--unresolved", "--arguments", "--name", "f")
+row, = doc["declarations"]
+assert not doc["unresolved"]
+assert [(s["name"], s["target"], s["location"]["byte"]) for s in row["calls"]] == [
+    ("bytes", 0, loops.index(b"bytes(x)")), ("slice", 1, loops.index(b"slice(x)"))]
+assert [[loops[a:b] for a, b in s["arguments"]] for s in row["calls"]] == [[b"x"], [b"x"]]
 fields = b",".join(f"x{i}:u64".encode() for i in range(8))
 assert len(query(b"record R(" + fields + b",);")["declarations"][0]["fields"]) == 8
 query(b"record R(" + fields + b",last:bool);", error="field_limit")

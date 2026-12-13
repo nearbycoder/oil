@@ -29,6 +29,7 @@ WASM_CODES = {
     "expected identifier": "identifier",
     "expected scalar field": "field-type",
     "generic functions are unsupported": "generic-functions",
+    "in": "expected-in",
     "invalid result payload type": "result-payload",
     "missing effect": "missing-effect",
     "possible division by zero": "division",

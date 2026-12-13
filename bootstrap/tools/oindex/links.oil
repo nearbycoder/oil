@@ -47,11 +47,21 @@ fn field_token(d: u64, i: u64) -> u64 needs { native } {
         if cell(794) < end { cell(794) } else { 0 }
     }
 }
-// A two-name loop over lines can contain a comma at the top level of a
-// call argument. Both argument spans and lint arity checks skip this one.
+// A two-name loop can contain a comma at the top level of a call
+// argument. Both argument spans and lint arity checks skip this one.
 fn loop_comma(i: u64, close: u64) -> bool needs { native } {
     i >= 2 && wrap_add(i, 2) < close && is_name(wrap_add(i, 2), "in") &&
         (is_name(wrap_sub(i, 2), "fold") || is_name(wrap_sub(i, 2), "for"))
+}
+// The source can start with a grouped expression. Only a bytes or slice
+// call directly after this separator is a collection type assertion.
+fn collection_in(i: u64) -> bool needs { native } {
+    i >= 2 && is_name(i, "in") && (is_name(wrap_sub(i, 2), "for") ||
+        (i >= 4 && first(wrap_sub(i, 2)) == 44 && is_name(wrap_sub(i, 4), "for")))
+}
+fn collection_wrapper(i: u64) -> bool needs { native } {
+    i > 0 && first(wrap_add(i, 1)) == 40 && (is_name(i, "bytes") || is_name(i, "slice")) &&
+        collection_in(wrap_sub(i, 1))
 }
 // The same spelling can be a function or ordinary binding. Only a
 // statement marker is followed by an identifier after a block boundary.
@@ -141,7 +151,7 @@ fn try_initializer(i: u64) -> bool needs { native } {
 fn call_syntax(i: u64) -> bool needs { native } {
     first(wrap_add(i, 1)) == 40 && !is_name(i, "if") && !is_name(i, "while") && !is_name(i, "match") &&
         !is_name(i, "defer") && !is_name(i, "and_then") && !is_name(i, "recover") && !is_name(i, "run") &&
-        !(is_name(i, "range") && is_name(wrap_sub(i, 1), "in")) &&
+        !(is_name(i, "range") && is_name(wrap_sub(i, 1), "in")) && !collection_in(i) && !collection_wrapper(i) &&
         !is_name(i, "ok") && !is_name(i, "err") && !is_name(i, "some") && !is_name(i, "none") &&
         !try_initializer(i)
 }

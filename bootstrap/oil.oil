@@ -881,6 +881,10 @@ fn local_runtime() -> unit needs { native, args, stdout } {
     builtin("local_read", 111, 5, 33, "480fbae021732f4885db0f84970000004c8d83000200004c8d9b00030000493b00740b4983c0104d39d872f2eb79498b7808ffcfeb154489f785ff746a4d89f049c1e8204939c0755effcf4885d2744e4881fa00100000774541b8000040004929d04c39c177374c8d0ccd000000104881ec001000004889e631c00f054885c07e1331c9440fb6040e4d8904c948ffc14839c172ef4881c400100000eb1048c7c0eaffffffeb0748c7c0f7ffffff4885c0790c48f7d8488d044501000000c34801c0", "800108b6380500b40b030891700104916929c1a83f0100eb800000547f0110eb83ffff5421000014400500d106000014db03003469ff60d33f0100eb6103005460070051e20200b45f0440f1a80200540908a0d2290102cb3f0009eb280200540900a2d2260d018bff0740d1e1030091e80780d2010000d41f0000f1ed000054030080d224686338c47823f8630400917f0000eb83ffff54ff07409104000014a002809202000014000180921f0000f100a480dae1a79f9a2004008b");
     // Pack low bytes, sendto with MSG_NOSIGNAL, return partial count or errno.
     builtin("local_write", 111, 5, 33, "480fbae02173324885db0f84a30000004c8d83000200004c8d9b00030000493b00740e4983c0104d39d872f2e982000000498b7808ffcfeb154489f785ff74734d89f049c1e8204939c07567ffcf4885d274574881fa00100000774e41b8000040004929d04c39c177404c8d0ccd000000104881ec001000004889e631c9458a04c94488040e48ffc14839d172f041ba004000004531c04531c9b82c0000000f054881c400100000eb1048c7c0eaffffffeb0748c7c0f7ffffff4885c0790c48f7d8488d044501000000c34801c0", "800108b6580500b40b030891700104916929c1a83f0100eb800000547f0110eb83ffff5422000014400500d106000014fb03003469ff60d33f0100eb8103005460070051020300b45f0440f1c80200540908a0d2290102cb3f0009eb480200540900a2d2260d018bff0740d1e1030091030080d2c47863f824682338630400917f0002eb83ffff54030088d2040080d2050080d2c81980d2010000d4ff07409104000014a002809202000014000180921f0000f100a480dae1a79f9a2004008b");
+    // Nonblocking TCP to 127.0.0.1, port 1..65535. Use the same 16 pairs
+    // and generation counter as local_try_connect. Publish the handle on
+    // success or EINPROGRESS. Poll for output before the first write.
+    builtin("loopback_try_connect", 1, 5, 544, "4885c00f8404010000483dffff00000f87f80000004885db75345031ffbe00100000ba0300000041ba2200000049c7c0ffffffff4531c9b8090000000f055f4885c00f88cc0000004889c34889f84c8d8b000200004c8d83000300004983390074154983c1104d39c172f148c7c0f0ffffffe99d00000083bb80010000ff0f848000000086c4c1e01083c8026a0050c74424047f000001b829000000bf02000000be0108080031d20f054885c0784f4989c24889c74889e6ba10000000b82a0000000f054883f88d74054885c0781f49ffc24d89510848ff8380010000488b8380010000480fbae821498901eb104989c04c89d7b8030000000f054c89c04883c410eb1048c7c0e8ffffffeb0748c7c0eaffffff4885c0790c48f7d8488d044501000000c34801c0", "c00800b409fc50d3890800b5d80100b5e90300aa000080d2010082d2620080d2430480d204008092050080d2c81b80d2010000d41f0000f12b070054f80300aae00309aa0b0308916c010491690140f9c90000b46b4100917f010ceb83ffff54e00180922e00001409c340f93f05003100050054ff4300d10004c05a490080522941002aea0f80520a20a072e92b0029ff0700f9400080d2210081d20101a0f2020080d2c81880d2010000d41f0000f1cb020054ea0300aae1030091020280d2681980d2010000d41fcc01b1600000541f0000f10b0100544a05009109c340f92905009109c300f920015fb2602900a906000014e90300aae0030aaa280780d2010000d4e00309aaff43009104000014e002809202000014a00280921f0000f100a480dae1a79f9a2004008b");
     // Bind only 127.0.0.1 with SO_REUSEADDR. The listener slot uses pin = -1 for TCP, so close never unlinks.
     builtin("loopback_listen", 1, 5, 544, "4885db75345031ffbe00100000ba0300000041ba2200000049c7c0ffffffff4531c9b8090000000f055f4885c00f88060100004889c34889f848837b08000f85dc000000833bff0f84dc000000483dffff00000f87be00000086c466c74340020066894342c743447f00000148c7434800000000bf02000000be0100080031d2b8290000000f054885c00f88a9000000488943304889c7c7432801000000be01000000ba020000004c8d532841b804000000b8360000000f054885c07846488d7340ba10000000b8310000000f054885c07831be40000000b8320000000f054885c0782048c74310ffffffff488b433048ffc04889430848ff03488b03480fbae820eb354989c0488b7b30b8030000000f054c89c0eb2248c7c0eaffffffeb1948c7c0f0ffffffeb1048c7c0e8ffffffeb0748c7c0dcffffff4885c0790c48f7d8488d044501000000c34801c0", "d80100b5e90300aa000080d2010082d2620080d2430480d204008092050080d2c81b80d2010000d41f0000f1eb080054f80300aae00309aa010740f9c10700b5010340b93f040031a007005401fc50d3e10600b50004c05a410080d20183007900870079e10f80d20120a0f2014700b91f2700f9400080d2210080d20101a0f2020080d2c81880d2010000d41f0000f1cb050054001b00f9210080d2011700f9420080d203a30091840080d2081a80d2010000d41f0000f1eb020054001b40f901030191020280d2081980d2010000d41f0000f10b020054001b40f9010880d2281980d2010000d41f0000f14b01005401008092010b00f9011b40f921040091000340f900040091000700a9000060b20e000014e90300aa001b40f9280780d2010000d4e00309aa08000014a002809206000014e001809204000014e002809202000014600480921f0000f100a480dae1a79f9a2004008b");
     // Return the bound TCP port in host order, including ports assigned by the OS.
@@ -960,6 +964,14 @@ fn directory_runtime() -> unit needs { native, args, stdout } {
     builtin("packed_dir_select", 1, 5, 17, "4885db75345031ffbe00100000ba0300000041ba2200000049c7c0ffffffff4531c9b8090000000f055f4885c00f888a0000004889c34889f84883bb9001000000756a483d00000002736b488db0000000104889f74881ff000000127358803f00741b48ffc74989f84929f04981f80010000072e048c7c0dcffffffeb3f48c7c79cffffffba000029004531d2b8010100000f054883f8fc74f34885c0781e48ffc04889839001000031c0eb1048c7c0f0ffffffeb0748c7c0eaffffff4885c0790c48f7d8488d044501000000c34801c0", "d80100b5e90300aa000080d2010082d2620080d2430480d204008092050080d2c81b80d2010000d41f0000f1cb040054f80300aae00309aa01cb40f9e10300b50140a0d21f0001ebc2030054240000cb0100a2d22100008b050080d2bf0004eb0203005426686538c6000034a5040091bf0440f143ffff546004809212000014020088d20205a0f2030080d2080780d2600c8092010000d41f1000b1a0ffff541f0000f10b0100540004009100cb00f9000080d204000014e001809202000014a00280921f0000f100a480dae1a79f9a2004008b");
     // Invalidate the selected directory before close, leaving streams and listeners untouched.
     builtin("dir_release", 0, 5, 16, "4885db7423488bbb900100004885ff741748c783900100000000000048ffcfb8030000000f05eb0748c7c0f7ffffff4885c0790c48f7d8488d044501000000c34801c0", "180100b400cb40f9c00000b41fcb00f9000400d1280780d2010000d402000014000180921f0000f100a480dae1a79f9a2004008b");
+    // Keep one advisory lock on the working directory. Lazily map the
+    // private page like packed_dir_select. Open "." with O_DIRECTORY and
+    // O_CLOEXEC, moving fds below 3 above stderr with F_DUPFD_CLOEXEC.
+    // Store the fd at offset 408 only after flock(LOCK_EX | LOCK_NB).
+    // On contention, close it and preserve the original errno.
+    builtin("dir_lock", 0, 5, 16, "4885db752f31ffbe00100000ba0300000041ba2200000049c7c0ffffffff4531c9b8090000000f054885c00f88850000004889c34883bb980100000075646a2e4889e6bf9cffffffba00000900b8010100000f055f4885c0785c4889c783f8037326be06040000ba03000000b8480000000f054989c0b8030000000f054c89c04885c078314889c7be06000000b8490000000f054885c078104889bb98010000eb1fb821000000eb184989c0b8030000000f054c89c048f7d8488d044501000000", "980100b5000080d2010082d2620080d2430480d204008092050080d2c81b80d2010000d41f0000f18b050054f80300aa09cf40f9490400b5c90580d2e90f1ff8e1030091600c8092020088d20201a0f2080780d2010000d4ff4300911f0000f1cb0300541f0c00f1aa010054e90300aac18080d2620080d2280380d2010000d4ea0300aae00309aa280780d2010000d4e0030aaa1f0000f10b020054e90300aac10080d2080480d2010000d41f0000f1ab00005409cf00f90b000014200480d209000014ea0300aae00309aa280780d2010000d4e0030aaae00300cb00f87fd300040091");
+    // Invalidate the lock slot before close, independently of dir_release.
+    builtin("dir_unlock", 0, 5, 16, "4885db7430488bbb980100004885ff742448c7839801000000000000b8030000000f054885c0791248f7d8488d044501000000eb05b813000000", "980100b400cf40f9400100b41fcf00f9280780d2010000d41f0000f1ca000054e00300cb00f87fd30004009102000014600280d2");
     // Check one component, then statx relative to the selected directory. Reject dot, dot-dot and slashes.
     builtin("packed_file_info_in", 112, 5, 17, "4885db0f84aa000000488bbb900100004885ff0f849a00000048ffcf483d000000020f83aa0100004805000000104889c649ba2f2f2f2f2f2f2f2f66490f6eca660f6cc94881fef0ffff117746f30f6f16660fefc0660f74c2660f74d1660febc266440fd7c04585c0751f4883c6104989f24929c24981fa0010000072c648c7c0dcffffffe94f010000450fbcc04c01c6eb2c4881fe000000120f8332010000803e2f0f8429010000803e00741148ffc6ebe048c7c0f7ffffffe91a010000803e000f850a0100004829c60f84010100004883fe02771980382e75144883fe010f84ec0000008078012e0f84e20000004881f9f0ff3f000f87d50000004c8d0ccd00000010660f6ece4889c683f201c1e20841baff0700004881ec000100004989e0b84c0100000f054883f8fc74f34885c00f88910000000fb754241c498911488b54242849895108488b54243049895110488b94248800000048c1ca2049895118488b542420498951208b542410498951288b542414498951308b54241849895138488b542470498951408b54247849895148488b542440498951508b54244849895158488b542460498951608b542468498951688b542404498951708b142449895178660f7ec84881c400010000eb0748c7c0eaffffff4885c0790c48f7d8488d044501000000c34801c0", "d80200b40acb40f98a0200b44a0500d10340a0d21f0003eba20a0054640000cb0300a2d26000008b050080d2bf0004ebe20900540668653846010034dfbc007160090054a5040091bf0440f103ffff5460048092470000140001809245000014650800b4bf0800f12801005406004039dfb80071c1000054bf0400f18007005406044039dfb80071200700540908a0d2294100d13f0009eba80600540900a2d2290d018be60305aae10300aa420040d242dc78d3e3ff80d2ff0304d1e4030091682480d2e0030aaa010000d41f1000b1a0ffff541f0000f16b040054e53b4079250100f9e51740f9250500f9e51b40f9250900f9e54740f9a580c593250d00f9e51340f9251100f9e51340b9251500f9e51740b9251900f9e51b40b9251d00f9e53b40f9252100f9e57b40b9252500f9e52340f9252900f9e54b40b9252d00f9e53340f9253100f9e56b40b9253500f9e50740b9253900f9e50340b9253d00f9e00306aaff03049102000014a00280921f0000f100a480dae1a79f9a2004008b");
     // Same component validation as packed_file_info_in. newfstatat (262/79)
@@ -1117,9 +1129,9 @@ fn binary(symbol: u64) -> unit needs { native, args, stdout } {
 }
 
 fn prologue() -> unit needs { native, args, stdout } {
-    // Fixed 512-byte frame. Emit the hot templates as little-endian words.
+    // Reserve 64 slots (16 bytes on ARM64, 8 on x64).
     if arm() {
-        // stp x29, x30, [sp, #-16]! | mov x29, sp | sub sp, sp, #512
+        // stp x29, x30, [sp, #-16]! | mov x29, sp | sub sp, sp, #1024
         word(2847898621); word(2432697341); word(3507487743)
     } else {
         // push rbp | mov rbp, rsp | sub rsp, 512
@@ -6387,12 +6399,18 @@ fn fixed_write(d: u64, args: u64, header: u64, address: u64, original: u64, root
     if dest == 18446744073709551614 || view == 18446744073709551614 {
         0
     } else { if remember_store(kind, dest, view, value) { 2 } else {
-        if value <= 255 && dest < 33554432 && (if kind == 4 {
+        // A non-eager call cannot publish a straight-line store, but
+        // an unresolved byte may still be valid on this path. Check its
+        // destination before dismissing the call. Known overlaps win.
+        let unknown = cell(1718797) != 0 && value >= 4294967296;
+        if (value <= 255 || unknown) && dest < 33554432 && (if kind == 4 {
             slice_parameter(view) == 0 && dest < (view & 67108863) &&
                 store_overlap(d, args, add(view / 4294967296, dest), 1)
         } else {
             store_overlap(d, args, if kind == 3 { mul(dest, 8) } else { dest }, if kind == 1 { 1 } else { 8 })
-        }) { 1 } else { 0 }
+        }) {
+            if unknown { uncertain_write(); 0 } else { 1 }
+        } else { 0 }
     } }
 }
 
@@ -7916,6 +7934,41 @@ fn fixed_operation(s: u64) -> unit needs { native, args, stdout } {
     } }
 }
 
+// Keep the existing range and fold continuation. For a collection,
+// slot 2 is an optional index name (zero for the anonymous counter),
+// slot 5 the item, slot 6 the expression start and slot 8 the source type.
+// Neither binding is visible while the collection is evaluated.
+fn loop_header(accum: bool) -> unit needs { native, args, stdout } {
+    let first = ident();
+    let pair = !accum && eat(",");
+    let second = if pair { ident() } else { 0 };
+    if pair { require(!same(first, second), "duplicate loop binding", sub(pos(second), 10000)) };
+    save(2, first);
+    save(3, cell(7));
+    save(4, if accum { 1 } else { 0 });
+    save(8, 0);
+    need("in");
+    if accum || (at_word("range") && is_at(add(cursor(), 1), "(")) {
+        must(!pair, "range takes one loop binding");
+        need("range");
+        need("(");
+        state(20)
+    } else {
+        if !pair { save(2, 0) };
+        save(5, if pair { second } else { first });
+        save(6, cursor());
+        // The osyntax wrappers specify the source type. Leave their
+        // parentheses for the ordinary expression parser.
+        if (at_word("bytes") || at_word("slice")) && is_at(add(cursor(), 1), "(") {
+            must(!is_at(add(cursor(), 2), ")"), "expected collection argument");
+            save(8, if at_word("bytes") { 3 } else { 9 });
+            inc(5)
+        };
+        state(23)
+    };
+    expr(1, 0)
+}
+
 fn prefix() -> unit needs { native, args, stdout } {
     let next = put_cell(cell(8), 2);
     // Read the expected integer type only for decimal tokens. A leading
@@ -7982,18 +8035,7 @@ fn prefix() -> unit needs { native, args, stdout } {
                     if !accum {
                         need("for")
                     };
-                    save(2, ident());
-                    save(3, cell(7));
-                    save(4, if accum {
-                        1
-                    } else {
-                        0
-                    });
-                    need("in");
-                    need("range");
-                    need("(");
-                    state(20);
-                    expr(1, 0)
+                    loop_header(accum)
                 } else {
                     if c == 109 && eat("match") {
                         save(2, t);
@@ -8334,6 +8376,24 @@ fn end_block() -> unit needs { native, args, stdout } {
     let popped = put_cell(8, wrap_sub(p, 16));
 }
 
+// A named borrow and a slice traversal protect the same origins and
+// span. The enclosing block has already saved the outer loans.
+fn begin_loan() -> unit needs { native } {
+    set(1718786, cell(1718786) | cell(1718785));
+    // A relative return span cannot witness a local overlap.
+    if slice_parameter(cell(1718794)) != 0 { set(1718794, 0) };
+    if cell(1718797) != 0 && cell(1718794) == 0 && (cell(1718785) & cell(1721028)) == 0 {
+        set(1718794, 33554433)
+    };
+    if cell(1718794) == 2147483648 { set(1718794, 0) };
+    set(9, 9)
+}
+
+fn push_loan() -> unit needs { native } {
+    put(1719808, cell(1718795), cell(1718794));
+    inc(1718795)
+}
+
 fn statements(s: u64) -> unit needs { native, args, stdout } {
     if s == 10 {
         if at_word("}") {
@@ -8391,14 +8451,7 @@ fn statements(s: u64) -> unit needs { native, args, stdout } {
             if f(6) != 0 { try_binding() };
             if f(3) == 9 {
                 require(cell(9) == 6 || cell(9) == 9, "borrow requires slice", sub(pos(f(2)), 10000));
-                set(1718786, cell(1718786) | cell(1718785));
-                // A relative return span cannot witness a local overlap.
-                if slice_parameter(cell(1718794)) != 0 { set(1718794, 0) };
-                if cell(1718797) != 0 && cell(1718794) == 0 && (cell(1718785) & cell(1721028)) == 0 {
-                    set(1718794, 33554433)
-                };
-                if cell(1718794) == 2147483648 { set(1718794, 0) };
-                set(9, 9)
+                begin_loan()
             };
             // An annotation may check the slice type but cannot erase a loan.
             if f(3) != 0 && f(3) != cell(9) && !(f(3) == 6 && cell(9) == 9) {
@@ -8413,10 +8466,7 @@ fn statements(s: u64) -> unit needs { native, args, stdout } {
                 // restores the outer stack, including across sibling arms.
                 if (cell(9) == 6 || cell(9) == 9) && cell(1718794) != 0 {
                     put(1719744, slot, cell(1718794));
-                    if cell(9) == 9 {
-                        put(1719808, cell(1718795), cell(1718794));
-                        inc(1718795)
-                    }
+                    if cell(9) == 9 { push_loan() }
                 };
                 if cell(1718784) != 0 && f(6) == 0 { put(1719880, slot, cell(1719944)) };
                 if cell(1718784) != 0 && cell(1718794) != 0 && loan_product(cell(9)) {
@@ -8499,6 +8549,83 @@ fn end_bool_fold(index: u64) -> unit needs { native } {
     set(1718811, cell(1718811) ^ bit)
 }
 
+// Freeze one evaluated collection after the index and limit slots.
+// All arrays are nonempty. A bytes value is NUL-terminated, so use
+// the runtime length once, then read each byte directly on its visit.
+fn collection_limit(index: u64) -> unit needs { native, args, stdout } {
+    let ty = if cell(9) == 6 { 9 } else { cell(9) };
+    let at = sub(pos(f(6)), 10000);
+    require(f(8) != 3 || ty == 3, "bytes loop requires bytes", at);
+    require(f(8) != 9 || ty == 9, "slice loop requires a slice", at);
+    require(ty == 3 || ty == 9 || is_array_value(ty), "expected an array, bytes or slice", at);
+    if ty == 9 { require((cell(10) & 1) != 0, "missing effect", at) };
+    must(at_word("{"), "expected a loop body");
+    let source = add(index, 2);
+    let end = add(add(source, type_width(ty)), if is_option_array(ty) { 2 } else { 1 });
+    require(end <= 64, "too many local slots (limit 64)", sub(pos(f(5)), 10000));
+    save(8, ty);
+    store_product(source, ty);
+    if ty == 3 || ty == 9 {
+        push_value();
+        jump(getn(by_label(if ty == 3 { "len" } else { "slice_len" }), 1), true);
+        discard(1);
+        // Keep the source's origin mask and span until block entry.
+        set(17, 0);
+        set(18, if ty == 9 { 33554432 } else { 18446744073709551615 })
+    } else {
+        let n = fixed_length(ty);
+        immediate(n);
+        set(17, n);
+        set(18, n)
+    }
+}
+
+// The counted loop proves index < length. Array element zero lives
+// at the highest frame slot, with an option tag before its payload in
+// memory. Increasing the index advances by one or two local slots.
+fn collection_item(index: u64, ty: u64) -> unit needs { native, args, stdout } {
+    let source = add(index, 2);
+    let item = if is_array_value(ty) { fixed_item(ty) } else { 1 };
+    reserve_slots(type_width(ty));
+    let slot = cell(7);
+    bind(f(5), item, slot);
+    reserve_fields(item);
+    if ty == 3 || ty == 9 {
+        if ty == 3 {
+            local(index, false);
+            if arm() { arm_slot(source, false, 1) } else { x64_slot(source, "488b4d", "488b8d") };
+            ins("0fb60401", "20686038") // movzx eax,[rcx+rax]; ldrb w0,[x1,x0]
+        } else {
+            // The frozen descriptor and length guarantee an ok payload.
+            // Invalid views have length zero and skip the entire body.
+            local(source, false);
+            push_value();
+            local(index, false);
+            push_value();
+            jump(getn(by_label("slice_get"), 1), true);
+            discard(2);
+            unpack_host_result()
+        };
+        put(variable(slot), 4, 255)
+    } else {
+        local(index, false);
+        let first = sub(slot, 1);
+        if arm() {
+            word(3506439081 | mul(slot, 16384)); // sub x9, x29, #slot*16
+            if is_option(item) {
+                code("2915008b210140f9200940f9") // add x9,x9,x0,lsl #5; ldr x1,[x9]; ldr x0,[x9,#16]
+            } else { code("2911008b200140f9") } // add x9,x9,x0,lsl #4; ldr x0,[x9]
+        } else {
+            if is_option(item) {
+                code("4801c0"); // add rax,rax
+                x64_slot(first, "488b4cc5", "488b8cc5")
+            };
+            x64_slot(if is_option(item) { sub(first, 1) } else { first }, "488b44c5", "488b84c5")
+        }
+    };
+    store_product(slot, item)
+}
+
 fn loop_start() -> unit needs { native, args, stdout } {
     let index = f(3);
     if cell(1718784) != 0 {
@@ -8556,10 +8683,18 @@ fn loop_start() -> unit needs { native, args, stdout } {
     local(add(index, 1), false);
     save(7, condition(false));
     save(6, pc());
+    if f(4) == 0 && f(8) != 0 { collection_item(index, f(8)) };
     save(10, 0);
     save(11, 0);
     state(22);
-    block(if f(4) == 1 { f(8) } else { 4 })
+    let borrowing = f(4) == 0 && f(8) == 9;
+    block(if f(4) == 1 { f(8) } else { 4 });
+    if borrowing {
+        // The block must save the previous count before the anonymous
+        // source acquires its loan. All exits restore that outer scope.
+        begin_loan();
+        if cell(1718794) != 0 { push_loan() }
+    }
 }
 
 fn fold_conflict(index: u64) -> bool needs { native } {
@@ -8592,15 +8727,17 @@ fn fold_address(index: u64) -> u64 needs { native } {
 
 fn loops(s: u64) -> unit needs { native, args, stdout } {
     let index = f(3);
-    if s == 20 {
-        must(cell(9) == 1 && index <= 61, "invalid range");
+    if s == 20 || s == 23 {
+        if s == 23 { collection_limit(index) } else {
+            must(cell(9) == 1 && index <= 61, "invalid range")
+        };
         // A fold's initializer is a separate expression and overwrites 18.
         save(9, cell(18));
         if cell(1718784) != 0 {
             set(call_loans(), cell(17));
             // Only an entire range argument naming a formal is linear.
             let v = cell(49);
-            let param = cursor() == add(f(2), 5) && cell(48) == add(f(2), 4) &&
+            let param = s == 20 && cursor() == add(f(2), 5) && cell(48) == add(f(2), 4) &&
                 v >= variable(0) && v < variable(cell(1721021) & 255);
             set(argument_origins(), if param { add(sub(v, variable(0)) / 7, 1) } else { 0 });
             // Never use a pre-loop byte as an invariant on a back edge.
@@ -8610,7 +8747,7 @@ fn loops(s: u64) -> unit needs { native, args, stdout } {
             }
         };
         if must_use() { save(12, cell(17)) };
-        need(")");
+        if s == 20 { need(")") };
         local(add(index, 1), true);
         if f(4) == 1 {
             need("with");
@@ -8751,7 +8888,7 @@ fn other_step(s: u64) -> unit needs { native, args, stdout } {
     if (s >= 7 && s <= 9) || s == 57 || s == 58 {
         conditional(s)
     };
-    if s >= 20 && s <= 22 {
+    if s >= 20 && s <= 23 {
         loops(s)
     };
     if s == 50 || s == 51 {
@@ -9147,6 +9284,11 @@ fn chain_parenthesis(opening: bool, chain: bool) -> unit needs { native } {
     }
 }
 
+fn collection_in(t: u64) -> bool needs { native } {
+    is_at(t, "in") && (is_at(sub(t, 2), "for") ||
+        (is_at(sub(t, 2), ",") && is_at(sub(t, 4), "for")))
+}
+
 fn direct_call(t: u64, ch: u64) -> bool needs { native } {
     let prev = wrap_sub(t, 1);
     let before = packed_get(cell(wrap_add(550000, prev)) / 67108864);
@@ -9156,6 +9298,8 @@ fn direct_call(t: u64, ch: u64) -> bool needs { native } {
     (before != 46 || is_at(wrap_sub(t, 2), ".")) &&
         !(ch == 105 && is_at(t, "if")) && !(ch == 119 && is_at(t, "while")) &&
         !(ch == 114 && is_at(t, "range") && is_at(prev, "in")) &&
+        !(ch == 105 && collection_in(t)) &&
+        !(((ch == 98 && is_at(t, "bytes")) || (ch == 115 && is_at(t, "slice"))) && collection_in(prev)) &&
         !(ch == 116 && is_at(t, "try") && is_at(prev, "=") && is_at(wrap_sub(t, 3), "let"))
 }
 
@@ -9267,6 +9411,13 @@ fn scan_callback_scopes(d: u64, start: u64, length: u64) -> unit needs { native,
         let ch = token_byte(t, 0);
         let pending = getn(1991000, cell(127)) == 0;
         if pending && graph_nested(t, ch) { graph_pending(t, 0, 0) };
+        // Range loops defer their names at the closing parenthesis.
+        // A collection need not have parentheses. Open a pending scope
+        // here so callback references in the source see only outer names.
+        if ch == 105 && collection_in(t) &&
+            !(is_at(add(t, 1), "range") && is_at(add(t, 2), "(")) {
+            graph_pending(t, if is_at(sub(t, 2), ",") { sub(t, 3) } else { 0 }, sub(t, 1))
+        };
         if ch == 123 && pending {
             graph_bind(getn(1993000, cell(127)));
             graph_bind(getn(1994000, cell(127)));

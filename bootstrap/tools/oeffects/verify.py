@@ -92,7 +92,11 @@ def inspect_rows(functions, sources, diff=False):
                 assert src.startswith(b"run", via["runByte"])
             if "callFile" in via:
                 assert via["callFile"] == r["file"] and "call" in via
-            required = BUILTINS[to] if "builtin" in via else rows[call_key(via)]["inferred"]
+            if via.get("builtin") == "for":
+                assert via.keys() == {"effects", "builtin", "byte"}
+                required = ["native"]
+            else:
+                required = BUILTINS[to] if "builtin" in via else rows[call_key(via)]["inferred"]
             assert via["effects"] and set(via["effects"]) <= set(required)
             assert not covered.intersection(via["effects"])
             covered.update(via["effects"])
@@ -333,6 +337,30 @@ def fold_initializers():
         src = b"fn f()->u64{fold i in range(2) with s=if true{" + value + b"}else{0}{s}}"
         issue = analyze("--all", data=src, error="unknown_binding")
         assert issue["byte"] == src.index(b"true{") + len(b"true{"), issue
+
+
+def collection_loops():
+    path = Path("tests/native-iteration/visits.oil")
+    report = analyze("--explain", "show", path)
+    assert report["changes"] == 0
+    rows = inspect(report, [path.read_bytes()])
+    assert rows["show"]["chains"] == {"native": ["show", "for"], "stdout": ["show", "write"]}
+    source = b'''fn show(borrow data:slice)->unit{for i,b in data{write(i);print(b)}}
+fn main()->unit{
+    for x in [some(argc()),none]{match x{some(n){print(n)}none{continue}}};
+    for i,c in bytes("A"){write(i);print(c)};
+    show(packed_slice(1,1))
+}'''
+    rows = roundtrip([source], "--explain", "main", expected_stdout=b"0\n065\n00\n")
+    assert rows["main"]["chains"] == {
+        "native": ["main", "show", "for"], "args": ["main", "argc"], "stdout": ["main", "print"]}
+    for name in (b"i", b"x"):
+        header = b"fn f()->unit{for i,x in "
+        analyze(data=header + b"[" + name + b"]{}}", error="unknown_binding")
+        analyze(data=header + b"[1]{};let y=" + name + b";}", error="unknown_binding")
+        analyze(data=header + b"[1]{let " + name + b"=0;}}", error="shadowed_binding")
+    analyze(data=b"fn f()->unit{for x in [some(1)]{let y:option<bool>=x;}}", error="invalid_option")
+    print("Checked collection loop headers, implicit slice reads, nested effects and binding scopes")
 
 
 def generic_option_fields():
@@ -1356,6 +1384,7 @@ if __name__ == "__main__":
     examples()
     language_features()
     fold_initializers()
+    collection_loops()
     generic_option_fields()
     option_results()
     native_arrays()

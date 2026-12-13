@@ -296,7 +296,7 @@ fn syntax_word(i: u64) -> bool needs { native } {
         is_name(i, "true") || is_name(i, "false") || is_name(i, "let") ||
         is_name(i, "if") || is_name(i, "else") || is_name(i, "while") || is_name(i, "match") ||
         is_name(i, "for") || is_name(i, "fold") || is_name(i, "in") || is_name(i, "with") ||
-        loop_keyword(i) || option_marker(i) || wildcard_marker(i) || is_name(i, "none") ||
+        loop_keyword(i) || collection_wrapper(i) || option_marker(i) || wildcard_marker(i) || is_name(i, "none") ||
         (first(after(i)) == 40 && (plan_call(i) || is_name(i, "run") ||
             is_name(i, "ok") || is_name(i, "err") || is_name(i, "range")))
 }

@@ -136,3 +136,21 @@ assert [s["kind"] for s in checksum["calls"]] == ["type", "const", "call"]
 assert len(checksum["calls"][-1]["arguments"]) == 2
 assert any(s["kind"] == "field" and s["target"] == frame["id"] for r in rows for s in r["calls"])
 print("Verified native array snapshots, call spans, executable rewrites and lowered frame links")
+
+# A collection source contributes ordinary calls and projections. Keep its
+# wrappers out of the graph, then rename one item through the agent adapter.
+visits = Path("tests/native-iteration/visits.oil")
+source = visits.read_bytes()
+report = json.loads(run(index, "--external", "--unresolved", "--arguments", "--locals", visits))
+stops, load, city, show, main = report["declarations"]
+assert [(s["name"], s["kind"]) for s in show["locals"]] == [("offset", "for"), ("b", "for")]
+assert [s["name"] for s in main["locals"] if s["kind"] == "for"] == [
+    "i", "count", "item", "n", "b", "ignored", "b"]
+assert [(s["kind"], s["target"]) for s in main["calls"] if s["target"] is not None] == [
+    ("call", load["id"]), ("field", stops["id"]), ("call", city["id"]), ("call", show["id"])]
+assert not {"bytes", "slice", "in"} & {s["name"] for s in report["unresolved"]}
+loc = main["locals"][1]["location"]
+edited = run(rewrite, "--rename-position", 0, loc["line"], loc["column"], "riders", visits).split(b"\0")[1:-2:2]
+assert edited == [source.replace(b"count in", b"riders in").replace(b"match count", b"match riders")]
+check_programs(compiler, [visits], visits.with_suffix(".out").read_bytes(), [source], edited)
+print("Verified native collection links and byte-identical iteration after an item rename")

@@ -359,6 +359,32 @@ def headers():
         check(header + b"{let i=s;i}}", [("shadowed-binding", b"i")])
 
 
+def collection_loops():
+    strict = ("--context", "--strict", "--must-use", "--require-labels")
+    example = Path("tests/native-iteration/visits.oil")
+    compiler_check(example.read_bytes(), args=("--checked",))
+    check(b"", [], (*strict, example))
+    for source in (b"data", b"(data)", b"slice(data)", b"subslice(data,0,1)",
+                   b"if true{data}else{packed_slice(0,1)}"):
+        src = b"fn main()->unit{let data=packed_slice(0,1);for i,b in " + source + b"{print(b)}}"
+        compiler_check(src, "missing effect", ("--checked",))
+        rows = check(src, [("missing-effect", b"for"), ("missing-effect", b"print")], strict)["diagnostics"]
+        assert [r["missing"] for r in rows] == [["native"], ["stdout"]]
+    # Names in a control expression belong to the source. The loop
+    # bindings start at the next brace and end when that body closes.
+    prefix = b"fn f()->unit{for i,x in if true{let i=1;[i]}else{[0]}"
+    check(prefix + b"{let _sum=wrap_add(i,x);};let _v=0;for i,x in [1]{} }", [], strict)
+    for name in (b"i", b"x"):
+        row, = check(prefix + b"{let " + name + b"=1;}}", [("shadowed-binding", name)],
+                     ("--context",))["diagnostics"]
+        assert row["related"]["byte"] == prefix.index(name, prefix.index(b"for "))
+    check(b"fn f()->unit{for i,i in [1]{}}", [("shadowed-binding", b"i")])
+    check(b"fn f()->unit{for x in [none,some(0)]{continue}}", [("discarded-option", b"x")], strict)
+    check(b"fn f()->unit{for i,x in [some(1),none]{let y:option<bool>=x;}}",
+          [("option-payload", b"y")])
+    check(b"fn f()->unit{for x in [1]{let r=ok(x);continue}}", [("discarded-result", b"r")], strict)
+
+
 def private():
     strict = ("--strict",)
     check(b"fn f(x:u64)->u64{1}", [("unused-parameter", b"x")], strict)
@@ -2624,6 +2650,7 @@ if __name__ == "__main__":
     must_use()
     error_arms()
     headers()
+    collection_loops()
     private()
     file_local_functions()
     models()

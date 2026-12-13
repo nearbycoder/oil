@@ -1,7 +1,7 @@
 {
   "schema": "oil.builtins.v1",
   "source": "bootstrap/oil.oil",
-  "sourceSha256": "0573674760ecd91bbbbd3999503fa0954d310500bad7d8fe81a3ec370cc3780d",
+  "sourceSha256": "bdb368c1e0a29daeddcc9386667bbd04b433bc5ced82a6792501b3442d594fb3",
   "targets": ["linux-x64", "linux-arm64"],
   "capabilities": ["native", "stdin", "stdout", "args", "fs", "local", "clock", "stderr", "env", "network"],
   "builtins": [
@@ -16,9 +16,11 @@
     {"name":"cell","args":["u64"],"returns":"u64","needs":["native"]},
     {"name":"count_ones","args":["u64"],"returns":"u64","needs":[]},
     {"name":"cwd","args":["u64","u64"],"returns":"result","needs":["native","fs"]},
+    {"name":"dir_lock","args":[],"returns":"result","needs":["fs"]},
     {"name":"dir_read","args":["bytes","u64","u64"],"returns":"result","needs":["native","fs"]},
     {"name":"dir_read_at","args":["u64","u64","u64"],"returns":"result","needs":["native","fs"]},
     {"name":"dir_release","args":[],"returns":"result","needs":["fs"]},
+    {"name":"dir_unlock","args":[],"returns":"result","needs":["fs"]},
     {"name":"emit_byte","args":["u64"],"returns":"u64","needs":["native","stdout"]},
     {"name":"env","args":["bytes"],"returns":"bytes","needs":["env"]},
     {"name":"equal","args":["bytes","bytes"],"returns":"bool","needs":[]},
@@ -48,6 +50,7 @@
     {"name":"local_write","args":["u64","u64","u64"],"returns":"result","needs":["native","local"]},
     {"name":"loopback_listen","args":["u64"],"returns":"result","needs":["local","network"]},
     {"name":"loopback_port","args":["u64"],"returns":"result","needs":["local","network"]},
+    {"name":"loopback_try_connect","args":["u64"],"returns":"result","needs":["local","network"]},
     {"name":"monotonic_ms","args":[],"returns":"result","needs":["clock"]},
     {"name":"monotonic_ns","args":[],"returns":"result","needs":["clock"]},
     {"name":"packed_copy","args":["u64","u64","u64"],"returns":"u64","needs":["native"]},

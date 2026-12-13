@@ -125,9 +125,18 @@ fn operand(f: u64) -> unit needs { native, args, stdout } {
             if take("for") || take("fold") {
                 push(23);
                 put(top(), 2, ident());
+                if take(",") { put(top(), 7, ident()) };
                 expect("in", "guard_expected_range");
-                expect("range", "guard_expected_range");
-                expect("(", "guard_expected_range");
+                if here("range") && first(wrap_add(cell(7), 1)) == 40 {
+                    inc(7);
+                    inc(7)
+                } else {
+                    // Walk the source once before introducing either name.
+                    put(top(), 6, 1);
+                    if (here("bytes") || here("slice")) && first(wrap_add(cell(7), 1)) == 40 {
+                        inc(7)
+                    }
+                };
                 push(1)
             } else { atom(f) }
         }

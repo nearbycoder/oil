@@ -475,7 +475,7 @@ fn branch_value(i: u64, stop: u64) -> u64 needs { native } {
                 wrap_sub(open, 2)
             } else { 0 }
         };
-        if other != 0 && type_summary(other) == t && (array_item(t) != 0 || record_type(arm_value_type(t))) {
+        if other != 0 && type_summary(other) == t && (t == 8 || array_item(t) != 0 || record_type(arm_value_type(t))) {
             t
         } else { 0 }
     }
@@ -499,8 +499,10 @@ fn simple_type(i: u64, stop: u64) -> u64 needs { native } {
             }
         }
     } else { if first(i) == 45 && wrap_add(i, 2) == stop && digit(first(after(i))) { 4 } else {
-        if alpha(first(i)) && role(i) == 1 && target(i) != 0 && after(mate(after(i))) == stop {
-            if constructor(i) { wrap_mul(target(i), 4) } else { binding_type(get(target(i), 5)) }
+        if alpha(first(i)) && role(i) == 1 && after(mate(after(i))) == stop {
+            if target(i) == 0 {
+                if is_name(i, "packed_slice") || is_name(i, "subslice") { 8 } else { 0 }
+            } else { if constructor(i) { wrap_mul(target(i), 4) } else { binding_type(get(target(i), 5)) } }
         } else {
             let key = indirect_parameter(i);
             if key != 0 && after(mate(after(i))) == stop {
@@ -1088,7 +1090,7 @@ fn schedule_let(i: u64, end: u64) -> unit needs { native } {
     }
 }
 
-// Ranges, fold inputs and match scrutinees are evaluated in the outer
+// Collections, fold inputs and match scrutinees are evaluated in the outer
 // scope. Attach up to two new names to the actual opening brace. Neither
 // name is visible until that brace is entered.
 fn enter_names(open: u64, a: u64, b: u64) -> unit needs { native } {
@@ -1099,15 +1101,66 @@ fn enter_names(open: u64, a: u64, b: u64) -> unit needs { native } {
 
 fn loop_header(i: u64, end: u64) -> unit needs { native } {
     let args_start = wrap_add(i, 4);
+    if is_name(i, "for") && alpha(first(after(i))) {
+        let pair = first(wrap_add(i, 2)) == 44;
+        let sep = if pair { args_start } else { wrap_add(i, 2) };
+        if after(sep) < end && collection_in(sep) && (!pair || alpha(first(before(sep)))) {
+            let open = control_body(after(sep), end);
+            if open != 0 { enter_names(open, after(i), if pair { before(sep) } else { 0 }) }
+        }
+    };
     if args_start < end && first(args_start) == 40 && is_name(before(args_start), "range") &&
         is_name(wrap_add(i, 2), "in") && alpha(first(after(i))) {
         let next = after(mate(args_start));
-        if first(next) == 123 && is_name(i, "for") { enter_names(next, after(i), 0) };
         if wrap_add(next, 3) < end && is_name(i, "fold") && is_name(next, "with") &&
             alpha(first(after(next))) && is_name(wrap_add(next, 2), "=") {
             let open = control_body(wrap_add(next, 3), end);
             if open != 0 { enter_names(open, after(i), after(next)) }
         }
+    }
+}
+
+// Inspect the completed source before binding either name. A slice loop
+// reads through its descriptor, even when the body never uses the item.
+// The for token witnesses that implicit native operation independently
+// of calls in the source expression.
+fn bind_iteration(a: u64, b: u64, open: u64) -> unit needs { native } {
+    let item = if b == 0 { a } else { b };
+    let source = wrap_add(item, 2);
+    let t = if collection_wrapper(source) {
+        if is_name(source, "slice") { 8 } else { 3 }
+    } else {
+        inner_expression(source, open);
+        value_service(cell(66), cell(67))
+    };
+    if t == 8 { use_effects(before(a), 1) };
+    if b != 0 { bind_payload(a, 0, 1) };
+    bind_payload(item, 0, if t == 8 || t == 3 { 1 } else { array_item(t) })
+}
+
+fn bind_fold(a: u64, b: u64, i: u64) -> unit needs { native } {
+    let initial = expression_result(wrap_add(b, 2), i);
+    // A surrounding signed annotation can type a bare fold seed.
+    // Only a named unsigned value fixes its type independently.
+    let state_type = if digit(first(cell(66))) && after(cell(66)) == cell(67) {
+        0
+    } else { value_service(cell(66), cell(67)) };
+    let slots = inferred_slots(state_type, cell(66), cell(67));
+    let origin = if initial != 0 && !option_kind(initial) && !is_name(cell(66), "ok") && !is_name(cell(66), "err") {
+        result_types(cell(66), cell(67))
+    } else { 0 };
+    bind(a, 0);
+    bind(b, 0);
+    if cell(63) == 0 {
+        if origin != 0 { save_block_type(i, origin) };
+        if state_type == 8 || array_item(state_type) != 0 || record_type(state_type) {
+            save_type_summary(i, arm_type_code(state_type, slots))
+        };
+        set(link(b), 524288 | initial);
+        put(local_slot(before(cell(61))), 5, state_type);
+        put(local_slot(before(cell(61))), 8, initial);
+        put(local_slot(before(cell(61))), 9, origin);
+        put(local_slot(before(cell(61))), 10, slots)
     }
 }
 
@@ -1306,37 +1359,15 @@ fn local_token(i: u64, end: u64) -> unit needs { native } {
         inc(62);
         start_block(i);
         let b = cell(link(i)) / 1099511627776;
-        let initial = if b == 0 { 0 } else { expression_result(wrap_add(b, 2), i) };
-        // A surrounding signed annotation can type a bare fold seed.
-        // Only a named unsigned value fixes its type independently.
-        let state_type = if b == 0 || (digit(first(cell(66))) && after(cell(66)) == cell(67)) {
-            0
-        } else { value_service(cell(66), cell(67)) };
-        let slots = inferred_slots(state_type, cell(66), cell(67));
-        let origin = if initial != 0 && !option_kind(initial) && !is_name(cell(66), "ok") && !is_name(cell(66), "err") {
-            result_types(cell(66), cell(67))
-        } else { 0 };
         if a != 0 && !guarded {
-            let key = wrap_sub(a, 2);
-            let t = if variant_binding(a) {
-                if role(key) == 7 { arm_type_code(variant_type(key), 0) } else { 0 }
-            } else {
-                if is_name(key, "ok") || is_name(key, "err") || is_name(key, "some") { arm_type(a) } else { 0 }
-            };
-            bind_payload(a, 0, t)
-        };
-        if b != 0 {
-            bind(b, 0);
-            if cell(63) == 0 {
-                if origin != 0 { save_block_type(i, origin) };
-                if array_item(state_type) != 0 || record_type(state_type) {
-                    save_type_summary(i, arm_type_code(state_type, slots))
-                };
-                set(link(b), 524288 | initial);
-                put(local_slot(before(cell(61))), 5, state_type);
-                put(local_slot(before(cell(61))), 8, initial);
-                put(local_slot(before(cell(61))), 9, origin);
-                put(local_slot(before(cell(61))), 10, slots)
+            if is_name(before(a), "for") { bind_iteration(a, b, i) } else {
+                if b != 0 { bind_fold(a, b, i) } else {
+                    let key = wrap_sub(a, 2);
+                    let t = if variant_binding(a) {
+                        if role(key) == 7 { arm_type_code(variant_type(key), 0) } else { 0 }
+                    } else { arm_type(a) };
+                    bind_payload(a, 0, t)
+                }
             }
         }
     };
@@ -1356,7 +1387,7 @@ fn local_token(i: u64, end: u64) -> unit needs { native } {
                 if outcome != 0 || (key != 0 && arm_binding(key)) ||
                     wildcard_marker(before(open)) || none_pattern(before(open)) ||
                     is_name(after(i), "else") || is_name(before(open), "else") ||
-                    cell(link(open)) / 1099511627776 != 0 {
+                    (key != 0 && is_name(before(key), "fold")) {
                     summarize_arm(i, outcome)
                 };
                 outcome

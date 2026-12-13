@@ -41,28 +41,33 @@ fn open_binding(i: u64, begin: u64, end: u64) -> unit needs { native } {
 
 // A control expression may itself contain an unparenthesized if, match
 // or fold. Each opening brace consumes the innermost pending header, so
-// the loop index and accumulator stay invisible throughout both inputs.
+// the loop variables stay invisible throughout the source and initializer.
 fn loop_bindings(header: u64, open: u64) -> unit needs { native, stdout, args } {
     let pair = first(wrap_add(header, 2)) == 44;
-    let paren = wrap_add(header, if pair { 6 } else { 4 });
-    let source = wrap_sub(paren, 1);
-    if paren >= open || first(paren) != 40 || !is_name(wrap_sub(paren, 2), "in") ||
-        !alpha(first(wrap_add(header, 1))) || (pair && !alpha(first(wrap_add(header, 3)))) ||
-        !(is_name(source, "range") || is_name(source, "bytes") || is_name(source, "lines") ||
-          is_name(source, "json_lines") || is_name(source, "walk")) {
+    let source = wrap_add(header, if pair { 5 } else { 3 });
+    let paren = wrap_add(source, 1);
+    if source >= open || !is_name(wrap_sub(source, 1), "in") ||
+        !alpha(first(wrap_add(header, 1))) || (pair && !alpha(first(wrap_add(header, 3)))) {
         syntax(header, "invalid_scope")
     };
-    let next = wrap_add(cell(link(paren)), 1);
     open_binding(wrap_add(header, 1), open, cell(link(open)));
     if pair { open_binding(wrap_add(header, 3), open, cell(link(open))) };
     if is_name(header, "fold") {
-        if wrap_add(next, 3) >= open || !is_name(next, "with") ||
+        let next = wrap_add(cell(link(paren)), 1);
+        if first(paren) != 40 || !(is_name(source, "range") || is_name(source, "bytes") ||
+            is_name(source, "lines") || is_name(source, "json_lines") || is_name(source, "walk")) ||
+            wrap_add(next, 3) >= open || !is_name(next, "with") ||
             !alpha(first(wrap_add(next, 1))) || !is_name(wrap_add(next, 2), "=") {
             syntax(header, "invalid_scope")
         };
         open_binding(wrap_add(next, 1), open, cell(link(open)))
     } else {
-        if next != open { syntax(header, "invalid_scope") }
+        if is_name(source, "range") && first(paren) == 40 {
+            if wrap_add(cell(link(paren)), 1) != open { syntax(header, "invalid_scope") }
+        } else {
+            if (collection_wrapper(source) && first(wrap_add(paren, 1)) == 41) ||
+                control_body(source, wrap_add(open, 1)) != open { syntax(header, "invalid_scope") }
+        }
     }
 }
 
@@ -102,7 +107,8 @@ fn local_word(i: u64) -> unit needs { native, stdout, args } {
         inc(785)
     };
     if cell(783) != 0 && !annotation_colon(wrap_sub(i, 1)) && same_name(i, cell(782)) &&
-        !borrow_statement(i) && !payload_annotation(i) && !option_marker(i) { set(link(i), cell(783)) }
+        !borrow_statement(i) && !payload_annotation(i) && !option_marker(i) &&
+        !collection_wrapper(i) { set(link(i), cell(783)) }
 }
 fn local_links(d: u64) -> unit needs { native, stdout, args } {
     let end = get(d, 3);
@@ -139,6 +145,12 @@ fn local_links(d: u64) -> unit needs { native, stdout, args } {
     };
     if cell(785) != 0 { syntax(end, "invalid_scope") }
 }
+// Renaming a direct call at the start of a collection source to bytes
+// or slice would turn it into a type assertion and drop the call.
+fn captures_collection_call(i: u64) -> bool needs { native } {
+    i > 0 && first(wrap_add(i, 1)) == 40 && collection_in(wrap_sub(i, 1)) &&
+        (is_name(replacement(), "bytes") || is_name(replacement(), "slice"))
+}
 fn select_local(d: u64) -> unit needs { native, stdout, args } {
     let lo = parameters_start(d);
     for j in range(wrap_sub(get(d, 3), lo)) {
@@ -158,6 +170,7 @@ fn select_local(d: u64) -> unit needs { native, stdout, args } {
     set(28, key);
     for j in range(wrap_sub(get(d, 3), lo)) {
         let i = wrap_add(lo, j);
+        if indirect && cell(link(i)) == key && captures_collection_call(i) { syntax(i, "rename_conflict") };
         if scope_key(i) && same_name(i, replacement()) && scope_start(i) < scope_end(key) && scope_start(key) < scope_end(i) {
             syntax(i, "rename_conflict")
         };
@@ -165,7 +178,7 @@ fn select_local(d: u64) -> unit needs { native, stdout, args } {
         if i > scope_start(key) && i < scope_end(key) && cell(link(i)) == 0 &&
             !annotation_colon(wrap_sub(i, 1)) && !projection_member(i) && label_callee(i) == 0 &&
             same_name(i, replacement()) &&
-            !borrow_statement(i) && !payload_annotation(i) && !option_marker(i) {
+            !borrow_statement(i) && !payload_annotation(i) && !option_marker(i) && !collection_wrapper(i) {
             syntax(i, "rename_conflict")
         };
         // A value shadows a bare callback argument or enum qualifier.
@@ -229,7 +242,8 @@ fn check_constant_name() -> unit needs { native, stdout, args } {
         if get(d, 10) == 0 || get(d, 10) == 2 || get(d, 10) == 4 {
             for j in range(sites_length(d)) {
                 let i = wrap_add(sites_start(d), j);
-                if same_name(i, replacement()) && !bare_pattern(i) && !projection_member(i) && label_callee(i) == 0 &&
+                if same_name(i, replacement()) && !bare_pattern(i) && !collection_wrapper(i) &&
+                    !projection_member(i) && label_callee(i) == 0 &&
                     !annotation_name(i) && !(get(d, 10) == 2 && first(wrap_add(i, 1)) == 58) {
                     syntax(i, "rename_conflict")
                 }
@@ -266,6 +280,7 @@ fn check_global(d: u64) -> unit needs { native, stdout, args } {
                 syntax(i, "rename_conflict")
             };
             if get(d, 10) == 0 && target(i) == d && role(i) >= 1 && role(i) <= 4 {
+                if captures_collection_call(i) { syntax(i, "rename_conflict") };
                 let owner = decl(cell(link(i)) / 17592186044416);
                 let parameter = callback_parameter(owner, replacement());
                 if parameter != 0 { syntax(parameter, "rename_conflict") }

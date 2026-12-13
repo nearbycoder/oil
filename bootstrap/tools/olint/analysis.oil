@@ -259,7 +259,8 @@ fn array_base(open: u64) -> u64 needs { native } {
             let key = before(paren);
             if role(key) == 1 { key } else { paren }
         } else {
-            if alpha(first(last)) && !is_name(last, "match") && !try_initializer(last) { last } else { 0 }
+            if alpha(first(last)) && !is_name(last, "match") && !collection_in(last) &&
+                !try_initializer(last) { last } else { 0 }
         }
     }
 }

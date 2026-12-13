@@ -295,10 +295,10 @@ fn rules(i: u64, flags: u64) -> unit needs { native, stdout, args } {
         finding(i, unused_function(), "unused-function", "No call, callback, deferred handler or model refers to this function.")
     };
     if (flags & 524288) != 0 {
-        finding(i, 524288, "unused-effect", "No call in this function needs the declared capability. Check whether the contract can be narrowed.")
+        finding(i, 524288, "unused-effect", "This function does not use the declared capability. Check whether the contract can be narrowed.")
     };
     if (flags & 128) != 0 {
-        finding(i, 128, "missing-effect", "This call requires capabilities absent from its caller. Supply them or change the call.")
+        finding(i, 128, "missing-effect", "This operation requires capabilities absent from the enclosing function. Supply them or change the operation.")
     };
     if (flags & 512) != 0 {
         finding(i, 512, "invalid-handler", "Use named functions returning the same result<u64, E> as handlers. Recovery takes E and other steps take u64. Use one or two services of type u64, bool or bytes and unrestricted parameters.")

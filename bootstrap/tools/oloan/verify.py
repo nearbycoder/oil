@@ -230,6 +230,17 @@ def scopes():
     fn main()->unit{}"""
     d, = program(src, 1, 0, 2)
     assert spelling(d["borrow"], [src.encode()]) == b"original"
+    for source in ("s", "slice(s)", "packed_slice(12,3)", "range"):
+        src = f"""fn main()->unit needs{{native}}{{
+            let s=packed_slice(12,3);
+            let range=s;
+            for i,v in {source} {{ let conflict=packed_set(14,v); }};
+            let outside=packed_set(14,0);
+            for item in [3,4] {{let other=packed_set(14,item);}};
+        }}"""
+        hit, = program(src, 1, 0, 1)
+        assert spelling(hit["borrow"], [src.encode()]) == b"for"
+        assert hit["byte"] == src.index("packed_set")
     program("""fn borrow(borrow:slice)->unit needs{native}{
         let shadow=borrow;
         for i in range(2) {

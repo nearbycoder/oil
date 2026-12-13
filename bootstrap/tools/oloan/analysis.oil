@@ -78,7 +78,7 @@ fn call_arguments(i: u64, end: u64, d: u64) -> unit needs { native, stdout } {
     }
 }
 
-fn enter(i: u64) -> unit needs { native } {
+fn enter(i: u64, loans: bool) -> unit needs { native } {
     save_capture();
     let p = frame(cell(50));
     set(p, i);
@@ -91,7 +91,21 @@ fn enter(i: u64) -> unit needs { native } {
     } else {
         if guarded_binding(header) { put(p, 1, prev(cell(51))) };
         if is_name(header, "for") || is_name(header, "fold") {
+            let pair = first(wrap_add(header, 2)) == 44;
+            let source = wrap_add(header, if pair { 5 } else { 3 });
+            let counted = is_name(source, "range") && first(next(source)) == 40;
+            if loans && is_name(header, "for") && !counted {
+                let wrapper = collection_wrapper(source);
+                let v = expression(Span(if wrapper { next(source) } else { source }, i));
+                if v.known_slice || (wrapper && is_name(source, "slice")) {
+                    bind(header, v, true, mate(i), unknown())
+                }
+            };
             bind(next(header), opaque(next(header), false), false, 0, unknown());
+            if pair {
+                let item = wrap_add(header, 3);
+                bind(item, opaque(item, false), false, 0, unknown())
+            };
             if is_name(header, "fold") {
                 let key = wrap_add(mate(wrap_add(header, 4)), 2);
                 // Later iterations may receive a different descriptor.
@@ -225,7 +239,7 @@ fn follow(i: u64, d: u64, input: Span) -> unit needs { native, stdout } {
             set(51, get(d, 4));
             if input.begin != 0 || !quiet_arguments(i) { set(71, unknown()) };
             set(73, 0);
-            enter(get(d, 2))
+            enter(get(d, 2), false)
         }
     }
 }
@@ -344,7 +358,7 @@ fn lexical_step(i: u64, loans: bool) -> unit needs { native, stdout } {
     if c == 105 && is_name(i, "if") && guarded_binding(wrap_sub(i, 2)) {
         bind_arm(wrap_sub(i, 2))
     };
-    if c == 123 { enter(i) };
+    if c == 123 { enter(i, loans) };
     if c == 125 {
         set(50, prev(cell(50)));
         join_capture();
@@ -373,7 +387,7 @@ fn collect_inputs(d: u64) -> unit needs { native, stdout } {
     set(57, d);
     set(51, 0);
     set(91, 4118000);
-    enter(get(d, 2));
+    enter(get(d, 2), false);
     for j in range(body_length(d)) {
         let i = wrap_add(body_start(d), j);
         lexical_step(i, false);
@@ -440,7 +454,7 @@ fn analyze(d: u64) -> unit needs { native, stdout } {
             put(slot(0, j), 10, get(p, 10))
         } else { bind(key, View(key, 0, 0, unknown(), false, typed, 0), typed, end, unknown()) }
     };
-    enter(get(d, 2));
+    enter(get(d, 2), false);
     put(d, 13, 1);
     set(77, body_start(d));
     while cell(76) != 0 || cell(77) < get(d, 3) {

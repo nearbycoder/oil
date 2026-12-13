@@ -1,0 +1,49 @@
+// A missing report is different from a stop with no riders.
+record Stops<T>(counts: [option<T>; 3]);
+
+fn stops() -> Stops<u64> needs { stdout } {
+    print("route");
+    Stops(counts: [some(12), none, some(0)])
+}
+
+fn city() -> bytes needs { stdout } {
+    print("city");
+    "Lé"
+}
+
+fn show(borrow data: slice) -> unit needs { native, stdout } {
+    for offset, b in slice(data) {
+        write(offset);
+        write("=");
+        print(b)
+    }
+}
+
+fn main() -> unit needs { native, stdout } {
+    for i, count in stops().counts {
+        write(i);
+        write(" ");
+        match count {
+            some(n) { print(n) }
+            none { print("missing") }
+        }
+    };
+    for item in [10, 20, 30, 40] {
+        if item == 20 { continue };
+        if item == 40 { break };
+        for n in [1, 2, 3] {
+            if n == 3 { break };
+            print(wrap_add(item, n))
+        }
+    };
+    for b in bytes(city()) { print(b) };
+    for ignored in "" { print("unexpected") };
+    let stored = packed_set(1, 255);
+    show(packed_slice(0, 2));
+    for b in slice(packed_slice(1, 1)) {
+        let copy = packed_set(2, b);
+    };
+    let after = packed_set(1, 7);
+    print(after);
+    print(packed_get(2))
+}

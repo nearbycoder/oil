@@ -295,6 +295,29 @@ Reading a slot with `array_get` distinguishes an empty string
 The trace prints `row index value` once per update, including on a miss.
 The alias still holds the original three-byte label after both updates.
 
+## Collection loops
+
+Try the [native iteration example](../../tests/native-iteration/visits.oil).
+
+```sh
+visits=bootstrap/tests/native-iteration/visits.oil
+out/oindex --arguments --locals --name main "$visits"
+out/oindex --rename-position 0 23 12 riders "$visits"
+```
+
+In `for i, count in stops().counts`, both locals have kind `for`.
+Their scope starts at the body, so the source expression still sees
+the enclosing names. Renaming `count` changes the binding and the
+read in `match count`. The call to `stops` and the field `counts`
+retain their own links. A single binding names the item.
+
+Immediately after the loop's `in`, `bytes(...)` and `slice(...)` specify
+the collection type. The index follows references inside these wrappers
+and omits the wrappers from the call graph. Grouping the source as
+`in (bytes(x))` makes `bytes` an ordinary call. Renaming a function or
+callback parameter to either spelling gives `rename_conflict` if it
+would change a direct call into a type assertion.
+
 ## Navigating records
 
 Given the following contents of `point.oil`, `out/oindex --refs Point point.oil`
@@ -766,8 +789,9 @@ and after function, callback, local, enum and variant renames with both availabl
 The [file-local checks](tests/private_functions.py) compile the native
 example before and after a cursor rename using a temporary compiler
 built from `bootstrap/oil.oil`. The [array checks](tests/native_arrays.py)
-compare snapshot queries, recompile a cross-file constant rename and
-check references in a lowered frame. The [option array checks](tests/option_arrays.py)
+compare snapshot queries, recompile a cross-file constant rename,
+check references in a lowered frame and run the native iteration
+example before and after a loop item rename. The [option array checks](tests/option_arrays.py)
 run the slot example through [oarray](../oarray/) before and after a
 cross-file rename and a compact binding edit. The readings and slot examples also run
 directly with the checked-in seeds. To use different native compilers,

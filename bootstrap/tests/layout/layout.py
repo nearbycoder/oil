@@ -515,11 +515,21 @@ class Compiler:
                  f"if cell(1718784) != 0 && loan_product(ty) {{ {read} }}")
         s.expect("statements", "let slot = cell(7); bind_value(f(2), cell(9), slot, cell(1718785));"
                  f"if (cell(9) == 6 || cell(9) == 9) && cell({span}) != 0 {{"
-                 f"put({local}, slot, cell({span})); if cell(9) == 9 {{"
-                 f"put({loans}, cell({count}), cell({span})); inc({count}) }} }}",
+                 f"put({local}, slot, cell({span})); if cell(9) == 9 {{ push_loan() }} }}",
                  f"if cell(1718784) != 0 && cell({span}) != 0 && loan_product(cell(9)) {{"
                  f"if loan_record(cell(9)) {{ bind_fields(slot) }} else {{ put({local}, slot, cell({span})) }} }}",
                  "if is_product(cell(9)) { reserve_fields(cell(9))")
+        # Slice iteration reserves one anonymous source slot, then opens
+        # the loan after the body block has saved the outer loan count.
+        s.expect("collection_limit", "let source = add(index, 2)",
+                 "let end = add(add(source, type_width(ty)), if is_option_array(ty) { 2 } else { 1 })",
+                 f"require(end <= {slots},", "store_product(source, ty)")
+        s.expect("collection_item", "reserve_slots(type_width(ty))", "let slot = cell(7)",
+                 "bind(f(5), item, slot)", "reserve_fields(item)")
+        s.expect("loop_start", "collection_item(index, f(8))", "let borrowing = f(4) == 0 && f(8) == 9",
+                 "block(if f(4) == 1 { f(8) } else { 4 }); if borrowing { begin_loan();"
+                 f"if cell({span}) != 0 {{ push_loan() }} }}")
+        s.expect("push_loan", f"put({loans}, cell({count}), cell({span})); inc({count}) }}")
         s.expect("overlaps_loan", f"fold i in range(cell({count})) with found = false {{"
                  f"let span = getn({loans}, i)", f"span != {WORKSPACE + 1} && base < end")
 
@@ -649,8 +659,8 @@ class Compiler:
         s.expect("slice_parameter", f"(span / {scale}) & 31")
         s.expect("header", "if cell(1718784) != 0 && caps == 0 && is_enum(ret)", "for i in range(n)",
                  f"if getn(variable(i), 1) == 6 {{ put({local}, i, mul(add(i, 1), {scale})) }}")
-        s.expect("statements", "if f(3) == 9", f"if slice_parameter(cell({span})) != 0 {{ set({span}, 0) }}",
-                 "set(9, 9)")
+        s.expect("statements", "if f(3) == 9", "begin_loan()")
+        s.expect("begin_loan", f"if slice_parameter(cell({span})) != 0 {{ set({span}, 0) }}", "set(9, 9)")
         s.expect("narrow_span", f"let length = parent & {scale - 1}", "let param = slice_parameter(parent)",
                  f"if length == 0 && count != 0 && span_fits(start, count, {WORKSPACE})",
                  "parent | mul(start, 4294967296) | count", "span_fits(start, count, length)")
@@ -1086,7 +1096,7 @@ class Compiler:
                  "unknown_loan(d, args)")
         s.expect("unknown_loan", f"fold i in range(cell({count}))", f"getn({loans}, i) == {WORKSPACE + 1}",
                  f"digits % 10 == 9 && (view == 0 || view == {WORKSPACE + 1})")
-        s.expect("statements", f"if cell(1718797) != 0 && cell({span}) == 0 && (cell(1718785) & cell({self.root + 12})) == 0"
+        s.expect("begin_loan", f"if cell(1718797) != 0 && cell({span}) == 0 && (cell(1718785) & cell({self.root + 12})) == 0"
                  f"{{ set({span}, {WORKSPACE + 1}) }}; if cell({span}) == {1 << 31} {{ set({span}, 0) }}")
 
         # Bit 31 denotes a pointer only with a nonzero formal. Otherwise

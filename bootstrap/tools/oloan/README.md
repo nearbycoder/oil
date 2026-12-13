@@ -7,6 +7,12 @@ and resolver and the [olint builtin inventory](../olint/builtins.oil).
 It never executes or edits the input. Running it has no
 effect on the compiler, linter or generated program.
 
+For [collection loops](../../tests/native-iteration/), the pass treats
+a recognized slice source as an implicit borrow from the start of the
+body to its closing brace. Reports point at the `for` keyword. Use the
+explicit `slice(expr)` loop wrapper for an opaque producer. The pass
+reserves one additional binding slot for a possible implicit loan.
+
 ## Try it
 
 Run from the repository root with Bash on Linux x64. Use

@@ -321,6 +321,9 @@ outer `_`. Nested matches have separate sets of pending variants.
 A failed `try` skips to the end of the innermost block. Outer bindings
 continue after that block. Loop jumps leave only the scopes they cross.
 A loop can run zero times unless its condition or range proves otherwise.
+For [collection loops](../../tests/native-iteration/), the pass visits
+the source before introducing the names. It conservatively keeps a path
+that skips the body even for a nonempty fixed array.
 The worker tracks range limits through literals, unsigned constants,
 unsigned parameter bounds with literal or named endpoints, and immutable
 copies. It evaluates checked constant initializers once, including

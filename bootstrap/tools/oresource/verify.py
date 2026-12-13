@@ -251,6 +251,9 @@ own_scope_borrow_mut(t,scope,h)""", [(reset, "own_scope_borrow_mut", 3)])
 program(key + probe + "for i in range(3){break;let dead=region_len(k);};region_len(v)")
 program(key + probe + "process_exit(0);region_len(k)")
 program(key + "for i in range(1){let dead=region_reset(k);};ok(1)")
+program(key + "for i,v in [1,2]{let r=region_reset(k);};region_len(k)",
+        [("unknown-loop", "region_reset", None), ("unknown-outcome", "region_len", 1)])
+program(key + 'for c in bytes("abc"){let r=region_len(k);};region_len(k)')
 
 # Scope, reachability, result tags and observations of the same operation.
 program(key + """
