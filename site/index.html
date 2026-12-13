@@ -214,9 +214,33 @@
         </div>
         <p id="hint"></p>
       </section>
-      <section id="crossing" class="wrap block crossing" aria-labelledby="crossing-title">
+      <section id="relay" class="wrap block showcase" aria-labelledby="relay-title">
         <div>
-          <span class="note">Built with Oil 0.3 and Crude</span>
+          <span class="note">Relay · Oil 0.4 and Crude</span>
+          <h2 id="relay-title">One board, two clients</h2>
+          <p>
+            Move a card on the Linux desktop. Watch it move in your browser,
+            then send a comment back. An Oil server saves the board on disk
+            and sends each change over WebSockets.
+          </p>
+          <!-- relay setup -->
+        </div>
+        <a class="showcase-preview" href="https://github.com/nearbycoder/oil/tree/main/bootstrap/examples/relay" aria-label="Explore the Relay source">
+          <img src="./relay.png" alt="Relay desktop board with tasks grouped by progress" loading="lazy" width="1200" height="760" />
+        </a>
+        <div class="showcase-details">
+          <!-- relay downloads -->
+          <div class="jump">
+            <a class="link" href="https://github.com/nearbycoder/oil/tree/main/bootstrap/examples/relay"
+              >Build from source <svg aria-hidden="true"><use href="#out" /></svg></a>
+            <a class="link" href="https://github.com/nearbycoder/oil/tree/main/bootstrap/examples/relay/deploy"
+              >Connect two machines <svg aria-hidden="true"><use href="#out" /></svg></a>
+          </div>
+        </div>
+      </section>
+      <section id="crossing" class="wrap block crossing showcase" aria-labelledby="crossing-title">
+        <div>
+          <span class="note">Crossing · Oil and Crude</span>
           <h2 id="crossing-title">Run a transit network</h2>
           <p>
             Place stops, connect routes and watch the shuttles move.
@@ -227,10 +251,10 @@
             ><svg aria-hidden="true"><use href="#play" /></svg>Open Crossing</a
           >
         </div>
-        <a class="crossing-preview" href="./crossing/" aria-label="Open the Crossing route editor">
+        <a class="crossing-preview showcase-preview" href="./crossing/" aria-label="Open the Crossing route editor">
           <img src="./crossing/map.png" alt="Five color-coded routes crossing the river between two neighborhoods" loading="lazy" width="784" height="552" />
         </a>
-        <div class="crossing-details">
+        <div class="crossing-details showcase-details">
           <p>
             One reversible change added speed limits to the editor, the replay
             command and the service. All 9,977 ticks of the original recording
@@ -243,7 +267,7 @@
               >Share a local session <svg aria-hidden="true"><use href="#out" /></svg></a>
             <a class="link" href="https://github.com/nearbycoder/oil/tree/main/bootstrap/tools/ochange"
               >Try a checked edit <svg aria-hidden="true"><use href="#out" /></svg></a>
-            <a class="link" href="https://github.com/nearbycoder/oil/blob/v0.3.0/docs/releases/v0.3.0.md"
+            <a class="link" href="https://github.com/nearbycoder/oil/blob/main/docs/releases/v0.4.0-alpha.md"
               >Release notes <svg aria-hidden="true"><use href="#out" /></svg></a>
           </div>
         </div>

@@ -35,6 +35,7 @@ NATIVE = {
 # These *must* still have a route through the driver under the named guard.
 CONDITIONAL = {
     "bootstrap/tools/oprojls/verify_debug.py": "command -v gdb >/dev/null",
+    "bootstrap/examples/relay/deploy/check.py": "[[ -n ${CADDY:-} ]]",
     "bootstrap/examples/relay/desktop/verify.py": "[[ -n ${CRUDE_ROOT:-} ]]",
     "bootstrap/examples/relay/web/check.mjs": "[[ -n ${PLAYWRIGHT_MODULE:-} ]]",
     "bootstrap/tests/portable-03/verify.py": "[[ ${OIL_VERIFY_HISTORY:-0} == 1 ]]",

@@ -27,7 +27,8 @@ invocation cannot repair a missing local invocation.
   Counts include wrappers, their child checks and individual build
   comparisons. They do not count assertions or prove a successful run.
 * **conditional** requires the specified route to remain in the driver.
-  This includes the Crude checks, PNG interoperability, the guest regex
+  This includes Relay HTTPS and WSS with `CADDY`, the Crude checks,
+  PNG interoperability, the guest regex
   suite and Darwin fault injection. The Mac tools `--stage` command runs
   when building a bundle. Staging does not execute the Mac binaries.
 * **manual** identifies the separate counter oracle, live GDB capture and

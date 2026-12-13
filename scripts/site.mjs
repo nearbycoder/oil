@@ -149,7 +149,17 @@ const race = raceHTML(
   JSON.parse(read("levenshtein.json")),
   JSON.parse(read("levenshtein-kernel.json")),
 );
+const relay = files.includes("relay");
+const setup = relay ? "blob/main/bootstrap/examples/relay/START.md" : "tree/main/bootstrap/examples/relay#run-it-locally";
 const slots = [
+  ["<!-- relay setup -->", `<a class="button gold" href="https://github.com/nearbycoder/oil/${setup}">Set up Relay <svg aria-hidden="true"><use href="#out" /></svg></a>`],
+  ["<!-- relay downloads -->", relay ? `<p>Get the server, web app and desktop client together.
+    The desktop needs X11 or Xwayland.</p>
+    <div class="jump">
+      <a class="link" href="./relay/relay-linux-x64.tar.gz?v=${version}" download>Linux x64 ↓</a>
+      <a class="link" href="./relay/relay-linux-arm64.tar.gz?v=${version}" download>Linux ARM64 ↓</a>
+      <a class="link" href="./relay/SHA256SUMS?v=${version}">Checksums</a>
+    </div>` : "<p>Build the Linux apps locally with Oil and Crude.</p>"],
   ["<!-- checked reads -->", arrayPlots(
     pinnedReport("array-reads.json", "a227e6bae0eedd069c5d7dfe100197a0600aae6ff2996a86c333a7ad9f1c859d"),
     pinnedReport("array-repeat.json", "674b84a182aed939b7432f17937f55f6e033df51809ac718bbe89b405856acd9"),
@@ -235,7 +245,7 @@ for (const name of files.filter((f) => /\.(html|mjs|css)$/.test(f))) {
     assert.doesNotMatch(text, /<(?:select|meter)\b/i);
   }
   text = text.replace(
-    /\.\/([\w.-]+\.(?:mjs|wasm|json|css|svg|webp|txt|md|woff2))(?=["')])/g,
+    /\.\/([\w.-]+\.(?:mjs|wasm|json|css|svg|webp|png|txt|md|woff2))(?=["')])/g,
     (path, file) => {
       assert.ok(
         files.includes(file),
@@ -298,6 +308,7 @@ for (const [from, to] of [
   ["app.mjs", "requests.mjs"],
   ...suites.map(({ file }) => ["studies.mjs", file.slice(2)]),
   ["index.html", "droplet.webp"],
+  ["index.html", "relay.png"],
   ["style.css", "dm-sans.woff2"],
   ["style.css", "instrument-serif.woff2"],
   ["style.css", "geist-mono.woff2"],

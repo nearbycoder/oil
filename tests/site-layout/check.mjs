@@ -16,6 +16,7 @@ const { chromium } = createRequire(import.meta.url)("playwright");
 const origin = "https://oil.invalid";
 const views = [
   ["", [".hero h1", ".hero .actions", ".highlights"]],
+  ["#relay", ["#relay-title", "#relay .button", "#relay .link"]],
   ["#crossing", ["#crossing-title", ".crossing .button", ".crossing-details .link"]],
   ["#benchmarks", ["#benchmarks h2", "#suite > button", "#command-title", "#latest-peers-view .line"]],
   // The default command comparison needs no JSON. The first archive also has
@@ -180,9 +181,9 @@ async function measure(context, url, selectors) {
   if (shifts.length) console.log(shifts);
   assert.equal(score, 0, "Unexpected cumulative layout shift");
   assert.ok(delta <= 1, "Frame changed by more than 1 CSS pixel");
-  if (url.endsWith("#crossing")) {
+  if (url.endsWith("#crossing") || url.endsWith("#relay")) {
     const checks = await page.evaluate(() => {
-      const box = document.querySelector("#crossing");
+      const box = document.querySelector(location.hash);
       const button = box.querySelector(".button");
       const css = getComputedStyle(button);
       const luminance = rgb => rgb.map(c => c / 255)
@@ -211,8 +212,9 @@ const browser = await chromium.launch({
 });
 try {
   console.log(`Pages ${version}, Chromium ${browser.version()}`);
-  for (const [width, height, mobile] of [[1440, 900, false], [390, 844, true]]) {
+  for (const [width, height, mobile] of [[1440, 900, false], [390, 844, true], [320, 640, true]]) {
     for (const [suffix, selectors] of views) {
+      if (width === 320 && !["#crossing", "#relay"].includes(suffix)) continue;
       const context = await browser.newContext({
         viewport: { width, height }, isMobile: mobile, hasTouch: mobile,
         offline: true, serviceWorkers: "block",

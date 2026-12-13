@@ -12,6 +12,37 @@ an embedded font and no third-party requests.
 HTTPS and secure WebSockets](deploy/). The second setup puts Caddy
 between the browser, desktop and the loopback Oil service.
 
+## Download both clients and the server
+
+Choose the [Linux x64](https://nearbycoder.github.io/oil/relay/relay-linux-x64.tar.gz)
+or [Linux ARM64](https://nearbycoder.github.io/oil/relay/relay-linux-arm64.tar.gz)
+archive. The [manifest](https://nearbycoder.github.io/oil/relay/manifest.json)
+lists the Oil version, exact Oil and Crude revisions, flags, sizes and
+hashes. These links follow the latest site build. Check the archive
+against its [checksums](https://nearbycoder.github.io/oil/relay/SHA256SUMS)
+in a fresh directory. For example, with the x64 archive and checksum file
+in the same directory, run
+
+```sh
+set -e
+grep '  relay-linux-x64[.]tar[.]gz$' SHA256SUMS | sha256sum -c -
+tar -xzf relay-linux-x64.tar.gz
+cd relay-linux-x64
+```
+
+Follow [the included quick start](START.md) in the extracted directory.
+The desktop needs a local X11 or Xwayland display. The server and browser
+also work with two browser tabs.
+
+To reproduce both downloads on Linux, set `CRUDE_ROOT` as described below
+and point `QEMU_AARCH64` or `QEMU_X86_64` at the other CPU's emulator.
+From the root of a clean Oil checkout, run
+`python3 -IB bootstrap/examples/relay/downloads.py NEW_DIRECTORY`.
+The builder extracts and verifies each archive, compares desktop
+previews, tests a live move and checks the saved revision after restart.
+`OIL_RELAY_DOWNLOADS=1 scripts/pages.sh` runs this step for the website.
+A site build without this option shows the source instructions alone.
+
 ## Run it locally
 
 Use a Linux x64 or ARM64 development checkout, Bash, Python 3 and GNU

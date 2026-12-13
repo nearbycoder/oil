@@ -48,6 +48,30 @@ assert.ok(commands("reference").includes(`git checkout --detach ${manifest.revis
 assert.equal(manifest.revision, read("version.txt").trim());
 assert.ok(site.includes(`href="./install.json?v=${manifest.revision.slice(0, 12)}"`));
 assert.equal(manifest.artifacts.length, 4);
+assert.ok(site.includes(`src="./relay.png?v=${manifest.revision.slice(0, 12)}"`));
+if (existsSync(join(dir, "relay"))) {
+  const app = JSON.parse(read("relay/manifest.json"));
+  assert.equal(app.schema, "oil.relay.v1");
+  assert.equal(app.revision, manifest.revision);
+  assert.equal(app.version, manifest.version);
+  assert.equal(app.crudeRevision, readFileSync(new URL("../bootstrap/examples/relay/desktop/crude.rev", import.meta.url), "utf8").trim());
+  assert.deepEqual(app.flags, ["--checked"]);
+  assert.deepEqual(app.downloads.map(d => d.target).sort(), ["linux-arm64", "linux-x64"]);
+  const sums = [];
+  for (const d of app.downloads) {
+    assert.equal(d.file, `relay-${d.target}.tar.gz`);
+    const archive = readFileSync(join(dir, "relay", d.file));
+    assert.equal(d.bytes, archive.length);
+    assert.equal(d.sha256, createHash("sha256").update(archive).digest("hex"));
+    assert.ok(site.includes(`href="./relay/${d.file}?v=${app.revision.slice(0, 12)}"`));
+    sums.push(`${d.sha256}  ${d.file}`);
+  }
+  assert.deepEqual(read("relay/SHA256SUMS").trim().split("\n").sort(), sums.sort());
+  assert.ok(site.includes(`href="./relay/SHA256SUMS?v=${app.revision.slice(0, 12)}"`));
+  assert.ok(site.includes(`/blob/${app.revision}/bootstrap/examples/relay/START.md`));
+} else {
+  assert.ok(!site.includes('href="./relay/'));
+}
 const projects = JSON.parse(read("drivers.json"));
 assert.equal(projects.schema, "oil.drivers.v1");
 assert.equal(projects.version, manifest.version);
