@@ -7,7 +7,9 @@
 // nominal widths 548000..548255, record type parameter counts 548256..548511,
 // local field bounds 548512..549535, immutable field origins and loan facts
 // 549536..549663, tokens 550001..1598576,
-// functions 1600000..1714687,
+// region library and body state 1598600..1598607, local key origins
+// 1598620..1598683, call operands 1598700..1599211, summaries
+// 1599212..1599979, functions 1600000..1714687,
 // failed name buckets 1714688..1718783, borrow state 1718784..1718788,
 // last integer token and value 1718790..1718791, direct field bounds 1718792,
 // frame of the last local read 1718793, typed loan fact and live span count 1718794..1718795,
@@ -1367,6 +1369,7 @@ fn bind(name: u64, t: u64, slot: u64) -> unit needs { native, args, stdout } {
     if add(index, type_width(t)) > 64 {
         stop("too many local slots (limit 64)", if name == 0 { offset() } else { sub(pos(name), 10000) })
     };
+    if cell(1598600) != 0 { put(1598620, index, 0) };
     let q = variable(index);
     let key = put_cell(q, name);
     let ty = put_cell(wrap_add(q, 1), t);
@@ -3313,6 +3316,10 @@ fn tagged_constructor(t: u64, ty: u64) -> unit needs { native, args, stdout } {
         emit_tag(success);
         set(9, pair)
     };
+    if cell(1598600) != 0 && is_at(t, "ok") {
+        let key = if cell(1598603) == add(t, 2) && add(cell(1598604), 1) == cursor() { cell(1598605) } else { 0 };
+        region_mark(t, key)
+    };
     if cell(1718784) != 0 { set(1718794, tagged_loan(if is_at(t, "err") { 2 } else { 1 }, ty)) };
     if must_use() && cell(8) != 0 { known_path(!is_at(t, "err")) }
 }
@@ -3340,6 +3347,7 @@ fn match_arm(success: bool) -> unit needs { native, args, stdout } {
         let slot = cell(7);
         let ty = if optional { option_payload(f(8)) } else { payload_type(f(8), success) };
         bind_value(name, ty, slot, f(12));
+        if cell(1598600) != 0 && f(8) == 5 && success { put(1598620, slot, getn(call_loans(), 2)) };
         if cell(1718784) != 0 && (ty == 6 || is_enum(ty) || is_option(ty)) {
             let fact = getn(call_loans(), 1);
             if (loan_tag(fact) & 3) == (if success { 1 } else { 2 }) {
@@ -3604,6 +3612,11 @@ fn variant_match(s: u64) -> unit needs { native, args, stdout } {
 fn match_step(s: u64) -> unit needs { native, args, stdout } {
     if s == 52 {
         must(is_result(cell(9)) || is_option(cell(9)), "expected result or option");
+        if cell(1598600) != 0 {
+            put(call_loans(), 2, region_expression(add(f(2), 1)));
+            put(argument_origins(), 1, f(2));
+            put(argument_origins(), 2, 0)
+        };
         need("{");
         let success = !at_word(arm_name(cell(9), false));
         save(2, cell(7));
@@ -3626,7 +3639,14 @@ fn match_step(s: u64) -> unit needs { native, args, stdout } {
         match_arm(success)
     } else {
         restore_locals(f(2));
+        let scalar = cell(1598600) != 0 && (cell(9) == 1 || cell(9) == 5);
+        let row = argument_origins();
+        let key = if !scalar { 0 } else { if getn(row, 2) != 0 { 1 } else { region_tail() } };
         if s == 53 {
+            if scalar {
+                put(row, 3, key);
+                put(row, 2, 0)
+            };
             if must_use() { next_arm() };
             save(4, cell(9));
             save_bounds();
@@ -3642,6 +3662,14 @@ fn match_step(s: u64) -> unit needs { native, args, stdout } {
             need("}");
             resolve(f(5));
             merge_bounds();
+            // For a scalar or plain result, save_bounds uses only word
+            // zero. Join the two key facts in this match's remaining
+            // words. An arm ending in a direct exit (1) cannot return.
+            if scalar {
+                let prior = getn(row, 3);
+                let joined = if prior == 1 || prior == key { key } else { if key == 1 { prior } else { 0 } };
+                region_mark(getn(row, 1), if joined == 1 { 0 } else { joined })
+            };
             if must_use() { join_arms() };
             state(2)
         }
@@ -3791,6 +3819,14 @@ fn header() -> unit needs { native, args, stdout } {
     let low = put_cell(wrap_add(root, 6), cell(70));
     let high = put_cell(wrap_add(root, 7), cell(71));
     let body = put_cell(wrap_add(root, 8), wrap_add(cell(5), 1));
+    if cell(1598600) != 0 {
+        set(1598602, add(cell(1598601), 3));
+        set(1598604, 0);
+        for i in range(n) {
+            let ty = getn(variable(i), 1);
+            if ty == 1 || ty == 5 { put(1598620, i, mul(add(i, 1), 4294967296)) }
+        }
+    };
     if cell(1718784) != 0 && caps == 0 && is_enum(ret) {
         for i in range(n) {
             if getn(variable(i), 1) == 6 { put(1719744, i, mul(add(i, 1), 67108864)) }
@@ -6258,7 +6294,7 @@ fn unknown_loan(d: u64, args: u64) -> bool needs { native } {
     // A dynamic packed_slice passed directly to a borrow
     // parameter has no lexical entry in the caller's stack.
     (fold i in range(f(4)) with digits = getn(d, 2) {
-        let view = getn(args, sub(f(4), add(i, 1)));
+        let view = if args == 0 { 0 } else { getn(args, sub(f(4), add(i, 1))) };
         if digits == 18446744073709551615 || (digits % 10 == 9 && (view == 0 || view == 33554433)) {
             18446744073709551615
         } else { digits / 10 }
@@ -6381,6 +6417,264 @@ fn extended_write(d: u64, args: u64, row: u64) -> bool needs { native } {
     outcome == 1
 }
 
+// Keys are opaque u64s. Only apply the following contracts to the resolved
+// declarations of the audited library, including all directory helpers.
+// The fingerprint covers each token length followed by its bytes (FNV-1a).
+// Comments, whitespace, input paths and the caller's names are irrelevant.
+// A changed implementation falls back to ordinary native write analysis.
+fn region_library(name: u64) -> bool needs { native } {
+    let first = sub(name, 1);
+    is_at(name, "region_capacity") && !private_helper(name) && add(first, 1894) <= cell(4) &&
+        is_at(add(first, 1837), "region_write") &&
+        (fold i in range(1894) with hash = 14695981039346656037 {
+            let t = add(first, i);
+            fold j in range(size(t)) with h = mul(hash ^ size(t), 1099511628211) {
+                mul(h ^ token_byte(t, j), 1099511628211)
+            }
+        }) == 18370550393469361999
+}
+
+// Find the contract before body ordering. A result projection or
+// identity helper can precede the library or be visited first by DFS.
+fn region_contract() -> unit needs { native } {
+    let first = cursor();
+    if add(first, 1894) <= cell(4) {
+        for i in range(sub(cell(4), add(first, 1893))) {
+            let name = add(add(first, i), 1);
+            // Only a kind-1 identifier of length 15 can start this API.
+            if (cell(token(name)) & 67108863) == 8388623 && is_at(sub(name, 1), "fn") && region_library(name) {
+                set(1598600, name);
+                set(1598601, 1599212);
+                break
+            }
+        }
+    }
+}
+
+// These operations have a more precise effect than the union of all
+// paths inside their directory implementation. Keep every other function's
+// ordinary summary, including direct calls to the internal helpers.
+fn region_operation(name: u64) -> u64 needs { native } {
+    if cell(1598600) == 0 || sub(name, cell(1598600)) >= 1894 { 0 } else {
+        if is_at(name, "region_open") { 1 } else {
+        if is_at(name, "region_reset") { 2 } else {
+        if is_at(name, "region_transfer") { 3 } else {
+        if is_at(name, "region_borrow") { 4 } else {
+        if is_at(name, "region_finish") { 5 } else {
+        if is_at(name, "region_put") { 6 } else {
+        if is_at(name, "region_put32_le") { 7 } else {
+        if is_at(name, "region_copy") { 8 } else {
+        if is_at(name, "region_read") { 9 } else { 0 }
+        } } } } } } } }
+    }
+}
+
+// Keep key provenance separate from scalar bounds and slice facts. A key
+// must account for the complete expression, never the last call in an
+// arithmetic expression. A result fact describes *only* its ok payload.
+fn region_mark(first: u64, key: u64) -> unit needs { native } {
+    set(1598603, first);
+    set(1598604, cursor());
+    set(1598605, key)
+}
+
+fn region_expression(first: u64) -> u64 needs { native } {
+    if first == cell(1598603) && cursor() == cell(1598604) { cell(1598605) } else { 0 }
+}
+
+// Use one independent row per nested call. Deeper calls lose all
+// arguments, not a row belonging to a still-active outer invocation.
+fn region_arguments() -> u64 needs { native } {
+    let offset = sub(cell(8), 1721016);
+    if offset < 512 { add(1598700, offset) } else { 0 }
+}
+
+fn region_argument(args: u64, i: u64) -> u64 needs { native } {
+    if args == 0 { 18446744073709551615 } else { getn(args, i) }
+}
+
+// A formal uses the same one-based parameter and small addend as a store.
+// Bit 63 marks a region span, with a packed store lane for each bound.
+// Each lane uses at most 30 bits. Bit 62 marks a known exclusive
+// subrange. MAX is unknown. The markers never enter scalar arithmetic.
+// 17 * 2^32 is above every valid scalar reference (16 parameters).
+fn region_span(base: u64, count: u64) -> u64 {
+    if base >= 73014444032 || count >= 73014444032 { 18446744073709551615 } else {
+        if count == 0 || !span_fits(base & 4294967295, count & 4294967295, 33551352) { 0 } else {
+            9223372036854775808 | mul(store_lane(count), 4294967296) | store_lane(base)
+        }
+    }
+}
+
+fn region_key(value: u64) -> u64 {
+    if value >= 9223372036854775808 || (value >= 4294967296 && value < 73014444032 && (value & 4294967295) == 0) {
+        value
+    } else { 18446744073709551615 }
+}
+
+fn region_scalar(args: u64, value: u64) -> u64 needs { native } {
+    if value < 4294967296 { value } else {
+        if args == 0 || value >= 73014444032 ||
+            getn(args, sub(value / 4294967296, 1)) >= 9223372036854775808 {
+            18446744073709551615
+        } else { store_address(args, value) }
+    }
+}
+
+fn region_borrowed(key: u64) -> bool {
+    key >= 13835058055282163712 && key != 18446744073709551615
+}
+
+fn region_substitute(args: u64, key: u64) -> u64 needs { native } {
+    if key == 0 || key >= 13835058055282163712 { key } else {
+        if key < 9223372036854775808 {
+            region_key(region_argument(args, sub(key / 4294967296, 1)))
+        } else {
+            region_span(region_scalar(args, lane_address(key & 4294967295)),
+                region_scalar(args, lane_address((key / 4294967296) & 2147483647)))
+        }
+    }
+}
+
+// Preserve an absolute view only when both bounds are known. The loan
+// key's origin is the subrange, not the parent's whole reservation.
+fn region_view(key: u64, at: u64, n: u64) -> u64 {
+    let start = lane_address(key & 4294967295);
+    let size = lane_address((key / 4294967296) & 1073741823);
+    if key < 9223372036854775808 || start >= 4294967296 || size >= 4294967296 ||
+        at >= 4294967296 || n >= 4294967296 { 18446744073709551615 } else {
+        let count = if n == 33554434 { size } else { n };
+        if span_fits(at, count, size) { region_span(add(start, at), count) } else { 0 }
+    }
+}
+
+// Each tentative body has a header (descriptor, end, returned key) and
+// triples (key, relative start, count). 33554434 means the whole owner.
+// Key zero is reserved for the directory. It is disjoint from all legal
+// payloads but its actual slot is dynamic. Publish only on body success.
+fn region_effect(d: u64, key: u64, at: u64, n: u64) -> unit needs { native } {
+    let view = if key == 0 { 0 } else { region_view(key, at, n) };
+    if n != 0 && (key == 0 || view != 0) && !(n == 33554434 && region_borrowed(key)) && !skipped_position() {
+        let p = cell(1598602);
+        if add(p, 3) <= 1599980 {
+            set(p, key);
+            put(p, 1, at);
+            put(p, 2, n);
+            set(1598602, add(p, 3))
+        } else { uncertain_write() };
+        let unknown = view == 18446744073709551615;
+        // Even a dynamic offset cannot escape a known parent span.
+        let span = if unknown { region_view(key, 0, 33554434) } else { view };
+        let base = if key == 0 { 33551352 } else { if span == 18446744073709551615 { 0 } else { span & 33554431 } };
+        let count = if key == 0 { 3080 } else {
+            if span == 18446744073709551615 { 33551352 } else { (span / 4294967296) & 33554431 }
+        };
+        let args = region_arguments();
+        let hit = if args == 0 { overlaps_loan(base, count) } else { store_overlap(d, args, base, count) };
+        if hit && !unknown && key != 0 { set(1598606, 1) } else {
+            if cell(1718797) != 0 && cell(1598606) == 0 && (hit || unknown_loan(d, args)) { set(1598606, 2) }
+        }
+    }
+}
+
+fn region_primitive(d: u64, op: u64, args: u64) -> u64 needs { native } {
+    let a = region_argument(args, 0);
+    let b = if f(4) >= 2 { region_argument(args, 1) } else { 0 };
+    let c = if f(4) >= 3 { region_argument(args, 2) } else { 0 };
+    let owner = if op == 1 { region_span(a, b) } else { region_key(a) };
+    if op <= 5 {
+        // Open and reset clear the payload. Transfer, borrow and finish
+        // update the directory alone. Finish returns its body's result.
+        if owner != 0 {
+            region_effect(d, 0, 0, 1);
+            if op <= 2 { region_effect(d, owner, 0, 33554434) }
+        };
+        if op <= 3 { owner } else { if op == 4 {
+            // Only successful borrows produce a key. An empty loan
+            // permits no payload writes, even via a helper.
+            if c == 0 { 13835058055282163712 } else {
+                let subrange = region_view(owner, b, c);
+                if subrange == 0 { 0 } else { subrange | 4611686018427387904 }
+            }
+        } else { region_key(b) } }
+    } else {
+        // A copy reads from c and writes only the destination. A read
+        // may fill any prefix of its requested destination.
+        let fits = (op != 6 || c <= 255 || c >= 4294967296) && (op != 7 || c != 33554434);
+        if fits && (op != 8 || region_view(region_key(c), region_argument(args, 3), region_argument(args, 4)) != 0) {
+            let count = if op == 6 { 1 } else { if op == 7 { 4 } else {
+                if op == 8 { region_argument(args, 4) } else { c }
+            } };
+            region_effect(d, owner, b, count)
+        };
+        0
+    }
+}
+
+fn region_call(d: u64) -> bool needs { native } {
+    let args = region_arguments();
+    set(1598606, 0);
+    let op = region_operation(cell(d));
+    let key = if op != 0 { region_primitive(d, op, args) } else {
+        set(1598607, 1599212);
+        while cell(1598607) < cell(1598601) && cell(cell(1598607)) != d {
+            set(1598607, getn(cell(1598607), 1))
+        };
+        let p = cell(1598607);
+        if p == cell(1598601) { 0 } else {
+            let first = add(p, 3);
+            for i in range(sub(getn(p, 1), first) / 3) {
+                let q = add(first, mul(i, 3));
+                let owner = region_substitute(args, cell(q));
+                if owner != 0 || cell(q) == 0 {
+                    region_effect(d, owner, region_scalar(args, getn(q, 1)), region_scalar(args, getn(q, 2)))
+                }
+            };
+            region_substitute(args, getn(p, 2))
+        }
+    };
+    region_mark(f(2), key);
+    cell(1598606) != 0
+}
+
+// A plan's input is captured at defer, but only run invokes the
+// handlers. Later steps consume a prior payload, not the original key.
+fn region_plan(base: u64) -> bool needs { native } {
+    let hit = fold i in range(cell(base)) with conflict = false {
+        if i != 0 && region_arguments() != 0 { set(region_arguments(), 18446744073709551615) };
+        conflict || region_call(getn(base, add(3, mul(i, 2))))
+    };
+    if cell(base) != 1 { region_mark(f(2), 0) };
+    hit
+}
+
+fn region_message() -> bytes needs { native } {
+    if cell(1598606) == 1 { "write overlaps borrowed slice" } else {
+        "cannot prove region write disjoint from borrowed slice"
+    }
+}
+
+// The ending brace is already consumed. Do not let a trailing local
+// read stand for a larger expression or a non-final statement.
+fn region_tail() -> u64 needs { native } {
+    let first = cell(1598603);
+    if add(cell(1598604), 1) == cursor() && (is_at(sub(first, 1), "{") || is_at(sub(first, 1), ";")) {
+        cell(1598605)
+    } else { 0 }
+}
+
+fn region_publish(ret: u64) -> unit needs { native } {
+    let key = if ret == 1 || ret == 5 { region_tail() } else { 0 };
+    let p = cell(1598601);
+    let end = cell(1598602);
+    if end <= 1599980 && (key != 0 || end > add(p, 3)) {
+        set(p, fnbase(cell(6)));
+        put(p, 1, end);
+        put(p, 2, key);
+        set(1598601, end)
+    }
+}
+
 fn unresolved_overlap(d: u64) -> bool needs { native } {
     if cell(1718797) == 0 { false } else {
         let tag = if d < fnbase(cell(29)) { store_kind(cell(d)) } else {
@@ -6471,6 +6765,10 @@ fn effects_step(s: u64) -> unit needs { native, args, stdout } {
         require(ty == expected, "wrong service type", sub(pos(f(6)), 10000));
         if cell(1718784) != 0 { put(argument_origins(), f(4), deferred_operand(getn(f(3), 3), ty)) };
         if cell(1718784) != 0 && ty == 2 { alias_argument(f(4), ty) };
+        if cell(1598600) != 0 && region_arguments() != 0 {
+            let key = region_expression(f(6));
+            put(region_arguments(), f(4), if key != 0 { key } else { getn(argument_origins(), f(4)) })
+        };
         save(4, add(f(4), 1));
         if services >= 10 {
             must(eat(",") && !at_word(")") && !at_word(","), "missing second service");
@@ -6501,7 +6799,9 @@ fn effects_step(s: u64) -> unit needs { native, args, stdout } {
                 reject_body("write overlaps borrowed slice", sub(pos(t), 10000))
             } else { if cell(1718788) != 0 && d >= cell(1718788) && unresolved_overlap(d) {
                 reject_body("cannot prove helper write disjoint from borrowed slice", sub(pos(t), 10000))
-            } else { perform(base) } }
+            } else { if cell(1598600) != 0 && region_plan(base) {
+                reject_body(region_message(), sub(pos(t), 10000))
+            } else { perform(base) } } }
         }
     } else {
         if is_at(t, "ok") || is_at(t, "err") || is_at(t, "some") {
@@ -6509,11 +6809,13 @@ fn effects_step(s: u64) -> unit needs { native, args, stdout } {
         } else {
             if is_at(t, "defer") {
                 let input = if cell(1718784) != 0 { deferred_operand(f(3), ty) } else { 0 };
+                let key = if cell(1598600) != 0 { region_expression(f(6)) } else { 0 };
                 need(")");
                 must(ty == 1, "expected u64 input");
                 let base = plan(0, f(3), false);
                 put(base, 4, input);
-                result_type(base)
+                result_type(base);
+                if key != 0 { put(base, 4, key) }
             } else {
                 must(is_plan(ty), "expected a deferred effect");
                 if is_at(t, "run") {
@@ -6522,6 +6824,11 @@ fn effects_step(s: u64) -> unit needs { native, args, stdout } {
                     for i in range(add(1, getn(ty, 67))) { push_value() };
                     save(3, ty);
                     if cell(1718784) != 0 { set(argument_origins(), getn(ty, 4)) };
+                    if cell(1598600) != 0 {
+                        let input = getn(ty, 4);
+                        if region_arguments() != 0 { set(region_arguments(), input) };
+                        if input >= 9223372036854775808 { set(argument_origins(), 18446744073709551615) }
+                    };
                     save(4, 1);
                     save(5, getn(ty, 1));
                     save(6, cursor());
@@ -6638,6 +6945,15 @@ fn workspace_value(d: u64) -> u64 needs { native } {
 fn emit_known(d: u64, slots: u64, at: u64) -> unit needs { native, args, stdout } {
     let value = if cell(1718784) != 0 { workspace_value(d) } else { 0 };
     let ret = getn(d, 3);
+    if cell(1598600) != 0 && d < fnbase(cell(29)) && call_summary(d) == 16 {
+        // Only a call directly in a match arm's block is unconditional
+        // here. An exit inside a condition, loop or nested call is not.
+        let arm = cell(sub(cell(8), 32));
+        let statement = cell(sub(cell(8), 16));
+        if (arm == 53 || arm == 54) && (statement == 11 || statement == 12) {
+            put(sub(argument_origins(), 32), 2, 1)
+        }
+    };
     if cell(1718784) != 0 && (cell(10) & 5) == 5 && d < fnbase(cell(29)) &&
         getn(d, 4) == 1 && call_summary(d) == 16 && capture_path() != 0 {
         set(1927200, 2)
@@ -6724,8 +7040,12 @@ fn invoke_known(d: u64) -> unit needs { native, args, stdout } {
                         "cannot prove helper write disjoint from borrowed slice"
                     }, at)
                 } else {
-                    note_dependency(d);
-                    emit_known(d, slots, at)
+                    if cell(1598600) != 0 && d >= fnbase(cell(29)) && region_call(d) {
+                        reject_body(region_message(), at)
+                    } else {
+                        note_dependency(d);
+                        emit_known(d, slots, at)
+                    }
                 } } } } } }
             }
         }
@@ -7140,6 +7460,14 @@ fn argument(p: u64, record_type: u64) -> unit needs { native, args, stdout } {
                 if tag != 0 { store_operand(t) } else { cell(1718785) }
             })
         };
+        if cell(1598600) != 0 && f(14) >= fnbase(cell(29)) && region_arguments() != 0 {
+            let first = if n == 0 { add(f(2), 2) } else { f(6) };
+            let key = if t == 1 || t == 5 { region_expression(first) } else { 0 };
+            // Ordinary position facts clamp large literals. Keep a
+            // known invalid u32 payload distinct for region_put32_le.
+            let wide = n == 2 && t == 1 && cell(17) > 4294967295 && region_operation(cell(f(14))) == 7;
+            put(region_arguments(), n, if wide { 33554434 } else { if key != 0 { key } else { store_operand(t) } })
+        };
         // User summaries and builtin span operands are mutually exclusive.
         // Save either before evaluating later arguments.
         if must_use() && cell(wrap_add(p, 14)) >= fnbase(cell(29)) {
@@ -7306,6 +7634,9 @@ fn read_name(t: u64) -> unit needs { native, args, stdout } {
             if t != cell(56) || slot != cell(57) { local(slot, false) }
         };
         let actual = put_cell(9, ty);
+        if cell(1598600) != 0 && (ty == 1 || ty == 5) {
+            region_mark(t, getn(1598620, sub(v, variable(0)) / 7))
+        };
         if cell(1942006) != 0 {
             set(1942007, if v == variable(cell(1721051)) { 4294967296 } else { 0 })
         };
@@ -7660,6 +7991,7 @@ fn prefix() -> unit needs { native, args, stdout } {
                     expr(1, 0)
                 } else {
                     if c == 109 && eat("match") {
+                        save(2, t);
                         state(52);
                         expr(1, 0)
                     } else {
@@ -8086,6 +8418,9 @@ fn statements(s: u64) -> unit needs { native, args, stdout } {
                     if loan_record(cell(9)) { bind_fields(slot) } else {
                         put(1719744, slot, cell(1718794))
                     }
+                };
+                if cell(1598600) != 0 && (cell(9) == 1 || cell(9) == 5) {
+                    put(1598620, slot, region_expression(f(14)))
                 };
                 if cell(1718784) != 0 && f(6) == 0 && (cell(9) == 1 || cell(9) == 6) {
                     // The annotation and try checks are complete. Use the
@@ -8634,6 +8969,11 @@ fn finish_body() -> unit needs { native, args, stdout } {
         let view = alias_value(6);
         if view != 0 { save(9, 132); save(10, view) }
     };
+    if cell(1598600) != 0 && region_operation(name) != 0 {
+        save(9, 0);
+        save(10, 0);
+        save(11, 0)
+    };
     if cell(9) != ret { reject_body("return type mismatch", wrap_sub(pos(name), 10000)) } else {
         if integer_type(ret) && !fits_bounds(cell(wrap_add(root, 6)), cell(wrap_add(root, 7))) {
             reject_body("return outside declared range", wrap_sub(pos(name), 10000))
@@ -8649,6 +8989,7 @@ fn finish_body() -> unit needs { native, args, stdout } {
                 binary32_forwarder(name, f(2), f(8))
             };
             epilogue();
+            if cell(1598600) != 0 { region_publish(ret) };
             let slots = cell(wrap_add(root, 5));
             let tag = if params == 11 && ret == 1 { forwarded_arithmetic(cell(wrap_add(root, 8))) } else { 0 };
             // end_block has dropped every root except formal parameters.
@@ -9994,6 +10335,10 @@ fn attempt_body(index: u64, end: u64) -> unit needs { native, args, stdout } {
 }
 
 fn declarations(user: bool) -> unit needs { native, args, stdout } {
+    if user {
+        set(1598600, 0);
+        if cell(1718784) != 0 { region_contract() }
+    };
     let limit = cell(4);
     set(96, if cell(114) != 0 || cell(1719601) != 0 { 1 } else { 0 });
     while cell(96) == 0 && cursor() < limit && (!user || !at_word("model")) {
