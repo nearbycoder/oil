@@ -1,0 +1,70 @@
+fn check_routes() -> result needs { native } {
+    let req = try http_request_init(0, 12, 2048, 0);
+    let line = fixture(6000, "HEAD /x/a%2Fb/users/42?x=0 HTTP/1.1\r\nHost: local\r\n\r\n");
+    let fed = try http_feed(0, 6000, http_size(line), true);
+    expect(fed, http_size(line));
+    let r = try web_router(0);
+    expect(web_status(r), 404);
+    let a = try web_route(r, "GET", "/x/:team/users/:id", 4);
+    expect(a.id, 4);
+    let b = try web_route(a, "HEAD", "/x/:team/users/:id", 5);
+    expect(b.id, 5);
+    let c = try web_route(b, "PUT", "/x/:team/users/:id", 6);
+    let d = try web_route(c, "HEAD", "/x/:team/users/:id", 8);
+    expect(d.id, 5);
+    let team = try web_param(d, "team");
+    require_true(http_is(team, "a%2Fb"));
+    let decoded = try http_decode(team, 8000, 8, false);
+    require_true(http_is(decoded, "a/b"));
+    require_true(http_is(value(web_param(d, "id")), "42"));
+    reject(web_param(d, "user"), 2);
+    require_true(http_is(value(web_allow(d, 8000, 50)), "GET, HEAD, PUT"));
+    reject(web_allow(d, 8000, 5), 28);
+    let e = try web_route(d, "POST", "/x/:team/users/42", 9);
+    expect(web_status(e), 405);
+    require_true(http_is(value(web_allow(e, 8000, 50)), "POST"));
+    let f = try web_route(e, "GET", "/x/:team/users/42", 10);
+    expect(f.id, 10);
+    require_true(!web_valid_pattern("/x/:id/:id"));
+    require_true(!web_valid_pattern("/x/:"));
+    require_true(!web_valid_pattern("/x/:9a"));
+    require_true(!web_valid_pattern("/x?foo"));
+    require_true(web_valid_pattern("/:a/:ab"));
+    ok(1)
+}
+
+fn check_cache() -> result needs { native } {
+    let m = try cache_init(4096, 2);
+    let a = fixture(6000, "a");
+    let b = fixture(6010, "b");
+    let c = fixture(6020, "c");
+    let x = fixture(6030, "abc");
+    let y = fixture(6050, "d");
+    reject(cache_space(0), 22);
+    reject(cache_get(m, a, 0), 2);
+    expect(value(cache_set(m, a, x, 10, 30, 1)), 1);
+    expect(value(cache_set(m, a, y, 10, 30, 1)), 0);
+    expect(value(cache_set(m, b, x, 10, 0, 2)), 0);
+    expect(value(cache_set(m, b, x, 10, 0, 0)), 1);
+    reject(cache_set(m, c, y, 12, 0, 0), 28);
+    require_true(http_is(value(cache_get(m, a, 39)), "abc"));
+    reject(cache_get(m, a, 40), 2);
+    expect(value(cache_set(m, b, y, 41, 0, 2)), 1);
+    expect(value(cache_set(m, c, 0, 42, 0, 1)), 1);
+    expect(http_size(value(cache_get(m, c, 42))), 0);
+    require_true(http_is(value(cache_get(m, b, 43)), "d"));
+    reject(cache_set(m, b, value(cache_get(m, b, 43)), 43, 0, 0), 22);
+    reject(cache_set(m, b, x, 43, 18446744073709551615, 0), 22);
+    reject(cache_get(m, http_pack(6000, 65), 43), 22);
+    reject(cache_set(m, b, http_pack(6000, 4097), 43, 0, 0), 22);
+    expect(value(cache_delete(m, b, 44)), 1);
+    expect(value(cache_delete(m, b, 44)), 0);
+    expect(value(cache_set(m, 0, y, 45, 0, 0)), 1);
+    require_true(http_is(value(cache_get(m, 0, 45)), "d"));
+    ok(1)
+}
+
+fn main() -> unit needs { native } {
+    expect(value(check_routes()), 1);
+    expect(value(check_cache()), 1)
+}

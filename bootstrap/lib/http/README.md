@@ -1,5 +1,7 @@
 # HTTP/1.1 over packed bytes in freestanding Oil
 
+See [HTTP routing and the embedded cache](../web/) for a service with path parameters and method dispatch.
+
 The request and response parsers and response writer run on the
 [Linux Oil seeds](../../README.md).
 They use caller-owned workspace storage. Socket I/O is a separate adapter.

@@ -1,0 +1,171 @@
+// RESP2 arrays of bulk strings. Reserve bytes [262144, 327680) while
+// serving. The first eight cells hold argc, six spans and pending size.
+// The input starts at 262208, reply at 278528 and I/O scratch at 294912.
+private fn resp_count(at: u64, end: u64, marker: u64) -> result needs { native } {
+    if at == end { ok(0) } else {
+        let n = wrap_sub(end, at);
+        let cr = packed_find(at, n, 13);
+        if packed_get(at) != marker || wrap_sub(cr, at) > 5 { err(71) } else {
+            if cr == end || wrap_add(cr, 1) == end { ok(0) } else {
+                if packed_get(wrap_add(cr, 1)) != 10 || cr == wrap_add(at, 1) { err(71) } else {
+                    let digits = http_pack(wrap_add(at, 1), wrap_sub(wrap_sub(cr, at), 1));
+                    let count = try http_number(digits, false);
+                    ok(http_pack(wrap_add(cr, 2), count))
+                }
+            }
+        }
+    }
+}
+
+private fn resp_arg(at: u64, end: u64, index: u64) -> result needs { native } {
+    let header = try resp_count(at, end, 36);
+    let payload = http_start(header);
+    let size = http_size(header);
+    let stop = wrap_add(payload, size);
+    if size > 4096 { err(71) } else {
+        if header == 0 || wrap_add(stop, 2) > end { ok(0) } else {
+            if packed_get(stop) != 13 || packed_get(wrap_add(stop, 1)) != 10 { err(71) } else {
+                http_put(32769, index, http_pack(payload, size));
+                ok(wrap_add(stop, 2))
+            }
+        }
+    }
+}
+
+private fn resp_frame(n: u64) -> result needs { native } {
+    let end = wrap_add(262208, n);
+    let header = try resp_count(262208, end, 42);
+    let count = http_size(header);
+    if header == 0 { ok(0) } else {
+        if count == 0 || count > 6 { err(71) } else {
+            http_put(32768, 0, count);
+            let scanned = fold i in range(count) with cursor = ok(http_start(header)) {
+                match cursor {
+                    ok(at) { if at == 0 { cursor } else { resp_arg(at, end, i) } }
+                    err(code) { cursor }
+                }
+            };
+            let last = try scanned;
+            if last == 0 { ok(0) } else { ok(wrap_sub(last, 262208)) }
+        }
+    }
+}
+
+private fn resp_is(i: u64, name: bytes) -> bool needs { native } {
+    let span = http_get(32769, i);
+    i < cell(32768) && http_matches(http_start(span), http_size(span), name, true)
+}
+
+private fn resp_text(text: bytes) -> result needs { native } {
+    http_text(278528, 4112, text)
+}
+
+private fn resp_bulk(span: u64) -> result needs { native } {
+    let n = http_size(span);
+    let width = http_digits(n, false);
+    let prefix = packed_set(278528, 36);
+    let rest = fold i in range(width) with number = n {
+        let digit = packed_set(wrap_add(278528, wrap_sub(width, i)), wrap_add(48, number % 10));
+        number / 10
+    };
+    let start = wrap_add(278531, width);
+    let header = try http_text(wrap_sub(start, 2), 2, "\r\n");
+    let data = packed_copy(start, http_start(span), n);
+    let tail = try http_text(wrap_add(start, n), 2, "\r\n");
+    http_span(278528, wrap_add(wrap_add(n, width), 5))
+}
+
+private fn resp_store(m: WebCache, now: u64) -> result needs { native } {
+    let count = cell(32768);
+    let mode_at = if count == 6 && (resp_is(3, "ex") || resp_is(3, "px")) { 5 } else { 3 };
+    let mode = if resp_is(mode_at, "nx") { 1 } else { if resp_is(mode_at, "xx") { 2 } else { 0 } };
+    let ttl_at = if mode_at == 3 && mode != 0 { 4 } else { 3 };
+    let expires = resp_is(ttl_at, "ex") || resp_is(ttl_at, "px");
+    let size = if mode != 0 { 4 } else { 3 };
+    let required = if expires { wrap_add(size, 2) } else { size };
+    if count != required { err(22) } else {
+        let parsed = if expires { http_number(http_get(32770, ttl_at), false) } else { ok(0) };
+        let ttl = try parsed;
+        let seconds = resp_is(ttl_at, "ex");
+        if (expires && ttl == 0) || (seconds && ttl > 18446744073709551) { err(22) } else {
+            let ms = if seconds { wrap_mul(ttl, 1000) } else { ttl };
+            let done = try cache_set(m, cell(32770), cell(32771), now, ms, mode);
+            if done == 0 { resp_text("$-1\r\n") } else { resp_text("+OK\r\n") }
+        }
+    }
+}
+
+private fn resp_command(m: WebCache, now: u64) -> result needs { native } {
+    let count = cell(32768);
+    let key = cell(32770);
+    if resp_is(0, "ping") && count == 1 { resp_text("+PONG\r\n") } else {
+        if resp_is(0, "set") && count >= 3 { resp_store(m, now) } else {
+            if count != 2 { err(22) } else {
+                if resp_is(0, "ping") { resp_bulk(key) } else {
+                    if resp_is(0, "del") {
+                        let deleted = try cache_delete(m, key, now);
+                        if deleted == 0 { resp_text(":0\r\n") } else { resp_text(":1\r\n") }
+                    } else {
+                        let get = resp_is(0, "get");
+                        if !get && !resp_is(0, "exists") { err(22) } else {
+                            match cache_get(m, key, now) {
+                                ok(span) { if get { resp_bulk(span) } else { resp_text(":1\r\n") } }
+                                err(code) {
+                                    if code != 2 { err(code) } else {
+                                        if get { resp_text("$-1\r\n") } else { resp_text(":0\r\n") }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+private fn resp_step(m: WebCache, stream: u64, n: u64) -> result needs { local, native, clock } {
+    let parsed = resp_frame(n);
+    let consumed = match parsed { ok(size) { size } err(code) { 8193 } };
+    if consumed > 8192 || (consumed == 0 && n == 8192) {
+        let error = try resp_text("-ERR invalid frame\r\n");
+        let sent = try http_send(stream, error, 294912, 32768);
+        err(71)
+    } else {
+        if consumed == 0 {
+            let space = wrap_sub(8192, n);
+            let got = try http_read_page(stream, 36864, if space > 4096 { 4096 } else { space });
+            if got == 0 { ok(8193) } else {
+                let copied = packed_copy(wrap_add(262208, n), 294912, got);
+                ok(wrap_add(n, got))
+            }
+        } else {
+            let now = try monotonic_ms();
+            let reply = match resp_command(m, now) {
+                ok(span) { ok(span) }
+                err(code) { if code == 28 { resp_text("-ERR cache full\r\n") } else { resp_text("-ERR invalid command or argument\r\n") } }
+            };
+            let span = try reply;
+            let sent = try http_send(stream, span, 294912, 32768);
+            let left = wrap_sub(n, consumed);
+            let copied = packed_copy(262208, wrap_add(262208, consumed), left);
+            ok(left)
+        }
+    }
+}
+
+fn resp_session(m: WebCache, stream: u64) -> result needs { local, native, clock } {
+    let cells = try cache_space(m.slots);
+    if m.base > wrap_sub(4194304, cells) || http_overlaps(m.base, cells, 32768, 8192) { err(22) } else {
+        http_put(32768, 7, 0);
+        http_put(32768, 6, 0);
+        while cell(32775) <= 8192 {
+            match resp_step(m, stream, cell(32775)) {
+                ok(n) { http_put(32768, 7, n) }
+                err(code) { http_put(32768, 7, wrap_add(8194, code)) }
+            }
+        };
+        let state = cell(32775);
+        if state == 8193 { ok(0) } else { err(wrap_sub(state, 8194)) }
+    }
+}

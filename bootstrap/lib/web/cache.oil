@@ -1,0 +1,94 @@
+// Bounded binary cache. Slots have three metadata cells, 64 packed key
+// bytes and 4096 packed value bytes. Zero key tag marks a vacant slot.
+record WebCache(base: u64, slots: u64);
+
+fn cache_space(slots: u64) -> result {
+    if slots == 0 || slots > 1024 { err(22) } else { ok(wrap_mul(slots, 523)) }
+}
+
+private fn slot_at(m: WebCache, i: u64) -> u64 {
+    wrap_add(m.base, wrap_mul(i, 523))
+}
+
+fn cache_init(base: u64, slots: u64) -> result<WebCache, u64> needs { native } {
+    let cells = try cache_space(slots);
+    if base > wrap_sub(4194304, cells) { err(22) } else {
+        let m = WebCache(base, slots);
+        for i in range(slots) { http_put(slot_at(m, i), 0, 0) };
+        ok(m)
+    }
+}
+
+private fn cache_external(m: WebCache, span: u64) -> bool {
+    http_valid_span(span) && !http_overlaps(wrap_mul(m.base, 8), wrap_mul(m.slots, 4184),
+        http_start(span), http_size(span))
+}
+
+private fn cache_live(at: u64, now: u64) -> bool needs { native } {
+    let end = http_get(at, 1);
+    cell(at) != 0 && (end == 0 || now < end)
+}
+
+// Return a cell address, or the first reusable slot after searching for
+// an exact match. Expiry never hides another key farther down the table.
+private fn cache_find(m: WebCache, key: u64, now: u64, insert: bool) -> result needs { native } {
+    let cells = try cache_space(m.slots);
+    if m.base > wrap_sub(4194304, cells) || !cache_external(m, key) || http_size(key) > 64 { err(22) } else {
+        let n = http_size(key);
+        let found = fold i in range(m.slots) with best = 4194304 {
+            let at = slot_at(m, i);
+            if best < 4194304 { best } else {
+                if !cache_live(at, now) {
+                    if insert && best == 4194304 { wrap_add(at, 4194305) } else { best }
+                } else {
+                    if cell(at) != wrap_add(n, 1) { best } else {
+                        let start = wrap_add(wrap_mul(at, 8), 24);
+                        let same = fold j in range(n) with equal_key = true {
+                            equal_key && http_byte(start, j) == http_byte(http_start(key), j)
+                        };
+                        if same { at } else { best }
+                    }
+                }
+            }
+        };
+        if found == 4194304 { if insert { err(28) } else { err(2) } } else {
+            if found < 4194304 { ok(found) } else { ok(wrap_sub(found, 4194305)) }
+        }
+    }
+}
+
+// The returned span borrows the stored value. Consume before mutation.
+fn cache_get(m: WebCache, key: u64, now: u64) -> result needs { native } {
+    let at = try cache_find(m, key, now, false);
+    let n = http_get(at, 2);
+    if n > 4096 { err(22) } else { http_span(wrap_add(wrap_mul(at, 8), 88), n) }
+}
+
+// mode 0 replaces, 1 inserts only (NX), 2 updates only (XX).
+// A zero duration persists until deletion or replacement.
+fn cache_set(m: WebCache, key: u64, data: u64, now: u64, ttl: u64, mode: u64) -> result needs { native } {
+    if !cache_external(m, data) || http_size(data) > 4096 || mode > 2 ||
+        (ttl != 0 && wrap_add(now, ttl) <= now) { err(22) } else {
+        match cache_find(m, key, now, mode != 2) {
+            err(code) { if mode == 2 && code == 2 { ok(0) } else { err(code) } }
+            ok(at) {
+                if mode == 1 && cache_live(at, now) { ok(0) } else {
+                    let start = wrap_mul(at, 8);
+                    let k = packed_copy(wrap_add(start, 24), http_start(key), http_size(key));
+                    let v = packed_copy(wrap_add(start, 88), http_start(data), http_size(data));
+                    http_put(at, 2, http_size(data));
+                    http_put(at, 1, if ttl == 0 { 0 } else { wrap_add(now, ttl) });
+                    http_put(at, 0, wrap_add(http_size(key), 1));
+                    ok(1)
+                }
+            }
+        }
+    }
+}
+
+fn cache_delete(m: WebCache, key: u64, now: u64) -> result needs { native } {
+    match cache_find(m, key, now, false) {
+        ok(at) { http_put(at, 0, 0); ok(1) }
+        err(code) { if code == 2 { ok(0) } else { err(code) } }
+    }
+}
