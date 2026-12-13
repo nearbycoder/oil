@@ -7,6 +7,9 @@ uses a separate language profile.
 
 - Start with [Hello, Oil](https://nearbycoder.github.io/oil/lab/?example=hello).
   Edit the source for an automatic check. Run with Ctrl+Enter or ⌘+Enter.
+- [Stop readings](https://nearbycoder.github.io/oil/lab/?example=readings)
+  uses generic enums, a collection loop and interpolated output. The source
+  matches the [portable project](../../bootstrap/examples/readings/).
 - [Fix a missing effect](https://nearbycoder.github.io/oil/lab/?example=effect).
   The compiler rejects this lesson intentionally. Jump to the call and add
   `needs { stdout }` after `unit`. Locations are one-based UTF-8 byte columns
