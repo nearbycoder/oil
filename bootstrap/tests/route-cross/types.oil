@@ -2,6 +2,8 @@
 record Transfer<A, B, C, D>(key: D, start: [option<A>; 1],
                             via: [option<B>; 1], end: [option<C>; 1]);
 record Box<T>(item: option<T>);
+record Link<T>(stops: [option<T>; 2], flag: T);
+record Track<T>(stops: [option<T>; 4]);
 
 fn choose(good: bool) -> result<Transfer<u64, bool, bytes, u64>, Transfer<bytes, u64, bool, bool>> {
     if good {
@@ -46,5 +48,16 @@ fn main() -> unit needs { stdout } {
     report(convert(label(choose(true))));
     report(convert(label(choose(false))));
     report(ok(Box(none)));
-    report(err(Box(none)))
+    report(err(Box(none)));
+    let link = Link([none, none], false);
+    match link.stops[0] { some(b) { write("stale") } none { write("-") } };
+    match link.stops[1] { some(b) { write("stale") } none { write("-") } };
+    print(if link.flag { "T" } else { "F" });
+
+    // The final element supplies the type. Only the base can supply it
+    // for the update, which must preserve the original value.
+    let track = Track([none, none, none, some("end")]);
+    let clear = Track(stops: [none, none, none, none], ..track);
+    match clear.stops[3] { some(s) { write(s) } none { write("-") } };
+    match track.stops[3] { some(s) { print(s) } none { print("-") } }
 }

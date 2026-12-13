@@ -41,6 +41,11 @@ trace. Neither compiler output nor the v0.2 controls supply the oracle.
   2⁶³ + 2 and 2⁶⁴ − 1. A dash means absence. `<0>`, `<false>` and `<>`
   denote present values. The output includes the original and its alias.
   Controls replace the array field with three concrete option fields.
+* When a route starts with `none` and a later stop is present, the
+  constructor infers the payload from that stop. The empty route has
+  an explicit type. The [substitution cases](types.oil) also exercise
+  all-absent arrays whose type comes from a later field or an update
+  base. An unannotated standalone `[none, some(false)]` still fails.
 * The [evaluation trace](flow.out) checks [out-of-order labels](flow.oil)
   and once-only evaluation. `RABCD` constructs a route, `IV` evaluates
   the index and replacement even on a miss, and `WJX` evaluates both
@@ -82,4 +87,4 @@ line, column and byte offsets. Linux and Darwin use `--must-use` and
 `--strict-borrows`. Wasm uses `--locations` and repeats export failures
 with `--wide-results`.
 
-A full run covers 30 controls, 42 direct executions and 695 rejected builds.
+A full run covers 30 controls, 42 direct executions and 731 rejected builds.

@@ -24,7 +24,9 @@ def matrix(kind, values, display):
         row = [x if mask & (1 << i) else None for i, x in enumerate(values)]
         original = dump(key, row)
         slots = ", ".join(map(literal, row))
-        calls.append(f"if true {{\n        let r: Route<{kind}> = Route({key}, [{slots}]);")
+        # A later present stop can determine T. The empty row needs context.
+        annotation = "" if mask and row[0] is None else f": Route<{kind}>"
+        calls.append(f"if true {{\n        let r{annotation} = Route({key}, [{slots}]);")
         for index in (0, 1, 2, 3, 2**32 + 1, 2**63 + 2, MAX):
             calls.append(f"    test(r, {index});")
             if index < len(row):
@@ -164,6 +166,10 @@ def rejections(family):
         ("width", "let x=Route(1,@[some(false),none]);", "record field type mismatch"),
         ("same-words", "let x=Route(1,@[0,1,2,3,4,5]);", "record field type mismatch"),
         ("inference", "let x=@Route(1,[none,none,none]);", "cannot infer option payload"),
+        ("standalone", "let x=[@none,some(false)];", "cannot infer option payload"),
+        ("empty-short", "let x=Route(1,@[none]);", "record field type mismatch"),
+        ("later-mixed", "let x=Route(1,[none,some(0),@some(false)]);", "mixed array element types"),
+        ("later-base", "let x=Route(stops:[none,some(0),none],..@r);", "record update base type mismatch"),
         ("base", "let x=Route(stops:[some(0),none,none],..@r);", "record update base type mismatch"),
         ("projection", "let x:[option<u64>;3]=r.stops@;", "binding type mismatch"),
         ("binding", "let x:Route<bytes>=r@;", "binding type mismatch"),
@@ -172,6 +178,9 @@ def rejections(family):
     ]:
         yield name, ROUTE + "fn f(r:Route<bool>)->unit{" + bad + "}", error
 
+    link = "record Link<T>(stops:[option<T>;2],flag:T);"
+    yield "later-field", link + "fn f()->unit{let x=Link([none,some(0)],@true);}", "type argument mismatch"
+    yield "later-slice", link + "fn f(s:slice)->unit{let x=Link([none,none],@s);}", "invalid option payload type"
     both = "record Pair<T>(a:[option<T>;1],b:[option<T>;2]);"
     yield "repeated", both + "fn f()->unit{let r=Pair([some(0)],@[some(false),none]);}", "type argument mismatch"
     yield "reversed", both + 'fn f()->unit{let r=Pair(b:[some(""),none],a:@[some(1)]);}', "type argument mismatch"
