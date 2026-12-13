@@ -1,0 +1,233 @@
+// FX-1's transit workload and trace protocol with a nested ScopeStack.
+// Handle copies [0,6), group [8,33), stack [33,54), channel [54,64),
+// table [64,100), route/request/delivery bytes 1024..1026. The FX-1
+// hooks record actual release calls starting at cell 160.
+record Service(queue: u64, deadline: u64);
+enum TransitError { Timeout(u64), Cancelled(u64), Disconnected(u64), BadStop(u64), Setup(u64) }
+
+// Count through public reads, independently of any release reports.
+fn counts(stack: ScopeStack, s: Service, where: bytes) -> unit needs { native, stdout } {
+    releases();
+    write("counts "); write(where);
+    let owners = sat_add(live(stack.table, 0), live(stack.table, 3));
+    let loans = sat_add(live(stack.table, 1), live(stack.table, 2));
+    write(" "); write(owners);
+    write(" "); write(sat_add(loans, sat_add(live(stack.table, 4), live(stack.table, 5))));
+    write(" "); number(task_count(stack.group));
+    write(" "); write(tag(stack.group, require(task_completed(stack.group))));
+    write(" "); number(task_deadline(stack.group));
+    write(" "); number(channel_len(s.queue));
+    write(" "); number(channel_bytes(s.queue));
+    write(" "); number(channel_state(s.queue));
+    print("")
+}
+
+fn spawn(stack: ScopeStack, parent: u64, name: u64, capacity: u64) -> u64 needs { native, stdout } {
+    let task = require(scope_enter(stack, parent, name, capacity));
+    write("spawn "); print(tag(stack.group, task));
+    task
+}
+
+fn poll(stack: ScopeStack, s: Service, tick: u64) -> result needs { native, stdout } {
+    let next = task_next_until(stack.group, tick, s.deadline);
+    write("poll "); write(tick); write(" ");
+    match next {
+        ok(task) { print(tag(stack.group, task)) }
+        err(e) { write("!"); print(e) }
+    };
+    next
+}
+
+fn publish(stack: ScopeStack, s: Service, parent: u64) -> unit needs { native, stdout } {
+    let route = require(take("route", 0, scope_alloc(stack, parent, 1)));
+    let stored = require(own_set(stack.table, route, 0, 42));
+    let view = require(take("view", 1, scope_borrow(stack, parent, route, false)));
+    let sent = packed_set(1024, require(own_get(stack.table, view, 0)));
+    event("send", channel_try_send(s.queue, 1024, 1));
+    // Until the subscriber takes the update, a second send must block.
+    event("send", channel_try_send(s.queue, 1024, 1))
+}
+
+// Each failed try leaves just the acquired prefix for the scoped join.
+fn subscribe(stack: ScopeStack, task: u64, mode: bytes) -> result needs { native, stdout, fs, stdin } {
+    let stop = try take("stop", 2, scope_borrow(stack, task, cell(0), equal(mode, "loan")));
+    let words = if equal(mode, "storage") { 2 } else { 1 };
+    let scratch = try take("scratch", 3, scope_alloc(stack, task, words));
+    let offered = try own_get(stack.table, stop, 0);
+    let saved = try own_set(stack.table, scratch, 0, offered);
+    let view = try take("buffer", 4, scope_borrow(stack, task, scratch, false));
+    if equal(mode, "descriptor") {
+        let duplicate = stdin_save();
+        event("save", duplicate);
+        duplicate
+    } else { ok(0) }
+}
+
+fn deliver(stack: ScopeStack, s: Service, stop: u64) -> result needs { native, stdout } {
+    // An unsubscribe request returns before touching the pending frame.
+    if stop == 255 { ok(0) } else {
+        let route = try own_get(stack.table, cell(2), stop);
+        let size = try channel_try_recv(s.queue, 1026, 1);
+        event("receive", ok(size));
+        let update = try own_get(stack.table, cell(4), 0);
+        if update == route && packed_get(1026) == route { ok(update) } else { err(22) }
+    }
+}
+
+fn finish(g: u64, task: u64, r: result) -> unit needs { native, stdout } {
+    event("finish", r);
+    let sent = require(task_finish(g, task, r));
+}
+
+fn read_request(stack: ScopeStack, s: Service, task: u64, now: u64) -> unit needs { native, stdout, stdin } {
+    let input = packed_read(1025, 1);
+    event("read", input);
+    match input {
+        ok(n) {
+            let answer = if n == 0 { err(61) } else { deliver(stack, s, packed_get(1025)) };
+            finish(stack.group, task, answer)
+        }
+        err(e) {
+            if e == 11 {
+                let wake = sat_add(now, 3);
+                let slept = require(task_sleep_until(stack.group, task, wake));
+                counts(stack, s, "stalled")
+            } else { finish(stack.group, task, err(e)) }
+        }
+    }
+}
+
+fn drive(stack: ScopeStack, s: Service, child: u64, mode: bytes) -> unit needs { native, stdout, fs, stdin } {
+    let first = require(poll(stack, s, 0));
+    match subscribe(stack, first, mode) {
+        err(e) { finish(stack.group, first, err(e)) }
+        ok(n) { read_request(stack, s, first, 0) }
+    };
+    // The only pending event besides a timer is explicit cancellation at 2.
+    for round in range(2) {
+        if require(task_completed(stack.group)) != 0 { break };
+        let due = require(task_deadline(stack.group));
+        let next = if due < s.deadline { due } else { s.deadline };
+        let now = if equal(mode, "cancel") { 2 } else { next };
+        match poll(stack, s, now) {
+            ok(task) {
+                if task == 0 { event("cancel", task_cancel(stack.group, child, 125)) }
+                else { read_request(stack, s, task, now) }
+            }
+            err(e) { if e != 110 { let bad = fault("poll", e); } }
+        }
+    }
+}
+
+fn drain(stack: ScopeStack) -> ScopeExit needs { native, stdout } {
+    let g = stack.group;
+    let task = scope_top(stack);
+    let name = tag(g, task);
+    let state = require(task_state(g, task));
+    write("done "); write(name); write(" "); print(state);
+    event("cleanup", scope_cleanup(stack, task));
+    // Retry cleanup through a scoped join. It must not release anything twice.
+    releases();
+    let done = match scope_join(stack, task) {
+        ok(exit) { exit }
+        err(e) { ScopeExit(state: 0, value: fault("join failed", e)) }
+    };
+    event("join", ok(done.value));
+    releases();
+    event("stale", task_join(g, task));
+    done
+}
+
+fn outcome(done: ScopeExit) -> result<u64, TransitError> {
+    if done.state == 4 { ok(done.value) } else {
+        if done.state == 6 {
+            if done.value == 110 { err(TransitError.Timeout(done.value)) }
+            else { err(TransitError.Cancelled(done.value)) }
+        } else {
+            if done.value == 61 { err(TransitError.Disconnected(done.value)) } else {
+                if done.value == 5 { err(TransitError.BadStop(done.value)) }
+                else { err(TransitError.Setup(done.value)) }
+            }
+        }
+    }
+}
+
+fn serve(stack: ScopeStack, s: Service, mode: bytes) -> result<u64, TransitError> needs { native, stdout, fs, stdin } {
+    let g = stack.group;
+    let parent = spawn(stack, 0, 1, 2);
+    publish(stack, s, require(poll(stack, s, 0)));
+    let capacity = if equal(mode, "scope") { 2 } else { 3 };
+    let child = spawn(stack, parent, 2, capacity);
+    let sleep = require(task_sleep_until(g, parent, 9));
+    counts(stack, s, "open");
+    drive(stack, s, child, mode);
+    counts(stack, s, "exit");
+    let done = drain(stack);
+    counts(stack, s, "inner");
+    if done.state == 4 && done.value != 0 {
+        event("close", channel_close(s.queue))
+    } else { event("abandon", channel_cancel(s.queue)) };
+    // A group deadline already cancelled and queued the publisher.
+    if require(task_completed(g)) == 0 {
+        event("wake", task_wake(g, parent));
+        let resumed = require(poll(stack, s, require(task_deadline(g))));
+        let reply = if done.state == 4 { ok(done.value) } else { err(done.value) };
+        finish(g, resumed, reply)
+    };
+    let outer = drain(stack);
+    counts(stack, s, "outer");
+    outcome(done)
+}
+
+// A failed acquisition could leave a reservation with no public handle.
+// Occupy every descriptor and payload word at once, without a table reset.
+fn refill(stack: ScopeStack, task: u64) -> result needs { native, stdout } {
+    let data = try take("data", 0, scope_alloc(stack, task, 2));
+    let a = try take("pin1", 1, scope_borrow(stack, task, data, false));
+    let b = try take("pin2", 2, scope_borrow(stack, task, data, false));
+    let c = try take("pin3", 4, scope_borrow(stack, task, data, false));
+    let d = try take("pin4", 5, scope_borrow(stack, task, data, false));
+    ok(0)
+}
+
+fn reuse(stack: ScopeStack, s: Service) -> unit needs { native, stdout } {
+    let next = spawn(stack, 0, 3, 5);
+    let task = require(task_next(stack.group, 9));
+    write("poll 9 "); print(tag(stack.group, task));
+    finish(stack.group, task, refill(stack, task));
+    let done = drain(stack);
+    counts(stack, s, "reused")
+}
+
+fn main() -> unit needs { native, stdout, fs, stdin, args } {
+    let mode = arg(0);
+    let group = require(task_group(8, 2));
+    let table = require(own_new(64, require(own_size(5, 2)), 5));
+    let stack = match scope_stack(group, table, 33, 21) {
+        ok(frames) { frames }
+        err(e) { ScopeStack(group: fault("stack", e), table: 0, base: 0, limit: 0) }
+    };
+    let s = Service(queue: require(channel_new(54, 1, 1)),
+                    deadline: if equal(mode, "tie") { 3 } else { 5 });
+    // Keep a real duplicate of the nonblocking input throughout both scopes.
+    event("save", stdin_save());
+    event("open", channel_state(s.queue));
+    let reply = serve(stack, s, mode);
+    event("restore", stdin_restore());
+    // Prove the descriptor slot is reusable before process exit.
+    event("save", stdin_save());
+    event("restore", stdin_restore());
+    match reply {
+        ok(value) { write("ok "); print(value) }
+        err(problem) {
+            match problem {
+                TransitError.Timeout(e) { write("timeout "); print(e) }
+                TransitError.Cancelled(e) { write("cancelled "); print(e) }
+                TransitError.Disconnected(e) { write("disconnect "); print(e) }
+                TransitError.BadStop(e) { write("bad-stop "); print(e) }
+                TransitError.Setup(e) { write("setup "); print(e) }
+            }
+        }
+    };
+    reuse(stack, s)
+}

@@ -1,0 +1,140 @@
+// The stack header holds the last frame's trailer address (zero if empty)
+// and the depth. Each frame is a tasks/scope reservation followed by the
+// task ID and the previous trailer address. Retain the ID through cleanup
+// until the scheduler has actually consumed the completion.
+record ScopeStack(group: u64, table: u64, base: u64, limit: u64);
+record ScopeExit(state: u64, value: u64);
+
+fn scope_frame_cells(capacity: u64) -> result {
+    let size = try task_scope_cells(capacity);
+    ok(sat_add(size, 2))
+}
+
+fn scope_stack(group: u64, table: u64, start: u64, cells: u64)
+    -> result<ScopeStack, u64> needs { native } {
+    let limit = sat_add(start, cells);
+    if cells < 10 || limit > 4194304 || !_task_valid(group) || !_own_valid(table) {
+        err(22)
+    } else {
+        let group_end = _task_end(group, _task_get(group, 1));
+        let base = _own_base(table);
+        let end = _own_end(table);
+        if (start < group_end && group < limit) || (start < end && base < limit) ||
+           (group < end && base < group_end) { err(22) } else {
+            if cell(start) != 0 { err(16) } else {
+                let depth = put_cell(wrap_add(start, 1), 0);
+                ok(ScopeStack(group: group, table: table, base: start, limit: limit))
+            }
+        }
+    }
+}
+
+fn scope_top(s: ScopeStack) -> u64 needs { native } {
+    let at = cell(s.base);
+    if at == 0 { 0 } else { cell(at) }
+}
+
+private fn depth(s: ScopeStack) -> u64 needs { native } {
+    cell(wrap_add(s.base, 1))
+}
+
+// A failed spawn publishes neither a link nor a new top. The first cell
+// of a reused reservation may contain data from a different frame layout.
+fn scope_enter(s: ScopeStack, parent: u64, tag: u64, capacity: u64) -> result needs { native } {
+    let size = try scope_frame_cells(capacity);
+    let prev = cell(s.base);
+    let start = wrap_add(if prev == 0 { s.base } else { prev }, 2);
+    if scope_top(s) != parent { err(16) } else {
+        let state = try if parent == 0 { ok(0) } else { task_state(s.group, parent) };
+        if state >= 4 { err(16) } else {
+            if size > sat_sub(s.limit, start) { err(11) } else {
+                let cleared = put_cell(start, 0);
+                let task = try task_spawn_scoped(s.group, tag, start, s.table, capacity);
+                let at = wrap_sub(wrap_add(start, size), 2);
+                let id = put_cell(at, task);
+                let link = put_cell(wrap_add(at, 1), prev);
+                let count = put_cell(wrap_add(s.base, 1), wrap_add(depth(s), 1));
+                let top = put_cell(s.base, at);
+                ok(task)
+            }
+        }
+    }
+}
+
+// Only the innermost frame can acquire. In particular a parent cannot
+// register a loan against a shorter-lived child's allocation.
+fn scope_alloc(s: ScopeStack, task: u64, words: u64) -> result needs { native } {
+    if task == 0 || task != scope_top(s) { err(16) }
+    else { task_alloc(s.group, task, words) }
+}
+
+fn scope_borrow(s: ScopeStack, task: u64, owner: u64, exclusive: bool) -> result needs { native } {
+    if task == 0 || task != scope_top(s) { err(16) }
+    else { task_borrow(s.group, task, owner, exclusive) }
+}
+
+// Check the whole ID *before* finishing or cancelling anything. A group
+// may also contain unrelated tasks, including tasks on another stack.
+private fn member(s: ScopeStack, task: u64) -> bool needs { native } {
+    if task == 0 { false } else {
+        if scope_top(s) == task { true } else {
+            let found = fold i in range(depth(s)) with at = cell(s.base) {
+                if cell(at) == task { at } else { cell(wrap_add(at, 1)) }
+            };
+            found != 0
+        }
+    }
+}
+
+private fn pop(s: ScopeStack) -> result needs { native } {
+    let at = cell(s.base);
+    let value = try task_join_scoped(s.group, cell(at));
+    let top = put_cell(s.base, cell(wrap_add(at, 1)));
+    let count = put_cell(wrap_add(s.base, 1), wrap_sub(depth(s), 1));
+    ok(value)
+}
+
+// Only a terminal boundary can unwind. Cancel unfinished descendants,
+// preserving any completed outcomes. Join inside out even when the
+// scheduler queued the ancestor first. A failed release stops at that
+// frame with its completion, links and all ancestors available for retry.
+private fn drain_children(s: ScopeStack, task: u64) -> result needs { native } {
+    if !member(s, task) { err(116) } else {
+        let state = try task_state(s.group, task);
+        if state < 4 { err(115) } else {
+            let limit = if scope_top(s) == task { 0 } else { depth(s) };
+            let drained = fold i in range(limit) with status = ok(0) {
+                let prior = try status;
+                let child = scope_top(s);
+                if child == task { ok(0) } else {
+                    let stopped = try task_cancel(s.group, child, 125);
+                    pop(s)
+                }
+            };
+            let complete = try drained;
+            ok(state)
+        }
+    }
+}
+
+fn scope_cleanup(s: ScopeStack, task: u64) -> result needs { native } {
+    let state = try drain_children(s, task);
+    task_cleanup(s.group, task)
+}
+
+fn scope_join(s: ScopeStack, task: u64) -> result<ScopeExit, u64> needs { native } {
+    let state = try drain_children(s, task);
+    let value = try pop(s);
+    ok(ScopeExit(state: state, value: value))
+}
+
+// The caller passes the entire body result, including early failures.
+// Delivery errors and cleanup errors are distinct from the stored exit.
+fn scope_finish(s: ScopeStack, task: u64, body: result) -> result<ScopeExit, u64> needs { native } {
+    if !member(s, task) {
+        match body { ok(n) { err(116) } err(e) { err(116) } }
+    } else {
+        let delivered = try task_finish(s.group, task, body);
+        scope_join(s, task)
+    }
+}

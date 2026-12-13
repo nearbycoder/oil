@@ -1,0 +1,181 @@
+// Use the owned tests' take, expect and reject helpers.
+fn stack_of(r: result<ScopeStack, u64>) -> ScopeStack needs { native } {
+    match r {
+        ok(s) { s }
+        err(e) { ScopeStack(group: fault("stack", e), table: 0, base: 0, limit: 0) }
+    }
+}
+
+fn opened(r: result<ScopeStack, u64>) -> result {
+    let s = try r;
+    ok(s.base)
+}
+
+fn status(r: result<ScopeExit, u64>) -> result {
+    let done = try r;
+    ok(done.state)
+}
+
+fn exited(r: result<ScopeExit, u64>, state: u64, value: u64) -> unit needs { native } {
+    match r {
+        ok(done) {
+            expect(ok(done.state), state);
+            expect(ok(done.value), value)
+        }
+        err(e) { let bad = fault("unexpected join failure", e); }
+    }
+}
+
+fn empty(s: ScopeStack) -> unit needs { native } {
+    expect(ok(scope_top(s)), 0);
+    expect(task_count(s.group), 0);
+    expect(task_completed(s.group), 0);
+    reject(task_deadline(s.group), 11)
+}
+
+fn bounds(g: u64, table: u64) -> unit needs { native } {
+    reject(scope_frame_cells(0), 22);
+    expect(scope_frame_cells(1), 8);
+    expect(scope_frame_cells(1023), 1030);
+    reject(scope_frame_cells(1024), 22);
+    reject(opened(scope_stack(g, table, 100, 9)), 22);
+    reject(opened(scope_stack(g, table, 4194295, 10)), 22);
+    reject(opened(scope_stack(g, table, 100, 18446744073709551615)), 22);
+    reject(opened(scope_stack(g, table, 36, 10)), 22);
+    reject(opened(scope_stack(g, table, 39, 10)), 22);
+    reject(opened(scope_stack(g, 0, 100, 10)), 22);
+    reject(opened(scope_stack(4194304, table, 100, 10)), 22);
+    let guard = put_cell(4194293, 73);
+    let s = stack_of(scope_stack(g, table, 4194294, 10));
+    reject(scope_enter(s, 0, 1, 0), 22);
+    reject(scope_enter(s, 0, 1, 2), 11);
+    reject(scope_enter(s, 0, 9223372036854775808, 1), 75);
+    empty(s);
+    let t = take(scope_enter(s, 0, 1, 1));
+    reject(opened(scope_stack(g, table, 4194294, 10)), 16);
+    reject(scope_enter(s, t, 2, 1), 11);
+    reject(scope_alloc(s, t, 0), 1);
+    let data = take(scope_alloc(s, t, 1));
+    reject(scope_borrow(s, t, data, false), 11);
+    expect(task_count(g), 1);
+    expect(task_cancel(g, t, 7), 1);
+    reject(scope_enter(s, t, 2, 1), 16);
+    expect(scope_cleanup(s, t), 0);
+    expect(scope_cleanup(s, t), 0);
+    reject(own_len(table, data), 4);
+    expect(task_count(g), 1);
+    exited(scope_join(s, t), 6, 7);
+    reject(status(scope_join(s, t)), 116);
+    expect(ok(cell(4194293)), guard);
+    empty(s)
+}
+
+// Two independent stacks share one group. Neither a stale ID nor a live
+// foreign ID may finish, cancel, acquire for or drain the other stack.
+fn isolation(s: ScopeStack) -> unit needs { native } {
+    let g = s.group;
+    let other = stack_of(scope_stack(g, s.table, 200, 10));
+    let peer = take(scope_enter(other, 0, 7, 1));
+    let parent = take(scope_enter(s, 0, 1, 2));
+    let data = take(scope_alloc(s, parent, 1));
+    let child = take(scope_enter(s, parent, 2, 1));
+    let view = take(scope_borrow(s, child, data, true));
+    reject(scope_enter(s, parent, 3, 1), 16);
+    reject(scope_enter(s, 0, 3, 1), 16);
+    reject(scope_alloc(s, parent, 1), 16);
+    reject(scope_borrow(s, parent, data, false), 16);
+    reject(scope_cleanup(s, parent), 115);
+    reject(status(scope_join(s, parent)), 115);
+    reject(status(scope_finish(s, parent, err(6))), 16);
+    expect(task_next(g, 0), peer);
+    reject(status(scope_finish(s, peer, err(5))), 116);
+    expect(task_state(g, peer), 2);
+    expect(task_finish(g, peer, ok(110)), 0);
+    reject(status(scope_join(s, peer)), 116);
+    expect(task_next(g, 0), parent);
+    expect(task_sleep_until(g, parent, 5), 0);
+    expect(task_next(g, 0), child);
+    exited(scope_finish(s, child, own_set(s.table, view, 0, 9)), 4, 9);
+    expect(own_get(s.table, data, 0), 9);
+    let next = take(scope_enter(s, parent, 3, 2));
+    reject(scope_cleanup(s, child), 116);
+    reject(status(scope_join(s, child)), 116);
+    reject(scope_alloc(s, child, 1), 16);
+    expect(ok(scope_top(s)), next);
+    reject(task_next_until(g, 5, 5), 110);
+    exited(scope_join(s, parent), 6, 110);
+    expect(task_completed(g), peer);
+    expect(task_count(g), 1);
+    reject(task_join(g, next), 116);
+    exited(scope_join(other, peer), 4, 110);
+    empty(s)
+}
+
+// A busy child leaves the parent completion intact and skips successful
+// releases on retry. The original application error has the same number
+// as the cleanup failure.
+fn retry(s: ScopeStack) -> unit needs { native } {
+    let g = s.group;
+    let p = take(scope_enter(s, 0, 1, 1));
+    expect(task_next(g, 6), p);
+    let route = take(scope_alloc(s, p, 1));
+    let c = take(scope_enter(s, p, 2, 3));
+    let link = take(scope_borrow(s, c, route, false));
+    let held = take(scope_alloc(s, c, 1));
+    let pin = take(own_borrow(s.table, held));
+    let fresh = take(scope_alloc(s, c, 1));
+    reject(status(scope_finish(s, p, err(6))), 6);
+    reject(own_len(s.table, fresh), 4);
+    reject(own_len(s.table, link), 4);
+    expect(own_len(s.table, route), 1);
+    expect(task_completed(g), p);
+    expect(task_state(g, p), 5);
+    expect(task_state(g, c), 6);
+    expect(task_count(g), 2);
+    expect(ok(scope_top(s)), c);
+    expect(own_end(s.table, pin), 0);
+    exited(scope_join(s, p), 5, 6);
+    reject(own_len(s.table, held), 4);
+    reject(own_len(s.table, route), 4);
+    reject(task_join(g, c), 116);
+    empty(s)
+}
+
+// Closing a middle frame consumes only its subtree. A failed push at
+// group capacity must leave the active leaf and all its links intact.
+fn partial(s: ScopeStack) -> unit needs { native } {
+    let g = s.group;
+    let root = take(scope_enter(s, 0, 1, 2));
+    let data = take(scope_alloc(s, root, 1));
+    let middle = take(scope_enter(s, root, 2, 1));
+    let view = take(scope_borrow(s, middle, data, false));
+    let child = take(scope_enter(s, middle, 3, 1));
+    let leaf = take(scope_enter(s, child, 4, 1));
+    reject(scope_enter(s, leaf, 5, 1), 11);
+    expect(ok(scope_top(s)), leaf);
+    let pin = take(scope_borrow(s, leaf, data, false));
+    expect(task_cancel(g, middle, 42), 1);
+    expect(scope_cleanup(s, middle), 0);
+    expect(task_count(g), 2);
+    expect(ok(scope_top(s)), middle);
+    reject(task_state(g, leaf), 116);
+    reject(task_state(g, child), 116);
+    reject(own_len(s.table, pin), 4);
+    reject(own_len(s.table, view), 4);
+    exited(scope_join(s, middle), 6, 42);
+    expect(ok(scope_top(s)), root);
+    expect(task_next(g, 7), root);
+    let writer = take(scope_borrow(s, root, data, true));
+    exited(scope_finish(s, root, own_set(s.table, writer, 0, 10)), 4, 10);
+    empty(s)
+}
+
+fn main() -> unit needs { native } {
+    let g = take(task_group(0, 4));
+    let table = take(own_new(48, take(own_size(8, 4)), 8));
+    bounds(g, table);
+    let s = stack_of(scope_stack(g, table, 112, 48));
+    isolation(s);
+    retry(s);
+    partial(s)
+}

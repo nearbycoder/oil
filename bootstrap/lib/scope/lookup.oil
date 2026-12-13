@@ -1,0 +1,38 @@
+// The reader may leave a loan against the outer allocation on either exit.
+fn read_stop(s: ScopeStack, reader: u64, route: u64, index: u64) -> result needs { native } {
+    let loan = try scope_borrow(s, reader, route, false);
+    own_get(s.table, loan, index)
+}
+
+fn lookup(s: ScopeStack, publisher: u64, index: u64) -> result needs { native } {
+    let route = try scope_alloc(s, publisher, 1);
+    let stored = try own_set(s.table, route, 0, 42);
+    let reader = try scope_enter(s, publisher, 2, 1);
+    read_stop(s, reader, route, index)
+}
+
+fn show(s: ScopeStack, index: u64) -> result needs { native, stdout } {
+    let publisher = try scope_enter(s, 0, 1, 1);
+    let running = try task_next(s.group, index);
+    let done = try scope_finish(s, running, lookup(s, publisher, index));
+    if done.state == 4 { write("value ") } else { write("error ") };
+    print(done.value);
+    ok(0)
+}
+
+fn example() -> result needs { native, stdout } {
+    let g = try task_group(0, 2);
+    let size = try own_size(2, 1);
+    let table = try own_new(32, size, 2);
+    let s = try scope_stack(g, table, 64, 18);
+    let first = try show(s, 0);
+    let second = try show(s, 1);
+    task_count(g)
+}
+
+fn main() -> unit needs { native, stdout } {
+    match example() {
+        ok(left) { write("pending "); print(left) }
+        err(code) { let bad = fault("driver error", code); }
+    }
+}

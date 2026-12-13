@@ -1,0 +1,15 @@
+// Retained-task probe only. Append scheduler joins to the FX-1 drop log
+// at their actual position. Read the tag and state before the slot is freed.
+fn task_join(g: u64, task: u64) -> result needs { native } {
+    let name = require(task_tag(g, task));
+    let state = require(task_state(g, task));
+    let joined = observed_join(g, task);
+    let payload = require(joined);
+    let n = cell(160);
+    let at = wrap_add(161, wrap_mul(n & 15, 3));
+    let kind = put_cell(at, state);
+    let id = put_cell(wrap_add(at, 1), name);
+    let data = put_cell(wrap_add(at, 2), payload);
+    let count = put_cell(160, wrap_add(n, 1));
+    joined
+}

@@ -1,0 +1,52 @@
+// Observe the FX-1 release hooks and optional retained-task join hook.
+fn require(r: result) -> u64 needs { native } {
+    match r { ok(n) { n } err(e) { fault("unexpected service error", e) } }
+}
+
+fn number(r: result) -> unit needs { stdout } {
+    match r { ok(n) { write(n) } err(e) { write("!"); write(e) } }
+}
+
+fn event(name: bytes, r: result) -> unit needs { stdout } {
+    write(name); write(" "); number(r); print("")
+}
+
+fn take(name: bytes, slot: u64, r: result) -> result needs { native, stdout } {
+    write("take "); event(name, r);
+    let h = try r;
+    let saved = put_cell(slot, h);
+    ok(h)
+}
+
+fn live(table: u64, slot: u64) -> u64 needs { native } {
+    let h = cell(slot);
+    if h == 0 { 0 } else {
+        match own_len(table, h) {
+            ok(n) { 1 }
+            err(e) { if e == 4 { 0 } else { fault("unexpected handle error", e) } }
+        }
+    }
+}
+
+fn tag(g: u64, task: u64) -> u64 needs { native } {
+    if task == 0 { 0 } else { require(task_tag(g, task)) }
+}
+
+fn releases() -> unit needs { native, stdout } {
+    if cell(160) > 16 { let bad = fault("release trace full", cell(160)); };
+    for i in range(cell(160)) {
+        let at = wrap_add(161, wrap_mul(i, 3));
+        let kind = cell(at);
+        let id = cell(wrap_add(at, 1));
+        let value = cell(wrap_add(at, 2));
+        if kind <= 2 {
+            write(if kind == 1 { "drop owner " } else { "drop loan " });
+            write(id); write(" ");
+            if value != 0 { write("!") };
+            print(value)
+        } else {
+            write("joined "); write(id); write(" "); write(kind); write(" "); print(value)
+        }
+    };
+    let clear = put_cell(160, 0);
+}

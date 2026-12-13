@@ -1,0 +1,64 @@
+// A single outer exit must consume all three tasks and both cross-frame
+// loans. Keep the scheduler's completion order independent of nesting.
+fn body(s: ScopeStack, leaf: u64, fail: bool) -> result needs { native, stdout } {
+    if fail {
+        let extra = try take("extra", 4, scope_alloc(s, leaf, 1));
+        ok(extra)
+    } else { ok(3) }
+}
+
+fn parent_first(s: ScopeStack, parent: u64, child: u64, leaf: u64)
+    -> result<ScopeExit, u64> needs { native, stdout } {
+    let g = s.group;
+    let waiting = try task_sleep_until(g, parent, 8);
+    let middle = try task_next(g, 0);
+    let parked = try task_sleep_until(g, middle, 9);
+    let last = try task_next(g, 0);
+    let stopped = try task_cancel(g, parent, 110);
+    let delivered = try task_finish(g, last, ok(33));
+    write("head "); print(tag(g, require(task_completed(g))));
+    event("middle", task_state(g, child));
+    event("leaf", task_state(g, leaf));
+    scope_join(s, parent)
+}
+
+fn run_case(s: ScopeStack, mode: bytes) -> result needs { native, stdout } {
+    let parent = try scope_enter(s, 0, 1, 1);
+    let running = try task_next(s.group, 0);
+    let route = try take("route", 0, scope_alloc(s, parent, 1));
+    let child = try scope_enter(s, parent, 2, 2);
+    let view = try take("view", 1, scope_borrow(s, child, route, false));
+    let scratch = try take("scratch", 2, scope_alloc(s, child, 1));
+    let leaf = try scope_enter(s, child, 3, 2);
+    let pin = try take("pin", 3, scope_borrow(s, leaf, scratch, false));
+    event("pending", task_count(s.group));
+    let done = try if equal(mode, "parent-first") {
+        parent_first(s, parent, child, leaf)
+    } else {
+        scope_finish(s, running, body(s, leaf, equal(mode, "failed-take")))
+    };
+    releases();
+    write("exit "); write(done.state); write(" "); print(done.value);
+    write("live "); print(sat_add(sat_add(live(s.table, 0), live(s.table, 1)),
+                                  sat_add(live(s.table, 2), live(s.table, 3))));
+    write("top "); print(scope_top(s));
+    event("pending", task_count(s.group));
+    event("head", task_completed(s.group));
+    event("due", task_deadline(s.group));
+    event("leaf", task_state(s.group, leaf));
+    event("middle", task_state(s.group, child));
+    event("parent", task_state(s.group, parent));
+    ok(0)
+}
+
+fn run_probe(mode: bytes) -> result needs { native, stdout } {
+    let g = try task_group(8, 3);
+    let size = try own_size(5, 2);
+    let table = try own_new(48, size, 5);
+    let s = try scope_stack(g, table, 84, 28);
+    run_case(s, mode)
+}
+
+fn main() -> unit needs { native, stdout, args } {
+    let complete = require(run_probe(arg(0)));
+}
