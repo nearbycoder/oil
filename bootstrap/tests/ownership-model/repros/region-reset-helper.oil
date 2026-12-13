@@ -1,0 +1,19 @@
+// Minimal SAFE-1 repro: region_reset through a helper zeroes a live packed_slice loan.
+// Check/build with: bootstrap/lib/regions/regions.oil repros/region-reset-helper.oil
+// Expected under ordinary mode: prints 65 then 0 (live loan zeroed).
+fn value(r: result) -> u64 needs { native } {
+    match r { ok(n) { n } err(e) { fault("unexpected", e) } }
+}
+
+fn wipe(k: u64) -> result needs { native } {
+    region_reset(k)
+}
+
+fn main() -> unit needs { native, stdout } {
+    let owner = value(region_open(12, 8));
+    let w = value(region_put(owner, 2, 65));
+    borrow view = packed_slice(14, 1);
+    print(value(slice_get(view, 0)));
+    let fresh = value(wipe(owner));
+    print(value(slice_get(view, 0)))
+}

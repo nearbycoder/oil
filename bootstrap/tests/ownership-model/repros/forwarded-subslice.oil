@@ -1,0 +1,22 @@
+// Minimal SAFE-1 repro: subslice alias derived inside a forwarded helper mutates live loan.
+// Expected under ordinary mode: prints 65 then 35 (live loan mutated).
+fn value(r: result) -> u64 needs { native } {
+    match r { ok(n) { n } err(e) { fault("unexpected", e) } }
+}
+
+fn leaf(s: slice) -> result needs { native } {
+    let a = subslice(s, 1, 2);
+    slice_put(a, 0, 35)
+}
+
+fn relay(s: slice) -> result needs { native } {
+    leaf(s)
+}
+
+fn main() -> unit needs { native, stdout } {
+    let init = packed_set(14, 65);
+    borrow view = packed_slice(14, 1);
+    print(value(slice_get(view, 0)));
+    let n = value(relay(packed_slice(13, 4)));
+    print(value(slice_get(view, 0)))
+}

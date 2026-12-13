@@ -1,0 +1,19 @@
+// Minimal SAFE-1 repro: third store in a helper escapes 0.2's two-slot summary.
+// Expected under ordinary mode: prints 65 then 35 (live loan mutated).
+fn value(r: result) -> u64 needs { native } {
+    match r { ok(n) { n } err(e) { fault("unexpected", e) } }
+}
+
+fn edit(p: u64) -> u64 needs { native } {
+    let a = packed_set(0, 33);
+    let b = packed_set(1, 34);
+    packed_set(p, 35)
+}
+
+fn main() -> unit needs { native, stdout } {
+    let init = packed_set(14, 65);
+    borrow view = packed_slice(14, 1);
+    print(value(slice_get(view, 0)));
+    let n = edit(14);
+    print(value(slice_get(view, 0)))
+}

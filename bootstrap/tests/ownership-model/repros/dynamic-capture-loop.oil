@@ -1,0 +1,17 @@
+// Minimal SAFE-1 repro: stdin-driven capture output loop mutates live loan.
+// Run with stdin "\x02": prints 65 then 33 (cell 2 byte 16 overwritten by '!').
+fn value(r: result) -> u64 needs { native } {
+    match r { ok(n) { n } err(e) { fault("unexpected", e) } }
+}
+
+fn main() -> unit needs { native, stdout, stdin } {
+    let init = packed_set(16, 65);
+    let got = value(packed_read(60, 1));
+    let cnt = packed_get(60) & 3;
+    borrow view = packed_slice(16, 1);
+    print(value(slice_get(view, 0)));
+    let b = value(capture_begin(1, 3));
+    for i in range(cnt) { write("!"); };
+    let n = value(capture_end());
+    print(value(slice_get(view, 0)))
+}

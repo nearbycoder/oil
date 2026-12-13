@@ -1,0 +1,22 @@
+// Minimal SAFE-1 repro: branch-selected address alias forwarded across helpers mutates live loan.
+// Expected under ordinary mode: prints 65 then 35 (live loan mutated).
+fn value(r: result) -> u64 needs { native } {
+    match r { ok(n) { n } err(e) { fault("unexpected", e) } }
+}
+
+fn leaf(flag: bool, p: u64, q: u64) -> u64 needs { native } {
+    let a = if flag { p } else { q };
+    packed_set(a, 35)
+}
+
+fn relay(flag: bool, p: u64, q: u64) -> u64 needs { native } {
+    leaf(flag, p, q)
+}
+
+fn main() -> unit needs { native, stdout } {
+    let init = packed_set(14, 65);
+    borrow view = packed_slice(14, 1);
+    print(value(slice_get(view, 0)));
+    let n = relay(true, 14, 24);
+    print(value(slice_get(view, 0)))
+}

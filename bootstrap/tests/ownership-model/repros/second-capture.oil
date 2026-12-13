@@ -1,0 +1,22 @@
+// Minimal SAFE-1 repro: second helper-owned stdout capture escapes 0.2's single-commit summary.
+// Expected under ordinary mode: prints 65 then 35 (cell 2 byte 16 mutated).
+fn value(r: result) -> u64 needs { native } {
+    match r { ok(n) { n } err(e) { fault("unexpected", e) } }
+}
+
+fn cap2(c: u64) -> u64 needs { native, stdout } {
+    let b1 = value(capture_begin(0, 1));
+    write("!");
+    let n1 = value(capture_end());
+    let b2 = value(capture_begin(c, 1));
+    write("#");
+    value(capture_end())
+}
+
+fn main() -> unit needs { native, stdout } {
+    let init = packed_set(16, 65);
+    borrow view = packed_slice(16, 1);
+    print(value(slice_get(view, 0)));
+    let n = cap2(2);
+    print(value(slice_get(view, 0)))
+}

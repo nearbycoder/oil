@@ -1,0 +1,20 @@
+// Minimal SAFE-1 repro: data-dependent packed_copy length from stdin mutates live loan.
+// Run with stdin "\x03": prints 65 then 90 (byte 14 overwritten from byte 34).
+fn value(r: result) -> u64 needs { native } {
+    match r { ok(n) { n } err(e) { fault("unexpected", e) } }
+}
+
+fn copy_dyn(dst: u64, src: u64, n: u64) -> u64 needs { native } {
+    packed_copy(dst, src, n)
+}
+
+fn main() -> unit needs { native, stdout, stdin } {
+    let init = packed_set(14, 65);
+    let src = packed_set(34, 90);
+    let got = value(packed_read(60, 1));
+    let n = packed_get(60) & 7;
+    borrow view = packed_slice(14, 1);
+    print(value(slice_get(view, 0)));
+    let copied = copy_dyn(12, 32, n);
+    print(value(slice_get(view, 0)))
+}
