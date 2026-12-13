@@ -1,0 +1,44 @@
+// The workspace allocator picks a free cell for each counter.
+workspace OPEN: cells(1);
+workspace CLOSED: cells(1);
+enum Reading<T> { Value(T), Missing }
+
+fn report(value: Reading<u64>) -> unit needs { stdout } {
+    match value {
+        Reading.Value(n) { print(f"Reading {n}") }
+        Reading.Missing { print("No reading") }
+    }
+}
+
+fn close(slot: u64) -> unit needs { native } {
+    let clear = put_cell(slot, 0);
+    let released = put_cell(CLOSED, wrap_add(cell(CLOSED), 1));
+}
+
+fn acquire(slot: u64) -> result needs { native } {
+    if cell(slot) == 0 { let held = put_cell(slot, 1); ok(slot) } else { err(16) }
+}
+
+fn read(n: u64) -> result {
+    if n == 0 { err(2) } else { ok(n) }
+}
+
+fn visit(n: u64) -> result needs { native, stdout } {
+    let slot = try acquire(OPEN);
+    on_exit close(slot);
+    let sample = try read(n);
+    report(Reading.Value(sample));
+    ok(sample)
+}
+
+fn main() -> unit needs { native, stdout } {
+    let values = [41, 0, 43];
+    for n in values {
+        match visit(n) {
+            ok(sample) {}
+            err(code) { report(Reading<u64>.Missing) }
+        }
+    };
+    let count = cell(CLOSED);
+    print(f"Released {count} slots")
+}

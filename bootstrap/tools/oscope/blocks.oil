@@ -1,0 +1,74 @@
+// The inner try only exits its arm. The containing match can still recover.
+// The name _oscope_1 must remain available to the caller.
+fn recover_arm(input: result) -> u64 needs { stdout } {
+    on_exit print("outer");
+    let chosen = if true {
+        on_exit print("inner");
+        let value = try input;
+        on_exit print("after success");
+        ok(value)
+    } else { err(0) };
+    match chosen {
+        ok(value) { on_exit print("value"); value }
+        err(code) { on_exit print("recovered"); sat_add(code, 10) }
+    }
+}
+
+fn visit() -> unit needs { stdout, native } {
+    on_exit print("all");
+    for i in range(3) {
+        on_exit print(i);
+        let reset = put_cell(0, 0);
+        while cell(0) < 3 {
+            let j = cell(0);
+            let advanced = put_cell(0, sat_add(j, 1));
+            on_exit print("while");
+            match ok(j) {
+                ok(n) {
+                    on_exit print("arm");
+                    if n == 0 { on_exit print("skip"); continue };
+                    if n == 1 { on_exit print("stop"); break; };
+                    print("unreachable")
+                }
+                err(e) { break }
+            }
+        };
+        if i == 0 { continue };
+        break
+    }
+}
+
+fn step(value: u64, fail: bool) -> result needs { stdout } {
+    print("plan");
+    if fail { err(value) } else { ok(value) }
+}
+
+fn scan() -> result needs { stdout } {
+    on_exit print("scanned");
+    fold k in range(3) with prev = ok(8) {
+        on_exit print(k);
+        let n = try prev;
+        let m = try run(defer(step, n), k == 1);
+        ok(sat_add(m, 1))
+    }
+}
+
+fn observe(n: u64) -> u64 needs { stdout } {
+    print(n);
+    n
+}
+
+fn pair(a: u64, b: u64) -> unit needs { stdout } {
+    write(a);
+    print(b)
+}
+
+fn main() -> unit needs { stdout, native } {
+    let _oscope_1 = 1;
+    on_exit pair(observe(_oscope_1), observe(2));
+    print(recover_arm(ok(42)));
+    print(recover_arm(err(5)));
+    visit();
+    match scan() { ok(n) { print(n) } err(code) { print(code) } };
+    print("end")
+}

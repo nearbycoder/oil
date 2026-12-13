@@ -1,0 +1,28 @@
+// Restore the caller's stream even if opening the replacement fails.
+fn restore() -> unit needs { native, fs, stdin, stdout } {
+    match stdin_restore() {
+        ok(done) { print("restored") }
+        err(code) { write("restore failed "); print(code) }
+    }
+}
+
+fn first(path: bytes) -> result needs { native, fs, stdin, stdout } {
+    let saved = try stdin_save();
+    on_exit restore();
+    let opened = try redirect_input(path);
+    ok(read_byte())
+}
+
+fn report(status: result) -> unit needs { stdout } {
+    match status {
+        ok(value) { write("byte "); print(value) }
+        err(code) { write("error "); print(code) }
+    }
+}
+
+fn main() -> unit needs { native, fs, stdin, stdout, args } {
+    report(first(arg(0)));
+    report(first(arg(1)));
+    write("original ");
+    print(read_byte())
+}

@@ -1,0 +1,322 @@
+#!/usr/bin/env python3
+"""Lower interpolated output, format expressions and collection loops to native Oil."""
+import argparse
+import re
+import sys
+from pathlib import Path
+
+
+IDENT = re.compile(r'[a-zA-Z_][a-zA-Z_0-9]*')
+NEXT = re.compile(r'//[^\n]*|[ \t\r\n]+|f"|[a-zA-Z_]\w*|\d+|.', re.ASCII)
+DELIMITERS = {'(': ')', '[': ']', '{': '}'}
+STRING = re.compile(r'["\\]')
+TEMPLATE = re.compile(r'["\\{}\x00-\x1f]')
+LIMIT = 4 * 1024 * 1024
+
+
+class Token:
+    __slots__ = ('word', 'start', 'end', 'close', 'parts')
+
+    def __init__(self, word, start, end):
+        self.word, self.start, self.end = word, start, end
+        self.close = self.parts = None
+
+
+class Source:
+    def __init__(self, data):
+        # Latin-1 is a one-to-one byte view, including in UTF-8 comments and literals.
+        self.text = data.decode('latin1')
+        self.serial = 0
+        self.names = set()
+        self.definitions = set()
+
+    def fail(self, at, message):
+        line = self.text.count('\n', 0, at) + 1
+        column = at - self.text.rfind('\n', 0, at)
+        raise ValueError(f'{line}:{column}: {message}')
+
+    def fresh(self):
+        while True:
+            self.serial += 1
+            name = f'__osyntax_{self.serial}'
+            if name not in self.names:
+                return name
+
+    def require_builtins(self, at, *names):
+        for name in names:
+            if name in self.definitions:
+                self.fail(at, f'lowering requires unshadowed {name}')
+
+    def string(self, start):
+        pos = start + 1
+        while True:
+            special = STRING.search(self.text, pos)
+            if special is None:
+                self.fail(start, 'unclosed string')
+            if special[0] == '"':
+                return special.end()
+            pos = special.end() + 1
+
+    def template(self, start):
+        parts, literal = [], []
+        pos = start + 2
+        while True:
+            special = TEMPLATE.search(self.text, pos)
+            if special is None:
+                self.fail(start, 'unclosed interpolated string')
+            at, c = special.start(), special[0]
+            literal.append(self.text[pos:at])
+            pos = at + 1
+            if c == '\\':
+                if pos >= len(self.text) or self.text[pos] not in '"\\nrt':
+                    self.fail(at, 'invalid string escape')
+                literal.append(self.text[at:pos + 1])
+                pos += 1
+            elif c in '{}' and self.text.startswith(c, pos):
+                literal.append(c)
+                pos += 1
+            elif c == '{' or c == '"':
+                if any(literal):
+                    parts.append('"' + ''.join(literal) + '"')
+                if c == '"':
+                    return parts or ['""'], pos
+                field, pos = self.scan(pos, hole=True)
+                if not field:
+                    self.fail(at, 'expected an interpolation expression')
+                parts.append(field)
+                literal = []
+            elif c == '}':
+                self.fail(at, 'use }} for a literal closing brace')
+            else:
+                self.fail(at, 'invalid string byte')
+
+    def scan(self, start=0, hole=False):
+        """Index balanced groups. Only an interpolation returns at a free right brace."""
+        tokens, stack = [], []
+        pos = start
+        while pos < len(self.text):
+            m = NEXT.match(self.text, pos)
+            word, pos = m[0], m.end()
+            if word.startswith('//') or word[0] in ' \t\r\n':
+                continue
+            token = Token(word, m.start(), pos)
+            if word == '"':
+                token.end = pos = self.string(token.start)
+            elif word == 'f"':
+                token.parts, pos = self.template(token.start)
+                token.end = pos
+            elif word in DELIMITERS:
+                stack.append(len(tokens))
+            elif word in DELIMITERS.values():
+                if hole and not stack and word == '}':
+                    return tokens, pos
+                if not stack or DELIMITERS[tokens[stack[-1]].word] != word:
+                    self.fail(token.start, 'unmatched ' + word)
+                tokens[stack.pop()].close = len(tokens)
+            elif hole and not stack and word in (',', ';'):
+                self.fail(token.start, 'expected a single interpolation expression')
+            elif (hole and not stack and word == ':' and self.text[token.start - 1] != ':'
+                  and not self.text.startswith(':', pos)):
+                self.fail(token.start, 'format specifiers are unsupported')
+            elif IDENT.fullmatch(word):
+                self.names.add(word)
+                if tokens and tokens[-1].word == 'fn':
+                    self.definitions.add(word)
+                if word == 'fn' and len(tokens) >= 2 and tokens[-1].word == ':':
+                    self.definitions.add(tokens[-2].word)
+            tokens.append(token)
+        if stack:
+            self.fail(tokens[stack[-1]].start, 'unclosed delimiter')
+        if hole:
+            self.fail(start - 1, 'unclosed interpolation')
+        return tokens, pos
+
+    def output(self, tokens, i):
+        """Recognize an f-string only as a direct final argument of a supported call."""
+        call = tokens[i].word
+        end = tokens[i + 1].close
+        last = end - 1
+        if tokens[last].word == ',':
+            last -= 1
+        if last < i + 2 or tokens[last].parts is None:
+            return None
+        args, first = [], i + 2
+        k = first
+        while k < last:
+            if tokens[k].word == ',':
+                if k == first:
+                    self.fail(tokens[k].start, 'empty format argument')
+                args.append((first, k))
+                first = k + 1
+            k = (tokens[k].close or k) + 1
+        start = tokens[i].start
+        if first != last or len(args) != (2 if call == 'format' else 0):
+            self.fail(start, 'use print(f"..."), write(f"...") or format(start, capacity, f"...")')
+
+        # Evaluate every expression before emitting a prefix or opening a capture.
+        # A failed try in a format field exits its result block before capture.
+        declarations = []
+
+        def bind(expr, attempt=False):
+            name = self.fresh()
+            prefix = 'try ' if attempt else ''
+            declarations.append(f'let {name} = {prefix}({expr});')
+            return name
+
+        if call == 'format':
+            self.require_builtins(start, 'format', 'capture_begin', 'capture_end', 'bytes_remaining',
+                                  'bytes_from_cells')
+            base, capacity = (bind(self.render(tokens, a, b)) for a, b in args)
+        parts = []
+        for part in tokens[last].parts:
+            if isinstance(part, str):
+                parts.append(part)
+                continue
+            attempt = part[0].word == 'try'
+            if attempt and (call != 'format' or len(part) < 2):
+                self.fail(part[0].start, 'use {try expression} only in format')
+            parts.append(bind(self.render(part, int(attempt), len(part)), attempt))
+        calls = []
+        for j, part in enumerate(parts):
+            op = 'print' if call == 'print' and j == len(parts) - 1 else 'write'
+            self.require_builtins(start, op)
+            calls.append(f'{op}({part})')
+        writes = '; '.join(calls)
+        setup = ' '.join(declarations)
+        if call != 'format':
+            return f'if true {{ {setup} {writes} }}' if setup else writes
+
+        # Oil has no freestanding block expression. The else arm gives the scope
+        # a concrete result type even where the caller supplies no type context.
+        result, begun, size, code = (self.fresh() for _ in range(4))
+        return f'''if true {{
+    {setup}
+    let {result}: result<bytes,u64> = match capture_begin({base}, {capacity}) {{
+        ok({begun}) {{
+            {writes};
+            match capture_end() {{
+                ok({size}) {{
+                    if {size} < bytes_remaining() {{
+                        ok(bytes_from_cells({base}, {size}))
+                    }} else {{ err(28) }}
+                }}
+                err({code}) {{ err({code}) }}
+            }}
+        }}
+        err({code}) {{ err({code}) }}
+    }};
+    {result}
+}} else {{ let {result}: result<bytes,u64> = err(22); {result} }}'''
+
+    def loop(self, tokens, i, end):
+        if i + 2 >= end or not IDENT.fullmatch(tokens[i + 1].word):
+            return None
+        index, item = None, tokens[i + 1].word
+        k = i + 2
+        if tokens[k].word == ',':
+            if k + 2 >= end or not IDENT.fullmatch(tokens[k + 1].word):
+                self.fail(tokens[k].start, 'expected an item after the index')
+            index, item = item, tokens[k + 1].word
+            if index == item:
+                self.fail(tokens[k + 1].start, 'duplicate loop binding')
+            k += 2
+        if tokens[k].word != 'in':
+            return None
+        first = k + 1
+        if first >= end:
+            self.fail(tokens[k].end, 'expected collection')
+        at, kind = tokens[first].start, tokens[first].word
+        call = first + 1 < end and tokens[first + 1].word == '('
+        if kind == 'range' and call:
+            if index is not None:
+                self.fail(at, 'range takes one loop binding')
+            return None
+        if kind in ('if', 'match', 'fold', 'while', 'for'):
+            self.fail(at, 'parenthesize a collection with a block expression')
+        body = first
+        while body < end and tokens[body].word != '{':
+            if tokens[body].word in (';', ',', '}', ']', ')'):
+                self.fail(tokens[body].start, 'expected a loop body')
+            body = (tokens[body].close or body) + 1
+        if body == end or body == first:
+            self.fail(at, 'expected collection and loop body')
+        stop = body
+        if kind in ('bytes', 'slice') and call and tokens[first + 1].close == body - 1:
+            self.require_builtins(at, kind)
+            first, stop = first + 2, body - 1
+            if first == stop:
+                self.fail(at, 'expected collection argument')
+        else:
+            kind = 'bytes' if kind == '"' else 'array'
+        index, source = index or self.fresh(), self.fresh()
+        expr = self.render(tokens, first, stop)
+        close = tokens[body].close
+        inside = self.render(tokens, body + 1, close, tokens[body].end, tokens[close].start)
+        if kind == 'bytes':
+            self.require_builtins(at, 'len', 'byte_or')
+            count = f'len({source})'
+            step = f'let {item} = byte_or({source}, {index}, 256); {inside}'
+        else:
+            read, count = 'array_get', '8'
+            if kind == 'slice':
+                self.require_builtins(at, 'slice_len')
+                read, count = 'slice_get', f'slice_len({source})'
+            self.require_builtins(at, read)
+            step = (f'match {read}({source}, {index}) {{ ok({item}) {{ {inside} }} '
+                    f'err({self.fresh()}) {{ break }} }}')
+        bind = 'borrow' if kind == 'slice' else 'let'
+        result = (f'if true {{ {bind} {source} = ({expr}); '
+                  f'for {index} in range({count}) {{ {step} }} }}')
+        return result, close + 1
+
+    def render(self, tokens, i, end, start=None, stop=None):
+        if start is None:
+            start, stop = tokens[i].start, tokens[end - 1].end
+        chunks = []
+        while i < end:
+            token = tokens[i]
+            after = i + 1
+            replacement = None
+            if token.word == 'for':
+                loop = self.loop(tokens, i, end)
+                if loop:
+                    replacement, after = loop
+            elif (token.word in ('print', 'write', 'format') and after < end
+                  and tokens[after].word == '('):
+                replacement = self.output(tokens, i)
+                if replacement:
+                    after = tokens[after].close + 1
+            elif token.parts is not None:
+                self.fail(token.start, 'interpolated string requires print, write or format')
+            if replacement:
+                chunks.extend((self.text[start:token.start], replacement))
+                start = tokens[after - 1].end
+            i = after
+        chunks.append(self.text[start:stop])
+        return ''.join(chunks)
+
+    def lower(self):
+        tokens, end = self.scan()
+        result = self.render(tokens, 0, len(tokens), 0, end)
+        if len(result) > LIMIT:
+            self.fail(0, 'generated source exceeds 4 MiB')
+        return result.encode('latin1')
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('input', type=Path)
+    args = parser.parse_args()
+    try:
+        with args.input.open('rb') as stream:
+            data = stream.read(LIMIT + 1)
+        if len(data) > LIMIT or b'\0' in data:
+            raise ValueError('expected at most 4 MiB of NUL-free Oil source')
+        output = Source(data).lower()
+    except (OSError, ValueError, RecursionError) as exc:
+        parser.exit(2, f'{args.input}:{exc}\n')
+    sys.stdout.buffer.write(output)
+
+
+if __name__ == '__main__':
+    main()

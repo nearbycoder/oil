@@ -1,0 +1,339 @@
+#!/usr/bin/env python3
+"""Lower lexical on_exit registrations to ordinary Oil statements."""
+
+import argparse
+import re
+import sys
+from bisect import bisect_left
+from dataclasses import dataclass
+from pathlib import Path
+
+# Keep byte offsets, including inside comments, CRLF sources and UTF-8 text.
+# The native scanner treats // through LF and a backslash plus its next byte
+# inside strings as indivisible. Single punctuation bytes also split T>=value.
+NAME = re.compile(rb"[A-Za-z_][A-Za-z_0-9]*")
+TOKEN = re.compile(rb'//[^\n]*|"(?:[^"\\]|\\.)*"|[A-Za-z_][A-Za-z_0-9]*|[0-9]+|[^ \t\r\n]', re.S)
+PAIRS = {b"(": b")", b"[": b"]", b"{": b"}"}
+JUMPS = {b"break", b"continue"}
+STOPS = {b"process_exit", b"fault", b"fault_status"}
+LIMIT = 4194304  # Linux seed combined source limit
+
+
+@dataclass
+class Token:
+    text: bytes
+    start: int
+    end: int
+    children: list = None
+
+
+class Error(Exception):
+    def __init__(self, token, message):
+        self.offset = token.start
+        super().__init__(message)
+
+
+def group(tokens):
+    """Group delimiters so only immediate semicolons split a block."""
+    root = []
+    stack = []
+    items = root
+    for t in tokens:
+        if t.text in PAIRS:
+            if len(stack) >= 128:
+                raise Error(t, "more than 128 nested delimiters")
+            items.append(t)
+            stack.append((items, t))
+            t.children = []
+            items = t.children
+        elif t.text in PAIRS.values():
+            if not stack or PAIRS[stack[-1][1].text] != t.text:
+                raise Error(t, "unmatched closing delimiter")
+            items, opening = stack.pop()
+            opening.end = t.end
+        else:
+            items.append(t)
+    if stack:
+        raise Error(stack[-1][1], "unclosed delimiter")
+    return root
+
+
+def split(items, separator):
+    first = 0
+    for i, t in enumerate(items):
+        if t.text == separator:
+            yield items[first:i], t
+            first = i + 1
+    yield items[first:], None
+
+
+def spells(items, index, word):
+    return index < len(items) and items[index].text == word
+
+
+def sequence(calls):
+    return b"".join(reversed(calls))
+
+
+class Lower:
+    def __init__(self, source, tokens, markers):
+        self.source = source
+        self.markers = markers
+        self.names = {t.text for t in tokens if NAME.fullmatch(t.text)}
+        self.serial = 0
+        self.edits = []
+        self.size = len(source)
+
+    def fresh(self):
+        while True:
+            self.serial += 1
+            name = b"_oscope_" + str(self.serial).encode()
+            if name not in self.names:
+                return name
+
+    def span(self, items):
+        return self.source[items[0].start:items[-1].end]
+
+    def edit(self, t, start, end, replacement):
+        self.size += len(replacement) - (end - start)
+        if self.size > LIMIT:
+            raise Error(t, "lowered source exceeds 4 MiB")
+        self.edits.append((start, end, replacement))
+
+    def register(self, stmt, semicolon):
+        marker = stmt[0]
+        if (len(stmt) != 3 or not NAME.fullmatch(stmt[1].text)
+                or stmt[2].text != b"(" or not semicolon):
+            raise Error(marker, "expected on_exit function(arguments);")
+        target, args = stmt[1:]
+        if target.text in STOPS or target.text in (b"try", b"return"):
+            raise Error(target, "cleanup must call a returning unit function")
+        captures = []
+        bindings = []
+        if args.children:
+            for arg, comma in split(args.children, b","):
+                if not arg:
+                    raise Error(comma or args, "empty cleanup argument")
+                # Restrict capture to expressions without statement blocks.
+                # This also keeps a jump from skipping earlier registrations.
+                self.check_capture(arg)
+                name = self.fresh()
+                bindings.append(b"let " + name + b" = " + self.span(arg) + b"; ")
+                captures.append(name)
+        self.edit(marker, marker.start, semicolon.end, b"".join(bindings).rstrip())
+        self.markers.pop(marker.start)
+        return target.text + b"(" + b", ".join(captures) + b"); "
+
+    def check_capture(self, items):
+        for t in items:
+            if t.text in STOPS or t.text in (b"{", b";", b"try") or t.start in self.markers:
+                raise Error(t, "bind this cleanup argument before on_exit")
+            if t.children:
+                self.check_capture(t.children)
+
+    def guard_try(self, stmt, calls):
+        # Keep the same result object on both arms, including a wide error.
+        # Native try still checks error compatibility and exits this block.
+        value, ok, err = self.fresh(), self.fresh(), self.fresh()
+        self.edit(stmt[0], stmt[0].start, stmt[3].end, b"let " + value + b" =")
+        suffix = (b"; let " + stmt[1].text + b" = try match " + value
+                  + b" { ok(" + ok + b") { " + value + b" } err(" + err
+                  + b") { " + sequence(calls) + value + b" } }")
+        self.edit(stmt[-1], stmt[-1].end, stmt[-1].end, suffix)
+
+    def block(self, body, expected, loop, names):
+        calls = []
+        names = names.copy()
+        for stmt, semicolon in split(body.children, b";"):
+            if not stmt:
+                if semicolon:
+                    raise Error(semicolon, "empty statement in scoped function")
+                if calls:
+                    self.edit(body, body.end - 1, body.end - 1, b" " + sequence(calls))
+                return
+            head = stmt[0]
+            if head.start in self.markers:
+                calls.append(self.register(stmt, semicolon))
+                continue
+            # A jump leaves every block up to and including its loop. A
+            # nested loop starts a new list. The outer list resumes after it.
+            jumps = None if loop is None else loop + calls
+            if len(stmt) == 1 and head.text in JUMPS and head.text not in names:
+                if jumps is None:
+                    raise Error(head, "break or continue outside a loop or across a fold")
+                self.edit(head, head.start, head.start, sequence(jumps))
+                if not semicolon or semicolon.end == body.children[-1].end:
+                    return
+                continue
+            if head.text == b"return" and not spells(stmt, 1, b"("):
+                raise Error(head, "Oil returns a block's last expression, use if or match")
+            is_binding = head.text in (b"let", b"borrow") and len(stmt) > 1 and NAME.fullmatch(stmt[1].text)
+            hint = None if semicolon else expected
+            rhs = stmt
+            if is_binding:
+                eq = next((i for i, t in enumerate(stmt) if t.text == b"="), -1)
+                if eq < 2 or eq + 1 == len(stmt) or not semicolon:
+                    raise Error(head, "expected a binding ending in ';'")
+                if eq > 3 and stmt[2].text == b":":
+                    hint = self.span(stmt[3:eq])
+                rhs = stmt[eq + 1:]
+                if rhs[0].text == b"try":
+                    if eq != 2 or head.text != b"let" or len(rhs) == 1:
+                        raise Error(rhs[0], "expected let name = try expression;")
+                    if calls:
+                        self.guard_try(stmt, calls)
+                    rhs = rhs[1:]
+            self.expression(rhs, hint, jumps, names)
+            if is_binding and stmt[1].text in JUMPS:
+                names.add(stmt[1].text)
+            if not semicolon and calls:
+                # Evaluate the tail once, before the first cleanup. Preserve
+                # contextual types for e.g. ok(none) or a signed literal.
+                name = self.fresh()
+                annotation = b": " + expected if expected else b""
+                self.edit(head, head.start, head.start, b"let " + name + annotation + b" = ")
+                end = stmt[-1].end
+                self.edit(head, end, end, b"; " + sequence(calls) + name)
+
+    def expression(self, items, expected, loop, names):
+        # Braces belong to the closest pending control expression. A match
+        # has a pattern list, never a statement block at the outer brace.
+        pending = []
+        for i, t in enumerate(items):
+            word = t.text
+            if t.start in self.markers:
+                raise Error(t, "on_exit must be a standalone statement")
+            if word in STOPS and spells(items, i + 1, b"("):
+                raise Error(t, "process termination cannot unwind on_exit")
+            if word in (b"(", b"["):
+                self.expression(t.children, expected if len(items) == 1 else None, loop, names)
+            elif word == b"{":
+                if not pending:
+                    raise Error(t, "unrecognized block in scoped function")
+                kind, first = pending.pop()
+                # A leading control expression can be just the left operand
+                # of a larger expression with a different type.
+                last = i + (2 if kind == b"if" and spells(items, i + 1, b"else") else 0)
+                hint = expected if first == 0 and last + 1 == len(items) else None
+                if kind == b"match":
+                    self.arms(t, hint, loop, names)
+                elif kind in (b"while", b"for", b"fold"):
+                    bound = names.copy()
+                    if kind != b"while":
+                        bound.add(items[first + 1].text)
+                    if kind == b"fold":
+                        for j in range(first + 2, i - 1):
+                            if items[j].text == b"with":
+                                bound.add(items[j + 1].text)
+                    self.block(t, hint if kind == b"fold" else b"unit",
+                               None if kind == b"fold" else [], bound)
+                else:
+                    self.block(t, hint, loop, names)
+                    if kind == b"if" and spells(items, i + 1, b"else"):
+                        pending.append((b"else", first))
+            elif word in (b"if", b"while", b"for", b"fold", b"match"):
+                if (i and items[i - 1].text == b".") or spells(items, i + 1, b":"):
+                    continue
+                pending.append((word, i))
+        if pending:
+            raise Error(items[pending[-1][1]], "missing control expression body")
+
+    def arms(self, group, expected, loop, names):
+        items = group.children
+        first = 0
+        for i, t in enumerate(items):
+            if t.text != b"{":
+                continue
+            pattern = items[first:i]
+            if not pattern or any(p.start in self.markers for p in pattern):
+                raise Error(t, "expected a match arm pattern")
+            bound = names.copy()
+            for p in pattern:
+                if p.text == b"if":
+                    break
+                if p.text == b"(" and len(p.children) == 1:
+                    bound.add(p.children[0].text)
+            # Accept ordinary guards. Require parentheses around a guard
+            # containing a control expression so the arm brace is unambiguous.
+            guard = next((j for j, p in enumerate(pattern) if p.text == b"if"), None)
+            if guard is not None:
+                self.expression(pattern[guard + 1:], b"bool", loop, bound)
+            self.block(t, expected, loop, bound)
+            first = i + 1
+        if first != len(items):
+            raise Error(items[first], "expected a match arm body")
+
+    def run(self, items):
+        first = 0
+        positions = list(self.markers)
+        for i, t in enumerate(items):
+            if t.text != b"{" or (i and items[i - 1].text == b"needs"):
+                continue
+            header = items[first:i]
+            first = i + 1
+            pos = bisect_left(positions, t.start)
+            if pos == len(positions) or positions[pos] >= t.end:
+                continue
+            fn = next((j for j, p in enumerate(header) if p.text == b"fn"), None)
+            if fn is None:
+                raise Error(t, "on_exit requires a function body")
+            params = next((j for j in range(fn + 1, len(header)) if header[j].text == b"("), None)
+            if params is None or not spells(header, params + 1, b"-") or not spells(header, params + 2, b">"):
+                raise Error(header[fn], "expected a function signature")
+            end = len(header) - (2 if header[-1].text == b"{" else 0)
+            if params + 3 >= end:
+                raise Error(header[fn], "expected a function return type")
+            names = {p.text for p in header[params].children}
+            self.block(t, self.span(header[params + 3:end]), None, names)
+        if self.markers:
+            raise Error(next(iter(self.markers.values())), "on_exit requires a function block")
+        out = bytearray()
+        start = 0
+        for a, b, replacement in sorted(self.edits):
+            out.extend(self.source[start:a])
+            out.extend(replacement)
+            start = b
+        out.extend(self.source[start:])
+        return bytes(out)
+
+
+def lower(source):
+    if b"on_exit" not in source:
+        return source
+    tokens = [Token(m[0], m.start(), m.end()) for m in TOKEN.finditer(source)
+              if not m[0].startswith(b"//")]
+    # Keep calls, references and loop variables named on_exit unchanged.
+    markers = {}
+    for i, (t, nxt) in enumerate(zip(tokens, tokens[1:])):
+        if t.text != b"on_exit":
+            continue
+        before = tokens[i - 1].text if i else None
+        if (NAME.fullmatch(nxt.text) and before not in (b"for", b"fold")
+                or before in (None, b"{", b";") and (nxt.text == b"{" or nxt.text.isdigit())):
+            markers[t.start] = t
+    if not markers:
+        return source
+    for t in tokens:
+        if t.text == b'"':
+            raise Error(t, "unterminated string")
+    return Lower(source, tokens, markers).run(group(tokens))
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("input", type=Path, metavar="INPUT.oil")
+    path = parser.parse_args().input
+    try:
+        source = path.read_bytes()
+        output = lower(source)
+        sys.stdout.buffer.write(output)
+    except Error as e:
+        line = source.count(b"\n", 0, e.offset) + 1
+        column = e.offset - source.rfind(b"\n", 0, e.offset)
+        sys.exit(f"{path}:{line}:{column}: oscope: {e}")
+    except OSError as e:
+        sys.exit(f"oscope: {e}")
+
+
+if __name__ == "__main__":
+    main()

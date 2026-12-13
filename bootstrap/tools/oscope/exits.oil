@@ -1,0 +1,56 @@
+// 0, 1, 2 fail before acquiring the corresponding handle. 3 and 4
+// represent a deadline and cancellation. 5 takes an early success arm.
+record Issue(code: u64, source: u64);
+enum Problem { Setup(Issue), Deadline(u64), Cancelled(u64) }
+
+fn acquire(index: u64, stop: u64) -> result<u64, Problem> needs { stdout } {
+    write("take ");
+    print(index);
+    if index == stop {
+        err(Problem.Setup(Issue(code: 11, source: index)))
+    } else {
+        ok(sat_add(index, 100))
+    }
+}
+
+fn release(handle: u64) -> unit needs { stdout } {
+    write("drop ");
+    print(handle)
+}
+
+fn check_stop(stop: u64) -> result<bool, Problem> {
+    if stop == 3 { err(Problem.Deadline(110)) } else {
+        if stop == 4 { err(Problem.Cancelled(125)) } else { ok(stop == 5) }
+    }
+}
+
+fn finish() -> result<u64, Problem> needs { stdout } {
+    print("finished");
+    ok(42)
+}
+
+fn serve(stop: u64) -> result<u64, Problem> needs { stdout } {
+    let first = try acquire(0, stop);
+    on_exit release(first);
+    let second = try acquire(1, stop);
+    on_exit release(second);
+    let third = try acquire(2, stop);
+    on_exit release(third);
+    let early = try check_stop(stop);
+    if early { ok(0) } else { finish() }
+}
+
+fn main() -> unit needs { stdout } {
+    for stop in range(7) {
+        match serve(stop) {
+            ok(n) { write("ok "); print(n) }
+            err(e) {
+                match e {
+                    Problem.Setup(problem) { write("setup "); write(problem.source); write(" "); print(problem.code) }
+                    Problem.Deadline(code) { write("deadline "); print(code) }
+                    Problem.Cancelled(code) { write("cancelled "); print(code) }
+                }
+            }
+        }
+    }
+}

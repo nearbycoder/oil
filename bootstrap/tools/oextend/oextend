@@ -1,0 +1,118 @@
+#!/usr/bin/env python3
+"""Translate extended Oil, then check the resulting program with the Linux compiler."""
+import argparse
+import hashlib
+import json
+import os
+from pathlib import Path
+import platform
+import re
+import subprocess
+import sys
+import tempfile
+
+
+TOOLS = Path(__file__).resolve().parents[1]
+BOOT = TOOLS.parent
+HOST = {"x86_64": "linux-x64", "aarch64": "linux-arm64"}.get(platform.machine())
+FLAGS = ["--checked"]
+
+
+def digest(data):
+    return hashlib.sha256(data).hexdigest()
+
+
+def translate(inputs, scratch, tool, *extra):
+    """A single program-wide pass or a separate pass on each source file."""
+    dest = scratch / tool
+    command = [sys.executable, "-IB", TOOLS / tool / tool, *extra]
+    names = [item.name for item in inputs]
+    if tool in ("oenum", "ospace"):
+        subprocess.run([*command, "--out-dir", dest, *names], cwd=inputs[0].parent, check=True)
+    else:
+        dest.mkdir()
+        for path in inputs:
+            with (dest / path.name).open("xb") as out:
+                subprocess.run([*command, path.name], stdout=out, cwd=path.parent, check=True)
+    return [dest / name for name in names]
+
+
+def lower(files, scratch, compiler):
+    # Freeze the original inputs once. Never follow additional modules from
+    # the user's working tree after the first transformation.
+    src = scratch / "input"
+    src.mkdir()
+    rows, paths = [], []
+    for original in files:
+        data = original.read_bytes()
+        staged = src / original.name
+        staged.write_bytes(data)
+        rows.append(dict(file=original.name, sourceSha256=digest(data)))
+        paths.append(staged)
+    layout = scratch / "workspace.json"
+    paths = translate(paths, scratch, "osyntax")
+    paths = translate(paths, scratch, "ospace", "--map", layout)
+    paths = translate(paths, scratch, "oenum")
+    paths = translate(paths, scratch, "oscope")
+    for path, row in zip(paths, rows):
+        row["loweredSha256"] = digest(path.read_bytes())
+    report = dict(schema="oil.extend.v1", host=HOST, flags=FLAGS, files=rows,
+                  compilerSha256=digest(compiler.read_bytes()),
+                  workspace=json.loads(layout.read_bytes()))
+    return paths, report
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
+    parser.add_argument("command", choices=("lower", "check", "build", "run"))
+    parser.add_argument("sources", nargs="+", type=Path, metavar="INPUT.oil")
+    parser.add_argument("-o", type=Path, metavar="NEW", help="output directory for lower, executable for build")
+    parser.add_argument("--target", choices=("linux-x64", "linux-arm64"), help="build only")
+    args = parser.parse_args()
+    if platform.system() != "Linux" or HOST is None:
+        parser.error("requires Linux x64 or ARM64")
+    if bool(args.o) != (args.command in ("build", "lower")):
+        parser.error("only build and lower require -o NEW")
+    if args.target and args.command != "build":
+        parser.error("--target requires build")
+    if args.o and os.path.lexists(args.o):
+        parser.error("output already exists")
+    names = [p.name for p in args.sources]
+    if len(set(names)) != len(names) or any(not re.fullmatch(r"[A-Za-z0-9_][A-Za-z0-9_.-]*[.]oil", x) for x in names):
+        parser.error("provide distinct .oil basenames without spaces or leading punctuation")
+    compiler = BOOT / "seeds" / ("oil-" + HOST)
+    with tempfile.TemporaryDirectory() as folder:
+        scratch = Path(folder).resolve()
+        paths, report = lower(args.sources, scratch, compiler)
+        cwd = paths[0].parent
+        check = subprocess.run([compiler, "check", "--json", "--all", *FLAGS, *names],
+                               cwd=cwd, stdout=subprocess.PIPE)
+        if check.returncode or args.command == "check":
+            sys.stdout.buffer.write(check.stdout)
+            return check.returncode
+        if args.command == "lower":
+            args.o.mkdir()
+            for path in paths:
+                with (args.o / path.name).open("xb") as out:
+                    out.write(path.read_bytes())
+            with (args.o / "build.json").open("x", encoding="utf-8") as out:
+                json.dump(report, out, indent=2)
+                out.write("\n")
+            return 0
+        image = args.o.absolute() if args.o else scratch / "app"
+        subprocess.run([compiler, "build", *FLAGS, *names, "-o", image, "--target", args.target or HOST],
+                       cwd=cwd, check=True)
+        if args.command == "run":
+            status = subprocess.run([image]).returncode
+            return 128 - status if status < 0 else status
+        return 0
+
+
+if __name__ == "__main__":
+    try:
+        sys.exit(main())
+    except subprocess.CalledProcessError as exc:
+        sys.exit(exc.returncode if exc.returncode > 0 else 2)
+    except OSError as exc:
+        print(f"oextend: {exc}", file=sys.stderr)
+        sys.exit(2)

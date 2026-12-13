@@ -1,0 +1,13 @@
+// Store a counter while a read-only view of the packet is live.
+workspace PACKET: bytes(3);
+workspace COUNT: cells(1);
+
+fn main() -> unit needs { native, stdout } {
+    let wrote = packed_set(PACKET, 41);
+    borrow body = packed_slice(PACKET, PACKET_SIZE);
+    let counted = put_cell(COUNT, 1);
+    match slice_get(body, 0) {
+        ok(first) { print(wrap_add(first, cell(COUNT))) }
+        err(code) { process_exit(code) }
+    }
+}

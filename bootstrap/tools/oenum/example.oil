@@ -1,0 +1,25 @@
+// A sensor can have no reading, a faulty reading, or a typed reading.
+enum Reading<T> { Value(T), Fault(bytes), Missing }
+
+fn sample(enabled: bool) -> Reading<u64> {
+    if enabled { Reading.Value(42) } else { Reading.Missing }
+}
+
+fn report(input: Reading<u64>) -> unit needs { stdout } {
+    match input {
+        Reading.Value(n) { print(n) }
+        Reading.Fault(reason) { print(reason) }
+        Reading.Missing { print("no data") }
+    }
+}
+
+fn main() -> unit needs { stdout } {
+    report(sample(true));
+    report(Reading.Fault("offline"));
+    report(Reading<u64>.Missing);
+    let status = Reading.Value(true);
+    match status {
+        Reading.Value(flag) if flag { print("ready") }
+        _ { print("waiting") }
+    }
+}

@@ -1,0 +1,23 @@
+// The existing protocol owns the first cell. Leave room for it before
+// placing the receive buffer and this arena with one descriptor.
+workspace STATUS: cells(1) at(0);
+const CAPACITY: u64 = 16;
+workspace STORAGE: cells(6 + 4 + (CAPACITY + 7) / 8);
+
+fn run_packet() -> result needs { native } {
+    let count = put_cell(STATUS, 1);
+    let arena = try arena_new(STORAGE, STORAGE_SIZE, 1);
+    let buffer = try arena_alloc(arena, CAPACITY);
+    let original = try receive();
+    let recorded = try buf_push(arena, buffer, original);
+    let read = try buf_get(arena, buffer, 0);
+    let closed = try arena_close(arena);
+    if cell(STATUS) == count && packed_get(PACKET) == 7 { ok(read) } else { err(1) }
+}
+
+fn main() -> unit needs { native, stdout } {
+    match run_packet() {
+        ok(value) { print(value) }
+        err(code) { process_exit(code) }
+    }
+}

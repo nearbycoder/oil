@@ -1,0 +1,27 @@
+// Optional counts distinguish an empty stop from one reporting zero.
+fn label(line: bytes, n: u64) -> result<bytes, u64> needs { native, stdout } {
+    let name = try format(100, 64, f"{line} #{n}");
+    ok(name)
+}
+
+fn main() -> unit needs { native, stdout } {
+    let counts: [option<u64>; 3] = [some(12), none, some(0)];
+    for i, count in counts {
+        match label("West", i) {
+            ok(name) {
+                match count {
+                    some(n) { print(f"{name} has {n} riders") }
+                    none { print(f"{name} has no report") }
+                }
+            }
+            err(code) { print(f"format failed ({code})") }
+        }
+    };
+    let line = "WE";
+    for byte in bytes(line) { write(f"[{byte}]") };
+    print("");
+    let saved = packed_set(0, 42);
+    for index, value in slice(packed_slice(0, 2)) {
+        print(f"offset {index} = {value}")
+    }
+}

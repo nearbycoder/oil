@@ -1,0 +1,11 @@
+// Decode an unsigned three-byte packet into a full word before reusing it.
+const PAYLOAD: u64 = 3;
+workspace PACKET: bytes(PAYLOAD);
+workspace DECODED: bytes(8) align(16);
+
+fn receive() -> result needs { native } {
+    let sent = try codec_u32_write(42, PACKET, PACKET_SIZE, true);
+    let received = try codec_int_read(PACKET, sent, true, false, DECODED);
+    let changed = packed_set(PACKET, 7);
+    ok(packed_word(DECODED))
+}

@@ -1,0 +1,533 @@
+#!/usr/bin/env python3
+"""Specialize generic Oil enums into nominal native enums, preserving source files."""
+import argparse
+import json
+import re
+import sys
+from pathlib import Path
+from typing import NamedTuple
+
+
+TOKEN = re.compile(r'//[^\n]*|"(?:[^"\\]|\\.)*"?|[a-zA-Z_]\w*|\d+|::|->|==|!=|&&|\|\||\S', re.ASCII)
+CAPITAL = re.compile(r'[A-Z][a-zA-Z_0-9]*$')
+PAIRS = {'(': ')', '{': '}', '[': ']'}
+SCALARS = {'u64', 'bool', 'bytes', 'slice'}
+UNSIGNED = {'u8', 'u16', 'u32', 'u64'}
+PREFIX = 'Oenum_'
+
+
+class Template(NamedTuple):
+    source: object
+    start: int
+    end: int
+    parameters: tuple
+    variants: dict
+    instances: dict
+
+
+class Program:
+    def __init__(self):
+        self.templates = {}
+        self.payloads = set(SCALARS)
+        self.instances = {}
+        self.functions = {}
+        self.fields = {}
+        self.constants = {}
+        self.names = set()
+
+    def specialize(self, name, arguments):
+        template = self.templates[name]
+        if arguments not in template.instances:
+            # Length delimiters make names injective even when identifiers contain "_".
+            concrete = PREFIX + '_'.join(str(len(x)) + '_' + x for x in (name, *arguments))
+            mapping = dict(zip(template.parameters, arguments))
+            variants = {key: mapping.get(t, t) for key, t in template.variants.items()}
+            self.instances[concrete] = (name, variants)
+            template.instances[arguments] = concrete
+        return template.instances[arguments]
+
+    def emit(self):
+        for template in self.templates.values():
+            declarations = []
+            for _, concrete in sorted(template.instances.items()):
+                fields = self.instances[concrete][1]
+                arms = ', '.join(f'{name}({t or "bool"})' for name, t in fields.items())
+                declarations.append(f'enum {concrete} {{ {arms} }}')
+            template.source.edit(template.start, template.end, '\n'.join(declarations))
+
+
+class Source:
+    def __init__(self, program, path):
+        self.program = program
+        self.path = path
+        # A one-to-one byte view keeps offsets exact in UTF-8 strings and comments.
+        self.text = path.read_bytes().decode('latin1')
+        self.words, self.start, self.end = [], [], []
+        for token in TOKEN.finditer(self.text):
+            if not token[0].startswith('//'):
+                self.words.append(token[0])
+                self.start.append(token.start())
+                self.end.append(token.end())
+        self.size = len(self.words)
+        self.start.append(len(self.text))
+        self.words += [''] * 4
+        self.skip = {}
+        self.edits = {}
+        self.bodies = []
+
+    def fail(self, i, message):
+        byte = self.start[min(i, self.size)]
+        raise ValueError(f'{self.path}: byte {byte}: {message}')
+
+    def edit(self, i, j, replacement):
+        self.edits[self.start[i], self.end[j - 1]] = replacement
+
+    def render(self):
+        parts, last = [], 0
+        for (begin, end), replacement in sorted(self.edits.items()):
+            parts.extend((self.text[last:begin], replacement))
+            last = end
+        return ''.join(parts) + self.text[last:]
+
+    def top(self, i, j):
+        """Walk a token range, stepping over balanced groups and specialized types."""
+        while i < j:
+            yield i
+            i = self.skip.get(i, i + 1)
+
+    def split(self, i, j, separator, types=False):
+        depth = 0
+        for k in self.top(i, j):
+            t = self.words[k]
+            if types and k not in self.skip:
+                depth += (t == '<') - (t == '>')
+            if t == separator and depth == 0:
+                yield i, k
+                i = k + 1
+        if i < j:
+            yield i, j
+
+    def find(self, i, j, word):
+        for k in self.top(i, j):
+            if self.words[k] == word:
+                return k
+        self.fail(i, 'expected ' + word)
+
+    def require(self, i, word):
+        if self.words[i] != word:
+            self.fail(i, 'expected ' + word)
+
+    def body_after(self, i, j):
+        # A match subject or guard can itself be a control expression.
+        nested = 0
+        for k in self.top(i, j):
+            t = self.words[k]
+            if t in ('if', 'match', 'fold', 'for', 'while') or (t == 'else' and self.words[k + 1] == '{'):
+                nested += 1
+            elif t == '{':
+                if not nested:
+                    return k
+                nested -= 1
+        self.fail(i, 'expected block')
+
+    def index(self):
+        stack = []
+        p, w = self.program, self.words
+        for i, t in enumerate(w[:self.size]):
+            if t in PAIRS:
+                stack.append(i)
+            elif t in PAIRS.values():
+                if not stack or PAIRS[w[stack[-1]]] != t:
+                    self.fail(i, 'unmatched ' + t)
+                self.skip[stack.pop()] = i + 1
+            elif t.startswith(PREFIX):
+                self.fail(i, 'reserved identifier prefix ' + PREFIX)
+        if stack:
+            self.fail(stack[-1], 'unclosed ' + w[stack[-1]])
+        for i in self.top(0, self.size):
+            if w[i] in ('record', 'enum', 'const', 'fn') and w[i + 1] != '(':
+                name = w[i + 1]
+                if w[i] == 'record' and w[i + 2] == '(':
+                    p.payloads.add(name)
+                if w[i] == 'const':
+                    p.constants[name] = 'u64'
+                if w[i] == 'enum' and w[i + 2] == '<':
+                    if name in p.names:
+                        self.fail(i + 1, 'duplicate enum name')
+                    p.templates[name] = None
+                elif name in p.templates:
+                    self.fail(i + 1, 'duplicate enum name')
+                p.names.add(name)
+
+    def arguments(self, i, parameters=False):
+        p, w = self.program, self.words
+        values = []
+        while True:
+            t = w[i]
+            if parameters:
+                if not CAPITAL.fullmatch(t) or t in p.names:
+                    self.fail(i, 'invalid enum type parameter')
+                if t in values:
+                    self.fail(i, 'duplicate enum type parameter')
+                if len(values) == 4:
+                    self.fail(i, 'too many enum type parameters')
+            elif t not in p.payloads:
+                self.fail(i, 'invalid enum type argument')
+            values.append(t)
+            i += 1
+            if w[i] == '>':
+                return tuple(values), i + 1
+            self.require(i, ',')
+            i += 1
+
+    def declarations(self):
+        p, w = self.program, self.words
+        for start in self.top(0, self.size):
+            if w[start] != 'enum' or w[start + 2] != '<':
+                continue
+            name = w[start + 1]
+            if not CAPITAL.fullmatch(name):
+                self.fail(start + 1, 'invalid enum name')
+            params, i = self.arguments(start + 3, parameters=True)
+            self.require(i, '{')
+            end = self.skip[i]
+            variants = {}
+            for a, b in self.split(i + 1, end - 1, ','):
+                key = w[a]
+                if not CAPITAL.fullmatch(key):
+                    self.fail(a, 'invalid variant name')
+                if key in variants:
+                    self.fail(a, 'duplicate variant')
+                if len(variants) == 8:
+                    self.fail(a, 'too many variants')
+                payload = None
+                if a + 1 != b:
+                    self.require(a + 1, '(')
+                    if b != a + 4 or w[a + 3] != ')':
+                        self.fail(a + 2, 'expected one variant payload type')
+                    payload = w[a + 2]
+                    if payload not in params and payload not in p.payloads:
+                        self.fail(a + 2, 'invalid variant payload type')
+                variants[key] = payload
+            if not variants:
+                self.fail(i, 'empty enum')
+            for k, param in enumerate(params):
+                if param not in variants.values():
+                    self.fail(start + 3 + 2 * k, 'unused enum type parameter')
+            p.templates[name] = Template(self, start, end, params, variants, {})
+            self.skip[start] = end
+
+    def explicit(self):
+        # Collapse a complete application into one token in the analysis view.
+        # Original positions remain valid for edits and diagnostics.
+        p, w = self.program, self.words
+        i = 0
+        while i < self.size:
+            if w[i] == 'enum' and i in self.skip:
+                i = self.skip[i]
+                continue
+            if w[i] in p.templates and w[i + 1] == '<':
+                args, end = self.arguments(i + 2)
+                if len(args) != len(p.templates[w[i]].parameters):
+                    self.fail(i, 'wrong enum type argument count')
+                w[i] = p.specialize(w[i], args)
+                self.edit(i, end, w[i])
+                self.skip[i] = end
+                i = end
+            else:
+                i += 1
+
+    def type_at(self, i):
+        w = self.words
+        t = w[i]
+        if t in self.program.templates:
+            self.fail(i, 'expected enum type arguments')
+        if t == '[':
+            return ('array', self.type_at(i + 1), None)
+        if t in ('result', 'option') and w[i + 1] == '<':
+            a = i + 2
+            first = self.type_at(a)
+            if t == 'result':
+                # The first arm may itself be a generic record with commas.
+                depth = 0
+                for b in self.top(a, self.size):
+                    if w[b] == ',' and depth == 0:
+                        return (t, first, self.type_at(b + 1))
+                    depth += (w[b] == '<') - (w[b] == '>')
+                    if depth < 0:
+                        break
+            return (t, first, None)
+        if t == 'result':
+            return ('result', 'u64', 'u64')
+        return 'u64' if t in UNSIGNED else t
+
+    def fields(self, i):
+        w = self.words
+        fields = {}
+        for a, b in self.split(i + 1, self.skip[i] - 1, ',', types=True):
+            if w[a] == 'borrow':
+                a += 1
+            if w[a + 1] == ':':
+                fields[w[a]] = self.type_at(a + 2)
+        return fields
+
+    def signatures(self):
+        p, w = self.program, self.words
+        for i in self.top(0, self.size):
+            name = w[i + 1]
+            if w[i] == 'record' and w[i + 2] == '(':
+                p.fields[name] = self.fields(i + 2)
+            if w[i] != 'fn' or name == '(':
+                continue
+            params = self.find(i + 2, self.size, '(')
+            inputs = self.fields(params)
+            arrow = self.skip[params]
+            self.require(arrow, '->')
+            output = self.type_at(arrow + 1)
+            owner = self if i > 0 and w[i - 1] == 'private' else None
+            p.functions[owner, name] = (list(inputs.values()), output)
+            body = self.find(arrow + 1, self.size, '{')
+            if w[body - 1] == 'needs':
+                body = self.skip[body]
+                self.require(body, '{')
+            self.bodies.append((body, inputs, output))
+
+    def resolve(self):
+        for body, inputs, output in self.bodies:
+            if any(t in self.program.templates or t in self.program.instances
+                   for t in self.words[body + 1:self.skip[body]]):
+                self.block(body, inputs, output)
+        for i in range(self.size):
+            if (self.words[i] in self.program.templates and self.words[i + 1] in ('.', '::')
+                    and (self.start[i], self.end[i]) not in self.edits):
+                self.fail(i, 'unresolved enum qualifier')
+
+    def block(self, body, env, expected):
+        w = self.words
+        local = env.copy()
+        result = None
+        end = self.skip[body] - 1
+        for i, j in self.split(body + 1, end, ';'):
+            if w[i] in ('let', 'borrow'):
+                eq = self.find(i + 2, j, '=')
+                annotation = self.type_at(i + 3) if w[i + 2] == ':' else None
+                value = self.expr(eq + 1, j, local, annotation)
+                local[w[i + 1]] = annotation or value
+            else:
+                result = self.expr(i, j, local, expected if j == end else None)
+        return result
+
+    def variant(self, i, j, env, expected, pattern=False):
+        p, w = self.program, self.words
+        qualifier = w[i]
+        dot = self.skip.get(i, i + 1)
+        if w[dot] not in ('.', '::'):
+            self.fail(dot, 'expected qualified variant')
+        key = w[dot + 1]
+        name = p.instances[qualifier][0] if qualifier in p.instances else qualifier
+        template = p.templates[name]
+        if key not in template.variants:
+            self.fail(dot + 1, 'unknown variant')
+        parameter = template.variants[key]
+        concrete = qualifier if qualifier in p.instances else None
+        if expected in p.instances:
+            if p.instances[expected][0] != name or (concrete and concrete != expected):
+                self.fail(i, 'wrong enum instance')
+            concrete = expected
+        arg = dot + 2
+        if parameter is None:
+            if arg != j:
+                self.fail(arg, 'variant takes no payload')
+            # Native Oil requires a payload even for a tag with no data.
+            binding = PREFIX + 'empty_' + str(i) if pattern else 'false'
+            self.edit(arg - 1, arg, f'{key}({binding})')
+        else:
+            if (arg == j or w[arg] != '(' or self.skip[arg] != j or arg + 2 == j
+                    or any(w[k] == ',' for k in self.top(arg + 1, j - 1))):
+                self.fail(arg, 'expected one variant payload')
+            if pattern:
+                if j != arg + 3:
+                    self.fail(arg + 1, 'expected one variant binding')
+            else:
+                actual = self.expr(arg + 1, j - 1, env)
+                if not concrete and template.parameters == (parameter,) and actual in p.payloads:
+                    concrete = p.specialize(name, (actual,))
+                if concrete and actual in p.payloads and actual != p.instances[concrete][1][key]:
+                    self.fail(arg + 1, 'wrong variant payload type')
+        if not concrete:
+            self.fail(i, 'cannot infer enum type arguments for ' + name)
+        if qualifier == name:
+            self.edit(i, i + 1, concrete)
+        if w[dot] == '::':
+            self.edit(dot, dot + 1, '.')
+        if pattern and parameter:
+            env[w[arg + 1]] = p.instances[concrete][1][key]
+        return concrete
+
+    def match(self, i, j, env, expected):
+        p, w = self.program, self.words
+        opening = self.body_after(i + 1, j)
+        subject = self.expr(i + 1, opening, env)
+        k, end = opening + 1, self.skip[opening] - 1
+        result = None
+        while k < end:
+            guard = self.skip.get(k, k + 1)
+            if w[guard] in ('.', '::'):
+                guard += 2
+            if w[guard] == '(':
+                guard = self.skip[guard]
+            body = self.body_after(guard + 1, end) if w[guard] == 'if' else guard
+            self.require(body, '{')
+            arm = env.copy()
+            if w[k] in p.templates or w[k] in p.instances:
+                self.variant(k, guard, arm, subject, pattern=True)
+            elif w[k] in ('ok', 'err', 'some') and isinstance(subject, tuple):
+                arm[w[k + 2]] = subject[2 if w[k] == 'err' else 1]
+            if guard != body:
+                self.expr(guard + 1, body, arm, 'bool')
+            value = self.block(body, arm, expected or result)
+            result = result or value
+            k = self.skip[body]
+        return result
+
+    def call(self, i, opening, env, expected):
+        p, w = self.program, self.words
+        name = w[i]
+        end = self.skip[opening] - 1
+        if name in ('ok', 'err', 'some'):
+            kind = 'option' if name == 'some' else 'result'
+            index = 2 if name == 'err' else 1
+            context = expected if isinstance(expected, tuple) and expected[0] == kind else (kind, None, None)
+            value = self.expr(opening + 1, end, env, context[index])
+            if context[index]:
+                return context
+            return (kind, value, None) if index == 1 else (kind, None, value)
+        inputs, result = p.functions.get((self, name), p.functions.get((None, name), ([], None)))
+        arguments = [self.expr(a, b, env, inputs[n] if n < len(inputs) else None)
+                     for n, (a, b) in enumerate(self.split(opening + 1, end, ','))]
+        if result is None and arguments and isinstance(arguments[0], tuple) and arguments[0][0] == 'array':
+            if name == 'array_get':
+                return ('result', arguments[0][1], 'u64')
+            if name == 'array_set':
+                return ('result', arguments[0], 'u64')
+            if name == 'array_with':
+                return arguments[0]
+        return name if name in p.fields else result
+
+    def expr(self, i, j, env, expected=None):
+        """Propagate concrete types through Oil blocks, matches, arguments and returns.
+        Unknown ordinary expressions stay unknown. The seed checks all emitted types.
+        """
+        p, w = self.program, self.words
+        if i >= j:
+            return None
+        t = w[i]
+        if t == 'match':
+            return self.match(i, j, env, expected)
+        if t in ('if', 'while', 'for', 'fold'):
+            body = self.body_after(i + 1, j)
+            if t == 'fold':
+                eq = self.find(i + 1, body, '=')
+                state = self.expr(eq + 1, body, env, expected)
+                local = {**env, w[i + 1]: 'u64', w[eq - 1]: state}
+                self.block(body, local, state)
+                return state
+            self.expr(i + 1, body, env)
+            local = {**env, w[i + 1]: 'u64'} if t == 'for' else env
+            result = self.block(body, local, expected)
+            after = self.skip[body]
+            if t == 'if' and w[after] == 'else':
+                other = self.expr(after + 1, j, env, expected or result)
+                return result or other
+            return None
+        if t == 'try':
+            value = self.expr(i + 1, j, env)
+            return value[1] if isinstance(value, tuple) else None
+        if t == '{':
+            return self.block(i, env, expected)
+        if t == '(' and self.skip[i] == j:
+            return self.expr(i + 1, j - 1, env, expected)
+        if t in p.templates or t in p.instances:
+            return self.variant(i, j, env, expected)
+
+        # Walk subexpressions even in untyped statements, e.g. print(read(E.V(1))).
+        result = None
+        boolean = False
+        k = i
+        while k < j:
+            word = w[k]
+            if word in ('==', '!=', '>', '<', '!', '&&', '||'):
+                boolean = True
+            if word in ('true', 'false'):
+                result = 'bool'
+            elif word.startswith('"'):
+                result = 'bytes'
+            elif word.isdigit():
+                result = 'u64'
+            elif word == '(':
+                if k > i and w[k - 1].isidentifier():
+                    result = self.call(k - 1, k, env, expected)
+                else:
+                    result = self.expr(k + 1, self.skip[k] - 1, env)
+            elif word == '{':
+                result = self.block(k, env, expected)
+            elif word == '[':
+                elements = [self.expr(a, b, env) for a, b in self.split(k + 1, self.skip[k] - 1, ',')]
+                if k == i:
+                    result = ('array', next((t for t in elements if t is not None), None), None)
+                elif isinstance(result, tuple) and result[0] == 'array':
+                    result = result[1]
+            elif k > i and w[k - 1] == '.':
+                result = p.fields.get(result, {}).get(word)
+            elif word.isidentifier():
+                result = env.get(word, p.constants.get(word))
+            k = self.skip.get(k, k + 1)
+        return 'bool' if boolean else result
+
+
+def lower(paths):
+    p = Program()
+    sources = [Source(p, path) for path in paths]
+    if not any(s.words[i] == 'enum' and s.words[i + 2] == '<'
+               for s in sources for i in range(s.size)):
+        return [s.text for s in sources]
+    # Use the checked-in signatures for payload inference on calls like E.Data(len(s)).
+    inventory = Path(__file__).resolve().parents[2] / 'agent' / 'builtins.json'
+    for builtin in json.loads(inventory.read_bytes())['builtins']:
+        result = builtin['returns']
+        if result == 'result':
+            result = ('result', 'u64', 'u64')
+        p.functions[None, builtin['name']] = (builtin['args'], result)
+    for phase in (Source.index, Source.declarations, Source.explicit, Source.signatures, Source.resolve):
+        for source in sources:
+            phase(source)
+    p.emit()
+    return [source.render() for source in sources]
+
+
+def main():
+    cli = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
+    cli.add_argument('--out-dir', type=Path, metavar='NEW')
+    cli.add_argument('inputs', nargs='+', type=Path, metavar='INPUT.oil')
+    args = cli.parse_args()
+    if len(args.inputs) > 1 and args.out_dir is None:
+        cli.error('use --out-dir NEW with multiple sources')
+    if len(set(path.name for path in args.inputs)) != len(args.inputs):
+        cli.error('output filenames must be distinct')
+    try:
+        outputs = lower(args.inputs)
+        if args.out_dir is None:
+            sys.stdout.buffer.write(outputs[0].encode('latin1'))
+        else:
+            args.out_dir.mkdir()
+            for path, text in zip(args.inputs, outputs):
+                with (args.out_dir / path.name).open('xb') as output:
+                    output.write(text.encode('latin1'))
+    except (OSError, ValueError) as exc:
+        cli.error(str(exc))
+    except RecursionError:
+        cli.error('expression nesting limit exceeded')
+
+
+if __name__ == '__main__':
+    main()

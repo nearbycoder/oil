@@ -1,0 +1,388 @@
+#!/usr/bin/env python3
+"""Place named reservations in Oil's shared packed-byte and cell workspace."""
+
+import argparse
+from dataclasses import dataclass
+import hashlib
+import json
+import operator
+from pathlib import Path
+import re
+import sys
+
+
+LIMIT = 33554432
+WIDTH = {"bytes": 1, "cells": 8}
+U64 = (1 << 64) - 1
+OPS = {"+": operator.add, "-": operator.sub, "*": operator.mul, "/": operator.floordiv,
+       "%": operator.mod, "&": operator.and_, "|": operator.or_, "^": operator.xor}
+PRIORITY = {op: level for level, group in enumerate(("|", "^", "&", "+-", "*/%")) for op in group}
+IDENTIFIER = re.compile(r"[A-Za-z_]\w*", re.ASCII)
+TOKEN = re.compile(r'//[^\n]*|"(?:[^"\\]|\\.)*(?:"|\\?\Z)|[A-Za-z_]\w*|[0-9]+|[^ \n\t\r]',
+                   re.ASCII | re.DOTALL)
+
+
+class Source:
+    def __init__(self, path):
+        self.path = path
+        self.data = path.read_bytes()
+        self.edits = []
+
+    def scan(self):
+        # Latin-1 gives a one-to-one mapping between Python indices and Oil byte offsets.
+        self.tokens = [m for m in TOKEN.finditer(self.data.decode("latin1"))
+                       if not m[0].startswith("//")]
+
+    def word(self, i):
+        return self.tokens[i][0] if 0 <= i < len(self.tokens) else ""
+
+    def error(self, i, message):
+        at = self.tokens[i].start() if i < len(self.tokens) else len(self.data)
+        line = 1 + self.data.count(b"\n", 0, at)
+        column = at - self.data.rfind(b"\n", 0, at)
+        return ValueError(f"{self.path}:{line}:{column}: {message}")
+
+    def lower(self):
+        out = bytearray()
+        cursor = 0
+        for start, end, replacement in self.edits:
+            out.extend(self.data[cursor:start])
+            out.extend(replacement)
+            cursor = end
+        out.extend(self.data[cursor:])
+        return out
+
+
+class Reader:
+    """Parse the unsigned constant expressions shared with the native driver."""
+
+    def __init__(self, source, i, constants):
+        self.src, self.i, self.constants = source, i, constants
+
+    def take(self, expected=None):
+        word = self.src.word(self.i)
+        if expected and word != expected:
+            raise self.src.error(self.i, f"expected '{expected}'")
+        self.i += 1
+        return word
+
+    def expression(self, priority=0, depth=0):
+        pos = self.i
+        if depth > 128:
+            raise self.src.error(pos, "workspace expression too deeply nested")
+        word = self.take()
+        if word == "(":
+            n = self.expression(depth=depth+1)
+            self.take(")")
+        elif word.isdecimal():
+            digits = word.lstrip("0") or "0"
+            if len(digits) > 20 or int(digits) > U64:
+                raise self.src.error(pos, "workspace literal exceeds u64")
+            n = int(digits)
+        elif word in self.constants:
+            n = self.constants[word]
+        else:
+            raise self.src.error(pos, f"expected a decimal or earlier size constant, got '{word}'")
+        while PRIORITY.get(self.src.word(self.i), -1) >= priority:
+            pos = self.i
+            op = self.take()
+            right = self.expression(PRIORITY[op]+1, depth+1)
+            if op in ("/", "%") and not right:
+                raise self.src.error(pos, "division by zero in workspace expression")
+            n = OPS[op](n, right)
+            if not 0 <= n <= U64:
+                raise self.src.error(pos, "workspace expression outside u64")
+        return n
+
+    def argument(self):
+        self.take("(")
+        n = self.expression()
+        self.take(")")
+        return n
+
+
+@dataclass
+class Reservation:
+    source: Source
+    token: int
+    stop: int
+    name: str
+    unit: str
+    size: int
+    alignment: int
+    fixed: bool
+    start: int
+
+    @property
+    def end(self):
+        return self.start + self.size * WIDTH[self.unit]
+
+    def fail(self, message):
+        raise self.source.error(self.token, f"{self.name} {message}")
+
+    def emit(self, file):
+        base = self.start // WIDTH[self.unit]
+        prefix = f"const {self.name}: u64 = {base}; const {self.name}_SIZE: u64 = {self.size};"
+        at = self.source.tokens[self.token].start()
+        # Keep comments and line breaks within a declaration.
+        trivia = re.findall(rb"//[^\r\n]*|\r?\n", self.source.data[at:self.stop])
+        self.source.edits.append((at, self.stop, prefix.encode() + b"".join(trivia)))
+        return dict(file=file, byte=at, name=self.name,
+                    unit=self.unit, start=base, size=self.size, alignmentBytes=self.alignment,
+                    fixed=self.fixed, startByte=self.start, endByte=self.end)
+
+
+def reservation(src, i, constants):
+    reader = Reader(src, i+1, constants)
+    name = reader.take()
+    if not IDENTIFIER.fullmatch(name):
+        raise src.error(i+1, "expected workspace name")
+    reader.take(":")
+    unit = reader.take()
+    if unit not in WIDTH:
+        raise src.error(i+3, "expected bytes or cells")
+    size = reader.argument()
+    options = {}
+    while src.word(reader.i) in ("align", "at"):
+        key = reader.take()
+        if key in options:
+            raise src.error(reader.i-1, f"duplicate {key}")
+        options[key] = reader.argument()
+    reader.take(";")
+    width = WIDTH[unit]
+    alignment = options.get("align", width)
+    start = options.get("at", 0) * width
+    item = Reservation(src, i, src.tokens[reader.i-1].end(), name, unit, size,
+                       alignment, "at" in options, start)
+    if not size:
+        item.fail("must have a positive size")
+    if not width <= alignment <= LIMIT or alignment & (alignment-1):
+        item.fail(f"requires power-of-two byte alignment in [{width}, {LIMIT}]")
+    if start % alignment:
+        item.fail(f"starts at byte {start}, misaligned for {alignment} bytes")
+    if item.end > LIMIT:
+        item.fail(f"exceeds the {LIMIT}-byte workspace")
+    return item
+
+
+def remember_constant(src, i, constants):
+    # Only the initializer is needed. Leave validation of the optional
+    # u64[lo..=hi] bound and other native declarations to the compiler.
+    j = i + 4
+    if src.word(j) == "[":
+        while src.word(j) not in ("]", ";", ""):
+            j += 1
+        j += 1
+    if src.word(j) == "=":
+        reader = Reader(src, j + 1, constants)
+        try:
+            value = reader.expression()
+            reader.take(";")
+        except ValueError:
+            # Ordinary Oil constants can depend on a final address, so some
+            # valid initializers are not available during layout.
+            return
+        constants[src.word(i+1)] = value
+
+
+def declarations(sources):
+    constants, generated, existing = {}, {}, set()
+    native_count = 0
+    items = []
+    for src in sources:
+        src.scan()
+        depth = 0
+        for i, token in enumerate(src.tokens):
+            word = token[0]
+            if word in ("{", "(", "["):
+                depth += 1
+            elif word in ("}", ")", "]"):
+                depth -= 1
+            elif (depth == 0 and word in ("const", "fn", "record", "enum")
+                  and src.word(i-1) in ("", ";", "}", "private", "export")):
+                name = src.word(i+1)
+                if name in generated:
+                    raise src.error(i+1, f"duplicate workspace constant {name}")
+                existing.add(name)
+                if word == "const":
+                    native_count += 1
+                    remember_constant(src, i, constants)
+            elif word == "workspace" and src.word(i-1) in ("", ";", "}", "{"):
+                if depth:
+                    if src.word(i+2) == ":":
+                        raise src.error(i, "workspace declarations must be at file scope")
+                    continue
+                item = reservation(src, i, constants)
+                for name in (item.name, item.name+"_SIZE"):
+                    if name in existing or name in generated:
+                        raise src.error(i+1, f"duplicate workspace constant {name}")
+                    generated[name] = item.unit
+                constants[item.name+"_SIZE"] = item.size
+                items.append(item)
+    if items and native_count + len(generated) > 2048:
+        items[-1].fail("exceeds the native constant budget")
+    return items, generated, constants
+
+
+def place(items):
+    # Fixed reservations in any file take precedence. For every automatic
+    # request, scan gaps from byte zero, including earlier alignment padding.
+    occupied = sorted((item for item in items if item.fixed), key=lambda item: item.start)
+    for left, right in zip(occupied, occupied[1:]):
+        if right.start < left.end:
+            right.fail(f"overlaps {left.name} at byte {right.start}")
+    for item in items:
+        if item.fixed:
+            continue
+        i = 0
+        while i < len(occupied) and item.end > occupied[i].start:
+            item.start = (occupied[i].end + item.alignment - 1) & -item.alignment
+            i += 1
+        if item.end > LIMIT:
+            item.fail(f"cannot fit {item.size} {item.unit} in the {LIMIT}-byte workspace")
+        occupied.insert(i, item)
+
+
+# Unit, address arguments, count argument (or None for a fixed width), fixed width.
+# Match direct addresses only. Computed addresses remain ordinary Oil.
+SPANS = {
+    "cell": ("cells", (0,), None, 1),
+    "put_cell": ("cells", (0,), None, 1),
+    "bytes_to_cells": ("cells", (1,), 2, None),
+    "packed_copy": ("bytes", (0, 1), 2, None),
+    **{name: ("cells", (0,), 1, None) for name in
+       ("read_cells", "write_cells", "bytes_from_cells", "capture_begin", "cwd")},
+    **{name: ("bytes", (0,), 1, None) for name in
+       ("packed_slice", "packed_read", "packed_write", "packed_count", "packed_find",
+        "packed_find2", "packed_find_special", "packed_mask")},
+    **{name: ("bytes", (1,), 2, None) for name in
+       ("packed_dir_read", "packed_dir_read_at", "packed_dir_scan")},
+    **{name: ("cells", (1,), 2, None) for name in
+       ("file_read", "file_read_at", "file_write_new", "file_write_new_at", "file_replace_at",
+        "dir_read", "dir_read_at", "read_link", "local_read", "local_write")},
+    **{name: ("cells", (1,), None, 16) for name in
+       ("file_info", "file_info_at", "packed_file_info_at", "packed_file_info_in")},
+    "packed_usage_in": ("cells", (1,), None, 6),
+    **{name: ("bytes", (0,), None, 1) for name in ("packed_get", "packed_set")},
+    **{name: ("bytes", (0,), None, 8) for name in ("packed_word", "packed_put_word")},
+}
+
+
+def check_call(src, fn, args, generated, sizes, constants):
+    unit, starts, count, length = SPANS[fn]
+    if count is not None:
+        if count >= len(args):
+            return
+        first, end = args[count]
+        n = src.word(first)
+        if end == first + 1 and n in generated and generated[n] != unit:
+            raise src.error(first, f"{fn} expects a count in {unit}, {n} is in {generated[n]}")
+        if n.isdecimal() or n in constants or n == "(":
+            reader = Reader(src, first, constants)
+            try:
+                value = reader.expression()
+                if reader.i == end:
+                    length = value
+            except ValueError:
+                pass  # A dynamic count cannot be checked against the static capacity.
+    for index in starts:
+        if index >= len(args):
+            continue
+        i, end = args[index]
+        if end != i + 1:
+            continue
+        name = src.word(i)
+        if name in generated and generated[name] != unit:
+            raise src.error(i, f"{fn} expects {unit}, {name} is in {generated[name]}")
+        if name in sizes and length is not None and length > sizes[name]:
+            raise src.error(i, f"{fn} exceeds {name} ({sizes[name]} {unit})")
+
+
+def check_uses(src, generated, sizes, constants):
+    # Nested calls, array literals and blocks can contain their own commas.
+    stack = []
+    callbacks = set()
+    for i, token in enumerate(src.tokens):
+        if token[0] == "fn":
+            if not stack:
+                callbacks.clear()
+            elif len(stack) == 1 and src.word(i-1) == ":":
+                callbacks.add(src.word(i-2))
+        elif token[0] in ("(", "[", "{"):
+            fn = src.word(i-1) if token[0] == "(" else ""
+            stack.append(("" if fn in callbacks else fn, i+1, []))
+        elif stack and token[0] in (",", ")", "]", "}"):
+            fn, first, args = stack.pop()
+            if fn in SPANS:
+                end = i
+                while first < end and src.word(first) == "(" and src.word(end-1) == ")":
+                    first += 1
+                    end -= 1
+                args.append((first, end))
+            if token[0] == ",":
+                stack.append((fn, i+1, args))
+            elif fn in SPANS:
+                check_call(src, fn, args, generated, sizes, constants)
+
+
+def layout(sources):
+    items = []
+    if any(b"workspace" in src.data for src in sources):
+        items, generated, constants = declarations(sources)
+        place(items)
+        if items:
+            sizes = {item.name: item.size for item in items}
+            for src in sources:
+                check_uses(src, generated, sizes, constants)
+    indices = {src: i for i, src in enumerate(sources)}
+    return dict(schema="oil.workspace.v1", workspaceBytes=LIMIT, cellBytes=WIDTH["cells"],
+                files=[dict(path=str(src.path), sha256=hashlib.sha256(src.data).hexdigest())
+                       for src in sources],
+                allocations=[item.emit(indices[item.source]) for item in items],
+                usedBytes=sum(item.end - item.start for item in items),
+                highWaterBytes=max((item.end for item in items), default=0))
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
+    parser.add_argument("--map", type=Path, help="write a new JSON layout map", metavar="FILE")
+    parser.add_argument("--out-dir", type=Path, help="write separate files to a new directory")
+    parser.add_argument("inputs", nargs="+", type=Path, metavar="INPUT.oil")
+    args = parser.parse_args()
+    if len(args.inputs) > 1 and not args.out_dir:
+        parser.error("multiple inputs require --out-dir")
+    if len(set(path.name for path in args.inputs)) != len(args.inputs):
+        parser.error("inputs must have distinct file names")
+    sources = [Source(path) for path in args.inputs]
+    report = layout(sources)
+    if args.out_dir:
+        args.out_dir.mkdir()
+    created = []
+    try:
+        if args.out_dir:
+            for src in sources:
+                path = args.out_dir / src.path.name
+                with path.open("xb") as output:
+                    created.append(path)
+                    output.write(src.lower())
+        if args.map:
+            with args.map.open("x", encoding="utf-8") as output:
+                created.append(args.map)
+                json.dump(report, output, indent=2)
+                output.write("\n")
+        if not args.out_dir:
+            sys.stdout.buffer.write(sources[0].lower())
+            sys.stdout.buffer.flush()
+    except OSError:
+        for path in created:
+            path.unlink()
+        if args.out_dir:
+            args.out_dir.rmdir()
+        raise
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except (OSError, ValueError) as error:
+        sys.exit(f"ospace: {error}")
