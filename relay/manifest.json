@@ -2,24 +2,24 @@
   "crudeRevision": "65545f1fa6aa6f9de7f75f676439959f43e59230",
   "downloads": [
     {
-      "bytes": 264613,
+      "bytes": 264606,
       "file": "relay-linux-x64.tar.gz",
       "previewSha256": "9e4055c636a31805ac4aee372905af78f9fd983a847473c5718c48828b18da36",
-      "sha256": "f6d678bebf49f7ef8bf498ea4590ddc1f2ce45d9dbb18a2639e10b772e9f9389",
+      "sha256": "86ea671808cb843a79fe0131f816aab9d357cdf9573fcf1860c3e99186757fe0",
       "target": "linux-x64"
     },
     {
-      "bytes": 262154,
+      "bytes": 262157,
       "file": "relay-linux-arm64.tar.gz",
       "previewSha256": "9e4055c636a31805ac4aee372905af78f9fd983a847473c5718c48828b18da36",
-      "sha256": "60899e1cc4eef4b03562d9564d9fd2d537216edca36534fc13d0ee4b197730bc",
+      "sha256": "0320ef8622356c72243d6d5266975150eb09ce8311501fe6859faeb56bd484a4",
       "target": "linux-arm64"
     }
   ],
   "flags": [
     "--checked"
   ],
-  "revision": "73021997d4309546400851b1f73485bc38b1b41b",
+  "revision": "a15497e62a596ec8f9421b6c8d6f4c73f26507cd",
   "schema": "oil.relay.v1",
-  "version": "0.4.0-beta"
+  "version": "0.4.0"
 }

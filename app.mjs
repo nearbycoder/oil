@@ -1,6 +1,6 @@
-import { initRaces } from "./replay.mjs?v=73021997d430";
-import { picker } from "./picker.mjs?v=73021997d430";
-import { samples } from "./samples.mjs?v=73021997d430";
+import { initRaces } from "./replay.mjs?v=a15497e62a59";
+import { picker } from "./picker.mjs?v=a15497e62a59";
+import { samples } from "./samples.mjs?v=a15497e62a59";
 const $ = (id) => document.getElementById(id);
 const platforms = [...document.querySelectorAll(".install .runs button")].map(b => b.id);
 switchRun(platforms, (index) => {
@@ -31,7 +31,7 @@ const example = picker(
   samples.map(([label]) => label),
   load,
 );
-import { gutter, highlight, checked, measurement } from "./view.mjs?v=73021997d430";
+import { gutter, highlight, checked, measurement } from "./view.mjs?v=a15497e62a59";
 function color() {
   document.querySelector(".gutter").textContent = gutter(editor.value);
   $("color").innerHTML = highlight(editor.value);
@@ -76,28 +76,39 @@ function show() {
 }
 function resetWorker() {
   clearTimeout(timer);
-  worker?.terminate();
+  if (worker) {
+    worker.onmessage = worker.onerror = null;
+    worker.terminate();
+  }
   worker = null;
+  timer = null;
 }
 function run(action = "eval", initial = false) {
-  clearTimeout(timer);
   if (timer) resetWorker();
-  if (!worker) worker = new Worker("./worker.mjs?v=73021997d430", { type: "module" });
+  const loading = !worker;
+  if (loading) worker = new Worker("./worker.mjs?v=a15497e62a59", { type: "module" });
   if (!initial) $("status").textContent = "Checking…";
   const fail = (message) => {
     resetWorker();
-    timer = null;
     latest = { ok: false, diagnostics: [{ code: "Web", message }] };
     show();
   };
-  timer = setTimeout(
+  const executionTimer = () => setTimeout(
     () => fail("Time limit reached. Try a smaller program."),
     4000,
   );
+  // On the first run the worker has to fetch and instantiate the compiler.
+  timer = loading
+    ? setTimeout(() => fail("Oil took too long to load. Run again to retry."), 30000)
+    : executionTimer();
   worker.onerror = () =>
     fail("Unable to load Oil. Reload the page and try again.");
   worker.onmessage = ({ data }) => {
     clearTimeout(timer);
+    if (data.loaded) {
+      timer = executionTimer();
+      return;
+    }
     timer = null;
     if (data.failure) return fail(data.failure);
     if (action === "format" && data.ok) {
@@ -109,7 +120,7 @@ function run(action = "eval", initial = false) {
     latest = data;
     show();
   };
-  worker.postMessage({ source: editor.value, action });
+  worker.postMessage({ source: editor.value, action, notifyLoaded: loading });
 }
 function load() {
   const [, hint, source] = samples[example()];
@@ -136,10 +147,7 @@ $("output").onclick = () => {
 };
 editor.onscroll = scrollCode;
 editor.oninput = () => {
-  if (timer) {
-    resetWorker();
-    timer = null;
-  }
+  if (timer) resetWorker();
   latest = null;
   color();
   show();
@@ -166,9 +174,9 @@ if (editor.defaultValue === samples[0][2]) {
   editor.value = editor.defaultValue;
   run("eval", true);
 } else load();
-import { metrics, laboratory, chartCsv, chartControls, pipeRounds, commandSuite } from "./charts.mjs?v=73021997d430";
-import { suites, requestedStudy } from "./studies.mjs?v=73021997d430";
-import { onDemand } from "./requests.mjs?v=73021997d430";
+import { metrics, laboratory, chartCsv, chartControls, pipeRounds, commandSuite } from "./charts.mjs?v=a15497e62a59";
+import { suites, requestedStudy } from "./studies.mjs?v=a15497e62a59";
+import { onDemand } from "./requests.mjs?v=a15497e62a59";
 
 function benchmarks() {
   let study,
@@ -333,7 +341,7 @@ function benchmarks() {
   }
 }
 benchmarks();
-import { compiler } from "./charts.mjs?v=73021997d430";
+import { compiler } from "./charts.mjs?v=a15497e62a59";
 async function loadData(url) {
   const response = await fetch(url);
   if (!response.ok) throw new Error("Cannot load " + url);
@@ -381,7 +389,7 @@ appleLosses.onclick = () => {
 for (const group of document.querySelectorAll("#inputs-run-view .runs"))
   switchPanels([...group.querySelectorAll("button")].map(button => button.id));
 const loadInputs = onDemand(async () => {
-  const [module, data] = await Promise.all([import("./inputs.mjs?v=73021997d430"), loadData("./command-inputs.json?v=73021997d430")]);
+  const [module, data] = await Promise.all([import("./inputs.mjs?v=a15497e62a59"), loadData("./command-inputs.json?v=a15497e62a59")]);
   return module.inputPlots(data);
 }, {
   pending() {
@@ -417,7 +425,7 @@ function reviewGroup() {
   return revision === "combined" ? baseline : revision + "-" + baseline;
 }
 const loadReview = onDemand(async () => {
-  const [module, data] = await Promise.all([import("./signed.mjs?v=73021997d430"), loadData("./signed-cost.json?v=73021997d430")]);
+  const [module, data] = await Promise.all([import("./signed.mjs?v=a15497e62a59"), loadData("./signed-cost.json?v=a15497e62a59")]);
   return module.signedPlots(data);
 }, {
   pending() {
@@ -486,14 +494,14 @@ switchRun(["pure-checks", "hosted-checks"], (hosted) => {
     ? "Oil frontends with C engines. Each case compares stdout and exit status against a native command. Coverage is selective."
     : pureScope;
   $("case-results").href = hosted
-    ? "./conformance.json?v=73021997d430"
-    : "./standalone-x64.json?v=73021997d430";
+    ? "./conformance.json?v=a15497e62a59"
+    : "./standalone-x64.json?v=a15497e62a59";
   $("arm-results").hidden = !!hosted;
 });
 const sources = [
-  "./compiler.json?v=73021997d430",
-  "./previous-compiler.json?v=73021997d430",
-  "./initial-compiler.json?v=73021997d430",
+  "./compiler.json?v=a15497e62a59",
+  "./previous-compiler.json?v=a15497e62a59",
+  "./initial-compiler.json?v=a15497e62a59",
 ];
 const speedButtons = ["speed", "prior", "initial"];
 const firstPlot = $("latency").innerHTML;

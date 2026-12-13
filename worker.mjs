@@ -1,10 +1,12 @@
-import { createEngine } from "./engine.mjs?v=73021997d430";
-const engine = fetch("./oil.wasm?v=73021997d430")
+import { createEngine } from "./engine.mjs?v=a15497e62a59";
+const engine = fetch("./oil.wasm?v=a15497e62a59")
   .then((r) => r.arrayBuffer())
   .then(createEngine);
-onmessage = async ({ data }) => {
+onmessage = async ({ data: { source, action, notifyLoaded } }) => {
   try {
-    postMessage((await engine)(data));
+    const execute = await engine;
+    if (notifyLoaded) postMessage({ loaded: true });
+    postMessage(execute({ source, action }));
   } catch (error) {
     postMessage({ failure: error.message });
   }
