@@ -1,6 +1,6 @@
 <img src="assets/wordmark.svg" width="194" alt="Oil">
 
-# Oil 0.2.0
+# Oil 0.3.0
 
 **Oil is a self-hosting systems programming language designed for coding agents.**
 It powers its own [compiler](bootstrap/oil.oil), [command-line tools](bootstrap/tools/),
@@ -13,12 +13,20 @@ locate the problem, edit the source and rerun the affected tests. Oil is
 experimental. The [platform matrix](docs/platform-bootstrap.md) shows what
 works on Linux, macOS, Windows and WebAssembly.
 
-[Release notes](docs/releases/v0.2.0.md) · [Live playground](https://nearbycoder.github.io/oil/) · [Language reference](docs/language.md) · [Agent guide](AGENTS.md) · [Benchmark lab](bench/README.md) · [Language gaps](docs/language-gaps.md) · [Roadmap](docs/roadmap.md)
+[Release notes](docs/releases/v0.3.0.md) · [Live playground](https://nearbycoder.github.io/oil/) · [Language reference](docs/language.md) · [Agent guide](AGENTS.md) · [Benchmark lab](bench/README.md) · [Language gaps](docs/language-gaps.md) · [Roadmap](docs/roadmap.md)
 
-The experimental **v0.2.0** release adds fixed arrays of numbers and
-optional values, checked reads and updates, and stronger checks for writes
-through borrowed slices. Use the [release notes](docs/releases/v0.2.0.md)
-for migration advice, the four download hashes and the limits of those checks.
+**New in experimental 0.3.0** · [Try Crossing](https://nearbycoder.github.io/oil/crossing/).
+Pick a shuttle route, set its speed to zero and clear the field to reopen
+it. [One reversible change](bootstrap/examples/transit/migration/) added
+this option to the CLI, Linux service and Crude editor. The original
+10,000-event recording still reproduces every tick.
+
+[![Crossing route editor with five routes and seven stops](site/crossing/map.png)](https://nearbycoder.github.io/oil/crossing/)
+
+[Walk through a checked edit](bootstrap/tools/ochange/) to ask about
+one symbol, inspect its callers, review a patch, test a private copy and
+roll back the change. The [release notes](docs/releases/v0.3.0.md) cover
+the four compilers, two Linux project drivers, migration and known limits.
 
 ```oil
 fn average(total: u64, requests: u64) -> u64 {
@@ -159,7 +167,26 @@ For the self-hosted Linux compiler, start with the [seed guide](llms.txt) and
 `bootstrap/seeds/oil-linux-x64 check --json bootstrap/smoke.oil` on x64. Read the
 [agent review](docs/agent-review.md) for the current limitations and experiments.
 
-For a locked application, run
+For a locked application, start with a read-only query. This example
+uses a disposable copy and stores its reports outside the project.
+
+```sh
+c=bootstrap/tools/ochange/ochange
+work=$(mktemp -d)
+export OCHANGE_DIR="$work/reports"
+cp -R bootstrap/tools/omigrate/route "$work/app"
+"$c" inspect "$work/app" > "$work/context.json"
+before=$(python3 -c 'import json, sys; print(json.load(sys.stdin)["snapshot"])' < "$work/context.json")
+"$c" page "$work/app" "$before" refs routes::Route
+```
+
+The [rest of this walkthrough](bootstrap/tools/ochange/) binds each plan
+to a snapshot, records inverse edits and verifies rollback. Use trusted
+projects because validation runs tests on the host. This workflow uses
+Bash and Python. For the standalone Linux build, test and format commands
+see [odriver](bootstrap/tools/odriver/).
+
+For an existing `oagent` project, run
 `bootstrap/tools/oagent/oagent context bootstrap/examples/project order`.
 [The edit guide](bootstrap/tools/oagent/) shows how to turn the snapshot
 into a tested rename or record migration patch. The tool checks the test
@@ -181,7 +208,17 @@ A useful first agent task is to add a pure function that caps an incoming value,
 
 ## Evidence and limits
 
-For the [v0.2.0 command runs](bench/agent/commands-passes/v0.2.0/),
+The [blind agent study](bench/agent/edit-study/) remains deferred.
+There is no measured agent-efficiency claim. [Editor feedback](bench/agent/edit-latency/)
+met the 50 ms target at the 95th percentile on both projects.
+A [running build session](bench/agent/build-native03/) delivered a 1.25×
+speedup on the large project with ordered files. A fresh locked snapshot
+took longer than a clean build. The 2× target remains open.
+[Checked ownership](bootstrap/tests/ownership-model/) covers
+a finite set of operations. The older strict policy still accepts some
+dynamic writes.
+
+For the [v0.3.0 command runs](bench/agent/commands-passes/v0.3.0/),
 five strictly checked commands ran against Blood and native tools on
 shared Linux x64. Compare the paired results and launch order, especially
 for disk usage. The interactive graphs below cover earlier builds.
@@ -252,7 +289,7 @@ APIs and Wasm networking belong to the host.
 
 ## Development
 
-The [Oil 0.2 release ledger](docs/oil-0.2.md) lists six workstreams, their evidence and remaining gaps.
+The [Oil 0.3 ledger](docs/oil-0.3.md) records the application migration, verification and open work.
 See the [language roadmap](docs/language-gaps.md) for differences between compilers.
 The [100-item roadmap](docs/roadmap.md) records earlier compiler,
 library, CLI and website work. The [paired trial report](bench/results/command-gaps.md)

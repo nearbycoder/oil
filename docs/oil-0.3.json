@@ -3,7 +3,10 @@
   "release": "0.3",
   "baseline": "v0.2.0",
   "baselineCommit": "7f8c078f3cdfca4fc3184e1ba5fbecab2998840d",
-  "status": "proposed",
+  "status": "experimental",
+  "tag": "v0.3.0",
+  "study": "deferred",
+  "decision": "Publish after technical verification. The blind study is deferred. No measured agent-efficiency claim.",
   "items": [
     {
       "id": "LANG-1",
@@ -11,7 +14,10 @@
       "title": "Define the package boundary",
       "requires": [],
       "start": "bootstrap/examples/project",
-      "acceptance": "Give public declarations a package identity. Two independent consumers distinguish private types with equal names and reject an incompatible interface."
+      "acceptance": "Give public declarations a package identity. Two independent consumers distinguish private types with equal names and reject an incompatible interface.",
+      "status": "verified",
+      "evidence": "bootstrap/tools/ointerface/",
+      "result": "Two consumers checked qualified interfaces and rejected stale pins. Each invocation lowers one provider and one consumer at source level."
     },
     {
       "id": "SAFE-1",
@@ -19,7 +25,10 @@
       "title": "Model writes and resets",
       "requires": [],
       "start": "bootstrap/tests/ownership-probes",
-      "acceptance": "Replay the 277 existing cases. Generate independent traces for three writes, data-dependent lengths, aliasing and reuse after a reset."
+      "acceptance": "Replay the 277 existing cases. Generate independent traces for three writes, data-dependent lengths, aliasing and reuse after a reset.",
+      "status": "verified",
+      "evidence": "bootstrap/tests/ownership-model/",
+      "result": "Replayed 277 legacy programs and added an independent model with 100 witnesses and seven standalone reproductions."
     },
     {
       "id": "FX-1",
@@ -27,7 +36,10 @@
       "title": "Account for all resource exits",
       "requires": [],
       "start": "bootstrap/lib/tasks",
-      "acceptance": "Inject success, timeout, early return, disconnect and partial acquisition failure. Record each acquisition and release with a deterministic schedule."
+      "acceptance": "Inject success, timeout, early return, disconnect and partial acquisition failure. Record each acquisition and release with a deterministic schedule.",
+      "status": "verified",
+      "evidence": "bootstrap/tests/resource-exits/",
+      "result": "An independent oracle checked 11 resource exit paths and caught all 11 injected cleanup faults on both Linux targets."
     },
     {
       "id": "BUILD-1",
@@ -35,7 +47,10 @@
       "title": "Record clean project edits",
       "requires": [],
       "start": "bench/agent/project-edits-tail",
-      "acceptance": "Capture clean builds, output, maps, diagnostics and test identities for body, signature, constant, effect, dependency, rename and failed edits."
+      "acceptance": "Capture clean builds, output, maps, diagnostics and test identities for body, signature, constant, effect, dependency, rename and failed edits.",
+      "status": "verified",
+      "evidence": "bench/agent/edit-oracle/",
+      "result": "The 0.2 clean baseline covers 17 snapshots on each of two graphs, including failures and rollback."
     },
     {
       "id": "AGENT-1",
@@ -43,7 +58,10 @@
       "title": "Specify a project edit transaction",
       "requires": [],
       "start": "bootstrap/tools/oagent",
-      "acceptance": "Freeze a versioned request and reply with target, snapshot, stable symbol identity within that snapshot, source range, intent and preconditions."
+      "acceptance": "Freeze a versioned request and reply with target, snapshot, stable symbol identity within that snapshot, source range, intent and preconditions.",
+      "status": "verified",
+      "evidence": "bootstrap/tools/otransaction/",
+      "result": "The v1 contract checks snapshot, identity, intent and source bytes in a private copy. A validated edit includes its inverse."
     },
     {
       "id": "EVAL-1",
@@ -51,7 +69,10 @@
       "title": "Freeze the independent task study",
       "requires": [],
       "start": "bench/agent/external",
-      "acceptance": "A separate custodian commits the task hashes, hidden tests, run roster, budgets and scoring rules before submissions. Exclude pilot tasks."
+      "acceptance": "A separate custodian commits the task hashes, hidden tests, run roster, budgets and scoring rules before submissions. Exclude pilot tasks.",
+      "status": "partial",
+      "evidence": "bench/agent/edit-study/",
+      "result": "A local commitment covers 32 tasks. Fourteen synthetic tests passed. Independent custody and novelty review remain open."
     },
     {
       "id": "HOST-1",
@@ -59,7 +80,10 @@
       "title": "Inventory the portable core",
       "requires": [],
       "start": "bootstrap/agent/profile",
-      "acceptance": "Record supported feature and OS capability IDs on every backend. Each unavailable feature must have a reproducible diagnostic."
+      "acceptance": "Record supported feature and OS capability IDs on every backend. Each unavailable feature must have a reproducible diagnostic.",
+      "status": "verified",
+      "evidence": "bootstrap/agent/capabilities/",
+      "result": "The matrix records 186 probes per backend, including unsupported features, OS operations and diagnostic differences."
     },
     {
       "id": "PERF-1",
@@ -67,7 +91,10 @@
       "title": "Reproduce the release comparison",
       "requires": [],
       "start": "bench/agent/commands-passes",
-      "acceptance": "Verify the tagged image hashes, peer versions, test inputs, output bytes and exit codes. Preserve the release measurements and their execution order."
+      "acceptance": "Verify the tagged image hashes, peer versions, test inputs, output bytes and exit codes. Preserve the release measurements and their execution order.",
+      "status": "verified",
+      "evidence": "bench/agent/perf-baseline/",
+      "result": "The tagged 0.2 replay verified the recorded schedules, executable identities and untimed output checks."
     },
     {
       "id": "APP-1",
@@ -75,7 +102,10 @@
       "title": "Define the transit replay",
       "requires": [],
       "start": "bootstrap/lib/game",
-      "acceptance": "Freeze event format, IDs, stable ordering, validation and integer ticks. A recorded seed generates the same 10,000 events twice."
+      "acceptance": "Freeze event format, IDs, stable ordering, validation and integer ticks. A recorded seed generates the same 10,000 events twice.",
+      "status": "verified",
+      "evidence": "bootstrap/examples/transit/events/",
+      "result": "The v1 codec validates 10,000 ordered events. Seed 42 reproduces the 160,016-byte recording."
     },
     {
       "id": "DIST-1",
@@ -83,7 +113,10 @@
       "title": "Measure installation dependencies",
       "requires": [],
       "start": "bootstrap/tools/oilbox",
-      "acceptance": "Describe which commands work offline with only the installed artifacts on each supported OS. Record every remaining external process and library requirement."
+      "acceptance": "Describe which commands work offline with only the installed artifacts on each supported OS. Record every remaining external process and library requirement.",
+      "status": "verified",
+      "evidence": "bootstrap/tests/install-deps/",
+      "result": "The tagged 0.2 baseline covers 114 guest commands and 44 images, including commands that need extra checkout tools."
     },
     {
       "id": "LANG-2",
@@ -94,7 +127,10 @@
         "HOST-1"
       ],
       "start": "bootstrap/tests/option-arrays",
-      "acceptance": "A generic record of optional values crosses a package boundary inside a typed result. Distinguish none, zero and an invalid index on successful and failed reads."
+      "acceptance": "A generic record of optional values crosses a package boundary inside a typed result. Distinguish none, zero and an invalid index on successful and failed reads.",
+      "status": "verified",
+      "evidence": "bootstrap/tests/route-cross/",
+      "result": "Concrete generic records work in either result arm. Six configurations passed 30 legacy controls, 42 direct runs and 731 rejected builds."
     },
     {
       "id": "LANG-3",
@@ -105,7 +141,10 @@
         "HOST-1"
       ],
       "start": "bootstrap/tests/option-array-cross",
-      "acceptance": "Compare tag size, alignment and copy order across value sizes on both sides of the current eight-word boundary. Return a typed diagnostic for infinite layout."
+      "acceptance": "Compare tag size, alignment and copy order across value sizes on both sides of the current eight-word boundary. Return a typed diagnostic for infinite layout.",
+      "status": "verified",
+      "evidence": "bootstrap/tests/layout/",
+      "result": "Fixed array fields allow 16-word records or 15-word result payloads. Other records retain the 8-word and 7-word limits."
     },
     {
       "id": "SAFE-2",
@@ -115,7 +154,10 @@
         "SAFE-1"
       ],
       "start": "bootstrap/tests/helper-chains",
-      "acceptance": "Reject a third overlapping store and a write through a forwarded alias. Disjoint writes remain usable. Unknown summaries cannot silently erase a possible conflict."
+      "acceptance": "Reject a third overlapping store and a write through a forwarded alias. Disjoint writes remain usable. Unknown summaries cannot silently erase a possible conflict.",
+      "status": "verified",
+      "evidence": "bootstrap/tests/helper-lifetimes/",
+      "result": "Both Linux targets passed 73 focused examples. The bounded pool holds up to 199 stores and shares space with nested bounds."
     },
     {
       "id": "SAFE-3",
@@ -125,7 +167,10 @@
         "SAFE-1"
       ],
       "start": "bootstrap/lib/regions",
-      "acceptance": "Reject stale views after reset and escaping local borrows. A dynamic range can be checked and split into two reusable disjoint regions with an explicit failure path."
+      "acceptance": "Reject stale views after reset and escaping local borrows. A dynamic range can be checked and split into two reusable disjoint regions with an explicit failure path.",
+      "status": "partial",
+      "evidence": "bootstrap/lib/scoped-regions/",
+      "result": "11,826 model cases passed. Generation and escape checks protect explicit API boundaries. Arbitrary copies can still escape."
     },
     {
       "id": "FX-2",
@@ -136,7 +181,10 @@
         "SAFE-1"
       ],
       "start": "bootstrap/lib/owned",
-      "acceptance": "Replay each FX-1 exit from nested scopes. Verify that every acquired resource is released exactly once and a failed acquisition is never released."
+      "acceptance": "Replay each FX-1 exit from nested scopes. Verify that every acquired resource is released exactly once and a failed acquisition is never released.",
+      "status": "verified",
+      "evidence": "bootstrap/lib/scope/",
+      "result": "Nested scopes passed the exit oracle and three retained-task scenarios. Callers must invoke cleanup explicitly."
     },
     {
       "id": "BUILD-2",
@@ -147,7 +195,10 @@
         "LANG-1"
       ],
       "start": "bootstrap/tests/project-cache-replay",
-      "acceptance": "Report precisely which declarations and downstream consumers changed across the entire frozen edit corpus. Record the invalidation reason for each."
+      "acceptance": "Report precisely which declarations and downstream consumers changed across the entire frozen edit corpus. Record the invalidation reason for each.",
+      "status": "verified",
+      "evidence": "bootstrap/tools/oinvalidate/",
+      "result": "Structural invalidation reports matched expected affected declarations and test identities for all 34 snapshots."
     },
     {
       "id": "AGENT-2",
@@ -158,7 +209,10 @@
         "LANG-1"
       ],
       "start": "bootstrap/tools/osession",
-      "acceptance": "Headless and editor clients see identical types, effects, symbol locations and test membership. Pagination reconstructs the full query under a token budget."
+      "acceptance": "Headless and editor clients see identical types, effects, symbol locations and test membership. Pagination reconstructs the full query under a token budget.",
+      "status": "verified",
+      "evidence": "bootstrap/tools/ocontext03/",
+      "result": "Paginated queries reconstructed 59 declarations, 288 references and 19 tests across five locked projects."
     },
     {
       "id": "APP-2",
@@ -169,7 +223,10 @@
         "LANG-2"
       ],
       "start": "bootstrap/examples/tiles",
-      "acceptance": "The command records, reopens and executes the transit events. Two independent replays and the Wasm core agree on all state hashes."
+      "acceptance": "The command records, reopens and executes the transit events. Two independent replays and the Wasm core agree on all state hashes.",
+      "status": "verified",
+      "evidence": "bootstrap/examples/transit/core/",
+      "result": "Two replays matched an independent model at all 9,977 ticks across six execution paths."
     },
     {
       "id": "PERF-2",
@@ -179,7 +236,10 @@
         "PERF-1"
       ],
       "start": "bench/agent/million-walk",
-      "acceptance": "Compare allocated and apparent size in balanced and earlier-launch groups on varied tree depths, link counts and filesystems. Publish all intervals."
+      "acceptance": "Compare allocated and apparent size in balanced and earlier-launch groups on varied tree depths, link counts and filesystems. Publish all intervals.",
+      "status": "verified",
+      "evidence": "bench/agent/disk-03/",
+      "result": "11,664 timed launches matched output and status. Oil won 60 of 72 balanced comparisons, lost ten and had inconclusive results in two. GNU du led on hard-link deduplication."
     },
     {
       "id": "LANG-4",
@@ -190,7 +250,10 @@
         "LANG-3"
       ],
       "start": "bootstrap/tests/generic-options",
-      "acceptance": "Call the same function with two legal types and reject a third unimplemented or ambiguous type. Record instance count, emitted bytes and build time."
+      "acceptance": "Call the same function with two legal types and reject a third unimplemented or ambiguous type. Record instance count, emitted bytes and build time.",
+      "status": "verified",
+      "evidence": "bootstrap/tools/oprotocol/",
+      "result": "Opt-in source specialization emitted two instances identical to direct calls and rejected missing or ambiguous implementations."
     },
     {
       "id": "LANG-5",
@@ -200,7 +263,10 @@
         "HOST-1"
       ],
       "start": "bootstrap/lib/float32",
-      "acceptance": "Agree on signed boundaries, checked conversions, infinities, NaNs, signed zero and subnormals. Compare native binary32 with the software library and fixed vectors."
+      "acceptance": "Agree on signed boundaries, checked conversions, infinities, NaNs, signed zero and subnormals. Compare native binary32 with the software library and fixed vectors.",
+      "status": "verified",
+      "evidence": "bootstrap/tests/numeric-core/",
+      "result": "Each Linux CPU passed 373,968 binary32 arithmetic comparisons and 17,401 conversions. Native arithmetic assumes the default floating-point environment."
     },
     {
       "id": "FX-3",
@@ -211,7 +277,10 @@
         "LANG-2"
       ],
       "start": "bootstrap/tests/typed-effects",
-      "acceptance": "Return the route type and a named error through deferred handlers. Propagate declared capabilities and preserve the error through cancellation."
+      "acceptance": "Return the route type and a named error through deferred handlers. Propagate declared capabilities and preserve the error through cancellation.",
+      "status": "verified",
+      "evidence": "bootstrap/tests/route-effects/",
+      "result": "Three working programs and 19 rejections per Linux target covered 15-word payloads, named errors, declared capabilities and cancellation."
     },
     {
       "id": "SAFE-4",
@@ -223,7 +292,10 @@
         "FX-2"
       ],
       "start": "bootstrap/tests/capture-edge",
-      "acceptance": "Review each unresolved write or delayed output across branches. Produce a disjointness proof, an explicit checked operation or a source-located refusal. Retest all stable controls."
+      "acceptance": "Review each unresolved write or delayed output across branches. Produce a disjointness proof, an explicit checked operation or a source-located refusal. Retest all stable controls.",
+      "status": "verified",
+      "evidence": "bootstrap/tests/ownership-model/",
+      "result": "Checked mode rejected 54 mutations and seven reproductions and preserved 46 controls. Strict borrowing alone still accepts 12 dynamic mutations and one reproduction."
     },
     {
       "id": "BUILD-3",
@@ -234,7 +306,10 @@
         "LANG-3"
       ],
       "start": "bootstrap/tools/oproject",
-      "acceptance": "Replay transitive changes and interrupted updates. Require clean and cached diagnostics, tests, executables and maps to agree. Refuse stale compiler, target or effect keys."
+      "acceptance": "Replay transitive changes and interrupted updates. Require clean and cached diagnostics, tests, executables and maps to agree. Refuse stale compiler, target or effect keys.",
+      "status": "verified",
+      "evidence": "bootstrap/tools/obuild/",
+      "result": "Each Linux target passed 515 clean and incremental comparisons including maps, diagnostics, stale inputs and interrupted publication. Body reuse is restricted to eligible expressions."
     },
     {
       "id": "DIST-2",
@@ -245,7 +320,10 @@
         "LANG-1"
       ],
       "start": "bootstrap/tools/opack",
-      "acceptance": "Check, build, test, format and document a vendored project offline. Reject undeclared inputs and stale locks with a package-specific report. Run without an external shell or language runtime."
+      "acceptance": "Check, build, test, format and document a vendored project offline. Reject undeclared inputs and stale locks with a package-specific report. Run without an external shell or language runtime.",
+      "status": "verified",
+      "evidence": "bootstrap/tools/odriver/",
+      "result": "Standalone Linux x64 and ARM64 drivers check, build, test, format and document vendored projects. Under QEMU a test runner can be emitted for separate execution."
     },
     {
       "id": "AGENT-3",
@@ -257,7 +335,10 @@
         "LANG-2"
       ],
       "start": "bootstrap/tools/oagent",
-      "acceptance": "Propose a new field and update all consumers. Require explicit handling of absent values, changed effects and ambiguous callers. Reject stale sources and removed test names."
+      "acceptance": "Propose a new field and update all consumers. Require explicit handling of absent values, changed effects and ambiguous callers. Reject stale sources and removed test names.",
+      "status": "verified",
+      "evidence": "bootstrap/tools/omigrate/",
+      "result": "A journal supports apply, interrupted recovery and rollback. The route migration rejects stale sources, ambiguous changes and removed tests."
     },
     {
       "id": "AGENT-4",
@@ -268,7 +349,10 @@
         "BUILD-2"
       ],
       "start": "bootstrap/tools/olsp",
-      "acceptance": "Return equivalent diagnostics and references for cross-file symbols, UTF-8 edits and conflicting private names. Resolve source locations using the matching executable hash."
+      "acceptance": "Return equivalent diagnostics and references for cross-file symbols, UTF-8 edits and conflicting private names. Resolve source locations using the matching executable hash.",
+      "status": "verified",
+      "evidence": "bootstrap/tools/oprojls/",
+      "result": "The editor matched project diagnostics across UTF-8 and UTF-16 changes. Nine addresses per Linux target resolved with matching executable and map hashes."
     },
     {
       "id": "APP-3",
@@ -280,7 +364,10 @@
         "SAFE-4"
       ],
       "start": "bootstrap/examples/notes",
-      "acceptance": "Restart a local Oil service during a partial write and replay a duplicate ID. Preserve acknowledged events exactly once. Cancel a blocked client without stalling another client."
+      "acceptance": "Restart a local Oil service during a partial write and replay a duplicate ID. Preserve acknowledged events exactly once. Cancel a blocked client without stalling another client.",
+      "status": "verified",
+      "evidence": "bootstrap/examples/transit/server/",
+      "result": "The four-client Linux service survived interruption and duplicate retries and cancelled a blocked subscriber. Power loss remains outside the guarantee."
     },
     {
       "id": "APP-4",
@@ -291,7 +378,10 @@
         "HOST-1"
       ],
       "start": "bootstrap/tests/gallery",
-      "acceptance": "Run the same recorded keyboard, text and pointer actions in Crude on desktop and in a browser. Compare state, frame and accessibility evidence at both scales."
+      "acceptance": "Run the same recorded keyboard, text and pointer actions in Crude on desktop and in a browser. Compare state, frame and accessibility evidence at both scales.",
+      "status": "verified",
+      "evidence": "bootstrap/examples/transit/editor/",
+      "result": "At both scales, 35 checkpoints matched state, frames and accessibility trees in the native renderer, Chromium and an X11 window."
     },
     {
       "id": "PERF-3",
@@ -301,7 +391,10 @@
         "PERF-1"
       ],
       "start": "bench/agent/commands-passes",
-      "acceptance": "Retain parity for alternate JSON fields, numeric CSV forms, irregular records and real source trees. Record both strict and scalar baselines before testing optimized paths."
+      "acceptance": "Retain parity for alternate JSON fields, numeric CSV forms, irregular records and real source trees. Record both strict and scalar baselines before testing optimized paths.",
+      "status": "verified",
+      "evidence": "bench/agent/streams-03/",
+      "result": "Across 16,800 timed launches, Oil led on nine of ten full workloads against native tools and four against Blood. Mixed JSON lost to both."
     },
     {
       "id": "HOST-2",
@@ -314,7 +407,10 @@
         "FX-3"
       ],
       "start": "bootstrap/tests/portable",
-      "acceptance": "Run portable text, binary buffer, collection and stream fixtures in both Wasm modes and on each native target. Check 0.2 sources, typed layouts, missing capabilities, diagnostic spans and migration guidance."
+      "acceptance": "Run portable text, binary buffer, collection and stream fixtures in both Wasm modes and on each native target. Check 0.2 sources, typed layouts, missing capabilities, diagnostic spans and migration guidance.",
+      "status": "verified",
+      "evidence": "bootstrap/tests/portable-03/",
+      "result": "Across 0.2 and 0.3, six shipping configurations passed 150 executions and 78 rejections including migration and location checks."
     },
     {
       "id": "DIST-3",
@@ -326,7 +422,10 @@
         "BUILD-3"
       ],
       "start": "bootstrap/tests/guide-portable",
-      "acceptance": "From fresh directories install and use the declared tools, test a locked application and reproduce per-target binaries. Record remaining OS facilities and every external dependency."
+      "acceptance": "From fresh directories install and use the declared tools, test a locked application and reproduce per-target binaries. Record remaining OS facilities and every external dependency.",
+      "status": "verified",
+      "evidence": "bootstrap/tests/install-03/",
+      "result": "Two isolated installs reproduced the six downloads and per-target outputs. Thirteen damaged stages were rejected. The browser checks ran in Chromium."
     },
     {
       "id": "BUILD-4",
@@ -337,7 +436,10 @@
         "AGENT-4"
       ],
       "start": "bench/agent/project-edits-tail",
-      "acceptance": "Compare first-edit versus clean builds on frozen graphs. Report per-class paired intervals and the editor's 95th percentile. Keep regressions, stale-cache failures and failed edits in the results."
+      "acceptance": "Compare first-edit versus clean builds on frozen graphs. Report per-class paired intervals and the editor's 95th percentile. Keep regressions, stale-cache failures and failed edits in the results.",
+      "status": "target missed",
+      "evidence": "bench/agent/build-native03/",
+      "result": "The large ordered session reached 1.25× including input preparation. Capturing a fresh locked snapshot lost to a clean build. Editor P95 was 2.26 ms and 37.23 ms on the small and large projects."
     },
     {
       "id": "APP-5",
@@ -350,7 +452,10 @@
         "BUILD-3"
       ],
       "start": "bootstrap/examples/project",
-      "acceptance": "Use one transaction to add the speed limit. Demonstrate legacy events, zero, invalid inputs, an interrupted apply, exact rollback and a replay after restart on all declared clients."
+      "acceptance": "Use one transaction to add the speed limit. Demonstrate legacy events, zero, invalid inputs, an interrupted apply, exact rollback and a replay after restart on all declared clients.",
+      "status": "verified",
+      "evidence": "bootstrap/examples/transit/migration/",
+      "result": "One reversible transaction added optional speed limits. Legacy, zero, invalid input, restart and recovery checks passed. The editor replays local input and keeps its session in memory."
     },
     {
       "id": "EVAL-2",
@@ -363,7 +468,10 @@
         "DIST-2"
       ],
       "start": "bench/agent/external",
-      "acceptance": "Run the frozen roster including missing, failed and refused attempts. Report behavior, time, tokens and uncertainty by task. Separate new features from common tasks."
+      "acceptance": "Run the frozen roster including missing, failed and refused attempts. Report behavior, time, tokens and uncertainty by task. Separate new features from common tasks.",
+      "status": "deferred",
+      "evidence": "bench/agent/edit-study/",
+      "result": "Zero scored attempts. Independent review, an isolated runner and two approved configurations must precede collection."
     },
     {
       "id": "PERF-4",
@@ -375,7 +483,10 @@
         "DIST-2"
       ],
       "start": "bench/agent/commands-passes",
-      "acceptance": "Publish paired timings for pinned Oil, Blood and native programs on available physical hosts. Separate unsupported comparisons and emulation. Report launch-order splits and correctness."
+      "acceptance": "Publish paired timings for pinned Oil, Blood and native programs on available physical hosts. Separate unsupported comparisons and emulation. Report launch-order splits and correctness.",
+      "status": "partial",
+      "evidence": "bench/agent/apple-tools/v0.3.0/",
+      "result": "Apple silicon led against system tools on 17 of 19 cases in each run. The Linux x64 comparison includes Blood. Physical Linux ARM64 and Blood on macOS remain unmeasured."
     },
     {
       "id": "APP-6",
@@ -386,7 +497,10 @@
         "HOST-2"
       ],
       "start": "bootstrap/tests/gallery",
-      "acceptance": "Compare unchanged Crude with the 0.2 pin and candidate on every available scene and input. Run the same 10,000-event simulation on all declared targets. Preserve the first divergent event."
+      "acceptance": "Compare unchanged Crude with the 0.2 pin and candidate on every available scene and input. Run the same 10,000-event simulation on all declared targets. Preserve the first divergent event.",
+      "status": "verified",
+      "evidence": "bootstrap/tests/crude-03/",
+      "result": "Crude at 860a1c64 matched 80 demos, 200 walkthroughs and 1,480 checkpoints. Six transit execution paths agreed for every event and tick."
     },
     {
       "id": "RC-1",
@@ -400,7 +514,10 @@
         "PERF-4"
       ],
       "start": "scripts/verify.sh",
-      "acceptance": "Self-rebuild twice per supported compiler host. Check clean builds, lockfiles and all binaries, system dependencies, fallback paths and documented limitations."
+      "acceptance": "Self-rebuild twice per supported compiler host. Check clean builds, lockfiles and all binaries, system dependencies, fallback paths and documented limitations.",
+      "status": "verified",
+      "evidence": "docs/releases/v0.3.0.md",
+      "result": "The release pins four compiler hashes and two Linux project drivers. The native Apple silicon and Windows bundles passed. Linux ARM64 used QEMU."
     },
     {
       "id": "RC-2",
@@ -410,7 +527,10 @@
         "RC-1"
       ],
       "start": "bench/agent/commands-passes/gate.py",
-      "acceptance": "Repeat the required two runs and the controls on the exact strict binaries. Check peer versions and output equivalence. Block approval if a required interval includes zero or a measured image changes."
+      "acceptance": "Repeat the required two runs and the controls on the exact strict binaries. Check peer versions and output equivalence. Block approval if a required interval includes zero or a measured image changes.",
+      "status": "verified",
+      "evidence": "bench/agent/commands-passes/v0.3.0/",
+      "result": "The strict Linux x64 images matched the timed binaries. All 20 required and 40 control intervals favored Oil. Some launch-order splits were inconclusive."
     },
     {
       "id": "RC-3",
@@ -420,7 +540,10 @@
         "RC-2"
       ],
       "start": "scripts/pages.sh",
-      "acceptance": "From an isolated staging build verify manifests, hashes, offline installs, sample projects, rollback and a second previously unseen edit. Publish results and open limitations for a separate release decision."
+      "acceptance": "From an isolated staging build verify manifests, hashes, offline installs, sample projects, rollback and a second previously unseen edit. Publish results and open limitations for a separate release decision.",
+      "status": "verified",
+      "evidence": "bootstrap/tests/release-edit/",
+      "result": "The isolated humidity logger exercise caught an incorrect boundary that passed the project tests, rejected a stale lock and verified exact reversal."
     }
   ]
 }

@@ -1,18 +1,25 @@
 # Oil roadmap and implementation record
 
-[Oil v0.2.0](releases/v0.2.0.md) is the experimental release baseline.
-The [release ledger](oil-0.2.md) records what shipped and identifies
-open work on reusable containers, lifetime checks, edit latency, agent
-evaluation, platform parity and Crude compatibility. Keep historical
-measurements tied to the revisions that produced them.
+[Oil v0.3.0](releases/v0.3.0.md) is the experimental release. Follow
+[Crossing](../bootstrap/examples/transit/migration/) from an agent's edit
+through the command, persistent service and desktop and browser clients.
+The [release ledger](oil-0.3.md) and [40 task records](oil-0.3.json) link
+the original acceptance tests to results and limitations.
 
-## Proposed for Oil 0.3
+## Open work after 0.3
 
-The [0.3 proposal](oil-0.3.md) follows one application change from an
-agent's edit through a CLI, a persistent Oil service and Crude on desktop
-and the web. The [40 proposed tasks](oil-0.3.json) include dependencies,
-starting paths and acceptance tests. Ten can start independently.
-The proposal is separate from the 0.2.0 release.
+- Run the [blind study](../bench/agent/edit-study/) with independent
+  custody, an isolated runner and two approved configurations. Keep it
+  separate from the public regression examples.
+- Close the gap between the [1.25× ordered build result](../bench/agent/build-native03/)
+  and the 2× first-edit goal. Reduce the cost of fresh locked snapshots
+  and small builds. Include setup, invalidation and publication in comparisons.
+- Extend checked lifetime analysis beyond bounded helper summaries and
+  explicit region APIs. Test cleanup on later deferred steps and callbacks.
+- Extend offline project drivers beyond Linux and measure more physical
+  ARM64 workloads. Keep Intel Mac experimental.
+- Investigate mixed JSON and hard-link accounting losses. Keep disk
+  launch-order splits and the [0.2 results](oil-0.2.md) available.
 
 ## Earlier 100-item plan
 

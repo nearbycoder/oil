@@ -2,7 +2,11 @@
 
 Start with the [Oil v0.3.0 command comparisons](agent/commands-passes/v0.3.0/)
 for the five strictly checked self-hosted commands, verified outputs and
-disk launch-order results. See also the [Apple silicon pairs](agent/apple-tools/v0.3.0/), [additional disk](agent/disk-03/) and [stream cases](agent/streams-03/), and [first-edit timings](agent/edit-latency/).
+disk launch-order results. See also the [Apple silicon pairs](agent/apple-tools/v0.3.0/),
+[additional disk](agent/disk-03/) and [stream cases](agent/streams-03/).
+Compare [one-shot builds and editor feedback](agent/edit-latency/) with
+[running build sessions](agent/build-native03/). The latter measured a 1.25×
+speedup for ordered inputs on the large graph. Fresh lock capture erased the gain.
 
 The historical studies below use the compilers,
 command implementations and inputs identified in each report.

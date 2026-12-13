@@ -1,16 +1,112 @@
-# Oil 0.3 proposal
+# Oil 0.3.0 release ledger
 
-**Make a change once, then prove what it did on every supported target.**
-An agent should be able to change a shared data type, migrate its consumers,
-run the affected tests and produce reviewable evidence without reading an
-entire application. The same Oil code should power a command, a service,
-a native UI and a browser UI.
+**Experimental · [Release notes and downloads](releases/v0.3.0.md) · [Machine-readable results](oil-0.3.json)**
 
-This is a proposal for 0.3. Numbers below are targets unless attributed
-to the [0.2 evidence](oil-0.2.md). Start from the [v0.2.0 release](releases/v0.2.0.md).
-The [machine-readable backlog](oil-0.3.json) lists 40 tasks with 10 independent
-starting points. Each entry has a repository path, prerequisites and an
-acceptance test. The plan has no fixed release date.
+The [Crossing migration](../bootstrap/examples/transit/migration/) shows
+how an agent can change one record across a command, a service and an
+editor. [Play the result](https://nearbycoder.github.io/oil/crossing/),
+then [review the patch](../bootstrap/examples/transit/migration/speed-limit.diff).
+For a smaller example, use [ochange](../bootstrap/tools/ochange/) to inspect
+a symbol, request a page of callers, test a private copy and roll back the
+change. The [humidity logger](../bootstrap/tests/release-edit/) shows why
+an independent behavior check still matters when project tests pass.
+
+This release rests on technical verification. **The 384-attempt blind
+study is deferred.** The local protocol records a prospective design.
+No measured improvement in agent success, context use or token cost is
+claimed. The 2× first-edit target also remains open. The original one-shot
+[build and editor results](../bench/agent/edit-latency/) and the later
+[session measurements](../bench/agent/build-native03/) use different
+compiler revisions. Compare each with its own clean control.
+
+## Release evidence
+
+Each task links to its implementation, verifier or results. “Verified”
+covers the stated tests and platform scope. The [platform record](platform-bootstrap.md)
+distinguishes physical hosts from emulators and adapters. The
+[roadmap](roadmap.md) tracks remaining work.
+
+### Agent workflow and evaluation
+
+| Task and evidence | Status | Result |
+|---|---|---|
+| [AGENT-1](../bootstrap/tools/otransaction/) | Verified | The v1 contract checks snapshot, identity, intent and source bytes in a private copy. A validated edit includes its inverse. |
+| [AGENT-2](../bootstrap/tools/ocontext03/) | Verified | Paginated queries reconstructed 59 declarations, 288 references and 19 tests across five locked projects. |
+| [AGENT-3](../bootstrap/tools/omigrate/) | Verified | A journal supports apply, interrupted recovery and rollback. The route migration rejects stale sources, ambiguous changes and removed tests. |
+| [AGENT-4](../bootstrap/tools/oprojls/) | Verified | The editor matched project diagnostics across UTF-8 and UTF-16 changes. Nine addresses per Linux target resolved with matching executable and map hashes. |
+| [EVAL-1](../bench/agent/edit-study/) | Partial | A local commitment covers 32 tasks. Fourteen synthetic tests passed. Independent custody and novelty review remain open. |
+| [EVAL-2](../bench/agent/edit-study/) | Deferred | Zero scored attempts. Independent review, an isolated runner and two approved configurations must precede collection. |
+
+### Crossing and Crude
+
+| Task and evidence | Status | Result |
+|---|---|---|
+| [APP-1](../bootstrap/examples/transit/events/) | Verified | The v1 codec validates 10,000 ordered events. Seed 42 reproduces the 160,016-byte recording. |
+| [APP-2](../bootstrap/examples/transit/core/) | Verified | Two replays matched an independent model at all 9,977 ticks across six execution paths. |
+| [APP-3](../bootstrap/examples/transit/server/) | Verified | The four-client Linux service survived interruption and duplicate retries and cancelled a blocked subscriber. Power loss remains outside the guarantee. |
+| [APP-4](../bootstrap/examples/transit/editor/) | Verified | At both scales, 35 checkpoints matched state, frames and accessibility trees in the native renderer, Chromium and an X11 window. |
+| [APP-5](../bootstrap/examples/transit/migration/) | Verified | One reversible transaction added optional speed limits. Legacy, zero, invalid input, restart and recovery checks passed. The editor replays local input and keeps its session in memory. |
+| [APP-6](../bootstrap/tests/crude-03/) | Verified | Crude at 860a1c64 matched 80 demos, 200 walkthroughs and 1,480 checkpoints. Six transit execution paths agreed for every event and tick. |
+
+### Language and numeric operations
+
+| Task and evidence | Status | Result |
+|---|---|---|
+| [LANG-1](../bootstrap/tools/ointerface/) | Verified | Two consumers checked qualified interfaces and rejected stale pins. Each invocation lowers one provider and one consumer at source level. |
+| [LANG-2](../bootstrap/tests/route-cross/) | Verified | Concrete generic records work in either result arm. Six configurations passed 30 legacy controls, 42 direct runs and 731 rejected builds. |
+| [LANG-3](../bootstrap/tests/layout/) | Verified | Fixed array fields allow 16-word records or 15-word result payloads. Other records retain the 8-word and 7-word limits. |
+| [LANG-4](../bootstrap/tools/oprotocol/) | Verified | Opt-in source specialization emitted two instances identical to direct calls and rejected missing or ambiguous implementations. |
+| [LANG-5](../bootstrap/tests/numeric-core/) | Verified | Each Linux CPU passed 373,968 binary32 arithmetic comparisons and 17,401 conversions. Native arithmetic assumes the default floating-point environment. |
+
+### Ownership, resources and effects
+
+| Task and evidence | Status | Result |
+|---|---|---|
+| [SAFE-1](../bootstrap/tests/ownership-model/) | Verified | Replayed 277 legacy programs and added an independent model with 100 witnesses and seven standalone reproductions. |
+| [SAFE-2](../bootstrap/tests/helper-lifetimes/) | Verified | Both Linux targets passed 73 focused examples. The bounded pool holds up to 199 stores and shares space with nested bounds. |
+| [SAFE-3](../bootstrap/lib/scoped-regions/) | Partial | 11,826 model cases passed. Generation and escape checks protect explicit API boundaries. Arbitrary copies can still escape. |
+| [SAFE-4](../bootstrap/tests/ownership-model/) | Verified | Checked mode rejected 54 mutations and seven reproductions and preserved 46 controls. Strict borrowing alone still accepts 12 dynamic mutations and one reproduction. |
+| [FX-1](../bootstrap/tests/resource-exits/) | Verified | An independent oracle checked 11 resource exit paths and caught all 11 injected cleanup faults on both Linux targets. |
+| [FX-2](../bootstrap/lib/scope/) | Verified | Nested scopes passed the exit oracle and three retained-task scenarios. Callers must invoke cleanup explicitly. |
+| [FX-3](../bootstrap/tests/route-effects/) | Verified | Three working programs and 19 rejections per Linux target covered 15-word payloads, named errors, declared capabilities and cancellation. |
+
+### Project builds
+
+| Task and evidence | Status | Result |
+|---|---|---|
+| [BUILD-1](../bench/agent/edit-oracle/) | Verified | The 0.2 clean baseline covers 17 snapshots on each of two graphs, including failures and rollback. |
+| [BUILD-2](../bootstrap/tools/oinvalidate/) | Verified | Structural invalidation reports matched expected affected declarations and test identities for all 34 snapshots. |
+| [BUILD-3](../bootstrap/tools/obuild/) | Verified | Each Linux target passed 515 clean and incremental comparisons including maps, diagnostics, stale inputs and interrupted publication. Body reuse is restricted to eligible expressions. |
+| [BUILD-4](../bench/agent/build-native03/) | Target missed | The large ordered session reached 1.25× including input preparation. Capturing a fresh locked snapshot lost to a clean build. Editor P95 was 2.26 ms and 37.23 ms on the small and large projects. |
+
+### Platforms and distribution
+
+| Task and evidence | Status | Result |
+|---|---|---|
+| [HOST-1](../bootstrap/agent/capabilities/) | Verified | The matrix records 186 probes per backend, including unsupported features, OS operations and diagnostic differences. |
+| [HOST-2](../bootstrap/tests/portable-03/) | Verified | Across 0.2 and 0.3, six shipping configurations passed 150 executions and 78 rejections including migration and location checks. |
+| [DIST-1](../bootstrap/tests/install-deps/) | Verified | The tagged 0.2 baseline covers 114 guest commands and 44 images, including commands that need extra checkout tools. |
+| [DIST-2](../bootstrap/tools/odriver/) | Verified | Standalone Linux x64 and ARM64 drivers check, build, test, format and document vendored projects. Under QEMU a test runner can be emitted for separate execution. |
+| [DIST-3](../bootstrap/tests/install-03/) | Verified | Two isolated installs reproduced the six downloads and per-target outputs. Thirteen damaged stages were rejected. The browser checks ran in Chromium. |
+
+### Performance and release
+
+| Task and evidence | Status | Result |
+|---|---|---|
+| [PERF-1](../bench/agent/perf-baseline/) | Verified | The tagged 0.2 replay verified the recorded schedules, executable identities and untimed output checks. |
+| [PERF-2](../bench/agent/disk-03/) | Verified | 11,664 timed launches matched output and status. Oil won 60 of 72 balanced comparisons, lost ten and had inconclusive results in two. GNU du led on hard-link deduplication. |
+| [PERF-3](../bench/agent/streams-03/) | Verified | Across 16,800 timed launches, Oil led on nine of ten full workloads against native tools and four against Blood. Mixed JSON lost to both. |
+| [PERF-4](../bench/agent/apple-tools/v0.3.0/) | Partial | Apple silicon led against system tools on 17 of 19 cases in each run. The Linux x64 comparison includes Blood. Physical Linux ARM64 and Blood on macOS remain unmeasured. |
+| [RC-1](releases/v0.3.0.md) | Verified | The release pins four compiler hashes and two Linux project drivers. The native Apple silicon and Windows bundles passed. Linux ARM64 used QEMU. |
+| [RC-2](../bench/agent/commands-passes/v0.3.0/) | Verified | The strict Linux x64 images matched the timed binaries. All 20 required and 40 control intervals favored Oil. Some launch-order splits were inconclusive. |
+| [RC-3](../bootstrap/tests/release-edit/) | Verified | The isolated humidity logger exercise caught an incorrect boundary that passed the project tests, rejected a stale lock and verified exact reversal. |
+
+## Original proposal and targets
+
+The sections below preserve the initial plan for comparison with the
+results above. They describe goals set after [v0.2.0](releases/v0.2.0.md).
+The [40 task records](oil-0.3.json) retain the ten independent starting
+points, prerequisites and original acceptance criteria.
 
 ## The demo we should ship
 

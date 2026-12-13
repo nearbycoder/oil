@@ -1,10 +1,34 @@
-# Oil 0.2.0 platform bootstrap checks
+# Oil 0.3.0 platform bootstrap checks
 
-The [release notes and checksums](releases/v0.2.0.md) identify the four
-native downloads. Linux x64, Linux ARM64 and Apple silicon provide
-self-hosted compilers. Windows x64 ships the PE console subset. The Wasm
-generators and browser playground have different feature sets. Intel Mac
-is experimental and has no release download.
+The [release notes and checksums](releases/v0.3.0.md) identify four
+compilers and two standalone Linux project drivers. Match the target
+against the [capability matrix](../bootstrap/agent/capabilities/) before
+choosing language features. Intel Mac is experimental and has no release
+download.
+
+## Release checks
+
+| Platform | Execution and limits |
+| --- | --- |
+| Linux x64 and ARM64 | The native x64 and QEMU ARM64 compilers each reproduced both seeds with strict flags and with `--checked`. The Rust reference build also reproduced both. [odriver](../bootstrap/tools/odriver/) runs a locked project offline. Under QEMU use an emitted test runner if the host lacks binary format registration. |
+| Apple silicon | On macOS 27.3 the signed compiler reproduced itself and both Linux seeds. The native bundle exercised imports, I/O, 216 loops, five native tools, 35 Linux comparisons and a locked package. The runtime supports checked writes but lacks the Linux service APIs. |
+| Windows x64 | Windows 10.0.26200.9974 passed 306 bundled cases, 26 portable executions, 122 portable rejections, six JSON successes and 51 JSON rejections. The PE console compiler accepts generic record results but lacks Linux borrow and result-use flags. |
+| WebAssembly | Both Linux generators verified 690 modules, 4,742 rejections and capacity boundaries. The two Node modes and Chromium installation replay use Oil-generated modules. The playground uses the separate Rust reference compiler. |
+| Intel Mac | Experimental cross-build and adapted Linux execution only. It remains outside the release downloads and required hardware checks. |
+
+The [portable corpus](../bootstrap/tests/portable-03/) compared v0.2.0
+and 0.3 on all six shipping configurations. It recorded 150 executions
+and 78 expected rejections. The [record layout suite](../bootstrap/tests/route-cross/)
+ran 30 compatibility controls, 42 direct executions and 731 negative
+builds. These suites use Linux x64, QEMU ARM64, the Darwin adapter, Wine
+and Node. For the [migrated application](../bootstrap/examples/transit/migration/)
+the cross-built command and observer also ran on physical Apple silicon
+and Windows x64. All 12 replay inputs matched, including invalid data.
+
+## Earlier platform evidence
+
+The following sections record earlier checks through 0.2.0. Counts belong
+to those revisions. See the [0.2 release](releases/v0.2.0.md) for its hashes.
 
 At `08aa53d3` Apple silicon and Windows x64 each rebuilt the
 [Linux seeds](../bootstrap/SHA256SUMS) byte for byte on hardware.
