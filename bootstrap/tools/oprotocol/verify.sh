@@ -20,4 +20,10 @@ if [[ -n $emulator ]]; then
         cmp "$tmp/$cpu" "$tmp/cross-$cpu"
     done
 fi
-python3 -IB tools/oprotocol/verify.py "$tmp" "$host" "$other" "$emulator"
+args=("$tmp" "$host" "$other" "$emulator")
+if [[ ${1:-} == --bench ]]; then
+    python3 -IB tools/oprotocol/verify.py "${args[@]}" >&2
+    python3 -IB tools/oprotocol/measure.py "${args[@]}"
+else
+    python3 -IB tools/oprotocol/verify.py "${args[@]}"
+fi

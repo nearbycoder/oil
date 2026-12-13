@@ -1,0 +1,127 @@
+// In --specialize mode all ordinary functions are retained. Their calls
+// seed the queue. A template contributes calls only once per used type.
+// Instance field 2 holds the one-based queue index. Anonymous instances
+// have no name token. Append their rows after the original declarations.
+const CALL_BASE: u64 = 18;
+const QUEUE: u64 = 2927300;
+const USED: u64 = 48;
+const NEXT_USE: u64 = 49;
+const SOURCE_ROWS: u64 = 50;
+
+fn on_demand() -> bool needs { native } { cell(6) != 0 }
+
+// An anonymous function is private. Reserve only identifiers that could
+// capture its calls or accidentally refer to it in this source file.
+fn check_reserved_names() -> unit needs { native, stdout, args } {
+    let prefix = "__oprotocol_";
+    for i in range(cell(1)) {
+        if size(i) == wrap_add(len(prefix), 3) && first(i) == 95 &&
+            fold j in range(size(i)) with matches = true {
+                let c = src(wrap_add(start(i), j));
+                matches && if j < len(prefix) { c == byte_or(prefix, j, 0) } else { digit(c) }
+            } { syntax(i, "reserved_instance_name") }
+    }
+}
+
+// Keep the callee's declaration index in the edit. The same token can
+// mean different functions in two copies of a forwarding template.
+fn check_call(d: u64, key: u64, callee: u64) -> unit needs { native, args, stdout } {
+    let typed = first(next_token(key)) == 60;
+    if typed || !callback_named(d, key) {
+        if get(callee, 10) == TEMPLATE {
+            if !on_demand() { syntax(key, "use_named_instance") };
+            if !typed { syntax(key, "expected_type_argument") };
+            let arg = wrap_add(key, 2);
+            if get(d, 10) == TEMPLATE && variable_at(d, arg) && is_name(next_token(arg), ">") {
+                mark_edit(arg, 1)
+            } else {
+                if !record_name(arg) { syntax(arg, "expected_concrete_record") };
+                // Unlike a local annotation, no type argument can close
+                // with the scanner's combined '>=' token.
+                if record_argument_count(arg) != 0 && !is_name(previous(after_type(arg)), ">") {
+                    syntax(arg, "expected_record_arguments")
+                }
+            };
+            mark_edit(key, wrap_add(CALL_BASE, symbol_id(callee)))
+        } else {
+            if on_demand() && get(callee, 10) == INSTANCE {
+                if typed { syntax(key, "unexpected_type_argument") };
+                mark_edit(key, wrap_add(CALL_BASE, symbol_id(callee)))
+            }
+        }
+    }
+}
+
+// Compare tokens rather than spans so comments and whitespace do not
+// create extra specializations. Record arguments are ordered scalars.
+fn same_record(a: u64, b: u64) -> bool needs { native } {
+    let count = record_argument_count(a);
+    same_name(a, b) && count == record_argument_count(b) &&
+        fold i in range(count) with same = true {
+            same && same_name(type_arg(a, i), type_arg(b, i))
+        }
+}
+
+fn instance_for(generic: u64, record: u64) -> u64 needs { native } {
+    fold i in range(cell(42)) with found = 0 {
+        let d = get(2927000, i);
+        if found == 0 && get(d, 14) == generic && (get(d, 13) == record ||
+            same_record(get(d, 13), record)) { d } else { found }
+    }
+}
+
+fn call_record(i: u64, owner: u64) -> u64 needs { native } {
+    let arg = wrap_add(i, 2);
+    if edit_slot(arg) == 1 { get(owner, 13) } else { arg }
+}
+
+fn request_instance(callee: u64, i: u64, owner: u64) -> u64 needs { native, args, stdout } {
+    if get(callee, 10) == INSTANCE { callee } else {
+        let record = call_record(i, owner);
+        let prior = instance_for(callee, record);
+        if prior != 0 { prior } else {
+            set(7, i);
+            let d = new_row(INSTANCE);
+            put(d, 13, record);
+            bind_instance(d, callee, i);
+            d
+        }
+    }
+}
+
+fn follow_calls(d: u64, owner: u64) -> unit needs { native, args, stdout } {
+    let begin = next_token(get(d, 2));
+    for j in range(wrap_sub(get(d, 3), begin)) {
+        let i = wrap_add(begin, j);
+        let slot = edit_slot(i);
+        if slot >= CALL_BASE {
+            let callee = decl(wrap_sub(slot, CALL_BASE));
+            let target = request_instance(callee, i, owner);
+            if cell(target) != 0 && callback_named(d, cell(target)) { syntax(i, "shadowed_instance") };
+            if get(target, 2) == 0 {
+                put(QUEUE, cell(USED), target);
+                inc(USED);
+                put(target, 2, cell(USED))
+            }
+        } else {
+            if slot >= 2 && callback_named(d, get(get(owner, 15), slot)) {
+                syntax(wrap_add(i, 3), "shadowed_method_target")
+            }
+        }
+    }
+}
+
+fn discover() -> unit needs { native, args, stdout } {
+    for i in range(cell(SOURCE_ROWS)) {
+        let d = decl(i);
+        if get(d, 10) == FUNCTION { follow_calls(d, 0) }
+    };
+    while cell(NEXT_USE) < cell(USED) {
+        let owner = get(QUEUE, cell(NEXT_USE));
+        let generic = get(owner, 14);
+        if type_parameter_count(get(owner, 8)) != 0 { reject_generic_payload(generic) };
+        follow_calls(generic, owner);
+        inc(NEXT_USE)
+    };
+    if cell(8) != cell(SOURCE_ROWS) { check_reserved_names() }
+}

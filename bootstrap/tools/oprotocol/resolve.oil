@@ -43,7 +43,8 @@ fn variable_at(d: u64, t: u64) -> bool needs { native } {
 
 // Keep the file index intact for private lookups. A column in the 2 MiB
 // input fits in 22 bits. Above it, 1 denotes the concrete type and 2..17
-// a method slot in the selected implementation.
+// a method slot in the selected implementation. Higher values mark
+// calls to constrained functions and their named instances.
 fn mark_edit(t: u64, slot: u64) -> unit needs { native } {
     put(token(t), 3, get(token(t), 3) | wrap_mul(slot, EDIT_SCALE))
 }
@@ -350,14 +351,11 @@ fn check_capture(generic: u64, row: u64) -> unit needs { native } {
     }
 }
 
-fn check_instance(d: u64) -> unit needs { native, args, stdout } {
-    check_callable(cell(d));
-    let generic = resolve(get(d, 12));
-    if generic == 0 || get(generic, 10) != TEMPLATE { syntax(get(d, 12), "unknown_template") };
+fn bind_instance(d: u64, generic: u64, site: u64) -> unit needs { native, args, stdout } {
     prepare_head(d);
     let row = lookup_impl(get(generic, 13), d);
     if row == 0 { syntax(get(d, 13), "missing_impl") };
-    if cell(42) == 256 { syntax(cell(d), "instance_limit") };
+    if cell(42) == 256 { syntax(site, "instance_limit") };
     for i in range(cell(42)) {
         let other = get(2927000, i);
         if get(other, 14) == generic && same_coverage(other, d) {
@@ -368,9 +366,18 @@ fn check_instance(d: u64) -> unit needs { native, args, stdout } {
     inc(42);
     put(d, 14, generic);
     put(d, 15, row);
-    check_capture(generic, row);
-    let flag = if type_parameter_count(get(d, 8)) == 0 { 1 } else { 2 };
-    put(generic, 14, get(generic, 14) | flag)
+    if !on_demand() {
+        check_capture(generic, row);
+        let flag = if type_parameter_count(get(d, 8)) == 0 { 1 } else { 2 };
+        put(generic, 14, get(generic, 14) | flag)
+    }
+}
+
+fn check_instance(d: u64) -> unit needs { native, args, stdout } {
+    check_callable(cell(d));
+    let generic = resolve(get(d, 12));
+    if generic == 0 || get(generic, 10) != TEMPLATE { syntax(get(d, 12), "unknown_template") };
+    bind_instance(d, generic, cell(d))
 }
 
 // Count top-level arguments exactly once per call, skipping complete
@@ -383,6 +390,12 @@ fn argument_count(open: u64) -> u64 needs { native, args, stdout } {
         if first(cell(43)) == 44 { syntax(cell(43), "empty_argument") };
         inc(44);
         while cell(43) < end && first(cell(43)) != 44 {
+            // In method(f<Pair<A,B>>(x)), the comma belongs to Pair.
+            // Move to f's argument list and skip that whole group below.
+            let t = cell(43);
+            if on_demand() && alpha(first(t)) && is_name(next_token(t), "<") && call_at(t, end) {
+                set(43, next_token(after_type(wrap_add(t, 2))))
+            };
             let pair = cell(link(cell(43)));
             if pair > cell(43) { set(43, pair) };
             inc(43)
@@ -442,7 +455,7 @@ fn local_annotation(d: u64, i: u64) -> unit needs { native, args, stdout } {
 
 fn check_body(d: u64) -> unit needs { native, args, stdout } {
     let generic = get(d, 10) == TEMPLATE;
-    if generic && get(d, 14) == 0 { syntax(cell(d), "missing_instantiation") };
+    if generic && !on_demand() && get(d, 14) == 0 { syntax(cell(d), "missing_instantiation") };
     let begin = next_token(get(d, 2));
     for j in range(wrap_sub(get(d, 3), begin)) {
         let i = wrap_add(begin, j);
@@ -460,9 +473,8 @@ fn check_body(d: u64) -> unit needs { native, args, stdout } {
             if alpha(first(i)) && call_at(i, get(d, 3)) && !member_name(i) &&
                 !qualifier(wrap_sub(i, 2)) {
                 let callee = resolve(i);
-                if callee != 0 && get(callee, 10) == TEMPLATE &&
-                    (first(next_token(i)) != 40 || !callback_named(d, i)) {
-                    syntax(i, "use_named_instance")
+                if callee != 0 && (get(callee, 10) == TEMPLATE || get(callee, 10) == INSTANCE) {
+                    check_call(d, i, callee)
                 }
             }
         }
@@ -471,6 +483,7 @@ fn check_body(d: u64) -> unit needs { native, args, stdout } {
 }
 
 fn validate() -> unit needs { native, args, stdout } {
+    set(SOURCE_ROWS, cell(8));
     for i in range(cell(8)) {
         let d = decl(i);
         let kind = get(d, 10);
@@ -488,5 +501,6 @@ fn validate() -> unit needs { native, args, stdout } {
     for i in range(cell(8)) {
         let d = decl(i);
         if get(d, 10) == FUNCTION || get(d, 10) == TEMPLATE { check_body(d) }
-    }
+    };
+    if on_demand() { discover() }
 }

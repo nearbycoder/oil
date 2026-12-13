@@ -1,13 +1,25 @@
 // Validation is complete. Reuse the delimiter link table as a packed
 // 4 MiB output buffer (cells 3500000..4024287). No partial program leaves
 // the process on a parse, resolution or expansion failure.
-fn copy_span(begin: u64, end: u64) -> unit needs { native } {
-    let n = wrap_sub(end, begin);
+fn reserve_output(n: u64, begin: u64) -> u64 needs { native } {
     if n > wrap_sub(4194304, cell(45)) {
         let stopped = fault_status("output_limit", begin, 2);
     };
-    let copied = packed_copy(wrap_add(28000000, cell(45)), wrap_add(8192, begin), n);
-    set(45, wrap_add(cell(45), copied))
+    let dest = wrap_add(28000000, cell(45));
+    set(45, wrap_add(cell(45), n));
+    dest
+}
+
+fn copy_span(begin: u64, end: u64) -> unit needs { native } {
+    let n = wrap_sub(end, begin);
+    let copied = packed_copy(reserve_output(n, begin), wrap_add(8192, begin), n);
+}
+
+fn literal(text: bytes, site: u64) -> unit needs { native } {
+    let dest = reserve_output(len(text), start(site));
+    for i in range(len(text)) {
+        let byte = packed_set(wrap_add(dest, i), byte_or(text, i, 0));
+    }
 }
 
 fn end_of(t: u64) -> u64 needs { native } { wrap_add(start(t), size(t)) }
@@ -24,68 +36,162 @@ fn after_removed(d: u64) -> u64 needs { native } {
     cell(46)
 }
 
-fn specialize(instance: u64) -> unit needs { native } {
-    let d = get(instance, 14);
-    let row = get(instance, 15);
-    let record = get(instance, 13);
-    let record_end = end_of(previous(after_type(record)));
-    copy_span(start(get(d, 1)), start(cell(d)));
-    copy_token(cell(instance));
-    // Skip the template name and <T: Protocol>. Preserve trivia after '>'.
-    let close_angle = wrap_add(cell(d), 5);
-    let begin = next_token(close_angle);
-    let end = get(d, 3);
-    let tail = fold j in range(wrap_sub(end, begin)) with at = end_of(close_angle) {
+fn instance_name(instance: u64) -> unit needs { native } {
+    if cell(instance) != 0 { copy_token(cell(instance)) } else {
+        let site = get(instance, 13);
+        literal("__oprotocol_", site);
+        let dest = reserve_output(3, start(site));
+        let index = previous(get(instance, 2));
+        let hundreds = packed_set(dest, wrap_add(48, index / 100));
+        let tens = packed_set(wrap_add(dest, 1), wrap_add(48, index / 10 % 10));
+        let ones = packed_set(wrap_add(dest, 2), wrap_add(48, index % 10));
+    }
+}
+
+// Keep comments between the tokens of T::method and f<Record<...>>.
+fn gaps(begin: u64, end: u64) -> unit needs { native } {
+    for k in range(wrap_sub(end, begin)) {
+        let part = wrap_add(begin, k);
+        let gap = end_of(part);
+        let stop = start(next_token(part));
+        if gap != stop && (!on_demand() || packed_count(wrap_add(8192, gap), wrap_sub(stop, gap), 47) != 0) {
+            copy_span(gap, stop)
+        }
+    }
+}
+
+fn copy_edits(begin: u64, end: u64, from: u64, owner: u64) -> unit needs { native } {
+    let tail = fold j in range(wrap_sub(end, begin)) with at = from {
         let t = wrap_add(begin, j);
         let slot = edit_slot(t);
-        if slot == 0 { at } else {
+        if slot == 0 || start(t) < at { at } else {
             copy_span(at, start(t));
             if slot == 1 {
-                copy_span(start(record), record_end);
+                let record = get(owner, 13);
+                copy_span(start(record), end_of(previous(after_type(record))));
                 end_of(t)
+            } else { if slot < CALL_BASE {
+                let last = wrap_add(t, 3);
+                gaps(t, last);
+                copy_token(get(get(owner, 15), slot));
+                end_of(last)
             } else {
-                // Keep comments between the four tokens of T::method.
-                for k in range(3) {
-                    let part = wrap_add(t, k);
-                    let gap = end_of(part);
-                    let stop = start(next_token(part));
-                    if gap != stop { copy_span(gap, stop) }
-                };
-                copy_token(get(row, slot));
-                end_of(wrap_add(t, 3))
-            }
+                let callee = decl(wrap_sub(slot, CALL_BASE));
+                if get(callee, 10) == INSTANCE {
+                    copy_token(t);
+                    end_of(t)
+                } else {
+                    let last = after_type(wrap_add(t, 2));
+                    gaps(t, last);
+                    instance_name(instance_for(callee, call_record(t, owner)));
+                    end_of(last)
+                }
+            } }
         }
     };
     copy_span(tail, end_of(end))
 }
 
-fn lower() -> unit needs { native, stdout } {
-    let tail = fold i in range(cell(8)) with at = 0 {
+fn specialize(instance: u64) -> unit needs { native } {
+    let d = get(instance, 14);
+    let begin = cell(45);
+    if cell(instance) == 0 { literal("private ", cell(d)) };
+    copy_span(start(get(d, 1)), start(cell(d)));
+    let name = cell(45);
+    instance_name(instance);
+    // After removing the instance declarations, reuse their source
+    // bounds for the name span in the report.
+    if on_demand() {
+        put(instance, 1, name);
+        put(instance, 3, wrap_sub(cell(45), name))
+    };
+    // Skip the template name and <T: Protocol>. Preserve trivia after '>'.
+    let close_angle = wrap_add(cell(d), 5);
+    copy_edits(next_token(close_angle), get(d, 3), end_of(close_angle), instance);
+    put(instance, 12, begin);
+    put(instance, 11, wrap_sub(cell(45), begin))
+}
+
+fn lower() -> unit needs { native } {
+    let tail = fold i in range(cell(SOURCE_ROWS)) with at = 0 {
         let d = decl(i);
         let kind = get(d, 10);
         if kind == PROTOCOL || kind == IMPLEMENTATION || kind == TEMPLATE || kind == INSTANCE {
             copy_span(at, start(get(d, 1)));
-            if kind == INSTANCE {
+            if kind == INSTANCE && !on_demand() {
                 specialize(d);
                 end_of(get(d, 3))
             } else { after_removed(d) }
-        } else { at }
+        } else {
+            if kind == FUNCTION && on_demand() {
+                copy_edits(next_token(get(d, 2)), get(d, 3), at, 0);
+                end_of(get(d, 3))
+            } else { at }
+        }
     };
     copy_span(tail, cell(4));
-    match packed_write(28000000, cell(45)) {
-        ok(n) {}
+    for i in range(cell(USED)) {
+        let instance = get(QUEUE, i);
+        let site = get(instance, 13);
+        literal("\n", site);
+        specialize(instance);
+        literal("\n", site)
+    }
+}
+
+fn send_bytes(offset: u64, n: u64) -> unit needs { native, stdout } {
+    match packed_write(offset, n) {
+        ok(count) {}
         err(code) { let stopped = fault_status("write", code, 2); }
     }
 }
 
+// Only validated ASCII names and type punctuation enter JSON strings.
+// Read the exact generated name back from the buffered function.
+fn report() -> unit needs { native, stdout } {
+    write("{\"schema\":\"oil.oprotocol.v1\",\"instanceCount\":");
+    write(cell(USED));
+    write(",\"sourceBytes\":");
+    write(cell(45));
+    write(",\"instances\":[");
+    for i in range(cell(USED)) {
+        let instance = get(QUEUE, i);
+        let generic = get(instance, 14);
+        let name = cell(generic);
+        let record = get(instance, 13);
+        let begin = get(instance, 12);
+        if i != 0 { write(",") };
+        write("{\"template\":\"");
+        send_bytes(wrap_add(8192, start(name)), size(name));
+        write("\",\"type\":\"");
+        for j in range(wrap_sub(after_type(record), record)) {
+            let t = wrap_add(record, j);
+            send_bytes(wrap_add(8192, start(t)), size(t))
+        };
+        write("\",\"name\":\"");
+        send_bytes(wrap_add(28000000, get(instance, 1)), get(instance, 3));
+        write("\",\"sourceOffset\":");
+        write(begin);
+        write(",\"sourceBytes\":");
+        write(get(instance, 11));
+        write("}")
+    };
+    print("]}")
+}
+
 fn main() -> unit needs { native, stdout, args, fs, stdin } {
     if argc() == 1 && equal(arg(0), "--help") {
-        print("usage: oprotocol [FILE]");
+        print("usage: oprotocol [--specialize [--report]] [FILE]");
         process_exit(0)
     };
-    if argc() > 1 { let stopped = fault_status("expected at most one file, got", argc(), 2); };
+    if argc() != 0 && equal(arg(0), "--specialize") {
+        set(6, if argc() > 1 && equal(arg(1), "--report") { 2 } else { 1 })
+    };
+    let count = wrap_sub(argc(), cell(6));
+    if count > 1 { let stopped = fault_status("expected at most one file, got", count, 2); };
     inputs();
     collect();
     validate();
-    lower()
+    lower();
+    if cell(6) == 2 { report() } else { send_bytes(28000000, cell(45)) }
 }

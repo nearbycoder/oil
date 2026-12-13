@@ -1,0 +1,31 @@
+// A stop may report a delay in minutes or just a missed connection.
+record Reading<Key, Value>(stop: Key, value: option<Value>);
+
+protocol Delay {
+    fn minutes(r: Self) -> u64;
+}
+
+impl<K> Delay for Reading<K, u64> { minutes = measured; }
+impl Delay for Reading<bytes, bool> { minutes = connection; }
+
+private fn measured<K>(r: Reading<K, u64>) -> u64 {
+    match r.value { some(n) { n } none { 0 } }
+}
+
+private fn connection(r: Reading<bytes, bool>) -> u64 {
+    match r.value { some(missed) { if missed { 10 } else { 0 } } none { 0 } }
+}
+
+fn total<T: Delay>(a: T, b: T) -> u64 {
+    wrap_add(T::minutes(a), T::minutes(b))
+}
+
+// A legal name for a third specialization. No call needs it.
+instantiate total<Reading<u64, u64>> as by_id;
+
+fn main() -> unit needs { stdout } {
+    let start = Reading("Park", some(7));
+    print(total<Reading<bytes, u64>>(start, Reading("Mill", some(5))));
+    print(total<Reading<bytes, bool>>(Reading("Bay", some(false)), Reading("Hill", some(true))));
+    print(total<Reading<bytes, u64>>(start, Reading("Pine", none)))
+}

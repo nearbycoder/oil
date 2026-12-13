@@ -37,9 +37,9 @@ def lower(data=b"", *args, error=None, at=None):
     return output
 
 
-def program(name, raw, expected, manual=None, mapped_names=()):
-    lowered = lower(raw)
-    assert lower(lowered) == lowered, name
+def program(name, raw, expected, manual=None, mapped_names=(), lower_args=()):
+    lowered = lower(raw, *lower_args)
+    assert lower(lowered, *lower_args) == lowered, name
     path = work / f"{name}.oil"
     path.write_bytes(lowered)
     images = {}
@@ -95,7 +95,7 @@ concrete = program("ranking", example, b"High bid 42\nOpen route in minutes 9\n"
                    (b"best_bid", b"best_route"))
 assert lower(b"", ranking) == concrete
 assert b"let winner: Route =" in concrete and b"best_of_three" not in concrete
-assert lower(b"", "--help") == b"usage: oprotocol [FILE]\n"
+assert lower(b"", "--help") == b"usage: oprotocol [--specialize [--report]] [FILE]\n"
 lower(b"", work / "missing", error="open", at=2)
 lower(b"", "a", "b", error="expected at most one file, got", at=2)
 nested = (here / "tests/nested.oprotocol").read_bytes()
@@ -656,6 +656,101 @@ for old, new, diagnostic in [
     compiler_rejects(defaults.replace(old, new), diagnostic, strict)
 
 
+# Match each reported source span against the actual output.
+def report_for(source, output):
+    report = json.loads(lower(source, "--specialize", "--report"))
+    assert report["schema"] == "oil.oprotocol.v1"
+    assert report["sourceBytes"] == len(output)
+    rows = report["instances"]
+    assert report["instanceCount"] == len(rows) == len({row["name"] for row in rows})
+    for row in rows:
+        start = row["sourceOffset"]
+        body = output[start:start + row["sourceBytes"]]
+        assert body.endswith(b"}") and b"fn " + row["name"].encode() + b"(" in body, row
+    return [(row["template"], row["type"], row["name"]) for row in rows]
+
+
+delays_path = here / "delays.oprotocol"
+delays = delays_path.read_bytes()
+typed = ("--specialize",)
+expected = b"12\n10\n7\n"
+manual = delays.split(b"protocol Delay")[0] + delays[delays.index(b"private fn"):delays.index(b"fn total")]
+manual += delays[delays.index(b"fn main"):].replace(
+    b"total<Reading<bytes, u64>>", b"sum_measured").replace(b"total<Reading<bytes, bool>>", b"sum_missed")
+manual += b"""
+private fn sum_measured(x: Reading<bytes,u64>, y: Reading<bytes,u64>) -> u64 {
+    wrap_add(measured(x), measured(y))
+}
+private fn sum_missed(x: Reading<bytes,bool>, y: Reading<bytes,bool>) -> u64 {
+    wrap_add(connection(x), connection(y))
+}
+"""
+out = program("delays", delays, expected, manual, (b"__oprotocol_000", b"__oprotocol_001"), typed)
+assert lower(b"", *typed, delays_path) == out
+assert b"by_id" not in out and out.count(b"__oprotocol_000(") == 3
+assert b"wrap_add(measured(a), measured(b))" in out and b"wrap_add(connection(a), connection(b))" in out
+types = ["Reading<bytes,u64>", "Reading<bytes,bool>"]
+assert report_for(delays, out) == [("total", t, f"__oprotocol_{i:03}") for i, t in enumerate(types)]
+
+# Forward the caller's type and select the inner instance separately
+# for each copy. Calls in unselected templates do not add instances.
+forward = delays.replace(b"print(total<", b"print(pair<") + b"""
+fn pair<V: Delay>(x: V, y: V) -> u64 { total<V>(x, y) }
+fn dormant<V: Delay>(x: V) -> u64 { by_id(Reading(0, some(0)), Reading(1, none)) }
+"""
+out = program("forward", forward, expected, lower_args=typed)
+assert b"by_id" not in out and b"dormant" not in out
+assert report_for(forward, out) == [
+    (name, t, f"__oprotocol_{2*j+i:03}") for j, name in enumerate(("pair", "total")) for i, t in enumerate(types)
+]
+# A type argument list inside a method argument has its own commas.
+inside = delays.split(b"fn main")[0] + b"""
+fn keep<T: Delay>(x: T) -> T { x }
+fn single<T: Delay>(x: T) -> u64 { T::minutes(keep<Reading<bytes, u64>>(x)) }
+fn main() -> unit needs { stdout } { print(single<Reading<bytes, u64>>(Reading("Park", some(42)))) }
+"""
+out = program("inside", inside, b"42\n", lower_args=typed)
+assert b"measured(__oprotocol_001(x))" in out
+lower(inside.replace(b">>(x))", b">>(x), x)"), *typed, error="call_arity_mismatch")
+
+# An explicit alias and a typed call share the same body. Preserve
+# comments in the type argument and ignore matching text in literals.
+mixed = changed(b"print(read_a(A(3)))", b'write("value<B>(x) "); print(read_a(A(value< // use\n A>(A(3)))))')
+out = program("mixed", mixed, b"value<B>(x) 5\n", lower_args=typed)
+assert report_for(mixed, out) == [("value", "A", "read_a")] and b"// use\n" in out
+no_calls = shadow.replace(b"fn apply(value:", b"fn apply(read_a:").replace(b"value(3)", b"read_a(3)")
+out = program("no_calls", no_calls, b"6\n", lower_args=typed)
+assert report_for(no_calls, out) == [] and b"fn read_a" not in out
+assert report_for(shadow, lower(shadow, *typed)) == []
+
+# A third, otherwise legal type has no implementation. Adding both a
+# blanket mapping and a concrete one makes the same request ambiguous.
+third = delays + b"""
+fn third(a: Reading<bytes, bytes>) -> u64 { total<Reading<bytes, bytes>>(a, a) }
+"""
+overlap = third + b"""
+private fn label<K>(x: Reading<K, bytes>) -> u64 { 1 }
+impl<K> Delay for Reading<K, bytes> { minutes = label; }
+impl Delay for Reading<bytes, bytes> { minutes = other; }
+private fn other(x: Reading<bytes, bytes>) -> u64 { 2 }
+"""
+for flags in (typed, (*typed, "--report")):
+    lower(third, *flags, error="missing_impl", at=third.rindex(b"Reading"))
+    lower(overlap, *flags, error="overlapping_impl", at=overlap.index(b"Reading", overlap.rindex(b"impl ")))
+    duplicate = delays + b"impl Delay for Reading<bytes, bool> { minutes = connection; }"
+    lower(duplicate, *flags, error="duplicate_impl", at=duplicate.rindex(b"Reading"))
+    lower(delays.replace(b"total<Reading<bytes, u64>>", b"total"), *flags, error="expected_type_argument")
+    lower(third.replace(b"Reading<bytes, bytes>", b"Reading<bytes, slice>"), *flags,
+          error="invalid_option_argument")
+    lower(delays.replace(b"u64>>(", b"u64>=>("), *flags, error="expected_record_arguments")
+    lower(delays + b"fn __oprotocol_000()->unit{}", *flags, error="reserved_instance_name")
+    lower(captured, *flags, error="shadowed_method_target", at=captured.index(b"select(sample, select_echo)"))
+    lower(no_calls.replace(b"read_a(3)", b"value<A>(A(3))"), *flags, error="shadowed_instance")
+    lower(forward.replace(b"total<V>", b"total<B>"), *flags, error="expected_concrete_record")
+compiler_rejects(lower(changed(b"read_a(A(3))", b"value<A>(B(3))"), *typed), "record argument mismatch", strict)
+print("Checked call-driven specialization, forwarding, aliases, unused templates and ambiguous dispatch")
+
+
 def optional_substitutions():
     # The two optional parameters occur out of order, one twice. Each
     # implementation covers 16 tuples, including two independent slices.
@@ -688,7 +783,7 @@ assert out.count(b"let row:Row<") == 144 and out.count(b"fn tag") == 9
 print("Checked generic option fields, shadowing and 144 mixed record instances")
 
 
-def substitutions(shared):
+def substitutions(shared, automatic=False):
     # One record declaration and every ordered tuple. The generic target
     # reads the tag, while each of the 256 concrete targets knows its tag.
     lines = [
@@ -710,9 +805,11 @@ def substitutions(shared):
                 f"impl Tagged for {record}{{tag=read_tag{index};}}",
                 f"fn read_tag{index}(x:{record})->u64{{{index}}}",
             ]
-        lines.append(f"instantiate read<{record}> as read{index};")
+        if not automatic:
+            lines.append(f"instantiate read<{record}> as read{index};")
+        call = f"read<{record}>" if automatic else f"read{index}"
         args = ",".join(values[k] for k in kinds)
-        calls.append(f"print(read{index}(Quad({args},{index})));")
+        calls.append(f"print({call}(Quad({args},{index})));")
     return "\n".join(lines + ["fn main()->unit needs{stdout}{"] + calls + ["}"]).encode()
 
 
@@ -721,6 +818,11 @@ matrix = substitutions(True)
 out = program("shared", matrix, expected_tags)
 assert out.count(b"fn read_tag") == 1 and out.count(b"read_tag(x)") == 256
 program("distinct", substitutions(False), expected_tags)
+auto = substitutions(True, automatic=True)
+out = program("auto", auto, expected_tags, lower_args=typed)
+assert len(report_for(auto, out)) == 256 and b"fn __oprotocol_255(" in out
+lower(auto + b"fn alt<T:Tagged>(x:T)->T{x} fn extra(x:Quad<u64,u64,u64,u64>)->unit{"
+      b"let y=alt<Quad<u64,u64,u64,u64>>(x);}", *typed, error="instance_limit")
 last = b"impl Tagged for Quad<slice,slice,slice,slice>{tag=read_tag;}"
 lower(matrix + last, error="overlapping_impl", at=len(matrix) + last.index(b"Quad"))
 lower(matrix + b"fn another<X:Tagged>(x:X)->X{x} instantiate another<Quad<u64,u64,u64,u64>> as extra;",
@@ -743,6 +845,8 @@ instantiate measure<R{i}> as m{i};
 
 full = many(256)
 program("full", full, b"3\n259\n")
+out = program("two_of_many", full, b"3\n259\n", lower_args=typed)
+assert report_for(full, out) == [("measure", "R0", "m0"), ("measure", "R255", "m255")]
 lower(full + b"protocol Q{fn size(x:Self)->u64;} impl Q for R0{size=read0;}", error="impl_limit")
 lower(full + b"fn alt<X:Measure>(x:X)->X{x} instantiate alt<R0> as extra;", error="instance_limit")
 

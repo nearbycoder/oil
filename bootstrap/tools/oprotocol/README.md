@@ -1,7 +1,9 @@
 # Static protocols for Oil
 
 `oprotocol` specializes a constrained function for named record types.
-It emits ordinary freestanding Oil with direct calls. The
+It emits ordinary freestanding Oil with direct calls. Use
+[`--specialize`](#specialize-at-the-call-site) to select instances at
+typed calls. The default mode keeps the 0.2 named instantiations. The
 [ranking example](ranking.oprotocol) uses one algorithm to select the
 highest bid and the fastest open route. The two records have different
 layouts and different comparison rules. The [tank gauges](tanks.oprotocol)
@@ -36,13 +38,76 @@ High bid 42
 Open route in minutes 9
 ```
 
-`oprotocol [FILE]` reads one file or stdin. Exit 0 means the source was
-lowered successfully. Always check the generated Oil with the seed. An
-input or resolution error exits 2 with empty stdout and a code followed
-by a zero-based byte offset on stderr. For instance, deleting the
+`oprotocol [--specialize [--report]] [FILE]` reads one file or stdin.
+Exit 0 means the source was lowered successfully. Always check the
+generated Oil with the seed. An input or resolution error exits 2
+with empty stdout and a code followed by a zero-based byte offset
+on stderr. For instance, deleting the
 `impl Ranked for Route` block reports `missing_impl` at `Route` in the
 instantiation. I/O errors give an errno instead of an offset. A failed
 write can leave a partial file.
+
+## Specialize at the call site
+
+The [transit example](delays.oprotocol) adds the delays at two stops.
+One feed supplies minutes. Another reports whether the passenger missed
+a connection, which costs ten minutes. Each record carries a stop key
+and an optional reading. An absent reading contributes zero.
+
+```oil
+record Reading<Key, Value>(stop: Key, value: option<Value>);
+protocol Delay { fn minutes(r: Self) -> u64; }
+impl<K> Delay for Reading<K, u64> { minutes = measured; }
+impl Delay for Reading<bytes, bool> { minutes = connection; }
+
+fn total<T: Delay>(a: T, b: T) -> u64 {
+    wrap_add(T::minutes(a), T::minutes(b))
+}
+```
+
+Run with the variables and lowerer from the first section.
+
+```bash
+"$work/oprotocol" --specialize "$dir/delays.oprotocol" > "$work/delays.oil"
+"$work/oprotocol" --specialize --report "$dir/delays.oprotocol"
+"$oil" check --json --must-use --strict-borrows "$work/delays.oil"
+"$oil" build --must-use --strict-borrows "$work/delays.oil" -o "$work/delays" --target "$host"
+"$work/delays"
+```
+
+The program prints `12`, `10` and `7` on separate lines. Both
+`total<Reading<bytes, u64>>(...)` calls use one function that calls
+`measured` twice. The `total<Reading<bytes, bool>>(...)` call selects
+a second function that calls `connection` twice. The unused declaration
+`instantiate total<Reading<u64, u64>> as by_id;` adds no function.
+
+* Give the concrete record type explicitly. A constrained template can
+  forward its own parameter with a call such as `total<T>(a, b)`.
+  `total(a, b)` fails with `expected_type_argument`. Ordinary Oil generic
+  functions still use the seed's inference rules.
+* The lowerer keeps all ordinary functions, including library entry points
+  and private helpers. Calls in those bodies start the work queue. For
+  each selected template and ordered concrete type, follow calls in its
+  body once. Calls inside an unused template request nothing. This counts
+  syntactic uses in retained code, including both branches of an `if`.
+* A matching `instantiate` supplies the shared name for both forms of
+  call. Every declared instance still needs a valid implementation.
+  Without an alias the lowerer generates a private name in first-use
+  order. It reserves `__oprotocol_` followed by three digits when generating
+  such names. Use an alias for a stable name in a public interface.
+* Calling `total<Reading<bytes, bytes>>` fails with `missing_impl` at
+  `Reading`. Adding both a generic key implementation and a specific
+  key implementation for that payload fails with `overlapping_impl`
+  at the second record name. Identical coverage gives `duplicate_impl`.
+  The same coherence checks apply to unused implementations.
+
+`--specialize --report` performs the same expansion and writes one
+`oil.oprotocol.v1` JSON object to stdout. `instanceCount` counts emitted
+functions and `sourceBytes` measures the complete generated file. Each
+entry in `instances` identifies the template, concrete type without
+trivia, generated name, zero-based byte offset and byte length of the
+function. Run both commands on the same input. The [measurement
+run](#measure-specializations) uses native maps to measure machine code.
 
 ## Measure tank levels
 
@@ -274,16 +339,19 @@ retries 3
   The template can also require other capabilities. The lowerer checks
   method names and argument counts and never adds permissions.
 * Each constrained function has one uppercase type parameter with one
-  protocol bound. It must appear in an input. Each template needs at least
-  one named instantiation. Give each concrete type one name per template.
-  Call `better_bid(a, b)` directly. Both `better(a, b)` and
-  `better<Bid>(a, b)` report `use_named_instance`. Builtins, `main` and
+  protocol bound. It must appear in an input. In the default mode each
+  template needs at least one named instantiation. Give each concrete
+  type one name per template and call `better_bid(a, b)` directly.
+  Without `--specialize`, both `better(a, b)` and `better<Bid>(a, b)`
+  report `use_named_instance`. Builtins, `main` and
   special forms such as `try` and `range` cannot be generated call
-  targets. There is no automatic instantiation, fallback implementation,
-  priority order or default method.
+  targets. Neither mode provides fallback implementations, priority
+  order or default methods.
 * Use the parameter as a complete input or return type, either payload of
   an explicit `result<T, Error>` or `result<Value, T>`, a corresponding
-  local `let` annotation or the qualifier in `T::ahead(...)`.
+  local `let` annotation or the qualifier in `T::ahead(...)`. With
+  `--specialize`, a constrained call can also forward `T` as its sole
+  type argument.
   A parameter that collides with a declaration is ambiguous. Other uses
   of its exact identifier, including fields, labels, shadowing bindings,
   constructors and scalar type arguments, are rejected. Matching text in
@@ -357,13 +425,14 @@ generated file. Keep that file alongside the map.
 | Type parameters per implementation | 4 |
 | Concrete argument lists per record declaration | 256 |
 | Implementations per input | 256 |
-| Named instantiations per input | 256 |
+| Named and automatically created instances combined | 256 |
 | Generated source | 4 MiB |
 
 These limits are independent of the [seed limits](../../README.md#implementation-boundaries).
 For example, each field of a record argument consumes a parameter word.
 One reusable implementation counts once, regardless of how many types
-it covers. Only explicit instantiations consume the named instance budget.
+it covers. Each distinct anonymous specialization consumes one instance
+and one declaration. A named instantiation consumes both even if unused.
 
 ## Verify
 
@@ -388,3 +457,35 @@ Nine implementations cover all 144 argument lists for a record with
 two optional and two unrestricted parameters.
 Invalid concrete calls, overflow and effect violations must fail in the
 compiler without creating an executable or map.
+
+## Measure specializations
+
+Run from the repository root. Set the emulator as above to execute both
+targets. The tests go to stderr and the JSON measurements go to stdout.
+
+```sh
+bootstrap/tools/oprotocol/verify.sh --bench
+```
+
+The [recorded run](delays.measure.json) used Linux x64 on an AMD Ryzen
+AI MAX+ 395. The compiler rebuilt from checkout `30b8e769` matched the
+[Linux x64 seed](../../SHA256SUMS). The host lowerer took a median
+0.356 ms with `--specialize` on [delays.oprotocol](delays.oprotocol).
+Its two functions occupied 124 and 130 bytes of the 975-byte source.
+The host compiler built that file with `build --must-use --strict-borrows`
+and `--target` as shown below. Both programs printed `12`, `10` and `7`.
+
+| Target | Instances | Native bytes in both functions | ELF bytes | Median build | Execution |
+| --- | ---: | ---: | ---: | ---: | --- |
+| `linux-x64` | 2 | 148 | 18,428 | 0.488 ms | Native |
+| `linux-arm64` | 2 | 264 | 16,660 | 0.496 ms | QEMU 11.1.4 |
+
+[measure.py](measure.py) times seven fresh processes per command after
+one warmup. Wall times include launch and I/O on a shared machine.
+Build time covers the entire generated program. Checking, map creation,
+reporting, execution and byte comparisons are outside the timers.
+Each build uses a fresh output path and must reproduce the mapped
+image. The [map format](../oaddr/README.md) gives the start and end of
+each function. The script checks the two direct call destinations in
+each body against the implementation symbols. The verifier also compares
+both images byte for byte with handwritten direct calls.

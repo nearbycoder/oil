@@ -17,5 +17,5 @@ awk '/^fn / { omit = $2 ~ /^(json_emit|path[_a-z]*|json_string|fail)\(/ } !omit'
     "$dir/../oindex/scan.oil" > "$tmp/scan.oil"
 compiler=( "${OIL_SEED:-$dir/../../seeds/oil-$host}" )
 if [[ -n ${OIL_EMULATOR:-} ]]; then compiler=( "$OIL_EMULATOR" "${compiler[@]}" ); fi
-"${compiler[@]}" build "$tmp/scan.oil" "$dir/../oindex/declarations.oil" \
-    "$dir/../olint/builtins.oil" "$dir"/{parse,resolve,lower}.oil -o "$output" --target "$target"
+"${compiler[@]}" build --must-use --strict-borrows "$tmp/scan.oil" "$dir/../oindex/declarations.oil" \
+    "$dir/../olint/builtins.oil" "$dir"/{parse,resolve,specialize,lower}.oil -o "$output" --target "$target"

@@ -1,0 +1,118 @@
+{
+  "schema": "oil.oprotocol.measure.v1",
+  "host": "linux-x64",
+  "runs": 7,
+  "warmups": 1,
+  "compilerSha256": "7356f82917f80e5399250485f92b321b6a1e03b596ce63f385518925736c635d",
+  "buildFlags": [
+    "--must-use",
+    "--strict-borrows"
+  ],
+  "lowererSha256": "6644fe6e283c52519f9b899b5ed2bf96e82c633e1d60c3049961d6259472e3c2",
+  "fixtureSha256": "33283b87c32c9031dc517bca7d8dbd938874acb193a6b9d0889867be5a9c53a6",
+  "lowerFlags": [
+    "--specialize"
+  ],
+  "lower": {
+    "samplesNs": [
+      364649,
+      336080,
+      383019,
+      355550,
+      320561,
+      276213,
+      373790
+    ],
+    "medianNs": 355550
+  },
+  "generated": {
+    "schema": "oil.oprotocol.v1",
+    "instanceCount": 2,
+    "sourceBytes": 975,
+    "instances": [
+      {
+        "template": "total",
+        "type": "Reading<bytes,u64>",
+        "name": "__oprotocol_000",
+        "sourceOffset": 718,
+        "sourceBytes": 124
+      },
+      {
+        "template": "total",
+        "type": "Reading<bytes,bool>",
+        "name": "__oprotocol_001",
+        "sourceOffset": 844,
+        "sourceBytes": 130
+      }
+    ]
+  },
+  "sourceSha256": "b982ef081e598bd4ff33e8286b7a8d40950942ba0b1bc4f6a5fd919c72b31f85",
+  "targets": [
+    {
+      "target": "linux-x64",
+      "imageBytes": 18428,
+      "imageSha256": "098590f6abec45ea0ec7c10797ef6b989c4c3aa2258359710c7a9f8acc7b7b92",
+      "instanceBytes": {
+        "__oprotocol_000": 74,
+        "__oprotocol_001": 74
+      },
+      "totalInstanceBytes": 148,
+      "directCalls": {
+        "__oprotocol_000": {
+          "target": "measured",
+          "count": 2
+        },
+        "__oprotocol_001": {
+          "target": "connection",
+          "count": 2
+        }
+      },
+      "build": {
+        "samplesNs": [
+          455227,
+          611493,
+          514126,
+          487926,
+          512035,
+          449278,
+          429878
+        ],
+        "medianNs": 487926
+      },
+      "execution": "native"
+    },
+    {
+      "target": "linux-arm64",
+      "imageBytes": 16660,
+      "imageSha256": "c278e5c96ae6429a5951bb69789bb93dc4039510030ee342ab8ea356bc9c853a",
+      "instanceBytes": {
+        "__oprotocol_000": 132,
+        "__oprotocol_001": 132
+      },
+      "totalInstanceBytes": 264,
+      "directCalls": {
+        "__oprotocol_000": {
+          "target": "measured",
+          "count": 2
+        },
+        "__oprotocol_001": {
+          "target": "connection",
+          "count": 2
+        }
+      },
+      "build": {
+        "samplesNs": [
+          389139,
+          354120,
+          576304,
+          526675,
+          1485058,
+          488386,
+          496286
+        ],
+        "medianNs": 496286
+      },
+      "execution": "emulated"
+    }
+  ]
+}
