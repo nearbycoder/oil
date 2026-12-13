@@ -3718,7 +3718,7 @@ fn header() -> unit needs { native, args, stdout } {
         // body or ordering restart must never leave a candidate behind.
         put(root, 13, 0)
     };
-    // The root is never a call. Its operand row stages a fallback copy
+    // The root is never a call. Its operand row stages a transfer
     // in slots 0..2 and a second fixed-width store in slots 3..5.
     if cell(1718784) != 0 {
         set(argument_origins(), 0);
@@ -5304,11 +5304,10 @@ fn overlapping_write(name: u64) -> bool needs { native } {
             overlaps_loan(add(a / 4294967296, b), 1)
     } else {
         let c = getn(args, 2);
-        let unknown = 18446744073709551615;
         // A symbolic source is still unknown for the direct writer check.
         (is_at(name, "packed_copy") && (b >= 4294967296 || span_fits(b, c, 33554432)) && overlaps_loan(a, c)) ||
         (is_at(name, "packed_remove") && overlaps_loan(a, b) &&
-            (c == unknown || (c <= 33554176 && (add(c, 256) <= a || add(a, b) <= c)))) ||
+            (c >= 4294967296 || (c <= 33554176 && (add(c, 256) <= a || add(a, b) <= c)))) ||
         ((is_at(name, "packed_dir_read") || is_at(name, "packed_dir_read_at") ||
             is_at(name, "packed_dir_scan")) && overlaps_loan(b, c)) ||
         cell_write(name, a, b, c)
@@ -5327,13 +5326,24 @@ fn span_operand(t: u64) -> u64 needs { native } {
     }
 }
 
-// Kinds 1..4 have fixed widths. A copy needs three scalar operands.
+// Transfers share (destination, auxiliary operand, count). Tag 6 is
+// reserved for a list of stores.
+fn transfer_kind(kind: u64) -> bool {
+    kind == 5 || (kind >= 7 && kind <= 9)
+}
+
 fn store_kind(name: u64) -> u64 needs { native } {
     if is_at(name, "packed_set") { 1 } else {
         if is_at(name, "packed_put_word") { 2 } else {
             if is_at(name, "put_cell") { 3 } else {
                 if is_at(name, "slice_put") { 4 } else {
-                    if is_at(name, "packed_copy") { 5 } else { 0 }
+                    if is_at(name, "packed_copy") { 5 } else {
+                        if is_at(name, "packed_read") { 7 } else {
+                            if is_at(name, "packed_remove") { 8 } else {
+                                if is_at(name, "bytes_to_cells") { 9 } else { 0 }
+                            }
+                        }
+                    }
                 }
             }
         }
@@ -5668,7 +5678,7 @@ fn store_slot() -> u64 needs { native } {
 // later bodies from publishing ordinary single and double stores.
 fn stage_write(header: u64, dest: u64, tail: u64) -> unit needs { native } {
     let p = cell(1950197);
-    let wide = (header & 255) == 5 || ((header & 255) == 4 && slice_parameter(tail) != 0);
+    let wide = transfer_kind(header & 255) || ((header & 255) == 4 && slice_parameter(tail) != 0);
     let flags = add(cell(1950198), 8) | if wide { 4 } else { 0 };
     let full = flags >= 24 || (flags >= 16 && (flags & 4) != 0);
     set(1950198, if full { flags | 1 } else { flags });
@@ -5751,31 +5761,23 @@ fn lane_address(lane: u64) -> u64 {
     (lane & 33554431) | mul(lane / 33554432, 4294967296)
 }
 
-// Keep the first possible copy without displacing a fixed-width store.
-// The root operand row survives nested calls. The count fits
-// above the kind byte: at most 16 parameters and a 32-bit addend. Check
-// both minimum extents before packing, excluding unknowns and empty copies.
-fn remember_copy(dest: u64, source: u64, count: u64) -> unit needs { native } {
-    let row = 1942000;
-    let n = count & 4294967295;
-    let minimum = if n == 0 { 1 } else { n };
-    if cell(1721029) == 0 && cell(row) == 0 && count != 0 &&
-        span_fits(dest & 4294967295, minimum, 33554432) &&
-        span_fits(source & 4294967295, minimum, 33554432) && straight_store() {
-        set(row, 5 | mul(count, 256));
-        put(row, 1, dest);
-        put(row, 2, source)
-    };
-    if cell(store_slot()) != 255 && count != 0 && straight_store() {
-        if dest == 18446744073709551615 || source == 18446744073709551615 || count == 18446744073709551615 {
-            uncertain_write()
-        } else { if span_fits(dest & 4294967295, minimum, 33554432) &&
-                span_fits(source & 4294967295, minimum, 33554432) {
-            stage_write(5 | mul(count, 256), dest, source)
-        } }
-    } else { if cell(1718797) != 0 && cell(store_slot()) != 255 && count != 0 {
-        set(1950198, cell(1950198) | 3)
-    } }
+// Preserve unresolved operands for later substitution. MAX does not fit
+// above the kind byte, so encode an unknown count as the full interval.
+// Checked mode also forwards conditional writes, flagged in bit 63.
+fn remember_transfer(kind: u64, dest: u64, aux: u64, count: u64, conditional: bool) -> unit needs { native } {
+    let unknown = 18446744073709551615;
+    let eager = !conditional && straight_store();
+    if cell(store_slot()) != 255 && (cell(1718797) != 0 ||
+        (eager && dest != unknown && aux != unknown && count != unknown)) {
+        let n = if count == unknown { transfer_range(0, unknown) } else { count };
+        let header = kind | mul(n, 256) | if eager { 0 } else { 9223372036854775808 };
+        if cell(1721029) == 0 && cell(1942000) == 0 {
+            set(1942000, header);
+            set(1942001, dest);
+            set(1942002, aux)
+        };
+        stage_write(header, dest, aux)
+    }
 }
 
 // Substitute a scalar only within the small workspace domain. Neither
@@ -5785,10 +5787,9 @@ fn store_address(args: u64, dest: u64) -> u64 needs { native } {
     if param == 0 { dest } else {
         let base = getn(args, sub(param, 1));
         let delta = dest & 4294967295;
-        if transfer_interval(base) { 18446744073709551615 } else {
-        if span_fits(base & 4294967295, delta, 33554432) { add(base, delta) } else {
+        if !transfer_interval(base) && span_fits(base & 4294967295, delta, 33554432) { add(base, delta) } else {
             if base <= 33554432 || (delta == 0 && base < 4294967296) { 33554433 } else { 18446744073709551615 }
-        } }
+        }
     }
 }
 
@@ -5799,9 +5800,11 @@ fn transfer_address(args: u64, dest: u64) -> u64 needs { native } {
     if param == 0 || param > 16 { dest } else {
         let base = getn(args, sub(param, 1));
         let delta = dest & 4294967295;
-        if !transfer_interval(base) { store_address(args, dest) } else {
-            if delta != 0 && transfer_high(base) > 33554432 { 18446744073709551615 } else {
-                transfer_range(add(transfer_low(base), delta), add(transfer_high(base), delta))
+        if base >= 9007199254740992 { 18446744073709551615 } else {
+            if !transfer_interval(base) { store_address(args, dest) } else {
+                if delta != 0 && transfer_high(base) > 33554432 { 18446744073709551615 } else {
+                    transfer_range(add(transfer_low(base), delta), add(transfer_high(base), delta))
+                }
             }
         }
     }
@@ -5879,6 +5882,64 @@ fn store_overlap(d: u64, args: u64, start: u64, count: u64) -> bool needs { nati
         }) != 0)
 }
 
+// The auxiliary operand is the copy source, zero for a read, the
+// removal table, or the cell capacity. Validate it before comparing the
+// destination. Only the payload length is written by bytes_to_cells.
+fn transfer_fits(kind: u64, lo: u64, hi: u64, aux: u64, n: u64) -> bool {
+    let a = transfer_low(aux);
+    let b = transfer_high(aux);
+    if kind == 9 {
+        n <= a && span_fits(hi, b, 4194304)
+    } else {
+        span_fits(hi, n, 33554432) && (kind == 7 ||
+            (kind == 5 && span_fits(b, n, 33554432)) ||
+            (kind == 8 && b <= 33554176 && (add(b, 256) <= lo || add(hi, n) <= a)))
+    }
+}
+
+// Every valid request writes within [lo, hi + max). If all requests
+// fit, the common prefix [hi, lo + min) is reserved by each of them.
+// An intersection with only the outer range is a checked refusal, never
+// a definite-overlap diagnostic in the compatibility profile.
+fn transfer_write(d: u64, args: u64, kind: u64, dest: u64, aux: u64, count: u64, conditional: bool) -> bool needs { native } {
+    let lo = transfer_low(dest);
+    let hi = transfer_high(dest);
+    let a = transfer_low(aux);
+    let b = transfer_high(aux);
+    let least = transfer_low(count);
+    let most = transfer_high(count);
+    let limit = if kind == 9 { 4194304 } else { 33554432 };
+    let scale = if kind == 9 { 8 } else { 1 };
+    let capacity = if kind == 9 { b } else {
+        if kind == 5 { sat_sub(limit, a) } else { limit }
+    };
+    let width = if most < capacity { most } else { capacity };
+    if width == 0 || least > width || lo >= limit || least > sub(limit, lo) ||
+        (kind == 9 && !span_fits(lo, a, limit)) ||
+        (kind == 8 && (a > 33554176 || (hi < add(a, 256) && b < add(lo, least)))) {
+        false
+    } else {
+        remember_transfer(kind, dest, aux, count, conditional);
+        let end = if add(hi, width) > limit { limit } else { add(hi, width) };
+        if !conditional && hi < add(lo, least) && transfer_fits(kind, lo, hi, aux, most) &&
+            store_overlap(d, args, mul(hi, scale), mul(sub(add(lo, least), hi), scale)) {
+            true
+        } else {
+            if cell(1718797) != 0 && store_overlap(d, args, mul(lo, scale), mul(sub(end, lo), scale)) {
+                set(1950199, 1)
+            };
+            false
+        }
+    }
+}
+
+fn helper_transfer(d: u64, args: u64, header: u64, address: u64, tail: u64) -> bool needs { native } {
+    let dest = transfer_address(args, address);
+    let aux = transfer_address(args, tail);
+    let count = transfer_address(args, (header & 9223372036854775807) / 256);
+    transfer_write(d, args, header & 255, dest, aux, count, header >= 9223372036854775808)
+}
+
 // Apply and forward one store in evaluation order. A proven overlap (1)
 // or a terminating bounds failure (2) ends the scan. Keep separate writer
 // origins for the two possible slice arguments, even when reordered.
@@ -5918,12 +5979,8 @@ fn extended_write(d: u64, args: u64, row: u64) -> bool needs { native } {
         let header = cell(p);
         let address = getn(p, 1);
         let tail = getn(p, 2);
-        if status != 0 { status } else { if (header & 255) == 5 {
-            let dest = store_address(args, address);
-            let source = store_address(args, tail);
-            let count = store_address(args, header / 256);
-            remember_copy(dest, source, count);
-            if span_fits(source, count, 33554432) && store_overlap(d, args, dest, count) { 1 } else { 0 }
+        if status != 0 { status } else { if transfer_kind(header & 255) {
+            if helper_transfer(d, args, header, address, tail) { 1 } else { 0 }
         } else {
             fixed_write(d, args, header, address, tail, 0)
         } }
@@ -5970,21 +6027,26 @@ fn helper_write(d: u64) -> bool needs { native } {
             remember_pair(cell(1718786), cell(call_loans()), f(8))
         };
         let slot = store_slot();
-        if cell(slot) == 0 {
-            let kind = store_kind(f(2));
-            if kind == 5 {
-                remember_copy(cell(args), getn(args, 1), getn(args, 2))
-            } else { if kind != 0 {
-                let index = if kind == 4 { 1 } else { 0 };
-                let byte = (kind == 1 || kind == 4) && cell(18) > 255;
-                let exits = remember_store(kind, getn(args, index), if kind == 4 { cell(args) } else { 0 },
-                    if byte { getn(args, add(index, 1)) } else { 0 });
-            } else {
-                // A direct terminating primitive can bypass later stores.
-                if straight_store() { if call_summary(d) == 16 { set(slot, 255) } }
-            } }
-        };
-        false
+        let kind = store_kind(f(2));
+        if transfer_kind(kind) {
+            let dest = if kind == 9 { getn(args, 1) } else { cell(args) };
+            let aux = if kind == 7 { 0 } else { getn(args, if kind == 5 { 1 } else { 2 }) };
+            let count = if kind == 9 { cell(args) } else { getn(args, if kind == 5 { 2 } else { 1 }) };
+            transfer_write(d, args, kind, dest, aux, count, false)
+        } else {
+            if cell(slot) == 0 {
+                if kind != 0 {
+                    let index = if kind == 4 { 1 } else { 0 };
+                    let byte = (kind == 1 || kind == 4) && cell(18) > 255;
+                    let exits = remember_store(kind, getn(args, index), if kind == 4 { cell(args) } else { 0 },
+                        if byte { getn(args, add(index, 1)) } else { 0 });
+                } else {
+                    // A direct terminating primitive can bypass later stores.
+                    if straight_store() { if call_summary(d) == 16 { set(slot, 255) } }
+                }
+            };
+            false
+        }
     } else {
         let row = loan_pairs(d);
         if cell(1718788) == 0 || d < cell(1718788) || (cell(row) & 255) >= 128 { false } else { if (cell(row) & 255) == 0 {
@@ -5994,12 +6056,8 @@ fn helper_write(d: u64) -> bool needs { native } {
             let address = getn(row, 1);
             let tail = getn(row, 2);
             let tag = header & 255;
-            if tag == 5 {
-                let dest = store_address(args, address);
-                let source = store_address(args, tail);
-                let count = store_address(args, header / 256);
-                remember_copy(dest, source, count);
-                span_fits(source, count, 33554432) && store_overlap(d, args, dest, count)
+            if transfer_kind(tag) {
+                helper_transfer(d, args, header, address, tail)
             } else { if double_store(row) {
                 let first = fixed_write(d, args, header, lane_address(address & 4294967295), store_view(header), f(8));
                 first == 1 || (first == 0 &&
@@ -6677,8 +6735,10 @@ fn argument(p: u64, record_type: u64) -> unit needs { native, args, stdout } {
     if n >= 16 || t == 4 || (t > 9 && is_plan(t)) { argument_error("invalid argument", offset()) };
     if record_type != 0 { constructor_argument() } else {
         if cell(1718788) != 0 && f(14) >= cell(1718788) {
-            let store = (cell(loan_pairs(f(14))) & 255) != 0;
-            put(argument_origins(), n, if store { store_operand(t) } else { cell(1718785) })
+            let tag = cell(loan_pairs(f(14))) & 255;
+            put(argument_origins(), n, if tag >= 5 && tag <= 10 { transfer_operand(t) } else {
+                if tag != 0 { store_operand(t) } else { cell(1718785) }
+            })
         };
         // User summaries and builtin span operands are mutually exclusive.
         // Save either before evaluating later arguments.
@@ -6689,12 +6749,14 @@ fn argument(p: u64, record_type: u64) -> unit needs { native, args, stdout } {
             }
         } else {
             if cell(1718784) != 0 && f(14) != 0 && f(14) < fnbase(cell(29)) {
-                if (getn(f(14), 4) & 1) != 0 && ((cell(store_slot()) == 0 && store_kind(f(2)) != 0) ||
-                    is_at(f(2), "capture_begin")) {
+                let kind = if (getn(f(14), 4) & 1) != 0 { store_kind(f(2)) } else { 0 };
+                if transfer_kind(kind) {
+                    put(argument_origins(), n, transfer_operand(t))
+                } else { if (cell(store_slot()) == 0 && kind != 0) || is_at(f(2), "capture_begin") {
                     put(argument_origins(), n, store_operand(t))
                 } else { if cell(1718795) != 0 || getn(f(14), 3) == 6 {
                     put(argument_origins(), n, span_operand(t))
-                } }
+                } } }
             }
         };
         if cell(1718784) != 0 && n == 0 && f(14) != 0 && f(14) < fnbase(cell(29)) {
@@ -7950,7 +8012,7 @@ fn finish_body() -> unit needs { native, args, stdout } {
             save(11, store_header(cell(next), getn(next, 2)))
         }
     };
-    // Publish a copy only if neither a pair nor a fixed store used the row.
+    // Publish a transfer only if neither a pair nor a fixed store used the row.
     if cell(1718784) != 0 && (f(9) | f(10) | f(11)) == 0 && cell(argument_origins()) != 0 {
         for i in range(3) { save(add(9, i), getn(argument_origins(), i)) }
     };
