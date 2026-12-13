@@ -1,6 +1,6 @@
 # Working with Oil 0.4
 
-The [development checkout](docs/releases/v0.4.0-alpha.md) uses refreshed
+The [0.4 beta](docs/releases/v0.4.0-beta.md) uses refreshed
 Linux compilers. Check them against [this revision's hashes](bootstrap/SHA256SUMS).
 For a new Linux app, use [odriver](bootstrap/tools/odriver/README.md)
 with `new DIR --template cli`, `api` or `desktop`, then `dev DIR --checked`.
@@ -209,7 +209,7 @@ The workflow below assumes the Linux checkout unless a tool lists another host.
 | Need | Use |
 | --- | --- |
 | Package an app on Linux | [oil](bootstrap/tools/oil/README.md) runs checked tests, vendors pinned local libraries and creates a distributable archive. |
-| Run a shared local board | [Relay](bootstrap/examples/relay/README.md) connects a browser and a Crude desktop app to one Oil store. |
+| Run a shared local board | [Relay](bootstrap/examples/relay/README.md) connects a browser and a Crude desktop app to one Oil store. See the [Linux quick start](bootstrap/examples/relay/START.md) or [HTTPS deployment](bootstrap/examples/relay/deploy/README.md). |
 | Work with the development sources | [oextend](bootstrap/tools/oextend/README.md) lowers named workspace declarations and other extensions for older compilers. Use native syntax where the target supports it. |
 | Build an HTTP service | [oapi](bootstrap/tools/oapi/README.md) generates a client, routes, JSON codecs and OpenAPI from records. The [notebook](bootstrap/examples/notebook/README.md) includes a single-writer store. |
 | Change a public symbol | [ochange](bootstrap/tools/ochange/README.md) plans renames, signature edits and [variant changes](bootstrap/tools/ovariant/README.md). Use `--checked` on the plan and its replay. Review `show PLAN_SHA affected` and `show PLAN_SHA inverse`. |
@@ -338,6 +338,6 @@ After changing the compiler, check self-rebuilds, refresh the
 [builtin inventory](bootstrap/agent/README.md) and test successes and
 rejections. Identify which target programs actually ran. Keep benchmark
 inputs, checked outputs, repetitions and regressions with each comparison.
-See the [0.3 release notes](docs/releases/v0.3.0.md) for verified cases
+See the [beta notes](docs/releases/v0.4.0-beta.md) for verified cases
 and open limits. The [blind agent study](bench/agent/external/README.md)
 is deferred. Replay results alone cannot establish agent efficiency.

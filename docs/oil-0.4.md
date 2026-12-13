@@ -6,11 +6,12 @@ keeps both clients up to date. [Relay](../bootstrap/examples/relay/)
 is the integration example. A change must survive a server restart and a
 client reconnect. A stale edit must leave the committed board intact.
 
-## Alpha build
+## Beta build
 
-Start with the [alpha notes](releases/v0.4.0-alpha.md). Use the
+Start with the [beta notes](releases/v0.4.0-beta.md). Use the
 revision in the download manifest to select the source, tests and hashes.
 The [v0.3.0 release](releases/v0.3.0.md) stays available at its own tag.
+The [alpha](releases/v0.4.0-alpha.md) introduced the new language features.
 The [development snapshot](releases/v0.4.0-dev.md) records the starting point.
 
 ## Alpha

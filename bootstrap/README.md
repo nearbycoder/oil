@@ -1,4 +1,4 @@
-# Freestanding Oil 0.4.0-alpha
+# Freestanding Oil 0.4.0-beta
 
 Development builds use the [checkout hashes](SHA256SUMS).
 For the tagged release, use the [experimental v0.3.0 release notes](../docs/releases/v0.3.0.md)

@@ -13,14 +13,17 @@ locate the problem, edit the source and rerun the affected tests. Oil is
 experimental. The [platform matrix](docs/platform-bootstrap.md) shows what
 works on Linux, macOS, Windows and WebAssembly.
 
-[Release notes](docs/releases/v0.3.0.md) · [Live playground](https://nearbycoder.github.io/oil/) · [Language reference](docs/language.md) · [Agent guide](AGENTS.md) · [Benchmark lab](bench/README.md) · [Language gaps](docs/language-gaps.md) · [Roadmap](docs/roadmap.md)
+[Beta notes](docs/releases/v0.4.0-beta.md) · [Live playground](https://nearbycoder.github.io/oil/) · [Language reference](docs/language.md) · [Agent guide](AGENTS.md) · [Benchmark lab](bench/README.md) · [Language gaps](docs/language-gaps.md) · [Roadmap](docs/roadmap.md)
 
-**[Oil 0.4.0-alpha](docs/releases/v0.4.0-alpha.md)** · [Try stop readings](https://nearbycoder.github.io/oil/lab/?example=readings)
+**[Oil 0.4.0-beta](docs/releases/v0.4.0-beta.md)** · [Try stop readings](https://nearbycoder.github.io/oil/lab/?example=readings)
 in the browser. Run the [same locked project](bootstrap/examples/readings/)
 on Linux, Apple silicon or Windows x64. It uses generic enums,
 collection loops and interpolated output.
-Try [Relay](bootstrap/examples/relay/) to move cards and share comments
-between a browser and a Crude desktop window over a local WebSocket on Linux.
+[Download Relay for Linux](https://nearbycoder.github.io/oil/#relay) to move
+cards and share comments between a browser and a Crude desktop window.
+The [quick start](bootstrap/examples/relay/START.md) uses a local WebSocket.
+The [deployment guide](bootstrap/examples/relay/deploy/) adds HTTPS and WSS
+through Caddy.
 The last experimental release remains
 [v0.3.0](docs/releases/v0.3.0.md). Its Linux seeds have different hashes.
 
