@@ -8011,6 +8011,127 @@ fn forwarded_arithmetic(first: u64) -> u64 needs { native } {
     } else { 0 }
 }
 
+// Binary32 is an optional lowering of pure forwarders. Check the tokens
+// of every software dependency, including constants, so changing a helper
+// cannot silently change the meaning of a compiled call. A space in a
+// pattern denotes exactly one token boundary. code() owns this scratch
+// again as soon as matching finishes.
+fn binary32_shape(name: u64, pattern: bytes) -> bool needs { native } {
+    if name < 2 || private_helper(name) { false } else {
+        match bytes_to_cells(pattern, 1930000, 12000) {
+            err(e) { false }
+            ok(n) {
+                // One token consumes at least one byte. Stop at a mismatch
+                // or the end of the pattern, including its final brace.
+                let end = fold i in range(n) with at = 0 {
+                    let t = add(sub(name, 1), i);
+                    if at >= n { at } else {
+                        let length = size(t);
+                        let next = add(at, length);
+                        if t > cell(4) || length == 0 || next > n ||
+                            (next != n && getn(1930000, next) != 32) { n } else {
+                            let start = add(1930000, at);
+                            let p = pos(t);
+                            let exact = fold j in range(length) with same = true {
+                                same && packed_get(add(p, j)) == getn(start, j)
+                            };
+                            if exact { add(next, 1) } else { n }
+                        }
+                    }
+                };
+                end == add(n, 1)
+            }
+        }
+    }
+}
+
+fn binary32_decl(label: bytes, pattern: bytes) -> bool needs { native } {
+    let d = by_label(label);
+    d != 0 && binary32_shape(cell(d), pattern)
+}
+
+fn binary32_constant(label: bytes, value: u64) -> bool needs { native } {
+    fold i in range(cell(119)) with found = false {
+        let d = add(4189216, mul(i, 2));
+        found || (getn(d, 1) == value && is_at(cell(d) & 2097151, label))
+    }
+}
+
+fn binary32_common() -> bool needs { native } {
+    binary32_constant("_F32_WORD", 4294967295) &&
+        binary32_constant("F32_SIGN", 2147483648) && binary32_constant("F32_INFINITY", 2139095040) &&
+        binary32_constant("F32_NAN", 2143289344) && binary32_constant("_F32_HIDDEN", 8388608) &&
+        binary32_constant("_F32_QUIET", 4194304) && binary32_constant("_F32_FRACTION", 8388607) &&
+        binary32_constant("_F32_BIAS", 512) && binary32_constant("_F32_MIN_NORMAL", 386) &&
+        binary32_constant("_F32_MIN_SUB", 363) &&
+        binary32_decl("f32_abs", "fn f32_abs ( x : u32 ) -> u32 { x & ( F32_SIGN - 1 ) }") &&
+        binary32_decl("f32_is_zero", "fn f32_is_zero ( x : u32 ) -> bool { f32_abs ( x ) == 0 }") &&
+        binary32_decl("f32_is_infinite", "fn f32_is_infinite ( x : u32 ) -> bool { f32_abs ( x ) == F32_INFINITY }") &&
+        binary32_decl("f32_is_nan", "fn f32_is_nan ( x : u32 ) -> bool { f32_abs ( x ) > F32_INFINITY }") &&
+        binary32_decl("_f32_nan", "fn _f32_nan ( a : u32 , b : u32 ) -> u32 { ( ( if f32_is_nan ( a ) { a } else { b } ) | _F32_QUIET ) & _F32_WORD }") &&
+        binary32_decl("_f32_exponent", "fn _f32_exponent ( x : u32 ) -> u8 [ 1 . . = 255 ] { let e = ( x / _F32_HIDDEN ) & 255 ; if e == 0 { 1 } else { e } }") &&
+        binary32_decl("_f32_significand", "fn _f32_significand ( x : u32 ) -> u32 [ 0 . . = 16777215 ] { let fraction = x & _F32_FRACTION ; if f32_abs ( x ) < _F32_HIDDEN { fraction } else { fraction + _F32_HIDDEN } }") &&
+        binary32_decl("_f32_power", "fn _f32_power ( k : u64 ) -> u64 [ 1 . . = 9223372036854775808 ] { let a = if ( k & 1 ) == 0 { 1 } else { 2 } ; let b = if ( k & 2 ) == 0 { 1 } else { 4 } ; let c = if ( k & 4 ) == 0 { 1 } else { 16 } ; let d = if ( k & 8 ) == 0 { 1 } else { 256 } ; let e = if ( k & 16 ) == 0 { 1 } else { 65536 } ; let f = if ( k & 32 ) == 0 { 1 } else { 4294967296 } ; a * b * c * d * e * f }") &&
+        binary32_decl("_f32_round", "fn _f32_round ( n : u64 , scale : u16 , place : u16 ) -> u64 { if scale >= place { wrap_mul ( n , _f32_power ( wrap_sub ( scale , place ) ) ) } else { let half = _f32_power ( wrap_sub ( place , scale + 1 ) ) ; let twice = n / half ; let up = twice % 2 == 1 && ( twice % 4 == 3 || n % half != 0 ) ; twice / 2 + if up { 1 } else { 0 } } }") &&
+        binary32_decl("_f32_pack", "fn _f32_pack ( sign : u32 , n : u64 , scale : u16 [ 0 . . = 1023 ] ) -> u32 { if n == 0 { sign } else { let top = scale + 63 - ( leading_zeros ( n ) & 63 ) ; if top < _F32_MIN_SUB - 1 { sign } else { if top > _F32_BIAS + 127 { ( sign | F32_INFINITY ) & _F32_WORD } else { let exponent = if top < _F32_MIN_NORMAL { 0 } else { top - _F32_MIN_NORMAL } ; let sig = _f32_round ( n , scale , _F32_MIN_SUB + exponent ) ; let bits = wrap_add ( exponent * _F32_HIDDEN , sig ) ; if bits >= F32_INFINITY { ( sign | F32_INFINITY ) & _F32_WORD } else { ( sign | bits ) & _F32_WORD } } } } }")
+}
+
+fn binary32_sum() -> bool needs { native } {
+    binary32_decl("f32_sign_bit", "fn f32_sign_bit ( x : u32 ) -> bool { x >= F32_SIGN }") &&
+        binary32_decl("_f32_ordered_add", "fn _f32_ordered_add ( a : u32 , b : u32 ) -> u32 { let subtract = f32_sign_bit ( a ) != f32_sign_bit ( b ) ; let gap = wrap_sub ( _f32_exponent ( a ) , _f32_exponent ( b ) ) ; if f32_is_infinite ( a ) { if subtract && f32_is_infinite ( b ) { F32_NAN } else { a } } else { if gap > 25 || f32_is_zero ( b ) { if subtract && f32_is_zero ( a ) { 0 } else { a } } else { let x = wrap_mul ( _f32_significand ( a ) , _f32_power ( gap ) ) ; let y = _f32_significand ( b ) ; let sum = if subtract { wrap_sub ( x , y ) } else { wrap_add ( x , y ) } ; if sum == 0 { 0 } else { _f32_pack ( a & F32_SIGN , sum , _F32_BIAS - 150 + _f32_exponent ( b ) ) } } } }") &&
+        binary32_decl("f32_add", "fn f32_add ( a : u32 , b : u32 ) -> u32 { if f32_is_nan ( a ) || f32_is_nan ( b ) { _f32_nan ( a , b ) } else { if f32_abs ( a ) >= f32_abs ( b ) { _f32_ordered_add ( a , b ) } else { _f32_ordered_add ( b , a ) } } }")
+}
+
+fn binary32_operation(name: u64) -> u64 needs { native } {
+    if is_at(name, "f32_native_add") &&
+        binary32_shape(name, "fn f32_native_add ( a : u32 , b : u32 ) -> u32 { f32_add ( a , b ) }") &&
+        binary32_sum() { 43 } else {
+    if is_at(name, "f32_native_sub") &&
+        binary32_shape(name, "fn f32_native_sub ( a : u32 , b : u32 ) -> u32 { f32_sub ( a , b ) }") &&
+        binary32_sum() &&
+        binary32_decl("f32_neg", "fn f32_neg ( x : u32 ) -> u32 { ( x ^ F32_SIGN ) & _F32_WORD }") &&
+        binary32_decl("f32_sub", "fn f32_sub ( a : u32 , b : u32 ) -> u32 { if f32_is_nan ( b ) { _f32_nan ( a , b ) } else { f32_add ( a , f32_neg ( b ) ) } }") { 45 } else {
+    if is_at(name, "f32_native_mul") &&
+        binary32_shape(name, "fn f32_native_mul ( a : u32 , b : u32 ) -> u32 { f32_mul ( a , b ) }") &&
+        binary32_decl("f32_mul", "fn f32_mul ( a : u32 , b : u32 ) -> u32 { let sign = ( a ^ b ) & F32_SIGN ; if f32_is_nan ( a ) || f32_is_nan ( b ) { _f32_nan ( a , b ) } else { if f32_is_infinite ( a ) || f32_is_infinite ( b ) { if f32_is_zero ( a ) || f32_is_zero ( b ) { F32_NAN } else { ( sign | F32_INFINITY ) & _F32_WORD } } else { let product = _f32_significand ( a ) * _f32_significand ( b ) ; _f32_pack ( sign , product , _F32_BIAS - 300 + _f32_exponent ( a ) + _f32_exponent ( b ) ) } } }") { 42 } else {
+    if is_at(name, "f32_native_div") &&
+        binary32_shape(name, "fn f32_native_div ( a : u32 , b : u32 ) -> u32 { f32_div ( a , b ) }") &&
+        binary32_decl("_f32_quotient", "fn _f32_quotient ( a : u32 , b : u32 , sign : u32 , divisor : u32 [ 1 . . = 16777215 ] ) -> u32 { let sig = _f32_significand ( a ) ; let shift = wrap_sub ( leading_zeros ( sig ) , 14 ) & 63 ; let numerator = wrap_mul ( sig , _f32_power ( shift ) ) ; let sticky = if numerator % divisor == 0 { 0 } else { 1 } ; let quotient = ( numerator / divisor ) | sticky ; _f32_pack ( sign , quotient , _F32_BIAS + _f32_exponent ( a ) - _f32_exponent ( b ) - shift ) }") &&
+        binary32_decl("f32_div", "fn f32_div ( a : u32 , b : u32 ) -> u32 { let sign = ( a ^ b ) & F32_SIGN ; if f32_is_nan ( a ) || f32_is_nan ( b ) { _f32_nan ( a , b ) } else { if f32_is_infinite ( b ) { if f32_is_infinite ( a ) { F32_NAN } else { sign } } else { let divisor = _f32_significand ( b ) ; if divisor == 0 { if f32_is_zero ( a ) { F32_NAN } else { ( sign | F32_INFINITY ) & _F32_WORD } } else { if f32_is_infinite ( a ) { ( sign | F32_INFINITY ) & _F32_WORD } else { if f32_is_zero ( a ) { sign } else { _f32_quotient ( a , b , sign , divisor ) } } } } } }") { 47 } else {
+        0
+    } } } }
+}
+
+// Re-emit only this single checked call. The same prologue keeps the
+// statement map at the first instruction. Inputs are at slots 129/128,
+// and MOVD/FMOV zero-extend the rounded binary32 bits into the result.
+// Unordered self-comparison sends every NaN to the original software
+// call, preserving the first input payload and canonical invalid result.
+fn binary32_forwarder(name: u64, address: u64, first: u64) -> unit needs { native, args, stdout } {
+    let op = binary32_operation(name);
+    if op != 0 && binary32_common() {
+        let fallback = find_fn(first, false);
+        set(1, address);
+        prologue();
+        ins("f30f104518", "a02340bda11340bd");
+        if op == 43 { ins("f30f584510", "0028211e") };
+        if op == 45 { ins("f30f5c4510", "0038211e") };
+        if op == 42 { ins("f30f594510", "0008211e") };
+        if op == 47 { ins("f30f5e4510", "0018211e") };
+        // UCOMISS + JNP / FCMP + B.VC skip the branch on ordered results.
+        ins("660f7ec00f2ec07b05", "0000261e0020201e47000054");
+        let unordered = branch(false);
+        epilogue();
+        resolve(unordered);
+        local(129, false);
+        push_value();
+        local(128, false);
+        push_value();
+        jump(getn(fallback, 1), true);
+        discard(2)
+    }
+}
+
 fn finish_body() -> unit needs { native, args, stdout } {
     let root = cell(8);
     let name = cell(wrap_add(root, 1));
@@ -8088,8 +8209,11 @@ fn finish_body() -> unit needs { native, args, stdout } {
             // its first nonempty summary, as for a forward reference.
             request_order()
         } else {
-            epilogue();
             let params = cell(wrap_add(root, 3));
+            if params == 11 && ret == 1 && size(name) == 14 && token_byte(name, 0) == 102 {
+                binary32_forwarder(name, f(2), f(8))
+            };
+            epilogue();
             let slots = cell(wrap_add(root, 5));
             let tag = if params == 11 && ret == 1 { forwarded_arithmetic(cell(wrap_add(root, 8))) } else { 0 };
             // end_block has dropped every root except formal parameters.
