@@ -1,6 +1,7 @@
 // Shared by the offline and session compositions. Cells above the constant
 // table survive compilation. The unused tail of bounded source input holds
 // the previous rows, source and image. OLD_TEXT and OLD_IMAGE count bytes.
+const CONSTRUCTOR: u64 = 18446744073709551614;
 const ACTIVE: u64 = 4193400;
 const WARM_ROWS: u64 = 4193401;
 const LIMIT: u64 = 4193403;
@@ -49,7 +50,7 @@ fn read_span(start: u64, n: u64) -> bool needs { native, stdin } {
 }
 
 fn mode_bits() -> u64 needs { native } {
-    cell(2) | mul(2, cell(122)) | mul(4, cell(1718784)) | mul(8, cell(1718800))
+    cell(2) | mul(2, cell(122)) | mul(4, cell(1718784)) | mul(8, cell(1718800)) | mul(16, cell(1718797))
 }
 
 // The file ID is part of each row, even for byte-identical private helpers.
@@ -64,4 +65,65 @@ fn owner(t: u64) -> u64 needs { native } {
         id | mul(step / 2, 4294967296)
     };
     state & 4294967295
+}
+
+// Closed constructors and projections have no external addresses. Nominal slots,
+// field order and bounds, generic definitions and constants are covered
+// by a byte-exact grouped prefix in each driver. User calls, strings,
+// callbacks, branches and additional statements are deliberately out.
+fn constructor_token(t: u64) -> bool needs { native } {
+    let c = token_byte(t, 0);
+    if kind(t) == 2 { true } else { if kind(t) == 4 {
+        size(t) == 1 && (c == 40 || c == 41 || c == 44 || c == 58 || c == 91 || c == 93)
+    } else {
+        kind(t) == 1 && (if is_at(add(t, 1), "(") {
+            is_at(t, "ok") || is_at(t, "err") || is_at(t, "some") || record_find(t) != 0 ||
+            is_at(t, "wrap_add") || is_at(t, "wrap_sub") || is_at(t, "wrap_mul") ||
+            is_at(t, "sat_add") || is_at(t, "sat_sub")
+        } else {
+            is_at(add(t, 1), ":") || is_at(t, "true") || is_at(t, "false") ||
+            is_at(t, "none") || lookup(t) != 0 || find_constant(t) != 0
+        })
+    } }
+}
+
+fn constructor_summary(first: u64) -> u64 needs { native } {
+    let paths = if is_at(first, "ok") { 1 } else { if is_at(first, "err") { 4 } else { 5 } };
+    if must_use() { mul(paths, 137438953472) } else { 0 }
+}
+
+// A single concrete record parameter uses a fresh indexed slot. Never
+// import its old index. The ordinary header has already rebuilt the
+// specialized type, stack width and formal bindings for this request.
+fn record_parameter() -> bool needs { native } {
+    let t = getn(variable(0), 1);
+    getn(ROOT, 3) == 7 && is_record(t) && !is_enum(t) && !carries_slice(t)
+}
+
+fn constructor_body(first: u64, close: u64) -> bool needs { native } {
+    let params = getn(ROOT, 3);
+    let ret = getn(ROOT, 4);
+    let record_arg = record_parameter();
+    cell(1598600) == 0 && cell(106) == 0 && cell(10) == 0 &&
+        (params == 0 || params == 1 || params == 11 || record_arg) &&
+        add(first, 2) < close && (if ret == 1 {
+            record_arg && add(first, 3) == close && same(first, cell(variable(0))) &&
+                is_at(add(first, 1), ".") && kind(add(first, 2)) == 1
+        } else {
+            is_at(add(first, 1), "(") &&
+            ((is_record(ret) && !is_enum(ret) && record_find(first) == record_base(ret)) ||
+            (is_result(ret) && (is_at(first, "ok") || is_at(first, "err")))) &&
+            fold i in range(sub(close, first)) with yes = true {
+                yes && constructor_token(add(first, i))
+            }
+        })
+}
+
+fn checked_constructor(d: u64, first: u64, close: u64) -> bool needs { native } {
+    let pairs = loan_pairs(d);
+    (is_record(getn(d, 3)) || is_result(getn(d, 3)) || getn(d, 2) == 7) &&
+        (range_signature(d) & 281474976710655) == 0 && constructor_body(first, close) &&
+        getn(d, 5) == (getn(ROOT, 5) | constructor_summary(first)) &&
+        (cell(1718788) == 0 || d < cell(1718788) ||
+            (cell(pairs) | getn(pairs, 1) | getn(pairs, 2)) == 0)
 }

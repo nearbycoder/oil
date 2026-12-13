@@ -25,10 +25,12 @@ trap 'rm -rf -- "$tmp"' EXIT
     'fn load_imports(' 'fn compile(' 'fn main(' <"$here/../../oil.oil" >"$tmp/compiler.oil"
 "${runner[@]}" "$seed" build "$tmp/compiler.oil" "$here/shared.oil" "$here/reuse.oil" \
     -o "$tmp/engine" --target "${2:-$host}"
-"${runner[@]}" "$tmp/prepare" 'fn link(' 'fn header(' 'fn emit_known(' 'fn compile_body(' \
-    'fn check_module_file(' 'fn load_imports(' 'fn compile(' 'fn main(' \
+"${runner[@]}" "$tmp/prepare" 'fn runtime(' <"$here/../../oil.oil" >"$tmp/template.oil"
+"${runner[@]}" "$seed" build "$tmp/template.oil" "$here/builder.oil" -o "$tmp/builder"
+"${runner[@]}" "$tmp/prepare" 'fn link(' 'fn lex(' 'fn header(' 'fn emit_known(' 'fn compile_body(' \
+    'fn check_module_file(' 'fn finish_module(' 'fn load_imports(' 'fn compile(' 'fn main(' \
     <"$here/../../oil.oil" >"$tmp/session.oil"
-"${runner[@]}" "$seed" build "$tmp/session.oil" "$here/shared.oil" "$here/session.oil" \
+"${runner[@]}" "$tmp/builder" build "$tmp/session.oil" "$here/shared.oil" "$here/tokens.oil" "$here/session.oil" \
     -o "$tmp/worker" --target "${2:-$host}"
 link "$tmp/worker" "$1.worker"
 cp "$here/obuild" "$tmp/launcher"

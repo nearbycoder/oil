@@ -1,11 +1,12 @@
 # obuild
 
 Build an ordered Linux Oil source snapshot using compiled function bodies
-from the previous successful build. Each invocation starts a fresh native
-compiler. It always lexes the current files, resolves imports, reads
-declarations, emits a runtime, links and writes a new ELF. On a hit it
-copies the function's machine instructions and replays its statement map
-entry. It never runs a cached program or reuses test outcomes.
+from the previous successful build. Offline builds start a fresh native
+compiler. An editing session keeps one native process for compatible
+requests. Both resolve imports, emit a runtime, link and write a new
+ELF for every build. On a hit the compiler copies the function's
+machine instructions and replays its statement map entry. It never
+runs a cached program or reuses test outcomes.
 
 ## Build and use
 
@@ -38,7 +39,10 @@ done
 The three programs print 42, 43 and 43. The first build reuses zero
 bodies. The second reuses `offset`. The third reuses all three numeric
 bodies. Use the same input labels, order, flags and target for each edit.
-Pass either safety flag, both, or neither. Omit `--map NEW` for an
+Both modes take `--must-use`, `--strict-borrows` or their combination.
+Use `--checked` for both checks plus rejection of unresolved tracked
+writes during a loan. Its cache identity and native mode bits are
+distinct even from the combined legacy flags. Omit `--map NEW` for an
 unmapped build. To cross-compile an application append
 `--target linux-arm64` or `--target linux-x64` after `-o NEW`.
 To build the compiler itself for the other CPU, pass the target as the
@@ -78,14 +82,22 @@ test runners.
 
 ## Editing sessions
 
-Run `obuild serve [--must-use] [--strict-borrows] [--target linux-x64|linux-arm64]`
-to amortize launcher startup across requests. This mode needs Linux with
-executable, sealable memory files and Python with `os.memfd_create` (3.8+).
-One Python process holds the compiler and one successful parent. Every
-request runs a **fresh native Oil process**. There is no daemon, shared
-writable cache, cached executable hit or persistent compiler workspace.
-Closing stdin ends the session and releases the parent. Restart after a
-tool upgrade or to change the target or checks.
+Run `obuild serve` with the same safety and target options as `build`.
+Add `--opack PATH` to enable [live locked projects](#live-locked-projects).
+Linux must support sealable executable memory files and reading the
+launcher's `/proc/PID/fd` entries from its child. Use Python 3.8+ with
+`os.memfd_create`, trusted output directories and filesystems that
+support symlinks and hard links.
+
+One Python process pins the tools and last successful parent. One native
+Oil compiler stays open for successive compatible requests. It resets
+the checker and emitter between builds and retains a private copy of
+lexed modules. A compiler diagnostic ends that child. The next request
+can still load the sealed archive in a fresh compiler. Changing the
+input list, manifest, map mode, input form or output filesystem can also
+start a new child. Closing stdin releases the worker and its staging
+directories. Restart the session to upgrade a tool or change checks or
+target.
 
 For example, from the repository root, build a parent, change a helper
 and run both outputs. The second request reuses the caller and patches
@@ -130,13 +142,17 @@ for this request. Choose exactly one input form.
   exact file bytes you intend to build. The worker checks every regular
   file against that digest. This form is for explicit inputs and does
   not check a package lock.
-* **Locked project.** Run the successful `opack snapshot-locked` command
+* **Saved snapshot.** Run the successful `opack snapshot-locked` command
   above. Supply `snapshot` with that file's path and `sha256` with the
   lowercase SHA-256 of the **entire binary stream**, including its header
   and final two NULs. As with `build`, only opack verifies the lock.
+* **Live locked project.** Supply `project` and the lowercase SHA-256 of
+  its exact `Oil.lock` bytes as `lockSha256`. The session checks the lock
+  on every request.
 
-Both forms require all imports in the ordered set of up to 2,048 unique
-opack-style relative Oil paths. Missing imports cannot read the live tree.
+Include every import in the ordered set of up to 2,048 unique
+opack-style relative Oil paths. The packager has its own limit of
+1,024 files. Missing imports cannot read the live tree.
 For on-demand imports use `build` with explicit path arguments. The worker
 uses only its verified read of each source. It reconstructs each individual
 file boundary before lexing and retains the original labels in maps.
@@ -155,33 +171,97 @@ forces a cold build. Success adds the counts from `build` and `published`,
 which indicates replacement of the in-memory parent. `reusedBytes` counts
 copied bytes after the fresh prologue, including relinked sites.
 
+The session also reports `reusedTokens` for tokens restored from
+unchanged files and `reusedTyped` for the subset of hits that replay
+record or result expressions.
+
+### Live locked projects
+
+Build the host packager as in [locked projects](#locked-projects).
+For example, with `tmp` from those commands, run this from the checkout
+root. Both images and maps must have fresh paths.
+
+```bash
+python3 - "$tmp" <<'PYTHON'
+from pathlib import Path
+import hashlib, json, subprocess, sys
+d = Path(sys.argv[1])
+project = Path("bootstrap/examples/project")
+with subprocess.Popen([d / "obuild", "serve", "--checked", "--opack", d / "opack"],
+                      stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True) as worker:
+    print(worker.stdout.readline().strip())
+    for i in range(2):
+        lock = hashlib.sha256((project / "Oil.lock").read_bytes()).hexdigest()
+        request = dict(project=str(project), lockSha256=lock,
+                       output=str(d / f"locked{i}"), map=str(d / f"locked{i}.map"))
+        print(json.dumps(request), file=worker.stdin, flush=True)
+        reply = json.loads(worker.stdout.readline())
+        assert reply["ok"] and reply["reusedOrder"] == bool(i), reply
+    worker.stdin.close()
+    assert worker.wait() == 0
+PYTHON
+```
+
+The first request and every `cold` request run the pinned host
+`opack snapshot-locked`. Later requests can reuse its order for an
+unchanged manifest and byte-identical leading imports through the first
+declaration keyword. The launcher reopens each path component without
+following symlinks, reads every file, hashes its actual bytes and compares
+the **entire** reconstructed lock including order, spaces and final LF.
+It builds only those verified bytes. Unrecognized imports, changed
+prefixes or oversized inputs go back through opack. Replies identify
+the host packager by `opack` SHA-256 and report `reusedOrder`. Keep
+the tree stable during a request.
+
 ### What a session can reuse
 
-[session.oil](session.oil) saves machine code for a single expression in
-a pure, zero-argument function returning unrestricted `u64`. Decimal
-literals, grouping, wrapping or saturating arithmetic calls and up to
-four direct user calls qualify. The clean compiler supplies every
-relocation site. Every identifier must be accounted for by a checked
-call. A constant read, record constructor, forwarded primitive, arbitrary
-operator or additional statement disqualifies the body.
+* [tokens.oil](tokens.oil) compares whole files and rebases token
+  positions when earlier files move. A file must have already passed
+  imported-module delimiter checks before those can be skipped. Inputs
+  over 500,000 bytes or containing a double quote use the full lexer
+  because a string can cross file boundaries. Both paths resolve imports
+  and parse the current type and constant declarations.
+* [session.oil](session.oil) saves a single expression in a pure,
+  zero-argument function returning unrestricted `u64`. Decimal literals,
+  grouping, wrapping or saturating arithmetic calls and up to four
+  direct user calls qualify. Every identifier must have been checked
+  as a call. For an exact `fn name() -> u64` declaration the compiler
+  rechecks duplicate names and emits a fresh prologue. Other headers
+  use the full parser.
+* The compiler checks the complete declaration through its closing
+  brace, token extent, file ownership and code bounds. For each direct
+  call the old registration slot is a hint. The current name and
+  visibility must match or the compiler looks up the name again. It
+  requires the same unrestricted arity and types, zero effects, no
+  range or loan facts and the ordinary must-use summary. It patches
+  every call using the new address and recomputes the statement point.
+  Speculative forward attempts cannot publish rows.
+* [shared.oil](shared.oil) also accepts pure record construction, a
+  direct `u64` field projection, and `ok(...)` or `err(...)` construction
+  including concrete generic record payloads. Use zero to two
+  unrestricted `u64` arguments or a single concrete record without
+  slices. The current header rebuilds any indexed parameter and the
+  compiler checks the exact grouped declaration prefix including
+  constants, field layouts, bounds and generic definitions. A changed
+  prefix, over 8,192 prefix tokens, missing resident state, user calls
+  in the expression, a nonempty loan summary or additional statements
+  force a fresh check. The two result arms retain distinct must-use
+  summaries.
 
-The next build resolves imports, type and constant declarations, and
-each function header again. It compares the complete declaration through
-its closing brace, token extent, file ownership and code bounds. It
-resolves each user call in the **current** scope and verifies its arity,
-unrestricted unsigned types, absence of effects, range and loan facts,
-and normal must-use summary. A changed callee implementation can qualify
-because all user calls are linked again at their new addresses. The
-statement position is computed from the current tokens. Any uncertainty
-runs the full body checker. Failed forward attempts cannot contribute rows.
 The 8,192-function and 1,900,000-byte image limits also apply here.
+[builder.oil](builder.oil) gives only the worker two private operations
+for workspace reset and archive output. Neither is registered in compiled
+applications. After a successful build, Linux discards checker tables,
+counters and the private snapshot arena. Only bounded input and archive
+storage and image scratch, including the token cache, retain pages.
+A large image can overwrite that scratch and cannot become a parent.
 
 Linux seals the pinned compiler, compact source frame and successful
 archive against writes and size changes. The launcher compares the
 archived source and image to the verified bytes and staged executable
 before publication. Sessions never accept caller-supplied machine code
 or load the filesystem cache. Keep the launcher and its private engines
-trusted. Use the [paired measurements](../../../bench/agent/build-native03/)
+trusted. Use the [paired measurements](../../../bench/agent/record-build/)
 to weigh startup, source preparation and misses for your workload.
 
 ## Offline output and publication
@@ -220,7 +300,10 @@ linking and before the map writer reuses the ELF workspace.
 * Current use edges, grouped constant and nominal prefix tokens, and
   their bytes must match. A different compiler, target, mode or ordered
   path list excludes the entire previous snapshot.
-* A candidate is a pure, single-expression unsigned function with zero
+* Offline builds support the same record and result expressions as
+  sessions, subject to the additional PC and descriptor checks below.
+  The indexed parameter must also be at its previous table position.
+* A numeric candidate is a pure, single-expression unsigned function with zero
   to two unrestricted `u64` parameters. Literals, parameters, constants,
   arithmetic and up to four direct numeric calls qualify. Each header
   runs again. The compiler compares the complete declaration through
@@ -232,8 +315,8 @@ linking and before the map writer reuses the ELF workspace.
   transitive callers even when its code length and signature stay fixed.
   A fresh scalar callee outside the expression subset can qualify as a
   dependency if all preceding rows, its descriptor and machine code
-  match. Forwarding tags, indexed or constrained parameters, nonempty
-  loan summaries and effects keep a function off the replay path.
+  match. Forwarding tags, constrained parameters, nonempty loan summaries
+  and effects keep a function off the replay path.
   Speculative attempts that trigger dependency ordering publish no row.
 * The archive fits at most 524,288 combined source bytes including file
   separators, 8,192 user functions, 8,192 grouped prefix tokens plus
@@ -255,5 +338,7 @@ When the BUILD-1 edit corpus is available, it also replays its locked
 applications and full [oproject](../oproject/) test runners. Both modes
 compare against the same clean compiler. Sessions also test changed call
 targets, malformed frames, wrong digests, lost private visibility,
-failed-edit recovery and cross-target relocation. Set
+failed-edit recovery, live lock mismatches, record layout and constant
+edits, both typed result arms, checked-only refusals and cross-target
+relocation. Set
 `OBUILD_FIXTURES` to an alternate local `fixtures.py` for that corpus.

@@ -155,9 +155,13 @@ fn replayable(row: u64, start: u64, end: u64) -> bool needs { native } {
     let ranges = range_signature(fnbase(cell(6)));
     let close = sub(end, 1);
     let point = getn(row, 13);
-    getn(row, 14) != NO_REPLAY && cell(106) == 0 && end <= cell(LIMIT) && cursor() < close &&
+    getn(row, 14) != NO_REPLAY && cell(106) == 0 && cell(1598600) == 0 &&
+        end <= cell(LIMIT) && cursor() < close &&
         same_code_span(row, address) && add(address, getn(row, 5)) > pc() &&
-        numeric_signature(params, ret, cell(10), getn(row, 9), ranges, false) &&
+        (if getn(row, 14) == CONSTRUCTOR {
+            (ranges & 281474976710655) == 0 && constructor_body(cursor(), close) &&
+                getn(row, 9) == (slots | constructor_summary(cursor()))
+        } else { numeric_signature(params, ret, cell(10), getn(row, 9), ranges, false) }) &&
         params == getn(row, 6) && ret == getn(row, 7) && cell(10) == getn(row, 8) &&
         slots == (getn(row, 9) & 65535) && ranges == getn(row, 10) &&
         getn(ROOT, 6) == getn(row, 11) && getn(ROOT, 7) == getn(row, 12) &&
@@ -165,7 +169,7 @@ fn replayable(row: u64, start: u64, end: u64) -> bool needs { native } {
         (cell(122) == 0 || (add(cell(4), cell(123)) < 1048576 &&
             (point & 4294967295) == add(4194304, pc()) &&
             point / 4294967296 == sub(pos(cursor()), pos(start)))) &&
-        numeric_dependencies(cursor(), close, true) == getn(row, 14)
+        (getn(row, 14) == CONSTRUCTOR || numeric_dependencies(cursor(), close, true) == getn(row, 14))
 }
 
 // oil_compile_body still sets the normal budget and clears type variables.
@@ -228,9 +232,10 @@ fn remember(id: u64, start: u64, points: u64) -> unit needs { native } {
         sub(cell(token(add(cell(4), cell(123)))), mul(source, 4294967296))
     } else { 0 };
     let deps = if cell(HIT) != 0 { getn(row, 14) } else {
-        if first < close && same_source_file(start, close) && numeric_function(d) &&
-            (!mapped || point != 0) {
-            numeric_dependencies(first, close, false)
+        if cell(1598600) == 0 && first < close && same_source_file(start, close) && (!mapped || point != 0) {
+            if numeric_function(d) { numeric_dependencies(first, close, false) } else {
+                if checked_constructor(d, first, close) { CONSTRUCTOR } else { NO_REPLAY }
+            }
         } else { NO_REPLAY }
     };
     if deps != NO_REPLAY { inc(ELIGIBLE) };

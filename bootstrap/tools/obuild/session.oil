@@ -2,7 +2,8 @@
 // registration, replacing it only on commit. 10 words: declaration offset,
 // byte and token extents, file ID, code offset after prologue, code length
 // through epilogue, then up to four direct-call relocations. A zero byte
-// extent marks a miss. The header and the prologue always run afresh.
+// extent marks a miss. Constructor rows use a reserved first fixup.
+// The prologue always runs afresh.
 const CALLS: u64 = 4193430;
 const FIXUPS: u64 = 4193431;
 const PENDING: u64 = 4193432;
@@ -18,11 +19,15 @@ fn plan_row(id: u64) -> u64 needs { native } {
 
 fn load_imports() -> unit needs { native, args, fs, stdin, stdout } {
     oil_load_imports();
-    if cell(PACKED_INPUT) != 0 && cell(81) == cell(82) {
-        set(ACTIVE, 1);
-        match redirect_input(arg(0)) {
+    if cell(PACKED_INPUT) != 0 { remember_prefix() }
+}
+
+fn load_parent() -> unit needs { native, args, fs, stdin, stdout } {
+    set(ACTIVE, 1);
+    if cell(RESIDENT) != 0 {
+        let valid = match redirect_input(arg(0)) {
             ok(value) {
-                if read_span(mul(REPORT, 8), 56) {
+                if read_span(mul(REPORT, 8), 72) {
                     let count = cell(REPORT);
                     let text = getn(REPORT, 5);
                     let image = getn(REPORT, 4);
@@ -30,12 +35,15 @@ fn load_imports() -> unit needs { native, args, fs, stdin, stdout } {
                         getn(REPORT, 6) == mode_bits() &&
                         read_span(mul(ROWS, 8), mul(count, 80)) &&
                         read_span(OLD_TEXT, text) && read_span(OLD_IMAGE, image) {
-                        set(WARM_ROWS, count)
-                    }
-                }
+                        set(WARM_ROWS, count);
+                        set(RESIDENT, if cell(RESIDENT) == 2 { 1 } else { 0 });
+                        true
+                    } else { false }
+                } else { false }
             }
-            err(code) {}
-        }
+            err(code) { false }
+        };
+        if !valid { process_exit(2) }
     }
 }
 
@@ -54,13 +62,13 @@ fn plain_call(d: u64, arity: u64) -> bool needs { native } {
 }
 
 // Capture the compiler's own patch site, never search for opcodes. A row
-// stores the token relative to the first expression, arity and site
-// relative to the end of the prologue. No addresses survive rebinding.
+// stores the relative token (21 bits), arity (2), descriptor hint (14)
+// and byte offset after the prologue (27). No call address is trusted.
 fn link(site: u64, dest: u64, call: bool) -> unit needs { native, args, stdout } {
     oil_link(site, dest, call);
     if cell(PENDING) != 0 {
         if call && cell(FIXUPS) < 4 && site >= cell(BODY_PC) {
-            put(SITES, cell(FIXUPS), cell(PENDING) | mul(sub(site, cell(BODY_PC)), 4294967296));
+            put(SITES, cell(FIXUPS), cell(PENDING) | mul(sub(site, cell(BODY_PC)), 137438953472));
             inc(FIXUPS)
         } else { set(CALLS, INVALID) };
         set(PENDING, 0)
@@ -78,7 +86,8 @@ fn emit_known(d: u64, slots: u64, at: u64) -> unit needs { native, args, stdout 
                     is_at(t, "sat_add") || is_at(t, "sat_sub")) { set(CALLS, INVALID) }
             } else {
                 if plain_call(d, f(4)) {
-                    set(PENDING, add(sub(t, getn(ROOT, 8)), 1) | mul(f(4), 2097152))
+                    set(PENDING, add(sub(t, getn(ROOT, 8)), 1) | mul(f(4), 2097152) |
+                        mul(sub(d, fnbase(0)) / 7, 8388608))
                 } else { set(CALLS, INVALID) }
             }
         }
@@ -107,11 +116,17 @@ fn rebind(row: u64, close: u64) -> bool needs { native } {
         let fix = getn(row, add(6, i));
         if !valid || fix == 0 { valid } else {
             let t = sub(add(cursor(), fix & 2097151), 1);
-            if t < cursor() || t >= close || add(fix / 4294967296, 4) > getn(row, 5) {
+            if t < cursor() || t >= close || add(fix / 137438953472, 4) > getn(row, 5) {
                 false
             } else {
-                let d = find_fn(t, false);
-                if d != 0 && find_constant(t) == 0 && plain_call(d, (fix / 2097152) & 2047) {
+                // Only two private declarations in different files may
+                // share a name. A currently registered, visible exact
+                // name is therefore the unique answer to find_fn.
+                let index = (fix / 8388608) & 16383;
+                let hint = fnbase(index);
+                let d = if index < cell(6) && same(cell(hint), t) &&
+                    helper_visible(cell(hint), t, false) { hint } else { find_fn(t, false) };
+                if d != 0 && find_constant(t) == 0 && plain_call(d, (fix / 2097152) & 3) {
                     put(DESTS, i, getn(d, 1));
                     true
                 } else { false }
@@ -134,30 +149,64 @@ fn exact_plan(row: u64, start: u64, end: u64) -> bool needs { native } {
         getn(row, 4) <= image && getn(row, 5) <= sub(image, getn(row, 4)) &&
         add(pc(), getn(row, 5)) <= 16777216 &&
         (cell(122) == 0 || add(cell(4), cell(123)) < 1048576) &&
-        matches_bytes(pos(start), add(OLD_TEXT, cell(row)), n) && rebind(row, close)
+        matches_bytes(pos(start), add(OLD_TEXT, cell(row)), n) &&
+        (if getn(row, 6) == CONSTRUCTOR {
+            cell(IDENTICAL_PREFIX) != 0 && constructor_body(cursor(), close)
+        } else { getn(ROOT, 3) == 0 && getn(ROOT, 4) == 1 && rebind(row, close) })
+}
+
+// Cached non-generic fn name()->u64 headers have no other observable
+// effects besides duplicate detection and a fixed prologue. The saved
+// declaration must still pass exact_plan, including every call binding.
+// On a miss restore the cursor and run the full header and body.
+fn fast_header(start: u64, row: u64) -> bool needs { native, args, stdout } {
+    let name = add(start, 1);
+    let first = add(start, 7);
+    let end = add(start, getn(row, 2));
+    if getn(row, 1) != 0 && getn(row, 6) != CONSTRUCTOR && first < end && end <= cell(LIMIT) &&
+        is_at(start, "fn") && is_at(add(start, 5), "u64") && is_at(add(start, 6), "{") &&
+        cell(1598600) == 0 && cell(106) == 0 && range_signature(fnbase(cell(6))) == 0 &&
+        add(add(pc(), getn(row, 5)), 12) <= 16777216 &&
+        find_constant(name) == 0 && record_find(name) == 0 && find_fn(name, true) == 0 {
+        set(5, first);
+        put(ROOT, 3, 0);
+        put(ROOT, 4, 1);
+        if exact_plan(row, start, end) {
+            put(ROOT, 1, name);
+            put(ROOT, 2, pc());
+            put(ROOT, 5, 0);
+            put(ROOT, 8, first);
+            set(10, 0);
+            prologue();
+            true
+        } else { set(5, start); false }
+    } else { false }
 }
 
 fn header() -> unit needs { native, args, stdout } {
     let start = cursor();
-    oil_header();
     let id = cell(6);
     let index = sub(id, cell(29));
+    let fast = index < cell(WARM_ROWS) && fast_header(start, plan_row(id));
+    if !fast { oil_header() };
     set(CALLS, INVALID);
-    if cell(ACTIVE) != 0 && index < MAX_ROWS && cell(106) == 0 &&
-        getn(ROOT, 3) == 0 && getn(ROOT, 4) == 1 && cell(10) == 0 &&
-        range_signature(fnbase(id)) == 0 {
+    if cell(ACTIVE) != 0 && index < MAX_ROWS && cell(106) == 0 && cell(1598600) == 0 &&
+        cell(10) == 0 && (((getn(ROOT, 3) == 0 || getn(ROOT, 3) == 7) && getn(ROOT, 4) == 1) ||
+            is_record(getn(ROOT, 4)) || is_result(getn(ROOT, 4))) &&
+        (range_signature(fnbase(id)) & 281474976710655) == 0 {
         set(BODY_PC, pc());
         set(FIXUPS, 0);
         set(CALLS, 0);
         let row = plan_row(id);
         let end = add(start, getn(row, 2));
-        if index < cell(WARM_ROWS) && exact_plan(row, start, end) {
+        if fast || (index < cell(WARM_ROWS) && exact_plan(row, start, end)) {
             let address = pc();
             let copied = packed_copy(add(16000000, address), add(OLD_IMAGE, getn(row, 4)), getn(row, 5));
             set(1, add(address, copied));
-            for i in range(4) {
+            let typed = getn(row, 6) == CONSTRUCTOR;
+            for i in range(if typed { 0 } else { 4 }) {
                 let fix = getn(row, add(6, i));
-                if fix != 0 { oil_link(add(address, fix / 4294967296), getn(DESTS, i), true) }
+                if fix != 0 { oil_link(add(address, fix / 137438953472), getn(DESTS, i), true) }
             };
             if cell(122) != 0 {
                 inc(123);
@@ -167,7 +216,10 @@ fn header() -> unit needs { native, args, stdout } {
                 let pairs = loan_pairs(fnbase(id));
                 for i in range(3) { put(pairs, i, 0) }
             };
-            register(getn(ROOT, 1), getn(ROOT, 2), 0, 1, 0, if must_use() { mul(5, 137438953472) } else { 0 });
+            let summary = if typed { inc(REUSED_TYPED); constructor_summary(cursor()) } else {
+                if must_use() { mul(5, 137438953472) } else { 0 }
+            };
+            register(getn(ROOT, 1), getn(ROOT, 2), getn(ROOT, 3), getn(ROOT, 4), 0, getn(ROOT, 5) | summary);
             set(5, end);
             set(8, 0);
             set(HIT, 1);
@@ -188,9 +240,10 @@ fn compile_body(limit: u64) -> unit needs { native, args, stdout } {
         let row = plan_row(id);
         let close = sub(cursor(), 1);
         let first = getn(ROOT, 8);
-        if cell(HIT) != 0 || (cell(CALLS) < INVALID && plain_call(fnbase(id), 0) &&
-            first < close && same_source_file(start, close) &&
-            (cell(122) == 0 || cell(123) == add(points, 1)) && closed_body(first, close)) {
+        let typed = cell(HIT) == 0 && first < close && checked_constructor(fnbase(id), first, close);
+        if cell(HIT) != 0 || ((typed || (cell(CALLS) < INVALID && plain_call(fnbase(id), 0) &&
+            first < close && closed_body(first, close))) && same_source_file(start, close) &&
+            (cell(122) == 0 || cell(123) == add(points, 1))) {
             if cell(HIT) == 0 {
                 put(row, 1, sub(add(pos(close), 1), pos(start)));
                 put(row, 2, sub(cursor(), start));
@@ -198,7 +251,8 @@ fn compile_body(limit: u64) -> unit needs { native, args, stdout } {
                 put(row, 5, sub(pc(), cell(BODY_PC)));
                 for i in range(4) {
                     put(row, add(6, i), if i < cell(FIXUPS) { getn(SITES, i) } else { 0 })
-                }
+                };
+                if typed { put(row, 6, CONSTRUCTOR) }
             };
             set(row, sub(pos(start), 10000));
             put(row, 4, cell(BODY_PC));
@@ -218,7 +272,10 @@ fn compile() -> unit needs { native, args, fs, stdin, stdout } {
     put(REPORT, 4, pc());
     put(REPORT, 5, if save { sub(cell(3), 1) } else { 0 });
     put(REPORT, 6, mode_bits());
-    write_span(mul(REPORT, 8), 56);
+    put(REPORT, 7, cell(REUSED_TOKENS));
+    put(REPORT, 8, cell(REUSED_TYPED));
+    if cell(PACKED_INPUT) != 0 { worker_archive("archive") };
+    write_span(mul(REPORT, 8), 72);
     if save {
         write_span(mul(ROWS, 8), mul(n, 80));
         write_span(10000, sub(cell(3), 1));
@@ -263,6 +320,7 @@ fn packed_build() -> unit needs { native, args, fs, stdin, stdout } {
     };
     if after != add(limit, 1) { process_exit(2) };
     set(PACKED_INPUT, 1);
+    load_parent();
     compile();
     let output = redirect(arg(add(end, 1)), 1);
     write_span(16000000, pc());
@@ -272,6 +330,20 @@ fn packed_build() -> unit needs { native, args, fs, stdin, stdout } {
     }
 }
 
-fn main() -> unit needs { native, args, fs, stdin, stdout } {
-    if equal(arg(0), "build") { oil_main() } else { packed_build() }
+// The launcher controls a private working directory and links just the
+// sealed input and parent for each request. A compiler error exits this
+// process. The next request can still use the last published archive.
+fn main() -> unit needs { native, args, fs, stdin, stdout, stderr } {
+    if equal(arg(0), "build") { oil_main() } else {
+        while read_span(mul(RESIDENT, 8), 8) {
+            match stdin_save() { ok(value) {} err(code) { process_exit(2) } };
+            match redirect_input("frame") { ok(value) {} err(code) { process_exit(2) } };
+            packed_build();
+            match stdin_restore() { ok(value) {} err(code) { process_exit(2) } };
+            // Close the executable before the client can run it.
+            let done = redirect("done", 2);
+            clear_worker();
+            let sent = write_error("ready\n");
+        }
+    }
 }

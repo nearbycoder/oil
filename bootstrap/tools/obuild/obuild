@@ -77,12 +77,18 @@ def unpack(root, sources, contents):
             output.write(source)
 
 
+def safety_flags(args):
+    return (["--checked"] * args.checked + ["--must-use"] * args.must_use +
+            ["--strict-borrows"] * args.strict_borrows)
+
+
 def main():
     if sys.argv[1:2] == ["serve"]:
         return serve()
     parser = argparse.ArgumentParser(allow_abbrev=False, epilog="For editing sessions see obuild serve --help.")
     parser.add_argument("command", choices=["build"])
     parser.add_argument("--cache-dir", type=Path, required=True)
+    parser.add_argument("--checked", action="count", default=0)
     parser.add_argument("--must-use", action="count", default=0)
     parser.add_argument("--strict-borrows", action="count", default=0)
     parser.add_argument("--map", type=Path)
@@ -108,7 +114,7 @@ def build(stack, args):
         sources, contents, manifest = parse_snapshot(args.snapshot.read_bytes())
         unpack(root, sources, contents)
     target = args.target or {62: "linux-x64", 183: "linux-arm64"}[compiler[18]]
-    flags = ["--must-use"] * args.must_use + ["--strict-borrows"] * args.strict_borrows
+    flags = safety_flags(args)
     identity = json.dumps(["oil.obuild.v1", target, flags, bool(args.map), manifest, sources]).encode()
     key = digest(digest(compiler) + digest(launcher.read_bytes()) + identity)
     cache = args.cache_dir
@@ -220,10 +226,153 @@ def session_sources(request):
     return names, contents, None, digest(b"".join(hashes))
 
 
+# Match only the common, unambiguous leading import syntax.
+# Preserve comments through the first declaration. Incomplete directives
+# and unusual module starts go back through opack.
+TRIVIA = rb"(?:[ \r\n\t]|//[^\n]*\n)*"
+IMPORTS = re.compile(TRIVIA + rb"(?:use[ \r\n\t]+[A-Za-z_]\w*[ \r\n\t]*;" +
+                     TRIVIA + rb")*(?:fn|const|record|enum|private|export|model)\b")
+
+
+def import_headers(contents):
+    headers = []
+    for data in contents:
+        match = IMPORTS.match(data)
+        if not match:
+            return None
+        headers.append(match.group())
+    return headers
+
+
+def read_locked(directory, name, limit):
+    """Open each component relative to its verified parent, without symlinks."""
+    head, _, tail = name.partition("/")
+    if tail:
+        fd = os.open(head, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=directory)
+        try:
+            return read_locked(fd, tail, limit)
+        finally:
+            os.close(fd)
+    fd = os.open(head, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=directory)
+    try:
+        info = os.fstat(fd)
+        if not stat.S_ISREG(info.st_mode) or info.st_size > limit:
+            raise ValueError(f"invalid project file: {name}")
+        data = os.read(fd, info.st_size + 1)
+        if len(data) != info.st_size:
+            raise ValueError(f"incomplete project file: {name}")
+        return data
+    finally:
+        os.close(fd)
+
+
+def locked_sources(pack, request, previous):
+    """Reuse a successful opack order only under an unchanged manifest and imports."""
+    project, expected = request["project"], request.get("lockSha256")
+    if (not pack or not isinstance(project, str) or not project or
+            not isinstance(expected, str) or
+            request.keys() & {"root", "sources", "snapshot", "sha256"}):
+        raise ValueError("project requires --opack, a directory and lockSha256")
+    with ExitStack() as stack:
+        root = os.open(project, os.O_RDONLY | os.O_DIRECTORY)
+        stack.callback(os.close, root)
+        lock = read_locked(root, "Oil.lock", 200000)
+        identity = digest(lock)
+        if identity.hex() != expected:
+            raise ValueError("Oil.lock SHA-256 mismatch")
+        manifest = digest(read_locked(root, "Oil.pack", 131072)).hex()
+        resolved = False
+        if previous and previous[0] == manifest and previous[2]:
+            names = previous[1]
+            contents = []
+            remaining = 524288
+            for name in names:
+                data = read_locked(root, name, 3145728)
+                remaining -= len(data) + bool(contents)
+                if remaining < 0 or b"\0" in data:
+                    break
+                contents.append(data)
+            else:
+                resolved = import_headers(contents) == previous[2]
+        if not resolved:
+            fd = pack.fileno()
+            proc = subprocess.run([f"/proc/self/fd/{fd}", "snapshot-locked", ".", "--manifest-digest"],
+                                  cwd=f"/proc/self/fd/{root}", pass_fds=(fd, root), capture_output=True)
+            if proc.returncode:
+                raise ValueError(proc.stderr.decode("utf-8", "replace").strip() or "opack failed")
+            names, contents, verified = parse_snapshot(proc.stdout)
+            if verified != manifest:
+                raise ValueError("Oil.pack changed during snapshot")
+        # Compare the entire lock, including order, both spaces and final LF,
+        # even after opack. Compile exactly the byte strings hashed here.
+        actual = manifest.encode() + b"  Oil.pack\n" + b"".join(
+            digest(data).hex().encode() + b"  " + name.encode() + b"\n"
+            for name, data in zip(names, contents))
+        if actual != lock:
+            raise ValueError("Oil.lock mismatch")
+        headers = previous[2] if resolved else import_headers(contents)
+        return (names, contents, manifest, identity), (manifest, names, headers), resolved
+
+
+class Worker:
+    """Keep the native compiler for a stable input list and staging filesystems."""
+
+    def __init__(self, session, scope, output, mapping, sources):
+        self.scope = scope
+        self.key = None
+        with ExitStack() as resources:
+            self.root = temporary(resources, output.parent)
+            self.image = self.root / "image"
+            self.mapping = None
+            command = [*session.command, "parent", *session.flags]
+            if mapping:
+                folder = self.root if mapping.parent == output.parent else temporary(resources, mapping.parent)
+                self.mapping = folder / "map"
+                command.extend(["--map", self.mapping])
+            command.extend([*sources, "-o", self.image, "--target", session.target])
+            self.proc = resources.enter_context(subprocess.Popen(
+                command, cwd=self.root, pass_fds=(session.fd,), stdin=subprocess.PIPE,
+                stdout=subprocess.DEVNULL, stderr=subprocess.PIPE))
+            self.resources = resources.pop_all()
+
+    def matches(self, scope, output, mapping):
+        try:
+            return (self.proc.poll() is None and scope == self.scope and
+                    self.image.parent.stat().st_dev == output.parent.stat().st_dev and
+                    (not mapping or self.mapping.parent.stat().st_dev == mapping.parent.stat().st_dev))
+        except FileNotFoundError:
+            return False
+
+    def close(self):
+        self.resources.close()
+
+    def build(self, frame, old, archive, key, stack):
+        # Use sealed descriptors from this launcher for every build.
+        # A reloaded worker can consume the archive but lacks resident tokens.
+        state = 0 if old is None else 2 if self.key == key else 1
+        self.key = None
+        for name, stream in (("frame", frame), ("parent", old), ("archive", archive)):
+            if stream:
+                link = self.root / name
+                link.symlink_to(f"/proc/{os.getpid()}/fd/{stream.fileno()}")
+                stack.callback(link.unlink, missing_ok=True)
+        for name in (self.image, self.mapping, self.root / "done"):
+            if name:
+                stack.callback(name.unlink, missing_ok=True)
+        self.proc.stdin.write(struct.pack("<Q", state))
+        self.proc.stdin.flush()
+        diagnostics = bytearray()
+        for line in self.proc.stderr:
+            if line == b"ready\n":
+                return subprocess.CompletedProcess(self.proc.args, 0, stderr=diagnostics)
+            diagnostics.extend(line)
+        return subprocess.CompletedProcess(self.proc.args, self.proc.wait() or 2, stderr=diagnostics)
+
+
 class Session:
     """Only this process can supply a parent. Never accept a serialized plan."""
 
-    def __init__(self, engine, args):
+    def __init__(self, engine, args, stack):
         launcher = Path(__file__).resolve()
         compiler = launcher.with_name(launcher.name + ".worker").read_bytes()
         if engine.write(compiler) != len(compiler):
@@ -231,16 +380,31 @@ class Session:
         seal(engine)
         self.fd = engine.fileno()
         self.target = args.target or {62: "linux-x64", 183: "linux-arm64"}[compiler[18]]
-        self.flags = ["--must-use"] * args.must_use + ["--strict-borrows"] * args.strict_borrows
+        self.flags = safety_flags(args)
         runner = os.environ.get("OBUILD_RUNNER")
         self.command = ([runner] if runner else []) + [f"/proc/self/fd/{self.fd}"]
         self.compiler = digest(compiler).hex()
         self.tool = [self.compiler, digest(launcher.read_bytes()).hex(), self.target, self.flags]
         self.parent = None
+        self.worker = None
+        self.order = self.pack = None
+        if args.opack:
+            self.pack = stack.enter_context(memory_file())
+            data = args.opack.read_bytes()
+            if self.pack.write(data) != len(data):
+                raise ValueError("incomplete opack executable")
+            seal(self.pack)
+            self.pack_sha = digest(data).hex()
+
+    def stop_worker(self):
+        if self.worker:
+            self.worker.close()
+            self.worker = None
 
     def request(self, request, stack):
         if (not isinstance(request, dict) or
-                request.keys() - {"snapshot", "sha256", "root", "sources", "output", "map", "cold"} or
+                request.keys() - {"snapshot", "sha256", "root", "sources", "output", "map", "cold",
+                                  "project", "lockSha256"} or
                 not isinstance(request.get("output"), str) or not request["output"] or
                 ("map" in request and not (isinstance(request["map"], str) and request["map"])) or
                 type(request.get("cold", False)) is not bool):
@@ -256,7 +420,16 @@ class Session:
         # The compiler receives the very bytes verified above. A NUL in
         # an ordinary source must go through read_input's real diagnostic,
         # never become a boundary in a compact frame.
-        sources, contents, manifest, source = session_sources(request)
+        order = None
+        if "project" in request:
+            inputs, order, reused_order = locked_sources(
+                self.pack, request, None if request.get("cold") else self.order)
+            sources, contents, manifest, source = inputs
+            manifest = ["project", self.pack_sha, manifest]
+        else:
+            if "lockSha256" in request:
+                raise ValueError("lockSha256 requires project")
+            sources, contents, manifest, source = session_sources(request)
         text = b"\0".join(contents)
         root = None
         if len(text) > 524288 or any(b"\0" in part for part in contents):
@@ -267,42 +440,50 @@ class Session:
         old = None
         if not root and self.parent and scope == self.scope and not request.get("cold"):
             old = self.parent
-        dest = temporary(stack, output.parent)
-        image = dest / "image"
         if root:
-            frame = subprocess.DEVNULL
-            driver = "build"
+            dest = temporary(stack, output.parent)
+            image, source_map = dest / "image", None
+            command = [*self.command, "build", *self.flags]
+            if mapping:
+                folder = dest if mapping.parent == output.parent else temporary(stack, mapping.parent)
+                source_map = folder / "map"
+                command.extend(["--map", source_map])
+            command.extend([*sources, "-o", image, "--target", self.target])
         else:
             frame = stack.enter_context(memory_file())
             if os.writev(frame.fileno(), (struct.pack("<Q", len(text)), text)) != 8 + len(text):
                 raise ValueError("incomplete source frame")
             seal(frame)
-            driver = f"/proc/self/fd/{old.fileno()}" if old else "/dev/null"
-        command = [*self.command, driver, *self.flags]
-        source_map = None
-        if mapping:
-            folder = dest if mapping.parent == output.parent else temporary(stack, mapping.parent)
-            source_map = folder / "map"
-            command.extend(["--map", source_map])
-        command.extend([*sources, "-o", image, "--target", self.target])
+            if not self.worker or not self.worker.matches(scope, output, mapping):
+                self.stop_worker()
+                self.worker = Worker(self, scope, output, mapping, sources)
+            image, source_map = self.worker.image, self.worker.mapping
         result = dict(schema="oil.obuild.session.v1", key=key, parent=self.key if old else None,
                       target=self.target, flags=self.flags, compiler=self.compiler)
+        if order:
+            result.update(opack=self.pack_sha, reusedOrder=reused_order)
         with ExitStack() as candidate:
             archive = candidate.enter_context(memory_file())
-            fds = (self.fd, old.fileno()) if old else (self.fd,)
-            proc = subprocess.run(command, cwd=root, pass_fds=fds, stdin=frame,
-                                  stdout=archive, stderr=subprocess.PIPE)
+            if root:
+                proc = subprocess.run(command, cwd=root, pass_fds=(self.fd,), stdin=subprocess.DEVNULL,
+                                      stdout=archive, stderr=subprocess.PIPE)
+            else:
+                proc = self.worker.build(frame, old, archive, self.key if old else None, stack)
             if proc.returncode:
+                if not root:
+                    self.stop_worker()
                 return dict(result, ok=False, status=proc.returncode if proc.returncode > 0 else 2,
                             stderr=proc.stderr.decode("utf-8", "surrogateescape"))
             seal(archive)
-            count, eligible, reused, copied, size, saved, mode = struct.unpack(
-                "<7Q", os.pread(archive.fileno(), 56, 0))
-            start = 56 + 80 * count
-            length = start + saved + size if saved else 56
+            count, eligible, reused, copied, size, saved, mode, tokens, typed = struct.unpack(
+                "<9Q", os.pread(archive.fileno(), 72, 0))
+            start = 72 + 80 * count
+            length = start + saved + size if saved else 72
+            checked = "--checked" in self.flags
             expected = ((self.target == "linux-arm64") + 2 * bool(mapping) +
-                        4 * ("--strict-borrows" in self.flags) + 8 * ("--must-use" in self.flags))
-            if (proc.stderr or not reused <= eligible <= count or mode != expected or
+                        4 * (checked or "--strict-borrows" in self.flags) +
+                        8 * (checked or "--must-use" in self.flags) + 16 * checked)
+            if (proc.stderr or not typed <= reused <= eligible <= count or mode != expected or
                     size != image.stat().st_size or length != os.fstat(archive.fileno()).st_size):
                 raise ValueError("incomplete session compiler output")
             if saved and (root or saved != len(text) or count > 8192 or size > 1900000 or
@@ -314,21 +495,28 @@ class Session:
                 if self.parent:
                     self.parent.close()
                 self.parent, self.scope, self.key = archive, scope, key
+                self.worker.key = key
+                self.order = order
                 candidate.pop_all()
         return dict(result, ok=True, status=0, stderr="", count=count, eligible=eligible,
-                    reused=reused, reusedBytes=copied, imageBytes=size, published=bool(saved))
+                    reused=reused, reusedBytes=copied, reusedTyped=typed, reusedTokens=tokens,
+                    imageBytes=size, published=bool(saved))
 
 
 def serve():
     parser = argparse.ArgumentParser(prog="obuild serve", allow_abbrev=False,
-                                     description="Send one JSON object per line with snapshot and sha256 "
-                                                 "or root and sources, output and optional map and cold.")
+                                     description="Send one JSON object per line with snapshot and sha256, "
+                                                 "root and sources, or project and lockSha256. "
+                                                 "Supply output and optional map and cold.")
+    parser.add_argument("--checked", action="count", default=0)
     parser.add_argument("--must-use", action="count", default=0)
     parser.add_argument("--strict-borrows", action="count", default=0)
     parser.add_argument("--target", choices=["linux-x64", "linux-arm64"])
+    parser.add_argument("--opack", type=Path, help="host opack for project + lockSha256 requests")
     args = parser.parse_args(sys.argv[2:])
-    with memory_file() as engine:
-        session = Session(engine, args)
+    with ExitStack() as pinned:
+        engine = pinned.enter_context(memory_file())
+        session = Session(engine, args, pinned)
         print(json.dumps(dict(schema="oil.obuild.ready.v1", target=session.target,
                               flags=session.flags, compiler=session.compiler)), flush=True)
         try:
@@ -341,6 +529,7 @@ def serve():
                                   stderr=f"obuild: {error}\n")
                 print(json.dumps(report), flush=True)
         finally:
+            session.stop_worker()
             if session.parent:
                 session.parent.close()
     return 0

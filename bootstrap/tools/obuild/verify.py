@@ -328,7 +328,7 @@ class Worker:
         self.target = target or builds.target
         self.engine = Path(str(builds.tool) + ".worker")
         self.proc = subprocess.Popen(
-            [builds.tool, "serve", *flags, "--target", self.target], stdin=subprocess.PIPE,
+            [builds.tool, "serve", *flags, "--target", self.target, "--opack", builds.tmp / "opack"], stdin=subprocess.PIPE,
             stdout=subprocess.PIPE, env={**os.environ, "OBUILD_RUNNER": "".join(builds.runner)})
         self.compiler = hashlib.sha256(self.engine.read_bytes()).hexdigest()
         assert json.loads(self.proc.stdout.readline()) == dict(
@@ -348,7 +348,7 @@ class Worker:
         return json.loads(self.proc.stdout.readline())
 
     def pair(self, project, paths, cache=None, flags=None, *, reject=False, mapped=True,
-             packed=False, cold=False, ordered=False):
+             packed=False, cold=False, ordered=False, locked=False):
         """Exercise the public line protocol, including generated suite sources."""
         self.builds.total += 1
         dest = Path(tempfile.mkdtemp(dir=self.builds.tmp))
@@ -370,6 +370,9 @@ class Worker:
         if ordered:
             request = dict(root=str(project), sources=[[p, hashlib.sha256((project / p).read_bytes()).hexdigest()]
                                                         for p in paths], output=str(rebuilt), cold=cold)
+        if locked:
+            request = dict(project=str(project), lockSha256=hashlib.sha256((project / "Oil.lock").read_bytes()).hexdigest(),
+                           output=str(rebuilt), cold=cold)
         if mapped:
             command.extend(["--map", source_map])
             request["map"] = str(replay_map)
@@ -394,6 +397,168 @@ class Worker:
                 result["output"] = replay.stdout
         self.request = request
         return result
+
+
+TYPED = b"""const BOOST: u64 = 1;
+record Ticket(id: u64, cost: u64);
+record Wrap<T>(value: T);
+fn issue(x:u64)->Ticket { Ticket(id:x, cost:wrap_add(x,BOOST)) }
+fn project(x:Ticket)->u64 { x.cost }
+fn accept(x:Ticket)->result<Ticket,u64> { ok(x) }
+fn reject(x:u64)->result<u64,Ticket> { err(Ticket(id:x,cost:1)) }
+fn generic(x:u64)->result<Wrap<u64>,Wrap<bool>> { ok(Wrap(value:x)) }
+fn main()->unit needs{stdout} {
+    let a = match accept(issue(41)) { ok(t){project(t)} err(e){e} };
+    let b = match reject(12) { ok(n){n} err(t){t.id} };
+    let c = match generic(7) { ok(w){w.value} err(e){0} };
+    print(a); print(b); print(c)
+}
+"""
+
+
+def checked_controls(builds, work):
+    cache = work / "cache"
+    checked = ("--checked",)
+    paths = ["app.oil"]
+    source = work / paths[0]
+    uncertain = b"""fn leaf()->u64{1}
+fn main()->unit needs{native,stdout}{
+    borrow v=packed_slice(14,1);
+    let ignored=packed_set(cell(99),35);
+    print(slice_len(v))
+}
+"""
+    source.write_bytes(uncertain)
+    builds.pair(work, paths, cache, BOTH, expected=b"1\n")
+    builds.pair(work, paths, cache, checked, reject=True)
+    with Worker(builds, BOTH) as worker:
+        assert worker.pair(work, paths)["output"] == b"1\n"
+    with Worker(builds, checked) as worker:
+        error = worker.pair(work, paths, reject=True)
+        assert "cannot prove write disjoint" in error["stderr"]
+        source.write_bytes(uncertain.replace(b"cell(99)", b"15"))
+        assert not builds.pair(work, paths, cache, checked)["reused"]
+        parent = worker.pair(work, paths)
+        assert worker.pair(work, paths)["reused"] == 1
+        source.write_bytes(uncertain)
+        assert worker.pair(work, paths, reject=True)["parent"] == parent["key"]
+        source.write_bytes(b"fn main()->unit{let lost=ok(1);}")
+        worker.pair(work, paths, reject=True)
+    source.write_bytes(TYPED)
+    legacy = builds.pair(work, paths, cache, BOTH)
+    first = builds.pair(work, paths, cache, checked)
+    assert first["cache"]["key"] != legacy["cache"]["key"] and not first["reused"]
+    assert builds.pair(work, paths, cache, checked)["reused"] == 5
+    assert not builds.pair(work, paths, cache, BOTH)["reused"]
+    with Worker(builds, checked) as worker:
+        parent = worker.pair(work, paths)
+        assert worker.pair(work, paths)["reusedTyped"] == 5
+    with Worker(builds, BOTH) as worker:
+        assert worker.pair(work, paths)["key"] != parent["key"]
+
+
+def typed_controls(builds, work, flags):
+    """Same constructor bytes must not mask a layout, constant or summary change."""
+    source = work / "app.oil"
+    cache = work / "cache"
+    expected = b"42\n12\n7\n"
+    with Worker(builds, flags) as worker:
+        def check(text, reject=False, mapped=True):
+            source.write_bytes(text)
+            offline = builds.pair(work, ["app.oil"], cache, flags, reject=reject, mapped=mapped)
+            live = worker.pair(work, ["app.oil"], reject=reject, mapped=mapped)
+            if not reject:
+                assert live["output"] == offline["output"]
+                return offline, live
+
+        first, parent = check(TYPED)
+        assert first["eligible"] == parent["eligible"] == 5
+        assert not first["reused"] and not parent["reusedTokens"]
+        warm, live = check(TYPED)
+        assert warm["reused"] == live["reusedTyped"] == 5 and live["reusedTokens"]
+        assert live["output"] == expected
+        shifted = TYPED.replace(b"fn issue", b"// a longer comment\nfn issue")
+        warm, live = check(shifted)
+        assert warm["reused"] == live["reusedTyped"] == 5
+        constant = shifted.replace(b"= 1;", b"= 2;")
+        warm, live = check(constant)
+        assert warm["reused"] == live["reusedTyped"] == 0
+        assert live["output"] == b"43\n12\n7\n"
+        reordered = TYPED.replace(b"id: u64, cost: u64", b"cost: u64, id: u64")
+        warm, live = check(reordered)
+        assert warm["reused"] == live["reusedTyped"] == 0
+        assert live["output"] == expected
+        for bad in (TYPED.replace(b"cost: u64", b"fee: u64"),
+                    TYPED.replace(b"value: T", b"value: bool"),
+                    TYPED.replace(b"err(Ticket", b"ok(Ticket"),
+                    TYPED.replace(b"ok(x)", b"err(x)"),
+                    TYPED.replace(b"x.cost", b"x.price"),
+                    TYPED.replace(b"fn project", b"fn worker_archive")):
+            check(bad, reject=True)
+        check(TYPED, mapped=False)
+        warm, live = check(TYPED, mapped=False)
+        assert warm["reused"] == live["reusedTyped"] == 5
+        # The two worker-only primitives must never reach user programs.
+        for name in (b"worker_archive", b"clear_worker"):
+            check(b"fn main()->unit needs{native,fs}{" + name + b"()}", reject=True)
+
+
+def locked_session(builds, work, flags):
+    """The actual lock, directories and import list matter even on a warm lookup."""
+    (work / "src").mkdir()
+    helper = work / "src/helper.oil"
+    entry = work / "src/main.oil"
+    other = work / "src/other.oil"
+    helper.write_bytes(b"fn value()->u64 { 40 }")
+    other.write_bytes(b"/// A documented function.\nfn extra()->u64 { 2 }")
+    entry.write_bytes(b"use helper; fn main()->unit needs{stdout}{ print(wrap_add(value(),extra())) }")
+    manifest = work / "Oil.pack"
+    manifest.write_bytes(b"root test\npackage test\n  source src/helper.oil\n"
+                         b"  source src/other.oil\n  source src/main.oil\n")
+    lock = work / "Oil.lock"
+    paths = ["src/helper.oil", "src/other.oil", "src/main.oil"]
+
+    def lock_project():
+        lock.write_bytes(execute([builds.tmp / "opack", "lock", "."], work).stdout)
+
+    with Worker(builds, flags) as worker:
+        def run(**options):
+            return worker.pair(work, paths, locked=True, **options)
+
+        lock_project()
+        assert not run()["reusedOrder"]
+        warm = run()
+        assert warm["reusedOrder"] and warm["reusedTokens"] and warm["reused"] == 2
+        assert warm["output"] == b"42\n"
+        request = dict(worker.request, output=str(work / "x"), map=str(work / "y"))
+        assert "SHA-256" in worker.send(dict(request, lockSha256="0" * 64))["stderr"]
+        assert not worker.send(dict(request, sources=[]))["ok"]
+        helper.write_bytes(b"fn value()->u64 { 400 }")
+        assert "Oil.lock mismatch" in worker.send(request)["stderr"]
+        lock_project()
+        first = run()
+        assert first["reusedOrder"] and first["reusedTokens"] and first["output"] == b"402\n"
+        entry.write_bytes(entry.read_bytes().replace(b"use helper;", b"use other;"))
+        lock_project()
+        assert not run()["reusedOrder"]
+        current = run()
+        assert current["reusedOrder"] and current["reusedTokens"]
+        request = dict(worker.request, output=str(work / "x"), map=str(work / "y"))
+        (work / "src").rename(work / "moved")
+        (work / "src").symlink_to("moved")
+        assert not worker.send(request)["ok"]
+        (work / "src").unlink()
+        (work / "moved").rename(work / "src")
+        lock.write_bytes(lock.read_bytes() + b"\n")
+        assert not worker.send(dict(request, lockSha256=hashlib.sha256(lock.read_bytes()).hexdigest()))["ok"]
+        assert not (work / "x").exists() and not (work / "y").exists()
+        lock_project()
+        assert run()["parent"] == current["key"]
+        manifest.write_bytes(b"# changed\n" + manifest.read_bytes())
+        lock_project()
+        changed = run()
+        assert not changed["reusedOrder"] and changed["parent"] is None
+        assert not run(cold=True)["reusedOrder"]
 
 
 def session_controls(builds, work, flags):
@@ -525,9 +690,12 @@ def main():
         def fresh():
             return Path(tempfile.mkdtemp(dir=directory))
         publication(builds, fresh())
+        checked_controls(builds, fresh())
         for flags in ((), BOTH):
             controls(builds, fresh(), flags)
             session_controls(builds, fresh(), flags)
+            typed_controls(builds, fresh(), flags)
+            locked_session(builds, fresh(), flags)
             graph(builds, fresh(), flags)
             if fixtures:
                 for name in fixtures.PROJECTS:

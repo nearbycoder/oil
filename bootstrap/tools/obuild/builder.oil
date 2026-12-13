@@ -1,0 +1,18 @@
+// Only this temporary compiler knows this primitive. The normal runtime
+// emitted by the worker for user programs does not contain it.
+fn runtime() -> unit needs { native, args, stdout } {
+    oil_runtime();
+    // MADV_DONTNEED on [0, 64 KiB), [0x400000, 0xf50000) and
+    // [0x1f40000, 0x2800008) relative to Linux workspace 0x10000000.
+    // This resets every compiler table, counter and the private arena.
+    // Keep only bounded packed input/archive and write-before-read ELF
+    // scratch (including the resident raw token cache). Fail closed.
+    builtin("clear_worker", 0, 4, 1,
+        "bf00000010be00000100ba04000000b81c0000000f054885c07538bf00004010be0000b500ba04000000b81c0000000f054885c0751dbf0000f411be08008c00ba04000000b81c0000000f054885c07502eb0ebf02000000b83c0000000f050f0b",
+        "0000a2d22100a0d2820080d2281d80d2010000d4e00100b50008a2d2a116a0d2820080d2281d80d2010000d4200100b5803ea2d28111a0d221200091820080d2281d80d2010000d4400000b505000014400080d2a80b80d2010000d4000020d4");
+    // Close the old stdout and open the launcher's private archive
+    // link as fd 1 (openat AT_FDCWD, O_WRONLY | O_CLOEXEC), or exit 2.
+    builtin("worker_archive", 3, 4, 17,
+        "4889c6bf01000000b8030000000f054885c07517bf9cffffffba01000800b8010100000f054883f801740ebf02000000b83c0000000f050f0b",
+        "e10300aa200080d2280780d2010000d4000100b5600c80920201a0d242040091080780d2010000d41f0400f1a0000054400080d2a80b80d2010000d4000020d4")
+}
