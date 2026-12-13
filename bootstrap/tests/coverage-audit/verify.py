@@ -260,7 +260,7 @@ class Plan:
                 self.record(resolve(posixpath.dirname(path), name), argv, guards, path, stack + (path,))
         elif path in HELPERS or path in (
             "bootstrap/agent/profile/verify.py", "bootstrap/tests/local/listener.py",
-            "bootstrap/tests/pe-json/verify.py",
+            "bootstrap/tests/pe-json/verify.py", "bootstrap/lib/web/tests/verify.py",
         ):
             for name, argv in python_calls(path, (self.root / path).read_text()):
                 self.record(resolve(posixpath.dirname(path), name), argv, guards, path, stack + (path,))
