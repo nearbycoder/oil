@@ -28,6 +28,14 @@ def capture_header(local, incoming, mode=0):
     return 10 | (local << 8) | (incoming << 34) | (mode << 60)
 
 
+def pick(i):
+    return f"fn pick{i}(b:bool,u:slice,v:slice)->slice{{if b{{u}}else{{v}}}}"
+
+
+def interval(low, high):
+    return (1 << 52) | (low << 26) | high
+
+
 def copy_row(dest, source, count):
     return (count << 8) | 5, dest, source
 
@@ -80,6 +88,13 @@ class LayoutTests(unittest.TestCase):
         for target, areas in tables.items():
             for name, first, end in [
                 ("field loan pairs", 549536, 549664),
+                ("region state", 1598600, 1598608),
+                ("region keys", 1598620, 1598684),
+                ("region call arguments", 1598700, 1599212),
+                ("region entries", 1599212, 1599980),
+                ("symbolic locals", 1719880, 1719944),
+                ("alias state", 1719944, 1719947),
+                ("alias expressions", 1729220, 1730000),
                 ("first loan summary descriptor", 1718788, 1718789),
                 ("current loan fact", 1718794, 1718795),
                 ("live loan count", 1718795, 1718796),
@@ -149,11 +164,10 @@ class LayoutTests(unittest.TestCase):
             file.write_text(original.replace("1950799", "1950800"))
             linux = check(root)[0].regions
             self.assertEqual(linux["store and window arena"].end, linux["loan pairs"].start)
-            # Leave the local spans in place and move all loan stack
-            # accesses up to the last possible start before the locals.
-            file.write_text(original.replace("1719808", "1719936"))
+            # Move the loan stack up against the symbolic locals.
+            file.write_text(original.replace("1719808", "1719816"))
             linux = check(root)[0].regions
-            self.assertEqual(linux["loan spans"].end, linux["locals"].start)
+            self.assertEqual(linux["loan spans"].end, linux["symbolic locals"].start)
             file.write_text(original.replace("549536", "549873"))
             linux = check(root)[0].regions
             self.assertEqual(linux["field loan pairs"].end, linux["tokens and trailing map rows"].start)
@@ -179,6 +193,82 @@ class LayoutTests(unittest.TestCase):
                         file.write_text(original)
 
             oil = "oil.oil"
+            # Both pools can end exactly at their neighbor. A partially
+            # moved producer or consumer must also fail with room to spare.
+            mutate(oil, "1719808", "1719817", "symbolic locals.*overlaps loan spans")
+            mutate(oil, "1719880", "1719881", "alias state.*overlaps symbolic locals")
+            mutate(oil, "1729220", "1729207", "alias expressions.*overlaps parser frames")
+            mutate(oil, "1598620", "1598607", "region keys.*overlaps region state")
+            mutate(oil, "1598700", "1598683", "region call arguments.*overlaps region keys")
+            mutate(oil, "1598700", "1598701", "region entries.*overlaps region call arguments")
+            mutate(oil, "1599980", "1600001", "region entries.*overlaps functions")
+            mutate(oil, "offset < 512", "offset < 511", "partial region argument", fn="region_arguments")
+            mutate(oil, "1599980", "1599979", "partial region argument row or entry")
+            for fn, old, new in [
+                ("transfer_range", "lo > 33554432", "lo >= 33554432"),
+                ("transfer_range", "hi > 33554432", "hi >= 33554432"),
+                ("transfer_range", "mul(low, 67108864)", "mul(low, 33554432)"),
+                ("transfer_interval", "x < 9007199254740992", "x <= 9007199254740992"),
+                ("transfer_low", "x / 67108864", "x / 33554432"),
+                ("transfer_high", "x & 67108863", "x & 33554431"),
+                ("position_fact", "transfer_interval(cell(1718794))", "false"),
+                ("transfer_operand", "transfer_range(lo, hi)", "transfer_range(hi, lo)"),
+                ("transfer_address", "let base = getn(args, sub(param, 1))", "let base = getn(args, param)"),
+                ("transfer_address", "param > 16", "param >= 16"),
+                ("transfer_address", "transfer_high(base), delta", "transfer_low(base), delta"),
+                ("remember_transfer", "9223372036854775808", "4611686018427387904"),
+                ("helper_transfer", "header >= 9223372036854775808", "header > 9223372036854775808"),
+                ("transfer_write", "mul(sub(end, lo), scale)", "mul(sub(end, hi), scale)"),
+                ("alias_formal", "68719476736", "64424509440"),
+                ("header", "set(1719946, cell(1719945))", "set(1719945, cell(1719946))"),
+                ("header", "put(1719880, i,", "put(1719880, add(i, 1),"),
+                ("read_name", "getn(1719880,", "getn(1719881,"),
+                ("statements", "put(1719880, slot,", "put(1719880, cell(7),"),
+                ("variant_arm", "put(1719880, slot, payload)", "put(1719880, slot, ref)"),
+                ("alias_pointer", "p >= 1729220", "p > 1729220"),
+                ("alias_pointer", "p <= 1729995", "p <= 1729996"),
+                ("alias_reserve", "add(p, n) > 1730000", "add(p, n) >= 1730000"),
+                ("alias_reserve", "set(1719946, add(p, n))", "set(1719945, add(p, n))"),
+                ("alias_node", "alias_reserve(5)", "alias_reserve(4)"),
+                ("alias_node", "put(p, 4, window)", "put(p, 5, window)"),
+                ("alias_node", "536870912", "268435456"),
+                ("alias_argument", "alias_reserve(count)", "alias_reserve(1)"),
+                ("resolve_alias", "getn(p, 4)", "getn(p, 5)"),
+                ("resolve_alias", "input >= 1730000", "input > 1730000"),
+                ("finish_body", "save(9, 132)", "save(9, 130)"),
+                ("finish_body", "set(1719945, cell(1719946))", "set(1719945, cell(1719945))"),
+                ("argument", "tag == 132", "tag == 131"),
+                ("emit_known", "cell(loan_pairs(d)) == 132", "cell(loan_pairs(d)) == 130"),
+                ("loops", "set(argument_origins(), if param", "put(argument_origins(), 1, if param"),
+                ("loop_start", "put(argument_origins(), 1,", "put(argument_origins(), 0,"),
+                ("loop_start", "put(argument_origins(), 2,", "put(argument_origins(), 1,"),
+                ("fold_address", "getn(argument_origins(), 2)", "getn(argument_origins(), 1)"),
+                ("fold_address", "getn(argument_origins(), 1)", "cell(argument_origins())"),
+                ("repeat_output", "cell(argument_origins())", "getn(argument_origins(), 1)"),
+                ("region_contract", "set(1598600, name)", "set(1598600, first)"),
+                ("header", "set(1598602, add(cell(1598601), 3))", "set(1598602, add(cell(1598601), 2))"),
+                ("header", "set(1598604, 0)", "set(1598603, 0)"),
+                ("region_expression", "cursor() == cell(1598604)", "cursor() == cell(1598603)"),
+                ("region_mark", "set(1598605, key)", "set(1598606, key)"),
+                ("read_name", "getn(1598620,", "getn(1598621,"),
+                ("statements", "put(1598620, slot,", "put(1598620, cell(7),"),
+                ("region_arguments", "sub(cell(8), 1721016)", "sub(cell(8), 1721000)"),
+                ("region_arguments", "offset < 512", "offset <= 512"),
+                ("region_argument", "args == 0", "args != 0"),
+                ("argument", "put(region_arguments(), n,", "put(region_arguments(), add(n, 1),"),
+                ("effects_step", "put(region_arguments(), f(4),", "put(region_arguments(), f(5),"),
+                ("region_effect", "add(p, 3) <= 1599980", "add(p, 3) < 1599980"),
+                ("region_effect", "put(p, 2, n)", "put(p, 3, n)"),
+                ("region_effect", "set(1598606, 2)", "set(1598607, 2)"),
+                ("region_call", "set(1598607, 1599212)", "set(1598607, 1599215)"),
+                ("region_call", "getn(cell(1598607), 1)", "getn(cell(1598607), 2)"),
+                ("region_call", "add(first, mul(i, 3))", "add(first, mul(i, 2))"),
+                ("region_call", "getn(q, 2)", "getn(q, 3)"),
+                ("region_publish", "put(p, 2, key)", "put(p, 3, key)"),
+                ("region_publish", "set(1598601, end)", "set(1598602, end)"),
+                ("finish_body", "region_publish(ret)", "region_publish(name)"),
+            ]:
+                mutate(oil, old, new, f"{fn}: expected", fn=fn)
             mutate(oil, "set(124, 0)", "set(117, 0)", "cell 117")
             mutate(oil, "set(124, 0)", "set(128, 0)", "packed text")
             mutate(oil, "set(124, 0)", "set(4194304, 0)", "outside workspace")
@@ -360,7 +450,7 @@ class LayoutTests(unittest.TestCase):
             mutate(oil, "mul(add(sub(v, variable(0)) / 7, 1),", "mul(add(sub(v, variable(0)) / 7, 2),",
                    "store_operand: expected")
             mutate(oil, "let base = getn(args, sub(param, 1))", "let base = getn(args, param)",
-                   "store_address: expected")
+                   "store_address: expected", fn="store_address")
             mutate(oil, "let view = getn(args, j)", "let view = getn(args, add(j, 1))", "store_overlap: expected",
                    fn="store_overlap")
             for fn in ("store_overlap", "narrow_span"):
@@ -688,7 +778,8 @@ class LayoutTests(unittest.TestCase):
                 mutate(oil, old, new, f"{fn}: expected", fn=fn)
             mutate(oil, "1970000", "1967383", "callback bits.*overlaps callback masks")
             mutate(oil, "getn(1970000, t / 64)", "getn(1970001, t / 64)", "call_dependency")
-            mutate(oil, "parent >= 1729192", "parent >= 1729208", "arm paths.*overlaps call loans")
+            mutate(oil, "parent >= 1729192", "parent >= 1729208", "alias expressions.*overlaps parser frames")
+            mutate(oil, "1928736", "1928735", "arm paths.*overlaps call loans")
             mutate(oil, "cell(119) < 2048", "cell(119) < 2545", "constant rows.*outside")
             mutate(oil, "last < token(1048576)", "last <= token(1048576)", "statements")
             mutate(oil, "16000001, p", "16000002, p", "half")
@@ -879,6 +970,135 @@ class EmitterTests(unittest.TestCase):
             ])
         print("Verified capture row, header reset, arity flags and executable stack cleanup")
 
+    def check_areas(self, c, d, run):
+        # Guard both ends of every area, including the gaps between
+        # region tables. Frame 32 has no region row and must not touch
+        # the adjacent summary, even when passed all sixteen arguments.
+        def probe(source, *, strict=True, capture=0):
+            mode = "strict-areas" if strict else "ordinary-areas"
+            out = run(d / "linux", mode, source=source.encode()).stdout
+            count, order, data = out.split(b"\n", 2)
+            areas = [(1598599, 1599981), (1719879, 1719948), (1729219, 1730001), (1718811, 1718814)]
+            size = sum(end - start for start, end in areas)
+            words = struct.unpack(f"<{size}Q", data)
+            cells = dict(zip((i for start, end in areas for i in range(start, end)), words))
+            for start, end in areas:
+                self.assertEqual((cells[start], cells[end - 1]), (42, 42), (mode, start))
+            for gap in [range(1598608, 1598620), range(1598684, 1598700)]:
+                self.assertEqual([cells[i] for i in gap], [42] * len(gap))
+            self.assertEqual(cells[1718812], capture if strict else 42)
+            if not strict:
+                self.assertEqual({i: x for i, x in cells.items() if x != 42}, {1598600: 0})
+            return int(count), int(order), cells
+
+        main = "fn main()->unit{}"
+        regions = (ROOT / "lib/regions/regions.oil").read_text() + "\n"
+        # Count the library's descriptors on the actual host. Its internal
+        # helpers do not consume a region entry before the user's first one.
+        baseline, _, cells = probe(regions + main)
+        first = c.fn_base + (baseline - 1) * 7
+        self.assertEqual(cells[1598601], 1599212)
+        self.assertTrue(all(cells[i] == 42 for i in range(1599212, 1599980)))
+        params = ",".join(f"p{i}:u64" for i in range(16))
+        echo = f"fn echo({params})->u64{{p15}}"
+        pad = "".join(f"let a{i}=p15;" for i in range(48))
+        full = regions + main + f"fn last({params})->u64{{{pad}a47}}"
+        probe(full, strict=False)
+        _, _, cells = probe(full)
+        refs = [i << 32 for i in range(1, 17)] + [16 << 32] * 48
+        for start in (1598620, 1719880):
+            self.assertEqual([cells[start + i] for i in range(64)], refs)
+        self.assertEqual((cells[1598605], cells[1719944]), (refs[-1], refs[-1]))
+
+        args = list(range(1, 17))
+        for depth in (29, 30):
+            call = "(" * depth + "echo(" + ",".join(map(str, args)) + ")" * (depth + 1)
+            _, _, cells = probe(regions + echo + f"fn main()->unit{{let x={call};}}")
+            self.assertEqual([cells[i] for i in range(1599196, 1599212)], args if depth == 29 else [42] * 16)
+            self.assertEqual([cells[i] for i in range(1599212, 1599215)], [first, 1599215, refs[-1]])
+
+        # 256 triples. With two left, the write fills both. With one
+        # left, a write cannot fit and the following return reuses it.
+        identities = [f"fn id{i}(p:u64)->u64{{p}}" for i in range(255)]
+        writer = "fn setkey(k:u64)->result needs{native}{region_put(k,17,1)}"
+        for n in (254, 255):
+            count, _, cells = probe(regions + "".join(identities[:n]) + writer + echo + main)
+            self.assertEqual(count, baseline + n + 2)
+            expected = [word for i in range(n) for word in (first + 7 * i, 1599215 + 3 * i, 1 << 32)]
+            if n == 254:
+                expected.extend([first + 7 * n, 1599980, 0, 1 << 32, 17, 1])
+            else:
+                expected.extend([first + 7 * (n + 1), 1599980, refs[-1]])
+            self.assertEqual([cells[i] for i in range(1599212, 1599980)], expected)
+            self.assertEqual((cells[1598601], cells[1598602]), (1599980, 1599983))
+
+        # First reserve one node tentatively, then discard it on entry
+        # to the next body. The stale node must not advance either cursor.
+        unused = "fn unused(b:bool,u:slice,v:slice)->unit{let x=if b{u}else{v};}"
+        node = [2, 1 << 32, 2 << 32, 3 << 32, 0]
+        for suffix, cursors in [(unused, (1729220, 1729225)), (unused + "fn idle()->unit{}", (1729220, 1729220))]:
+            _, _, cells = probe(main + suffix)
+            self.assertEqual((cells[1719945], cells[1719946]), cursors)
+            self.assertEqual([cells[i] for i in range(1729220, 1729225)], node)
+        # 156 five-cell nodes fill the gap up to the first plan.
+        for n in (156, 157):
+            _, order, cells = probe("".join(pick(i) for i in range(n)) + main)
+            self.assertEqual(order, 2)
+            self.assertEqual((cells[1719945], cells[1719946]), (1730000, 1730000))
+            self.assertEqual([cells[i] for i in range(1729220, 1730000)], node * 156)
+
+        # Check the standalone header, including modes that share the
+        # same first two count fields. A second event leaves it intact.
+        begin = "fn main()->unit needs{native,stdout}{let _discard_b=capture_begin(7,3);"
+        end = "let _discard_e=capture_end();"
+        first_event = begin + "write(1);" + end
+        probe(first_event + "}", strict=False)
+        probe(first_event + "let _discard_b2=capture_begin(5,2);write(2);}", capture=capture_header(4, 4))
+        probe(first_event + "}fn idle()->unit{}", capture=0)
+        probe(begin + "write(1);if cell(0)==1{" + end + "}}", capture=capture_header(4, 4, 2))
+        probe(begin + "for i in range(18446744073709551615){write(1)};}",
+              capture=capture_header(4194308, 4194308, 1))
+        # A two-byte iteration can commit at most two cells into an
+        # odd capacity of three. The incoming capture can fit all seven.
+        probe(begin + "for i in range(cell(0)&7){write(12)};}",
+              capture=capture_header((1 << 23) | 5, (1 << 23) | 17, 1))
+        print("Verified alias nodes, region arguments and entries, and guarded capture headers")
+
+        # The rejected body consumes the last available space on its
+        # attempt. Its successor needs that same space for a different
+        # summary. Check both disjoint and overlapping calls after recovery.
+        alias = ("".join(pick(i) for i in range(155)) +
+                 "fn bad(b:bool,x:slice,y:slice)->bool{if b{x}else{y}}" + pick(155))
+        region = (regions + "".join(identities[:254]) +
+                  "fn bad(k:u64)->bool needs{native}{region_put(k,0,1)}"
+                  "fn good(k:u64)->result needs{native}{region_put(k,1,1)}")
+        dynamic = ("fn bad(n:u64)->bool needs{native}{packed_copy(77,2,n)}"
+                   "fn good(n:u64)->u64 needs{native}{packed_copy(76,2,n)}")
+        for fn, flag, at, loan in [("clear", "false", 72, 78), ("main", "true", 73, 77)]:
+            prefix = f"fn {fn}()->unit needs{{native}}{{"
+            alias += (prefix + f"borrow view=pick155({flag},packed_slice(77,1),packed_slice(78,1));"
+                      "let x=packed_set(77,1);}")
+            region += (prefix + "match region_open(72,2){ok(key){" + f"borrow v=packed_slice({at},1);"
+                       "let _discard_r=good(key);}err(e){}}}")
+            dynamic += prefix + f"borrow v=packed_slice({loan},1);let x=good(wrap_add(1,cell(0)&1));}}"
+        overlap = "write overlaps borrowed slice"
+        uncertain = "cannot prove helper write disjoint from borrowed slice"
+        for name, source, site, error in [
+            ("alias", alias, "packed_set", overlap), ("region", region, "good(", overlap),
+            ("dynamic", dynamic, "good(", uncertain),
+        ]:
+            path = d / f"recovery-{name}.oil"
+            path.write_text(source)
+            for compiler in ("stage", "darwin"):
+                for flag in ("--strict-borrows", "--checked"):
+                    expected = [("return type mismatch", source.index("fn bad(") + 3)]
+                    if flag == "--checked" or error == overlap:
+                        expected.append((error, source.rindex(site)))
+                    proc = run(d / compiler, "check", "--json", "--all", "--must-use", flag, path, status=2)
+                    issues = json.loads(proc.stdout)["diagnostics"]
+                    self.assertEqual([(i["message"], i["byte"]) for i in issues], expected, (name, compiler, flag))
+        print("Verified alias, region and dynamic transfer recovery with exact diagnostic offsets")
+
     def check_summaries(self, c, d, run):
         # Use descriptor order, independently of loan_pairs() in the compiler.
         # The non-callback graph does not touch these rows before publication.
@@ -945,6 +1165,46 @@ class EmitterTests(unittest.TestCase):
             probe([(emit, (130, 5, 0)), (commit, (header, *symbolic)), (call, (header, *concrete))],
                   True, bounds=concrete)
 
+        # Read the last legal five-word pointer from a returned view.
+        # With no space for the next node, the following row is empty.
+        picks = [(pick(i), (132, (1 << 61) | ((1729220 + 5 * i) << 32) | (1 << 31), 0))
+                 for i in range(156)]
+        probe(picks + [(pick(156), empty), ("fn main()->unit{}", empty)], True)
+        # A fold must preserve its base and body cursor across the loop.
+        # Its independent output slot can encode a sixteenth count formal.
+        fold = ("fn step(x:u64)->u64 needs{native}{let dest=fold i in range(3) with pos=x"
+                "{wrap_add(pos,2)};packed_set(dest,90)}")
+        probe([(fold, (1, (1 << 32) | 6, 0)), ("fn main()->unit{}", empty)], True)
+        linear = (f"fn fill({params})->unit needs{{stdout}}{{let dest=fold i in range(p15) with pos=p14"
+                  "{write(1);wrap_add(pos,2)};}")
+        probe([(linear, (130, (1 << 25) | (16 << 20) | (1 << 10), 0)), ("fn main()->unit{}", empty)], True)
+
+        # Inline capture storage retains the first event when a second
+        # one forces a transcript. Bit 9 prevents a second replay.
+        twice = ("fn main()->unit needs{native,stdout}{let _discard_b=capture_begin(7,3);write(1);" +
+                 end + "let _discard_b2=capture_begin(5,2);write(2);}")
+        probe([(twice, (518, 1950200, 1950206))], True, bounds=(7, 3),
+              stores=[(capture_header(4, 4), 7, 3), (capture_header(4, 0, 1), 5, 2)])
+
+        # Transfer intervals have two 26-bit lanes. The last valid
+        # count, the clamped upper bound and bit 63 must stay distinct.
+        prefix = "fn main()->unit needs{native}{"
+        dynamic = prefix + "let n=packed_copy(wrap_add(10,cell(1)&3),20,wrap_add(2,cell(2)&3));}"
+        edge = prefix + f"let n=packed_copy(0,0,if cell(0)==1{{{WORKSPACE}}}else{{{WORKSPACE + 1}}});}}"
+        unknown = prefix + "let n=packed_copy(0,0,cell(0));}"
+        conditional = prefix + "if cell(0)==1{let n=packed_copy(12,42,cell(0)&3);}}"
+        for source, row, checked in [
+            (dynamic, copy_row(interval(10, 13), 20, interval(2, 5)), False),
+            (edge, copy_row(0, 0, interval(WORKSPACE, WORKSPACE + 1)), False),
+            (unknown, copy_row(0, 0, interval(0, WORKSPACE + 1)), True),
+            (conditional, ((1 << 63) | (interval(0, 3) << 8) | 5, 12, 42), True),
+            ("fn main()->unit needs{native,stdin}{let _discard_r=packed_read(70,cell(0)&3);}",
+             ((interval(0, 3) << 8) | 7, 70, 0), False),
+            (prefix + "let n=packed_remove(12,cell(0)&3,64);}", ((interval(0, 3) << 8) | 8, 12, 64), False),
+            (prefix + 'let _discard_n=bytes_to_cells("A",1,wrap_add(1,cell(0)&3));}', ((1 << 8) | 9, 1, interval(1, 4)), False),
+        ]:
+            probe([(source, row)], True, checked=checked, root=row, stores=[row])
+
         # Pack the last formal as a byte value in both headers. After
         # substitution the highest possible slice base sets bit 63.
         params = ",".join(f"p{i}:u64" for i in range(14))
@@ -1008,7 +1268,6 @@ class EmitterTests(unittest.TestCase):
 
         # The first pass leaves a candidate before a forward call.
         # Ordering compiles idle first. It must not start publication.
-        prefix = "fn main()->unit needs{native}{"
         idle = "fn idle()->unit{}"
         direct = "let x=packed_copy(13,29,3);"
         copy = copy_row(13, 29, 3)
@@ -1535,6 +1794,7 @@ class EmitterTests(unittest.TestCase):
             run(stage, "build", before, mac / "literals.oil", after, *parts, driver,
                 HERE / "darwin.oil", "-o", d / "darwin")
             self.check_capture(d, run)
+            self.check_areas(c, d, run)
             self.check_spans(c, d, run)
             self.check_summaries(c, d, run)
             self.check_wide(d, run)

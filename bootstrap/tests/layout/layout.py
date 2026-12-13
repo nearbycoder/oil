@@ -258,6 +258,8 @@ class Compiler:
         plans = s.number("plan", "n < 32 && cell(22) < #,")
         s.expect("plan", "add(1730000, mul(cell(22), 68))", "put(base, 67,")
         m.cells("effect plans", 1730000, plans * 68)
+        self.alias_tables(m, slots)
+        self.region_tables(m, slots)
         s.expect("is_plan", f"t >= 1730000 && t < {1730000 + plans * 68}")
         index = f"sub(cell(8), {self.root}) / 16"
         calls = s.number("call_loans", f"add(#, mul({index}, 3))")
@@ -286,6 +288,98 @@ class Compiler:
         count = s.number("constant_declaration", "require(cell(119) < #,")
         m.cells("constant rows", s.number("constant_declaration", "add(#, mul(cell(119), 2))"), count * 2)
         self.scratch_tables(m, single, frames)
+
+    def alias_tables(self, m, slots):
+        s = self.source
+        local = s.number("bind", "if cell(1718784) != 0 { put(#, index, 0) }")
+        current = s.number("alias_value", "let ref = cell(#)")
+        saved, tentative = current + 1, current + 2
+        first = s.number("header", f"set({saved}, #)")
+        end = s.number("alias_reserve", "if add(p, n) > #")
+        m.cells("symbolic locals", local, slots)
+        m.cells("alias state", current, 3)
+        m.cells("alias expressions", first, end - first)
+        s.expect("header", f"if cell(1718788) == 0 {{ set({saved}, {first}) }};"
+                 f"set({tentative}, cell({saved})); set({current}, 0);"
+                 f"for i in range(n) {{ put({local}, i, mul(add(i, 1), 4294967296)) }}")
+        s.expect("unbounded_type", f"if cell(1718784) != 0 {{ set({current}, 0) }}")
+        s.expect("read_name", f"set({current}, getn({local}, sub(v, variable(0)) / 7))")
+        s.expect("statements", f"if cell(1718784) != 0 && f(6) == 0 {{ put({local}, slot, cell({current})) }}")
+        s.expect("variant_arm", f"put({local}, slot, payload)")
+        s.expect("alias_reserve", f"let p = cell({tentative}); if add(p, n) > {end} {{ 0 }} else {{"
+                 f"set({tentative}, add(p, n)); p }}")
+        s.expect("alias_formal", f"x != 0 && x <= {16 << 32} && (x & 4294967295) == 0")
+        s.expect("alias_pointer", f"let p = sub(x / 4294967296, {1 << 29})",
+                 f"if (x & 4294967295) == {1 << 31} && p >= {first} && p <= {end - 5} {{ p }} else {{ 0 }}")
+        s.expect("alias_node", "let p = alias_reserve(5); if p == 0 { 0 } else {"
+                 "set(p, op); put(p, 1, ref); put(p, 2, a); put(p, 3, b); put(p, 4, window);"
+                 f"mul(add(p, {1 << 29}), 4294967296) | {1 << 31}")
+        s.expect("alias_argument", "let dest = add(argument_origins(), n)", "let count = getn(record_base(t), 1)",
+                 "alias_reserve(count)", "if row != 0 { for i in range(count) { put(row, i, field_span(field_value(i))) }")
+        s.expect("resolve_alias", "let op = cell(p); let ref = getn(p, 1)",
+                 "let input = getn(args, sub(ref / 4294967296, 1))",
+                 "let a = getn(p, 2); let b = getn(p, 3); let window = getn(p, 4)",
+                 f"if input < {first} || input >= {end} {{ unknown }} else {{ let fact = getn(input, a)")
+        s.expect("finish_body", "if cell(1718784) != 0 && ret == 6 && cell(9) == ret && (f(9) | f(10) | f(11)) == 0 {"
+                 "let view = alias_value(6); if view != 0 { save(9, 132); save(10, view) }",
+                 "request_order()", "for i in range(3) { put(pairs, i, f(add(9, i))) }",
+                 "if kind == 6 || ((kind == 132 || (kind >= 1 && kind <= 4)) &&"
+                 f"(alias_pointer(f(10)) != 0 || alias_pointer(f(11)) != 0)) {{ set({saved}, cell({tentative})) }}")
+        s.expect("argument", "if (tag >= 1 && tag <= 4) || tag == 6 || tag == 132 || double_store(row)"
+                 "{ alias_argument(n, t) }")
+        s.expect("emit_known", "if ret == 6 && cell(1718788) != 0 && d >= cell(1718788) && cell(loan_pairs(d)) == 132",
+                 "let view = getn(loan_pairs(d), 1); let p = alias_pointer(view)",
+                 "alias_result(6, if p == 0 { alias_view(argument_origins(), view) } else { resolve_alias(argument_origins(), p) })")
+
+        # Slot zero holds a formal loop count for stdout, even in a fold.
+        s.expect("loops", "set(argument_origins(), if param { add(sub(v, variable(0)) / 7, 1) } else { 0 })",
+                 "repeat_capture()", "alias_result(1, fold_address(index))")
+        s.expect("loop_start", "put(argument_origins(), 1, alias_value(1)); put(argument_origins(), 2, add(cursor(), 1))")
+        s.expect("fold_address", "let first = getn(argument_origins(), 2); let base = getn(argument_origins(), 1)",
+                 "let n = f(9)", "n == cell(call_loans())", f"span_fits(base & 4294967295, mul(n, delta), {WORKSPACE - 1})")
+
+    def region_tables(self, m, slots):
+        s = self.source
+        state = s.number("declarations", "if user { set(#, 0)")
+        saved, tentative, first, last, key, conflict, scan = range(state + 1, state + 8)
+        keys = s.number("bind", f"if cell({state}) != 0 {{ put(#, index, 0) }}")
+        args = s.number("region_arguments", "add(#, offset)")
+        size = s.number("region_arguments", "if offset < #")
+        entries = s.number("region_contract", f"set({saved}, #)")
+        end = s.number("region_publish", "if end <= #")
+        m.cells("region state", state, 8)
+        m.cells("region keys", keys, slots)
+        m.cells("region call arguments", args, size)
+        m.cells("region entries", entries, end - entries)
+        require(size % 16 == 0 and (end - entries) % 3 == 0, "partial region argument row or entry")
+        s.expect("declarations", f"if user {{ set({state}, 0); if cell(1718784) != 0 {{ region_contract() }} }}")
+        s.expect("region_contract", f"region_library(name) {{ set({state}, name); set({saved}, {entries})")
+        s.expect("header", f"if cell({state}) != 0 {{ set({tentative}, add(cell({saved}), 3)); set({last}, 0)",
+                 f"for i in range(n)", f"if ty == 1 || ty == 5 {{ put({keys}, i, mul(add(i, 1), 4294967296)) }}")
+        s.expect("region_mark", f"set({first}, first); set({last}, cursor()); set({key}, key)")
+        s.expect("region_expression", f"if first == cell({first}) && cursor() == cell({last}) {{ cell({key}) }} else {{ 0 }}")
+        s.expect("read_name", f"region_mark(t, getn({keys}, sub(v, variable(0)) / 7))")
+        s.expect("statements", f"put({keys}, slot, region_expression(f(14)))")
+        s.expect("region_arguments", f"let offset = sub(cell(8), {self.root});"
+                 f"if offset < {size} {{ add({args}, offset) }} else {{ 0 }}")
+        s.expect("region_argument", "if args == 0 { 18446744073709551615 } else { getn(args, i) }")
+        s.expect("argument", f"if cell({state}) != 0 && f(14) >= fnbase(cell(29)) && region_arguments() != 0",
+                 "put(region_arguments(), n, if wide { 33554434 } else { if key != 0 { key } else { store_operand(t) } })")
+        s.expect("effects_step", f"if cell({state}) != 0 && region_arguments() != 0", "put(region_arguments(), f(4),",
+                 "if region_arguments() != 0 { set(region_arguments(), input) }")
+        s.expect("region_effect", f"let p = cell({tentative}); if add(p, 3) <= {end} {{"
+                 f"set(p, key); put(p, 1, at); put(p, 2, n); set({tentative}, add(p, 3)) }} else {{ uncertain_write() }}",
+                 f"set({conflict}, 1)", f"cell({conflict}) == 0", f"set({conflict}, 2)")
+        s.expect("region_call", f"set({conflict}, 0)", f"set({scan}, {entries})",
+                 f"while cell({scan}) < cell({saved}) && cell(cell({scan})) != d {{ set({scan}, getn(cell({scan}), 1)) }}",
+                 f"let p = cell({scan}); if p == cell({saved}) {{ 0 }} else {{ let first = add(p, 3)",
+                 "for i in range(sub(getn(p, 1), first) / 3) { let q = add(first, mul(i, 3))",
+                 "region_substitute(args, cell(q))", "region_scalar(args, getn(q, 1)), region_scalar(args, getn(q, 2))",
+                 "region_substitute(args, getn(p, 2))")
+        s.expect("finish_body", "request_order()", "epilogue()", f"if cell({state}) != 0 {{ region_publish(ret) }}", "register(")
+        s.expect("region_publish", f"let p = cell({saved}); let end = cell({tentative})",
+                 f"if end <= {end} && (key != 0 || end > add(p, 3)) {{ set(p, fnbase(cell(6)));"
+                 f"put(p, 1, end); put(p, 2, key); set({saved}, end) }}")
 
     def option_arrays(self):
         s = self.source
@@ -898,6 +992,21 @@ class Compiler:
         # hold the first transfer until the summary is published.
         s.expect("store_kind", 'is_at(name, "") { 5 }', 'is_at(name, "") { 7 }',
                  'is_at(name, "") { 8 }', 'is_at(name, "") { 9 } else { 0 }')
+        s.expect("transfer_range", f"let low = if lo > {WORKSPACE} {{ {WORKSPACE + 1} }} else {{ lo }}",
+                 f"let high = if hi > {WORKSPACE} {{ {WORKSPACE + 1} }} else {{ hi }}",
+                 f"{1 << 52} | mul(low, {1 << 26}) | high")
+        s.expect("transfer_interval", f"x >= {1 << 52} && x < {1 << 53}")
+        s.expect("transfer_low", "if transfer_interval(x) { (x / 67108864) & 67108863 }",
+                 "if x < 4294967296 { x } else { 0 }")
+        s.expect("transfer_high", "if transfer_interval(x) { x & 67108863 }",
+                 f"if x < 4294967296 {{ x }} else {{ {WORKSPACE + 1} }}")
+        s.expect("transfer_operand", "let x = store_operand(t)", "if transfer_interval(fact)",
+                 "let low = transfer_low(fact); let high = transfer_high(fact)",
+                 "if lo <= hi { transfer_range(lo, hi) }", "transfer_range(cell(17), cell(18))")
+        s.expect("transfer_address", "if param == 0 || param > 16 { dest }",
+                 "let base = getn(args, sub(param, 1))", f"if base >= {1 << 53}",
+                 f"if delta != 0 && transfer_high(base) > {WORKSPACE}",
+                 "transfer_range(add(transfer_low(base), delta), add(transfer_high(base), delta))")
         s.expect("transfer_kind", "kind == 5 || (kind >= 7 && kind <= 9)")
         s.expect("deferred_operand", "if tag >= 5 && tag <= 10 { transfer_operand(t) } else { store_operand(t) }")
         s.expect("remember_transfer", "let eager = !conditional && straight_store()",
@@ -916,7 +1025,9 @@ class Compiler:
                  "if kind == 5 { sat_sub(limit, a) }", "if width == 0 || least > width || lo >= limit",
                  "remember_transfer(kind, dest, aux, count, conditional)",
                  "if !conditional && hi < add(lo, least) && transfer_fits(kind, lo, hi, aux, most) &&"
-                 "store_overlap(d, args, mul(hi, scale), mul(sub(add(lo, least), hi), scale))")
+                 "store_overlap(d, args, mul(hi, scale), mul(sub(add(lo, least), hi), scale))",
+                 "if cell(1718797) != 0 && (unknown_loan(d, args) ||"
+                 "store_overlap(d, args, mul(lo, scale), mul(sub(end, lo), scale)))")
 
     def extended_stores(self, m):
         s = self.source

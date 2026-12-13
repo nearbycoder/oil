@@ -2,6 +2,31 @@
 // both emitted runtimes on the host, before any user code is generated.
 fn diagnostic_end() -> unit needs { native } { process_exit(2) }
 
+fn dump_cells(start: u64, count: u64) -> unit needs { native, stdout } {
+    let size = mul(count, 8);
+    match packed_write(mul(start, 8), size) {
+        ok(n) { if n != size { process_exit(2) } }
+        err(e) { process_exit(2) }
+    }
+}
+
+// Include both guards, even when the last allocation fits exactly.
+// None of these inputs builds a plan in the cell after the alias pool.
+fn probe_areas() -> unit needs { native, args, stdin, stdout } {
+    for i in range(1382) { put(1598599, i, 42) };
+    for i in range(69) { put(1719879, i, 42) };
+    for i in range(782) { put(1729219, i, 42) };
+    for i in range(3) { put(1718811, i, 42) };
+    read_input();
+    single_source();
+    print(cell(6));
+    print(cell(96));
+    dump_cells(1598599, 1382);
+    dump_cells(1719879, 69);
+    dump_cells(1729219, 782);
+    dump_cells(1718811, 3)
+}
+
 // Guard the root operand row with the strict decoder's last cell and
 // the body block's first operand. Only words 0..2 can stage a copy.
 fn probe_source() -> unit needs { native, args, stdin, stdout } {
@@ -29,11 +54,15 @@ fn main() -> unit needs { native, args, stdin, stdout } {
     // Exercise the real profile switch, including must-use initialization.
     let checked = equal(arg(0), "--checked");
     if checked { driver_options(0, true, false, false) };
-    if equal(arg(0), "strict-spans") || equal(arg(0), "strict-rows") ||
+    if equal(arg(0), "strict-spans") || equal(arg(0), "strict-rows") || equal(arg(0), "strict-areas") ||
         equal(arg(0), "strict-capture") { set(1718784, 1) };
     elf();
     runtime();
     finish_runtime();
+    if equal(arg(0), "strict-areas") || equal(arg(0), "ordinary-areas") {
+        probe_areas();
+        process_exit(0)
+    };
     if equal(arg(0), "strict-capture") || equal(arg(0), "ordinary-capture") {
         // Last plan word, root capture row and the body block's first word.
         for i in range(5) { put(1927199, i, 42) };
@@ -58,11 +87,7 @@ fn main() -> unit needs { native, args, stdin, stdout } {
         print(cell(1718788));
         print(cell(1718789));
         for i in range(4) { print(getn(1718797, i)) };
-        let size = mul(49761, 8);
-        match packed_write(mul(1950192, 8), size) {
-            ok(n) { if n != size { process_exit(2) } }
-            err(e) { process_exit(2) }
-        };
+        dump_cells(1950192, 49761);
         process_exit(0)
     };
     if equal(arg(0), "strict-spans") || equal(arg(0), "ordinary-spans") {

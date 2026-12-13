@@ -71,6 +71,9 @@ field pairs and active loans can all be live at once.
 | 1718812 | First staged capture header, or zero |
 | 1719744–1719807 | One fact per local descriptor, immediately after the boolean exclusions |
 | 1719808–1719871 | Stack of live loan spans |
+| 1719880–1719943 | Symbolic aliases indexed by local slot |
+| 1719944–1719946 | Current alias, published cursor and tentative cursor |
+| 1729220–1729999 | Alias nodes and saved record arguments between parser frames and plans |
 
 The descriptor type determines how to read a local fact. Binding a slice
 clears the entry in both modes. Strict checking also clears it for bytes,
@@ -209,12 +212,14 @@ The low byte of the first word selects the interpretation.
 - Kind 130 holds the encoded output count in word 1. A direct call or
   a single-handler `run` can append that count to an active capture.
   A possible capture begin prevents this summary.
+- Kind 132 returns a slice view in word 1. A caller can substitute a
+  parameter, resolve a saved alias node or use a concrete span directly.
 
 Root words 9–11 collect pairs and word 12 masks the formals. Words 13–15
 stage the first fixed-width store. A terminating primitive can set the
 next free store kind to 255 to suppress later stores. A second store
-and the first eligible transfer have separate
-storage in the root operand row. When the body ends, parameter pairs
+and the first eligible transfer have separate storage in the root operand
+row. When the body ends, parameter pairs
 take priority over an extended sequence, followed by compact stores or a transfer.
 Capture, output and returned slice summaries require an otherwise empty row.
 The compiler publishes only words 9–11 of a successful body.
@@ -233,9 +238,10 @@ Ordering may reuse these cells and the arena before publication.
 | 1950199 | Uncertainty for the current call |
 | 1950200–1950798 | 599 cells shared by ascending store triples and descending nested window pairs |
 
-Each triple contains the header, destination and view or copy source.
+Each triple contains the header, destination and auxiliary operand.
 Three fixed stores require an extended sequence. Two writes also need
-one if either is a copy or uses a relative slice window. A nested view
+one if either is a transfer, a capture event or a store with an alias
+node or relative slice window. A nested view
 whose end shrinks still requires the whole earlier request to fit.
 Its pair stores the composed span and the minimum parent length. The
 view encodes the pair address in its high word, the one-based parameter
@@ -244,10 +250,37 @@ in bits 26–30 and the pointer marker in bit 31.
 The cursors may meet. A complete arena can hold 199 triples and one
 window pair. Each strict header restores the tentative cursors from the
 published ones, initializing both ends when no row has been published.
-Kind 6 commits both cursors. Kind 4 commits only the window cursor.
+Kind 6 commits both cursors. Kinds 4 and 132 commit only the window cursor.
 Unpublished triples can be overwritten by the next body. A checked call
 can report an unresolved write when a sequence is truncated. A known
 overlap takes priority. The legacy strict profile can miss an omitted write.
+
+### Forwarded aliases and region keys
+
+The 780-cell alias pool fits 156 five-cell nodes. Each stores an operation,
+formal reference, two operands and an optional window. Bits 61 and 31
+mark a pointer, with the cell address in bits 32–60. The last valid
+node starts at 1729995. Record arguments share the pool and reserve one
+cell per field. A strict header restores the tentative cursor from the
+published cursor. A transcript, a returned slice or a fixed write can
+retain nodes across headers.
+
+The compiler recognizes the [region library](../../lib/regions/regions.oil)
+before ordering user functions. Its tables fit between the token and
+function tables.
+
+| Cells, inclusive | Contents |
+| --- | --- |
+| 1598600–1598607 | Library token, published and tentative ends, expression start, end and key, conflict kind and scan cursor |
+| 1598620–1598683 | One key origin per local slot |
+| 1598700–1599211 | Sixteen arguments for each of the first 32 frames |
+| 1599212–1599979 | 256 triples shared by summary headers and effects |
+
+Frame 32 and deeper use unknown arguments. A region header stores the
+function descriptor, exclusive end and returned key. Each effect stores
+a key, relative offset and count. Key zero identifies the directory.
+The body reserves its header first. Only successful bodies can advance
+the published end, and a header that would exceed the pool stays unpublished.
 
 ## Caller scratch
 
@@ -307,7 +340,9 @@ after reordering or a rejected body. An eager `capture_end` checks the
 committed length against the loans live then. An `if` frame uses call-loan
 words 1 and 2 to save the entry and then-arm lengths. A counted loop uses
 words 0–2 for its lower bound and both entry lengths. The upper bound is
-in frame word 9.
+in frame word 9. In the separate argument row, slot 0 identifies a formal
+loop count for output. A fold uses slots 1 and 2 for its initializer and
+body cursor.
 
 The last root operand, 1942015, counts output assuming the caller already
 has a capture open. A strict header starts at three for functions with
@@ -365,6 +400,14 @@ a periodic fill ending at the last workspace byte, three recent stores
 and a capture commit. They also check the last two parameters as symbolic
 capture bounds, both counts in kind 10 and the highest slice base in a
 double store.
+
+The probes check both 26-bit transfer bounds, the conditional bit and
+the first capture header across a second event. They fill the alias pool
+and region tables, try one extra allocation and check adjacent guards.
+The recovery cases reject a body with one allocation left, then check
+that a valid replacement still distinguishes adjacent and overlapping
+writes. Dynamic transfers also distinguish the two borrow profiles at
+the first byte outside the guaranteed prefix.
 
 [wide.oil](wide.oil) runs ordinary, strict and checked Linux builds.
 It reads all 16 lanes after a labeled update and fills slots 48–63 with
