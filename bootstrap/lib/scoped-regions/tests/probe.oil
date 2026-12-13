@@ -1,0 +1,96 @@
+// Each fixed-size request on stdin supplies six full-width little-endian
+// words. Read all bounds at runtime, including the offset and copy length.
+fn request(arena: ScopedArena) -> result<ScopedPair, u64> needs { native } {
+    if packed_word(0) == 0 {
+        scoped_pair(arena, packed_word(8), packed_word(16), packed_word(24), packed_word(32))
+    } else {
+        scoped_split(arena, packed_word(8), packed_word(16), packed_word(24))
+    }
+}
+
+fn report(outcome: result) -> unit needs { native, stdout } {
+    match outcome {
+        ok(n) { let tag = emit_byte(0); let value = emit_byte(n); }
+        err(code) { let tag = emit_byte(1); let error = emit_byte(code); }
+    }
+}
+
+// Inspect all six payload bytes and the guards outside the reservation.
+fn snapshot() -> unit needs { native, stdout } {
+    let before = emit_byte(packed_get(64));
+    expect(packed_write(89, 7), 7)
+}
+
+fn write_alias(view: ScopedView, at: u64) -> result needs { native } {
+    let other = view;
+    scoped_put(other, at, 163)
+}
+
+fn exercise(arena: ScopedArena, pair: ScopedPair) -> unit needs { native, stdout } {
+    let a = scoped_left(pair);
+    let b = scoped_right(pair);
+    let alias = a;
+    report(scoped_len(a));
+    report(scoped_len(b));
+    report(scoped_put(a, 0, 161));
+    report(scoped_put(b, 0, 162));
+    report(write_alias(alias, 1));
+    report(scoped_copy(b, 0, alias, 0, packed_word(40)));
+    report(scoped_get(a, 0));
+    report(scoped_get(b, 0));
+    snapshot();
+
+    // Reuse the exact addresses. A live reset changes the owner as well
+    // as the pair. Finishing the pair alone must preserve the bytes.
+    let fresh = if packed_word(40) % 2 == 0 {
+        arena_of(scoped_reset(arena))
+    } else {
+        expect(scoped_finish(pair, ok(0)), 0);
+        arena
+    };
+    let again = pair_of(request(fresh));
+    report(write_alias(alias, 0));
+    report(scoped_get(b, 0));
+    report(scoped_finish(pair, ok(0)));
+    report(scoped_put(scoped_right(again), 0, 164));
+    snapshot();
+    expect(scoped_finish(again, ok(0)), 0);
+    expect(scoped_close(fresh, ok(0)), 0)
+}
+
+fn trace() -> unit needs { native, stdout } {
+    let before = packed_set(64, 91);
+    let after = packed_set(95, 93);
+    let arena = arena_of(scoped_open(65, 6));
+    let seed = pair_of(scoped_split(arena, 0, 6, 6));
+    for i in range(6) { expect(scoped_put(scoped_left(seed), i, i + 1), i + 1) };
+    expect(scoped_finish(seed, ok(0)), 0);
+    match request(arena) {
+        ok(pair) {
+            let status = emit_byte(0);
+            exercise(arena, pair)
+        }
+        err(code) {
+            let status = emit_byte(code);
+            snapshot();
+            // Failed validation cannot leave the arena busy.
+            let retry = pair_of(scoped_split(arena, 0, 6, 3));
+            expect(scoped_finish(retry, ok(0)), 0);
+            expect(scoped_close(arena, ok(0)), 0)
+        }
+    }
+}
+
+fn next() -> bool needs { native, stdin } {
+    match packed_read(0, 48) {
+        ok(n) {
+            if n != 0 && n != 48 { let failed = fault("short test record", n); };
+            n != 0
+        }
+        err(code) { let failed = fault("probe input", code); false }
+    }
+}
+
+fn main() -> unit needs { native, stdin, stdout } {
+    while next() { trace() }
+}

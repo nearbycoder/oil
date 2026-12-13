@@ -1,0 +1,151 @@
+// The region directory owns the reservation and allocates every generation.
+// Each reservation starts with the active pair key (zero when idle) and
+// two (offset, length) words. A view never supplies its own byte bounds.
+const SCOPED_HEADER: u64 = 24;
+record ScopedArena(key: u64);
+record ScopedPair(owner: u64, generation: u64);
+record ScopedView(owner: u64, generation: u64, right: bool);
+record ScopedSpan(base: u64, size: u64);
+
+fn scoped_open(base: u64, size: u64) -> result<ScopedArena, u64> needs { native } {
+    if size == 0 { err(22) } else {
+        let key = try region_open(base, sat_add(size, SCOPED_HEADER));
+        ok(ScopedArena(key: key))
+    }
+}
+
+// Reset revokes an active pair too. The underlying owner generation changes
+// only on success, and clearing the reservation also clears the pair key.
+fn scoped_reset(arena: ScopedArena) -> result<ScopedArena, u64> needs { native } {
+    let key = try region_reset(arena.key);
+    ok(ScopedArena(key: key))
+}
+
+fn scoped_close(arena: ScopedArena, body: result) -> result needs { native } {
+    region_finish(arena.key, body)
+}
+
+private fn storage(owner: u64) -> result<ScopedSpan, u64> needs { native } {
+    let pos = try _region_owner(owner);
+    let base = try _region_span(pos, 0, SCOPED_HEADER);
+    let size = cell(wrap_add(pos, 2));
+    ok(ScopedSpan(base: base, size: sat_sub(size, SCOPED_HEADER)))
+}
+
+private fn descriptor(at: u64, count: u64) -> u64 {
+    at | wrap_mul(count, 4294967296)
+}
+
+// Both checked ranges may be empty. A nonempty intersection fails even
+// when the second interval starts before the first one.
+fn scoped_pair(arena: ScopedArena, a: u64, n: u64, b: u64, m: u64)
+    -> result<ScopedPair, u64> needs { native } {
+    let store = try storage(arena.key);
+    if !_region_fits(store.size, a, n) || !_region_fits(store.size, b, m) {
+        err(34)
+    } else {
+        if packed_word(store.base) != 0 ||
+           (n != 0 && m != 0 && a < wrap_add(b, m) && b < wrap_add(a, n)) {
+            err(16)
+        } else {
+            // Finish every fallible step before publishing either sibling.
+            let key = try _region_issue(arena.key);
+            let first = packed_put_word(wrap_add(store.base, 8), descriptor(a, n));
+            let second = packed_put_word(wrap_add(store.base, 16), descriptor(b, m));
+            let live = packed_put_word(store.base, key);
+            ok(ScopedPair(owner: arena.key, generation: key))
+        }
+    }
+}
+
+fn scoped_split(arena: ScopedArena, at: u64, count: u64, cut: u64)
+    -> result<ScopedPair, u64> needs { native } {
+    if cut > count { err(34) } else {
+        scoped_pair(arena, at, cut, sat_add(at, cut), sat_sub(count, cut))
+    }
+}
+
+fn scoped_left(pair: ScopedPair) -> ScopedView {
+    ScopedView(owner: pair.owner, generation: pair.generation, right: false)
+}
+
+fn scoped_right(pair: ScopedPair) -> ScopedView {
+    ScopedView(owner: pair.owner, generation: pair.generation, right: true)
+}
+
+// Recheck both generations on every operation, including release.
+private fn active(owner: u64, generation: u64) -> result<ScopedSpan, u64> needs { native } {
+    let store = try storage(owner);
+    if generation == 0 || generation != packed_word(store.base) { err(116) }
+    else { ok(store) }
+}
+
+private fn resolve(view: ScopedView) -> result<ScopedSpan, u64> needs { native } {
+    let store = try active(view.owner, view.generation);
+    let slot = if view.right { 16 } else { 8 };
+    let span = packed_word(wrap_add(store.base, slot));
+    let at = span & 4294967295;
+    let count = span / 4294967296;
+    if !_region_fits(store.size, at, count) { err(34) } else {
+        let data = wrap_add(store.base, SCOPED_HEADER);
+        ok(ScopedSpan(base: wrap_add(data, at), size: count))
+    }
+}
+
+fn scoped_len(view: ScopedView) -> result needs { native } {
+    let span = try resolve(view);
+    ok(span.size)
+}
+
+private fn address(view: ScopedView, at: u64, count: u64) -> result needs { native } {
+    let span = try resolve(view);
+    if !_region_fits(span.size, at, count) { err(34) } else { ok(wrap_add(span.base, at)) }
+}
+
+fn scoped_get(view: ScopedView, at: u64) -> result needs { native } {
+    let p = try address(view, at, 1);
+    ok(packed_get(p))
+}
+
+fn scoped_put(view: ScopedView, at: u64, byte: u64) -> result needs { native } {
+    let p = try address(view, at, 1);
+    if byte > 255 { err(34) } else { ok(packed_set(p, byte)) }
+}
+
+fn scoped_copy(dest: ScopedView, at: u64, source: ScopedView, start: u64, count: u64)
+    -> result needs { native } {
+    let to = try address(dest, at, count);
+    let from = try address(source, start, count);
+    ok(packed_copy(to, from, count))
+}
+
+private fn end_pair(pair: ScopedPair) -> result needs { native } {
+    let store = try active(pair.owner, pair.generation);
+    ok(packed_put_word(store.base, 0))
+}
+
+// Release on both paths, including an early try in the body. A stale
+// release takes precedence and cannot clear a replacement pair.
+fn scoped_finish(pair: ScopedPair, body: result) -> result needs { native } {
+    let ended = end_pair(pair);
+    match body {
+        ok(value) { let done = try ended; ok(value) }
+        err(code) { let done = try ended; err(code) }
+    }
+}
+
+// A nested operation may return a still-live outer view. Reject either
+// local sibling at the boundary, even through an alias. Scalar results
+// use scoped_finish so no numeric value can be confused with a view.
+fn scoped_finish_view(pair: ScopedPair, body: result<ScopedView, u64>)
+    -> result<ScopedView, u64> needs { native } {
+    let ended = end_pair(pair);
+    match body {
+        ok(view) {
+            let done = try ended;
+            if view.owner == pair.owner && view.generation == pair.generation { err(1) }
+            else { let size = try scoped_len(view); ok(view) }
+        }
+        err(code) { let done = try ended; err(code) }
+    }
+}

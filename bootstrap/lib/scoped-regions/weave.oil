@@ -1,0 +1,42 @@
+// Reassemble two interleaved byte streams, e.g. "ace" and "bdf".
+fn load(view: ScopedView, text: bytes) -> result needs { native } {
+    fold i in range(len(text)) with state = ok(0) {
+        let previous = try state;
+        scoped_put(view, i, byte_or(text, i, 256))
+    }
+}
+
+fn weave(pair: ScopedPair, odds: bytes, evens: bytes) -> result needs { native, stdout } {
+    let left = scoped_left(pair);
+    let right = scoped_right(pair);
+    let first = try load(left, odds);
+    let second = try load(right, evens);
+    if len(odds) != len(evens) { err(22) } else {
+        fold i in range(len(odds)) with state = ok(0) {
+            let previous = try state;
+            let a = try scoped_get(left, i);
+            let b = try scoped_get(right, i);
+            let odd = emit_byte(a);
+            let even = emit_byte(b);
+            ok(0)
+        }
+    }
+}
+
+fn combine(arena: ScopedArena, odds: bytes, evens: bytes) -> result needs { native, stdout } {
+    let count = sat_add(len(odds), len(evens));
+    let pair = try scoped_split(arena, 0, count, len(odds));
+    scoped_finish(pair, weave(pair, odds, evens))
+}
+
+fn main() -> unit needs { args, native, stdout } {
+    if argc() != 2 { process_exit(22) };
+    let outcome = match scoped_open(0, 256) {
+        ok(arena) { scoped_close(arena, combine(arena, arg(0), arg(1))) }
+        err(code) { err(code) }
+    };
+    match outcome {
+        ok(n) { print("") }
+        err(code) { process_exit(code) }
+    }
+}

@@ -1,0 +1,139 @@
+const MAX: u64 = 18446744073709551615;
+
+fn bounds() -> unit needs { native } {
+    reject(arena_status(scoped_open(0, 0)), 22);
+    reject(arena_status(scoped_open(MAX, 1)), 22);
+    reject(arena_status(scoped_open(0, MAX)), 22);
+    let base = sat_sub(region_capacity(), 33);
+    reject(arena_status(scoped_open(base, 10)), 22);
+    let arena = arena_of(scoped_open(base, 9));
+    reject(region_open(base, 1), 16);
+    reject(region_open(wrap_add(base, 32), 1), 16);
+    reject(pair_status(scoped_split(arena, MAX, 1, 1)), 34);
+    reject(pair_status(scoped_split(arena, 0, MAX, 0)), 34);
+    reject(pair_status(scoped_split(arena, 1, 8, 9)), 34);
+    reject(pair_status(scoped_pair(arena, 1, 4, 4, 3)), 16);
+    reject(pair_status(scoped_pair(arena, 8, 1, 0, 9)), 16);
+    let pair = pair_of(scoped_pair(arena, 5, 4, 1, 4));
+    let left = scoped_left(pair);
+    let right = scoped_right(pair);
+    reject(pair_status(scoped_split(arena, 0, 1, 0)), 16);
+    expect(scoped_len(left), 4);
+    expect(scoped_put(left, 3, 255), 255);
+    expect(scoped_put(right, 0, 64), 64);
+    reject(scoped_put(left, 3, 256), 34);
+    reject(scoped_put(right, 4, 2), 34);
+    reject(scoped_get(right, MAX), 34);
+    reject(scoped_copy(left, 0, right, 1, 4), 34);
+    reject(scoped_copy(left, 0, right, 0, MAX), 34);
+    expect(scoped_get(left, 3), 255);
+    expect(scoped_copy(left, 0, right, 0, 1), 1);
+    expect(scoped_copy(left, 1, left, 0, 3), 3);
+    expect(scoped_get(left, 1), 64);
+    expect(scoped_get(left, 2), 0);
+    expect(scoped_finish(pair, ok(MAX)), MAX);
+    let empty = pair_of(scoped_split(arena, 9, 0, 0));
+    expect(scoped_len(scoped_right(empty)), 0);
+    expect(scoped_copy(scoped_left(empty), 0, scoped_right(empty), 0, 0), 0);
+    reject(scoped_get(scoped_left(empty), 0), 34);
+    reject(scoped_finish(empty, err(MAX)), MAX);
+    expect(scoped_close(arena, ok(0)), 0)
+}
+
+fn relay(view: ScopedView) -> result<ScopedView, u64> {
+    let alias = view;
+    ok(alias)
+}
+
+fn fail_after_write(view: ScopedView) -> result needs { native } {
+    let n = try scoped_put(view, 0, 73);
+    let fail = try scoped_get(view, MAX);
+    ok(fail)
+}
+
+fn boundaries() -> unit needs { native } {
+    let a = arena_of(scoped_open(0, 8));
+    let b = arena_of(scoped_open(32, 8));
+    let outer = pair_of(scoped_split(a, 0, 8, 4));
+    let saved = scoped_right(outer);
+    expect(scoped_put(saved, 0, 42), 42);
+    let first = pair_of(scoped_split(b, 0, 8, 4));
+    let alias = scoped_left(first);
+    reject(view_status(scoped_finish_view(first, relay(alias))), 1);
+    reject(scoped_len(alias), 116);
+    let second = pair_of(scoped_split(b, 0, 8, 4));
+    reject(view_status(scoped_finish_view(second, relay(scoped_right(second)))), 1);
+    let third = pair_of(scoped_split(b, 0, 8, 4));
+    reject(view_status(scoped_finish_view(first, relay(saved))), 116);
+    match scoped_finish_view(third, relay(saved)) {
+        ok(view) { expect(scoped_get(view, 0), 42) }
+        err(code) { let failed = fault("outer view rejected", code); }
+    };
+    reject(scoped_put(scoped_left(third), 0, 55), 116);
+    let fourth = pair_of(scoped_split(b, 0, 8, 4));
+    reject(view_status(scoped_finish_view(fourth, relay(alias))), 116);
+    let fifth = pair_of(scoped_split(b, 0, 8, 4));
+    let failure: result<ScopedView, u64> = err(MAX);
+    reject(view_status(scoped_finish_view(fifth, failure)), MAX);
+    let sixth = pair_of(scoped_split(b, 0, 8, 4));
+    reject(scoped_finish(sixth, fail_after_write(scoped_left(sixth))), 34);
+    let last = pair_of(scoped_split(b, 0, 8, 4));
+    expect(scoped_get(scoped_left(last), 0), 73);
+    reject(scoped_finish(sixth, err(3)), 116);
+    expect(scoped_finish(last, ok(last.generation)), last.generation);
+    expect(scoped_finish(outer, scoped_get(saved, 0)), 42);
+    reject(scoped_close(a, err(MAX)), MAX);
+    expect(scoped_close(b, ok(0)), 0)
+}
+
+fn reuse() -> unit needs { native } {
+    let old = arena_of(scoped_open(19, 6));
+    let first = pair_of(scoped_split(old, 0, 6, 3));
+    let left = scoped_left(first);
+    let right = scoped_right(first);
+    expect(scoped_put(left, 2, 32), 32);
+    expect(scoped_put(right, 0, 10), 10);
+    let fresh = arena_of(scoped_reset(old));
+    reject(scoped_len(left), 116);
+    reject(scoped_get(right, 0), 116);
+    reject(arena_status(scoped_reset(old)), 116);
+    let next = pair_of(scoped_split(fresh, 0, 6, 3));
+    let dest = scoped_left(next);
+    expect(scoped_get(dest, 2), 0);
+    expect(scoped_get(scoped_right(next), 0), 0);
+    expect(scoped_put(dest, 2, 42), 42);
+    reject(pair_status(scoped_split(old, 0, 6, 3)), 116);
+    reject(scoped_close(old, ok(0)), 116);
+    reject(scoped_finish(first, ok(0)), 116);
+    reject(scoped_put(left, 2, 0), 116);
+    reject(scoped_copy(dest, 2, right, 0, 1), 116);
+    reject(scoped_copy(left, 0, dest, 0, 0), 116);
+    expect(scoped_get(dest, 2), 42);
+    expect(scoped_close(fresh, ok(9)), 9);
+    let again = arena_of(scoped_open(19, 6));
+    let third = pair_of(scoped_split(again, 0, 6, 3));
+    reject(scoped_finish(next, err(0)), 116);
+    reject(scoped_put(dest, 2, 8), 116);
+    expect(scoped_finish(third, scoped_get(scoped_left(third), 2)), 0);
+    expect(scoped_close(again, ok(0)), 0)
+}
+
+fn exhaustion() -> unit needs { native } {
+    let arena = arena_of(scoped_open(0, 1));
+    let last = put_cell(4194303, 144115188075855870);
+    reject(pair_status(scoped_pair(arena, 0, 1, 0, 1)), 16);
+    let pair = pair_of(scoped_split(arena, 0, 1, 1));
+    let view = scoped_left(pair);
+    expect(scoped_put(view, 0, 63), 63);
+    reject(arena_status(scoped_reset(arena)), 75);
+    expect(scoped_finish(pair, scoped_get(view, 0)), 63);
+    reject(pair_status(scoped_split(arena, 0, 1, 1)), 75);
+    expect(scoped_close(arena, ok(0)), 0)
+}
+
+fn main() -> unit needs { native } {
+    bounds();
+    boundaries();
+    reuse();
+    exhaustion()
+}

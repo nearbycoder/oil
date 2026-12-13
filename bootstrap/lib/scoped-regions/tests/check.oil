@@ -1,0 +1,47 @@
+fn expect(outcome: result, wanted: u64) -> unit needs { native } {
+    match outcome {
+        ok(value) {
+            if value != wanted { let failed = fault("wrong value", value); }
+        }
+        err(code) { let failed = fault("unexpected error", code); }
+    }
+}
+
+fn reject(outcome: result, wanted: u64) -> unit needs { native } {
+    match outcome {
+        ok(value) { let failed = fault("unexpected success", value); }
+        err(code) {
+            if code != wanted { let failed = fault("wrong error", code); }
+        }
+    }
+}
+
+fn arena_of(outcome: result<ScopedArena, u64>) -> ScopedArena needs { native } {
+    match outcome {
+        ok(arena) { arena }
+        err(code) { ScopedArena(key: fault("unexpected arena error", code)) }
+    }
+}
+
+fn pair_of(outcome: result<ScopedPair, u64>) -> ScopedPair needs { native } {
+    match outcome {
+        ok(pair) { pair }
+        err(code) { ScopedPair(owner: fault("unexpected pair error", code), generation: 0) }
+    }
+}
+
+fn arena_status(outcome: result<ScopedArena, u64>) -> result {
+    let arena = try outcome;
+    ok(arena.key)
+}
+
+fn pair_status(outcome: result<ScopedPair, u64>) -> result {
+    let pair = try outcome;
+    ok(pair.generation)
+}
+
+// Inspect the boundary's result before any later access can reject a stale view.
+fn view_status(outcome: result<ScopedView, u64>) -> result {
+    let view = try outcome;
+    ok(view.generation)
+}
