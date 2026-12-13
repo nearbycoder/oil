@@ -1,0 +1,8 @@
+route 7 stop 0 absent
+route 7 stop 1 0
+route 7 stop 2 42
+scope cancelled 125
+invalid index 18446744073709551615
+cancelled 125
+scope cancelled 0
+cancelled 0

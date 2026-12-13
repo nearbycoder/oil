@@ -1,0 +1,76 @@
+// Fifteen payload words plus one service fill the argument budget.
+// Use the same record on each side of a result in different plans.
+record Line<T>(names: [option<T>; 4], ids: [u64; 7]);
+record Status<T>(value: option<T>);
+
+fn line(n: u64) -> Line<bytes> {
+    Line(names: [some("first"), some(""), some("third"), some("last")],
+         ids: [n, 2, 3, 4, 5, 6, 18446744073709551615])
+}
+
+fn check_name(name: option<bytes>, expected: bytes) -> bool {
+    match name { some(value) { equal(value, expected) } none { false } }
+}
+
+fn intact(row: Line<bytes>, service: u64) -> bool {
+    service == 9 && check_name(row.names[0], "first") && check_name(row.names[1], "") &&
+    check_name(row.names[2], "third") && check_name(row.names[3], "last") &&
+    row.ids[0] == 11 && row.ids[1] == 2 && row.ids[2] == 3 && row.ids[3] == 4 &&
+    row.ids[4] == 5 && row.ids[5] == 6 && row.ids[6] == 18446744073709551615
+}
+
+fn fetch(n: u64, service: u64) -> result<Line<bytes>, Status<bool>> {
+    ok(line(n))
+}
+
+fn update(row: Line<bytes>, service: u64) -> result<Line<bytes>, Status<bool>> {
+    if intact(row, service) {
+        ok(Line(ids: array_with(row.ids, 0, 42), ..row))
+    } else { err(Status(some(false))) }
+}
+
+fn rethrow(problem: Status<bool>, service: u64) -> result<Line<bytes>, Status<bool>> {
+    err(problem)
+}
+
+// The caller has already stacked the marker when run reserves its input.
+fn success(marker: u64, outcome: result<Line<bytes>, Status<bool>>) -> result<u64, Status<bool>> {
+    let row = try outcome;
+    if marker == 77 { ok(row.ids[0]) } else { err(Status(some(false))) }
+}
+
+fn reject(n: u64, service: u64) -> result<Status<bool>, Line<bytes>> {
+    err(line(n))
+}
+
+fn restore(problem: Line<bytes>, service: u64) -> result<Status<bool>, Line<bytes>> {
+    if intact(problem, service) { ok(Status(some(false))) } else { err(problem) }
+}
+
+fn advance(status: Status<bool>, service: u64) -> result<Status<bool>, Line<bytes>> {
+    match status.value {
+        some(flag) { ok(Status(some(!flag && service == 9))) }
+        none { err(line(0)) }
+    }
+}
+
+fn restored(marker: u64, outcome: result<Status<bool>, Line<bytes>>) -> result<bool, Line<bytes>> {
+    let status = try outcome;
+    match status.value {
+        some(flag) { ok(flag && marker == 88) }
+        none { ok(false) }
+    }
+}
+
+fn main() -> unit needs { stdout } {
+    let request = recover(and_then(defer(fetch, 11), update), rethrow);
+    match success(77, run(request, 9)) {
+        ok(n) { print(n) }
+        err(e) { print("damaged success") }
+    };
+    let plan = and_then(recover(defer(reject, 11), restore), advance);
+    match restored(88, run(plan, 9)) {
+        ok(flag) { print(if flag { "restored" } else { "damaged recovery" }) }
+        err(e) { print("damaged error") }
+    }
+}

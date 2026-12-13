@@ -1,0 +1,86 @@
+record Route<T>(id: u64, stops: [option<T>; 3]);
+enum RouteError { Past(u64), Cancelled(u64), Scope(u64) }
+
+fn load(id: u64, scope: u64, index: u64) -> result<Route<u64>, RouteError> {
+    ok(Route(id: id, stops: [none, some(0), some(42)]))
+}
+
+// Model a cancellation arriving between load and selection.
+fn interrupt(route: Route<u64>, scope: u64, index: u64) -> result<Route<u64>, RouteError> needs { native } {
+    match fx_cancel(scope, 0) {
+        ok(reason) { ok(route) }
+        err(code) { err(RouteError.Scope(code)) }
+    }
+}
+
+// Cancellation is cooperative. Observe it before looking up the stop.
+fn select_stop(route: Route<u64>, scope: u64, index: u64) -> result<Route<u64>, RouteError> needs { native } {
+    match fx_check(scope, 0) {
+        err(reason) { err(RouteError.Cancelled(reason)) }
+        ok(deadline) {
+            match array_get(route.stops, index) {
+                ok(stop) { ok(Route(stops: array_with(route.stops, 0, stop), ..route)) }
+                err(bad) { err(RouteError.Past(bad)) }
+            }
+        }
+    }
+}
+
+// A failed lookup cancels the remaining work. Its original error wins,
+// including an index too large to represent as a scope cancellation code.
+fn cancel_pending(problem: RouteError, scope: u64, index: u64) -> result<Route<u64>, RouteError> needs { native, stdout } {
+    match fx_cancel(scope, 125) {
+        ok(reason) { write("scope cancelled "); print(reason) }
+        err(code) { write("cancel failed "); print(code) }
+    };
+    err(problem)
+}
+
+fn publish(route: Route<u64>, scope: u64, index: u64) -> result<Route<u64>, RouteError> needs { stdout } {
+    write("route "); write(route.id); write(" stop "); write(index); write(" ");
+    ok(route)
+}
+
+fn interrupted(scope: u64) -> result<Route<u64>, RouteError> needs { native, stdout } {
+    let pending = and_then(defer(load, 8), interrupt);
+    let guarded = and_then(pending, select_stop);
+    let route = try run(and_then(recover(guarded, cancel_pending), publish), scope, 1);
+    ok(route)
+}
+
+fn report(outcome: result<Route<u64>, RouteError>) -> unit needs { stdout } {
+    match outcome {
+        ok(route) {
+            match route.stops[0] {
+                none { print("absent") }
+                some(value) { print(value) }
+            }
+        }
+        err(problem) {
+            match problem {
+                RouteError.Past(index) { write("invalid index "); print(index) }
+                RouteError.Cancelled(reason) { write("cancelled "); print(reason) }
+                RouteError.Scope(code) { write("scope error "); print(code) }
+            }
+        }
+    }
+}
+
+fn main() -> unit needs { native, stdout } {
+    match fx_scope(0, 0) {
+        err(code) { print(code) }
+        ok(scope) {
+            let select = and_then(defer(load, 7), select_stop);
+            let plan = and_then(recover(select, cancel_pending), publish);
+            report(run(plan, scope, 0));
+            report(run(plan, scope, 1));
+            report(run(plan, scope, 2));
+            report(run(plan, scope, 18446744073709551615));
+            report(run(select, scope, 1))
+        }
+    };
+    match fx_scope(4, 0) {
+        err(code) { print(code) }
+        ok(scope) { report(interrupted(scope)) }
+    }
+}
