@@ -259,32 +259,38 @@ fn string_token(start: u64) -> unit needs { native } {
     register_token(start, sub(cell(2), start), 4)
 }
 
-// Split ">=" after one through four scalar arguments of a record annotation.
-// Check the let prefix to leave comparisons in labeled arguments alone.
-fn closes_record(i: u64) -> bool needs { native } {
+// Read back one to four scalar arguments before a closing '>'. Return
+// the name token of the annotated type, or zero if there is no such list.
+fn annotation_name(i: u64) -> u64 needs { native } {
     let open = fold j in range(3) with end = i {
-        if end >= 6 && kind(sub(end, 1)) == 1 && is_at(sub(end, 2), ",") {
+        if end >= 3 && kind(sub(end, 1)) == 1 && is_at(sub(end, 2), ",") {
             sub(end, 2)
         } else { end }
     };
-    open >= 6 && is_at(sub(open, 2), "<") && is_at(sub(open, 4), ":") &&
-        is_at(sub(open, 6), "let")
+    if open >= 3 && is_at(sub(open, 2), "<") { sub(open, 3) } else { 0 }
 }
 
-// Split ">=" in "let r:result<T,E>=..." and "let x:option<T>=...". The call
-// indexer needs to recognize "= try (...)" before type checking starts.
-// An array length can span many tokens, but cannot contain another '['.
+// A result arm may have its own arguments, including commas. An array
+// length can span many tokens, but cannot contain another '['.
+fn payload_start(end: u64) -> u64 needs { native } {
+    let last = sub(end, 1);
+    if is_at(last, ">") { annotation_name(last) } else {
+        if is_at(last, "]") { cell(49) } else { last }
+    }
+}
+
+// Split ">=" at the end of a let annotation before the call indexer
+// scans "= try (...)". Labeled arguments keep their ordinary comparisons.
 fn closes_annotation(i: u64) -> bool needs { native } {
-    let open = cell(49);
-    (i >= 4 && is_at(sub(i, 4), ":") && is_at(sub(i, 3), "option") && is_at(sub(i, 2), "<")) ||
-    (i >= 6 && is_at(sub(i, 6), ":") && is_at(sub(i, 5), "result") &&
-        is_at(sub(i, 4), "<") && is_at(sub(i, 2), ",")) ||
-    (i >= 9 && is_at(sub(i, 9), ":") && is_at(sub(i, 8), "result") &&
-        is_at(sub(i, 7), "<") && is_at(sub(i, 6), "option") && is_at(sub(i, 5), "<") &&
-        is_at(sub(i, 3), ">") && is_at(sub(i, 2), ",")) ||
-    (open >= 3 && is_at(sub(open, 3), ":") && is_at(sub(open, 2), "result") &&
-        is_at(sub(open, 1), "<") && is_at(sub(i, 3), "]") && is_at(sub(i, 2), ",")) ||
-    closes_record(i)
+    let name = annotation_name(i);
+    if name >= 3 && is_at(sub(name, 1), ":") && is_at(sub(name, 3), "let") {
+        true
+    } else {
+        let error = if i >= 6 { payload_start(i) } else { 0 };
+        let success = if error >= 2 && is_at(sub(error, 1), ",") { payload_start(sub(error, 1)) } else { 0 };
+        success >= 5 && is_at(sub(success, 1), "<") && is_at(sub(success, 2), "result") &&
+            is_at(sub(success, 3), ":") && is_at(sub(success, 5), "let")
+    }
 }
 
 fn lex() -> unit needs { native } {

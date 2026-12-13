@@ -249,6 +249,7 @@ fn check_type_scope() -> unit needs { native } {
 }
 
 fn record_annotation(d: u64, payload: bool) -> u64 needs { native } {
+    let name = pos(sub(cursor(), 1));
     must(eat("<"), "expected record type arguments");
     let types = fold i in range(get(d, 1)) with packed = 0 {
         if i != 0 { must(eat(","), "wrong record type argument count") };
@@ -257,7 +258,8 @@ fn record_annotation(d: u64, payload: bool) -> u64 needs { native } {
         let v = add(10, i);
         check_type_scope();
         let t = scalar_type();
-        require(!at_word("[") && (!payload || t != 6), "invalid type argument", at);
+        require(!at_word("["), "invalid type argument", at);
+        require(!payload || t != 6, "invalid result payload type", name);
         check_substitution(d, v, t, at);
         packed | mul(type_scale(v), t & 15)
     };
@@ -2363,9 +2365,7 @@ fn action_step(p: u64) -> unit needs { native } {
 // A literal may be followed by a fixed projection. In that case the
 // expected option itself supplies context for a leading none.
 fn array_context(t: u64) -> u64 {
-    if is_array(t) { array_item(t) } else {
-        if is_option(t) && t != ABSENT { t } else { 0 }
-    }
+    if is_array(t) { array_item(t) } else { if is_option(t) { t } else { 0 } }
 }
 
 // Phase 30 leaves each checked element on the stack in source order.
@@ -2406,7 +2406,7 @@ fn array_index(update: bool) -> u64 needs { native } {
     i
 }
 
-fn project_element(b: u64) -> unit needs { native } {
+fn project_element(b: u64, offset: u64) -> unit needs { native } {
     let t = cell(8);
     must(is_array(t), "expected an array");
     inc(2);
@@ -2415,7 +2415,7 @@ fn project_element(b: u64) -> unit needs { native } {
     let start = mul(i, value_width(item));
     let end = add(start, value_width(item));
     if b != 0 {
-        load_slots(b, start, end)
+        load_slots(b, add(offset, start), add(offset, end))
     } else {
         // Drop the suffix. A single select cannot keep both words of
         // an option, so project the last pair of the remaining prefix.
@@ -2523,8 +2523,13 @@ fn project(b: u64) -> unit needs { native } {
     let start = parameter_slot(t, i);
     let end = parameter_slot(t, add(i, 1));
     let field_type = slot_type(t, start);
+    if integer_type(field_type) {
+        let bounds = if b == 0 { add(f, 2) } else { field_bounds(b, i) };
+        value(field_type, cell(bounds), get(bounds, 1))
+    } else { unknown(field_type) };
     if b != 0 {
-        load_slots(b, start, end)
+        // A direct r.items[K] needs only the selected element's slots.
+        if is_array(field_type) && at_word("[") { project_element(b, start) } else { load_slots(b, start, end) }
     } else {
         for j in range(sub(width(t), end)) { emit(26) };
         if start != 0 {
@@ -2532,11 +2537,7 @@ fn project(b: u64) -> unit needs { native } {
             for j in range(start) { emit(26) };
             reload_fields(start, end)
         }
-    };
-    if integer_type(field_type) {
-        let bounds = if b == 0 { add(f, 2) } else { field_bounds(b, i) };
-        value(field_type, cell(bounds), get(bounds, 1))
-    } else { unknown(field_type) }
+    }
 }
 
 fn variant_index(d: u64) -> u64 needs { native } {
@@ -2579,7 +2580,7 @@ fn reference(name: u64) -> unit needs { native } {
     } else {
         value(get(b, 1), get(b, 2), get(b, 3));
         if at_word("[") || at_word(".") {
-            if at_word("[") { project_element(b) } else { project(b) }
+            if at_word("[") { project_element(b, 0) } else { project(b) }
         } else {
             load_binding(b);
             // The declaration token stays unique even when sibling scopes
@@ -2747,7 +2748,7 @@ fn reduction(p: u64) -> unit needs { native } {
         }
     } else {
         if p == 14 {
-            must(cell(8) != 3 && cell(8) != 64 && cell(8) != ABSENT && !is_plan(cell(8)), "invalid accumulator");
+            must(cell(8) != 3 && cell(8) != 64 && array_context(cell(8)) != ABSENT && !is_plan(cell(8)), "invalid accumulator");
             save(6, cell(8));
             // The initial value's bounds need not hold on later iterations.
             unknown(cell(8));
@@ -2869,11 +2870,19 @@ fn emit_else() -> unit needs { native } {
     emit(5)
 }
 
+// An unresolved none has the same tag and zero payload as a typed
+// option. The other arm can resolve it, including in an all-none array
+// of the same length, without any changes to the emitted code.
+fn resolves_absence(t: u64, other: u64) -> bool {
+    if t == ABSENT { is_option(other) } else {
+        is_array(t) && array_item(t) == ABSENT && is_array(other) &&
+            is_option(array_item(other)) && array_length(t) == array_length(other)
+    }
+}
+
 fn merge_arm() -> unit needs { native } {
-    // An unresolved none already has the same tag and zero payload as a
-    // typed option. A later arm can supply its type without changing code.
-    if field(5) == ABSENT && is_option(cell(8)) { save(5, cell(8)) };
-    if cell(8) == ABSENT && is_option(field(5)) { set(8, field(5)) };
+    if resolves_absence(field(5), cell(8)) { save(5, cell(8)) };
+    if resolves_absence(cell(8), field(5)) { set(8, field(5)) };
     must(field(5) == cell(8), if field(0) == 18 || field(0) == 26 {
         "match branches have different types"
     } else {
@@ -3337,7 +3346,7 @@ fn step() -> unit needs { native } {
     let p = field(0);
     if p == 1 { prefix() };
     if p == 2 {
-        if at_word("[") { project_element(0) } else {
+        if at_word("[") { project_element(0, 0) } else {
             if at_word(".") { project(0) } else { infix() }
         }
     };
@@ -3390,6 +3399,9 @@ fn step() -> unit needs { native } {
         } else { finish_array_operation() }
     };
     if p == 33 {
+        if array_item(field(7)) == ABSENT && is_option(cell(8)) {
+            save(7, array_type(cell(8), array_length(field(7))))
+        };
         require(cell(8) == array_item(field(7)), "array replacement type mismatch", field(2));
         finish_array_operation()
     }
