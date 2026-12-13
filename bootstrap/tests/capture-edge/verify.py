@@ -15,6 +15,7 @@ sys.path[:0] = [str(HERE), str(HERE.parent)]
 from generics.verify import build, hosts
 from programs import cases
 
+STRICT = "--strict-borrows"
 OVERLAP = "write overlaps borrowed slice"
 
 
@@ -67,7 +68,7 @@ def build_and_run(compiler, host, source, suffix, flags, expected_error, expecte
     return image.read_bytes(), side.read_bytes() if mapped else None
 
 
-def verify_cases(compiler, host, tmp, suite, verbose, policy="--strict-borrows"):
+def verify_cases(compiler, host, tmp, suite, verbose, policy=STRICT):
     decisions = {}
     counts = Counter()
     for case in suite:
@@ -137,7 +138,7 @@ def verify_cases(compiler, host, tmp, suite, verbose, policy="--strict-borrows")
     return decisions, counts
 
 
-def verify_ownership_captures(compiler, host, tmp, verbose, policy="--strict-borrows"):
+def verify_ownership_captures(compiler, host, tmp, verbose, policy=STRICT):
     # Pin transfer.capture-1, transfer.capture-2 and transfer.capture-3 directly
     # from ownership-probes/programs.py with exact capture_end byte offsets.
     programs = runpy.run_path(str(HERE.parent / "ownership-probes/programs.py"))
@@ -176,7 +177,7 @@ def verify_ownership_captures(compiler, host, tmp, verbose, policy="--strict-bor
     return found
 
 
-def verify_recovery(compiler, tmp, policy="--strict-borrows"):
+def verify_recovery(compiler, tmp, policy=STRICT):
     # An unfinished capture in a rejected function must not leak into the next
     # function, and effect errors on capture primitives must not break a later
     # strict capture_end overlap diagnostic.
@@ -229,7 +230,7 @@ def main():
     parser.add_argument("--emit", metavar="NAME", help="print one standalone Oil program and exit")
     parser.add_argument("--checked", action="store_true", help="use the checked profile for the strict half")
     args = parser.parse_args()
-    policy = "--checked" if args.checked else "--strict-borrows"
+    policy = "--checked" if args.checked else STRICT
 
     suite = list(cases())
     assert len({c.name for c in suite}) == len(suite), "duplicate case names"

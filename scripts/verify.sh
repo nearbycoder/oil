@@ -107,6 +107,8 @@ bootstrap/tests/order-ranges/verify.sh
 python3 -IB bootstrap/tests/ordered-cross/verify.py
 bootstrap/tests/pe-json/verify.sh
 python3 -IB tests/agent-guide/verify.py
+python3 -IB tests/agent-guide/change.py
+python3 -IB bootstrap/tests/release-edit/verify.py
 python3 -IB bootstrap/tests/guide-portable/verify.py
 bootstrap/tests/agent-handoff/verify.sh
 bootstrap/tests/result-paths/verify.sh --exact
@@ -223,7 +225,7 @@ bootstrap/lib/websocket/verify-session.sh
 bootstrap/examples/agent-cycle/verify.sh
 python3 -IB bootstrap/examples/stack-trace/verify.py
 for target in wasm windows macos macos-x64; do bootstrap/targets/"$target"/verify.sh; done
-for command in opack oproject oagent odelta orepair ofield oguard ocheck osession otransaction ocontext03 oprojls omigrate oinvalidate obuild odriver ofix oheal obatch orename oloan oresource ovis oeffects oaddr odescribe ocycle olsp oformat oarray oprotocol \
+for command in opack oproject oagent odelta orepair ofield oguard ocheck osession otransaction ocontext03 oprojls omigrate ochange oinvalidate obuild odriver ofix oheal obatch orename oloan oresource ovis oeffects oaddr odescribe ocycle olsp oformat oarray oprotocol \
     ogrep ofd odu ojq oawk ofmt ounmap olint odoc owc ohead otail ocut ouniq opaste otr; do
     bootstrap/tools/"$command"/verify.sh
 done
