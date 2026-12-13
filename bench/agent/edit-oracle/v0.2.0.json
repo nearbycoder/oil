@@ -1,0 +1,1961 @@
+{
+ "schema": "oil.edit-oracle.v1",
+ "toolchain": {
+  "release": "v0.2.0",
+  "revision": "7f8c078f3cdfca4fc3184e1ba5fbecab2998840d",
+  "compiler": {
+   "bytes": 313625,
+   "sha256": "fd403784d217ab00fcf4ed60a5c6856694eb61b95d876a1178a4286945b2bc0e"
+  },
+  "target": "linux-x64",
+  "flags": [
+   "--must-use",
+   "--strict-borrows"
+  ],
+  "driverSha256": "78568bb6f65277df5ec5894acb9f3c9c8b7ea9636a17be425dc1ec104b92400c",
+  "helpers": {
+   "opack": {
+    "bytes": 44351,
+    "sha256": "33fd53b5c355fd5aa6d4b8875ec24545efb5b08ff494461af089274171d9ee89"
+   },
+   "oaddr": {
+    "bytes": 71873,
+    "sha256": "46d162285342a18b84a6f562eaa9048c38bfb4a8bd773c3782ac79be94dbfd91"
+   }
+  }
+ },
+ "projects": {
+  "small": {
+   "base": {
+    "parent": null,
+    "changed": [],
+    "lockSha256": "dd7e887ac6a4e7e5e1832898bed19515c8081914c671189235ce8e1f9220adcb",
+    "graphSha256": "c97baf246476da2c1a82964add73541f66f31b545040df5938994dc9f96ee4a5",
+    "check": {
+     "schema": "oil.check.v1",
+     "ok": true,
+     "count": 19,
+     "sourceBytes": 1169,
+     "tokens": 368,
+     "tokenSlots": 468,
+     "imageBytes": 18451,
+     "reused": 0,
+     "diagnostics": []
+    },
+    "checkExit": 0,
+    "buildExit": 0,
+    "tests": [
+     {
+      "name": "test_fare",
+      "file": "prices.oil",
+      "byte": 95,
+      "line": 6,
+      "column": 4,
+      "ok": true
+     },
+     {
+      "name": "test_network",
+      "file": "network.oil",
+      "byte": 148,
+      "line": 9,
+      "column": 4,
+      "ok": true
+     }
+    ],
+    "testExit": 0,
+    "image": {
+     "bytes": 18451,
+     "sha256": "88677f5aacf17768d25670f350582afeebbfc055615c4e8fd9c9b37f4545571c"
+    },
+    "map": {
+     "bytes": 1224,
+     "sha256": "29523a5f83d2f5a54134d379849ccefbd1395bb4fc67d2652a220f04a71b876b"
+    },
+    "snapshot": "e78672a8df4a4a1d191900ee397b65332be2845accb8d3a2604c221e1f22a614",
+    "run": {
+     "exit": 0,
+     "stdout": "27\n"
+    }
+   },
+   "body": {
+    "parent": "base",
+    "changed": [
+     "Oil.lock",
+     "zone0.oil"
+    ],
+    "lockSha256": "bbf73e6a946d59cdd7a551d0fb85932660bf2c73f7879ddf7e457a8c203196bc",
+    "graphSha256": "1cd01fb13ac6620cd57cd31e65e3b75fb2e9cd720746fbd3a19b0deff4f52d33",
+    "check": {
+     "schema": "oil.check.v1",
+     "ok": true,
+     "count": 19,
+     "sourceBytes": 1182,
+     "tokens": 373,
+     "tokenSlots": 473,
+     "imageBytes": 18455,
+     "reused": 0,
+     "diagnostics": []
+    },
+    "checkExit": 0,
+    "buildExit": 0,
+    "tests": [
+     {
+      "name": "test_fare",
+      "file": "prices.oil",
+      "byte": 95,
+      "line": 6,
+      "column": 4,
+      "ok": true
+     },
+     {
+      "name": "test_network",
+      "file": "network.oil",
+      "byte": 148,
+      "line": 9,
+      "column": 4,
+      "ok": true
+     }
+    ],
+    "testExit": 0,
+    "image": {
+     "bytes": 18455,
+     "sha256": "41e2de02ea345aa6393c3d000fd90c7f7f2cf86431ef1d9d00130d1f7761d7b2"
+    },
+    "map": {
+     "bytes": 1224,
+     "sha256": "9ae489be4db3f66604392e5be613d560f400b3c55e5d48211d9f7c5cb4d59250"
+    },
+    "snapshot": "1ea0bb26e1a3993dcdca3610d7728b84184a8afdb5447caa3ff2c11c5a21e589",
+    "run": {
+     "exit": 0,
+     "stdout": "29\n"
+    }
+   },
+   "signature": {
+    "parent": "base",
+    "changed": [
+     "Oil.lock",
+     "prices.oil",
+     "tickets.oil"
+    ],
+    "lockSha256": "98410c9bc955d52f57e98d864e26e011a85b4cff68ecf925f8effb205823861a",
+    "graphSha256": "34c460ce686bd63360cc312a87ba5bfe9128754d90600a93f2b7752e02b02690",
+    "check": {
+     "schema": "oil.check.v1",
+     "ok": true,
+     "count": 19,
+     "sourceBytes": 1201,
+     "tokens": 379,
+     "tokenSlots": 479,
+     "imageBytes": 18467,
+     "reused": 0,
+     "diagnostics": []
+    },
+    "checkExit": 0,
+    "buildExit": 0,
+    "tests": [
+     {
+      "name": "test_fare",
+      "file": "prices.oil",
+      "byte": 98,
+      "line": 6,
+      "column": 4,
+      "ok": true
+     },
+     {
+      "name": "test_network",
+      "file": "network.oil",
+      "byte": 148,
+      "line": 9,
+      "column": 4,
+      "ok": true
+     }
+    ],
+    "testExit": 0,
+    "image": {
+     "bytes": 18467,
+     "sha256": "a8f2ddd1c0825788f2c93b6186d93c7f4ad4f84cdf98f4ba8b16218f746d3fe3"
+    },
+    "map": {
+     "bytes": 1224,
+     "sha256": "3dde61689b4f7739cdab839d4e2859b7d8b014865d1c1e2fecde374c16b2c0ea"
+    },
+    "snapshot": "24ee60a2f377284d9003bf64da889890b2eb7f3b34613c9f9e3c49dc2bed1186",
+    "run": {
+     "exit": 0,
+     "stdout": "35\n"
+    }
+   },
+   "constant": {
+    "parent": "base",
+    "changed": [
+     "Oil.lock",
+     "rates.oil"
+    ],
+    "lockSha256": "7957b0438ad70517ad95cbc6334af1d071104ab95974ebaf75642146dbc13c51",
+    "graphSha256": "8a141fca1cd6557529e73224596c95e805f99a9e9633e28be8e94029eca8e573",
+    "check": {
+     "schema": "oil.check.v1",
+     "ok": true,
+     "count": 19,
+     "sourceBytes": 1169,
+     "tokens": 368,
+     "tokenSlots": 468,
+     "imageBytes": 18451,
+     "reused": 0,
+     "diagnostics": []
+    },
+    "checkExit": 0,
+    "buildExit": 0,
+    "tests": [
+     {
+      "name": "test_fare",
+      "file": "prices.oil",
+      "byte": 95,
+      "line": 6,
+      "column": 4,
+      "ok": true
+     },
+     {
+      "name": "test_network",
+      "file": "network.oil",
+      "byte": 148,
+      "line": 9,
+      "column": 4,
+      "ok": true
+     }
+    ],
+    "testExit": 0,
+    "image": {
+     "bytes": 18451,
+     "sha256": "76cad7eefa70a4aa9d0ab233735ba3bd1d0a3dd03e9dbc7c616d6564368d0b59"
+    },
+    "map": {
+     "bytes": 1224,
+     "sha256": "3398ce75fa550db92c652a576cf77dc0f4c2eec36f430ba6e8dacf3196d2e46e"
+    },
+    "snapshot": "36fc69c5cb2d1aa1e5c377238931a94b978d69c3b1579a8efb92ee48f96dcd7b",
+    "run": {
+     "exit": 0,
+     "stdout": "31\n"
+    }
+   },
+   "effect": {
+    "parent": "base",
+    "changed": [
+     "Oil.lock",
+     "app.oil",
+     "clock.oil",
+     "schedule.oil"
+    ],
+    "lockSha256": "6e307f119f356fe4d57eba9b7e61954ec3345db4fcfd20ce68bb7322dfb4bb6c",
+    "graphSha256": "4ba20ffdcb993bc512fe065be61a8c5eac3b5dfffeac524d5f9f9bee04099a58",
+    "check": {
+     "schema": "oil.check.v1",
+     "ok": true,
+     "count": 19,
+     "sourceBytes": 1230,
+     "tokens": 385,
+     "tokenSlots": 485,
+     "imageBytes": 18466,
+     "reused": 0,
+     "diagnostics": []
+    },
+    "checkExit": 0,
+    "buildExit": 0,
+    "tests": [
+     {
+      "name": "test_fare",
+      "file": "prices.oil",
+      "byte": 95,
+      "line": 6,
+      "column": 4,
+      "ok": true
+     },
+     {
+      "name": "test_network",
+      "file": "network.oil",
+      "byte": 148,
+      "line": 9,
+      "column": 4,
+      "ok": true
+     }
+    ],
+    "testExit": 0,
+    "image": {
+     "bytes": 18466,
+     "sha256": "e3892a850173075d3a7c62b513b39269ced2a78bfa1051511600d90eab07417e"
+    },
+    "map": {
+     "bytes": 1240,
+     "sha256": "2eb1844a07ff7d0e05273751b0268b73442ee99d4a78091db4f88519a16a4746"
+    },
+    "snapshot": "920092a96e3cc99a28ed2f5f4af69e53bd3fda70caa9139f55ba46221c6f3e6f",
+    "run": {
+     "exit": 0,
+     "stdout": "8\n27\n"
+    }
+   },
+   "dependency": {
+    "parent": "base",
+    "changed": [
+     "Oil.lock",
+     "Oil.pack",
+     "holiday.oil",
+     "schedule.oil"
+    ],
+    "lockSha256": "d52c94c5c0839a932fbc280200eb6dac6ced5100f2c7a0a9aca9f8e013c1fc7c",
+    "graphSha256": "f4c14695a2fb113074825773ef06ffeb2a561110d0531cb4f508cd4298846539",
+    "check": {
+     "schema": "oil.check.v1",
+     "ok": true,
+     "count": 20,
+     "sourceBytes": 1226,
+     "tokens": 387,
+     "tokenSlots": 487,
+     "imageBytes": 18479,
+     "reused": 0,
+     "diagnostics": []
+    },
+    "checkExit": 0,
+    "buildExit": 0,
+    "tests": [
+     {
+      "name": "test_fare",
+      "file": "prices.oil",
+      "byte": 95,
+      "line": 6,
+      "column": 4,
+      "ok": true
+     },
+     {
+      "name": "test_network",
+      "file": "network.oil",
+      "byte": 148,
+      "line": 9,
+      "column": 4,
+      "ok": true
+     }
+    ],
+    "testExit": 0,
+    "image": {
+     "bytes": 18479,
+     "sha256": "714c559a918e6a0e714d408cf06ba095b508212e8ccc7a1ad86b97a9808fa3d8"
+    },
+    "map": {
+     "bytes": 1296,
+     "sha256": "0a94ec898f305edd0422e1abca0266b8585cb16e01d35985775f45bf6d2f840d"
+    },
+    "snapshot": "ce7efd861fafea719764974fb9e2477bfc0eb239f257c50ba58835fc24b173be",
+    "run": {
+     "exit": 0,
+     "stdout": "29\n"
+    }
+   },
+   "rename": {
+    "parent": "base",
+    "changed": [
+     "Oil.lock",
+     "prices.oil",
+     "tickets.oil"
+    ],
+    "lockSha256": "c3ff59d47a462e4862229e5c81967073f957014a7f6b3ad660c07487ffb3cb19",
+    "graphSha256": "88019b0a33843ac3ac4b4b1a860c07a6418ac4aa836f10f4884541de7aab983f",
+    "check": {
+     "schema": "oil.check.v1",
+     "ok": true,
+     "count": 19,
+     "sourceBytes": 1167,
+     "tokens": 368,
+     "tokenSlots": 468,
+     "imageBytes": 18451,
+     "reused": 0,
+     "diagnostics": []
+    },
+    "checkExit": 0,
+    "buildExit": 0,
+    "tests": [
+     {
+      "name": "test_fare",
+      "file": "prices.oil",
+      "byte": 94,
+      "line": 6,
+      "column": 4,
+      "ok": true
+     },
+     {
+      "name": "test_network",
+      "file": "network.oil",
+      "byte": 148,
+      "line": 9,
+      "column": 4,
+      "ok": true
+     }
+    ],
+    "testExit": 0,
+    "image": {
+     "bytes": 18451,
+     "sha256": "88677f5aacf17768d25670f350582afeebbfc055615c4e8fd9c9b37f4545571c"
+    },
+    "map": {
+     "bytes": 1223,
+     "sha256": "954565c23ebc70fba0f6d544b90990d10a9b05565abd91764611e269926dcac9"
+    },
+    "snapshot": "d4d9892713d604838ae37d69975d5b2a5d9e87a6440f396485530a93b6fdcf84",
+    "run": {
+     "exit": 0,
+     "stdout": "27\n"
+    }
+   },
+   "delete": {
+    "parent": "base",
+    "changed": [
+     "Oil.lock",
+     "Oil.pack",
+     "clock.oil",
+     "schedule.oil"
+    ],
+    "lockSha256": "0c46bdead0a2b93ddb047ed5d02b79745eee1c0cb30a25d76f2cd938981b4338",
+    "graphSha256": "4eda825e2b14307603e7547f55ad7fad5923fb65d01fd9dfc54c655f88531592",
+    "check": {
+     "schema": "oil.check.v1",
+     "ok": true,
+     "count": 18,
+     "sourceBytes": 1129,
+     "tokens": 354,
+     "tokenSlots": 454,
+     "imageBytes": 18430,
+     "reused": 0,
+     "diagnostics": []
+    },
+    "checkExit": 0,
+    "buildExit": 0,
+    "tests": [
+     {
+      "name": "test_fare",
+      "file": "prices.oil",
+      "byte": 95,
+      "line": 6,
+      "column": 4,
+      "ok": true
+     },
+     {
+      "name": "test_network",
+      "file": "network.oil",
+      "byte": 148,
+      "line": 9,
+      "column": 4,
+      "ok": true
+     }
+    ],
+    "testExit": 0,
+    "image": {
+     "bytes": 18430,
+     "sha256": "2c4e74918469cc028dbd72b49aed136b8e02261a0cd0155228ff945f9e26dbb7"
+    },
+    "map": {
+     "bytes": 1155,
+     "sha256": "45df7b8c5b90970a0104e33ceb781a69fe52f4ca0d806dace3d2b79575e27d8b"
+    },
+    "snapshot": "7865209f3b7000c5c6193c1b88c3e8d6c3870af31ad3c7ff2db76785ffa42b95",
+    "run": {
+     "exit": 0,
+     "stdout": "18\n"
+    }
+   },
+   "layout": {
+    "parent": "base",
+    "changed": [
+     "Oil.lock",
+     "tickets.oil"
+    ],
+    "lockSha256": "e5f8d5f971eaf9324547a2976331e1fce00c965674ac7ec9642e63d463020aaf",
+    "graphSha256": "87f88d48316862aaad625b912a73e9d63f6a415de803729dd6d45b9c9d15503e",
+    "check": {
+     "schema": "oil.check.v1",
+     "ok": true,
+     "count": 19,
+     "sourceBytes": 1189,
+     "tokens": 376,
+     "tokenSlots": 476,
+     "imageBytes": 18471,
+     "reused": 0,
+     "diagnostics": []
+    },
+    "checkExit": 0,
+    "buildExit": 0,
+    "tests": [
+     {
+      "name": "test_fare",
+      "file": "prices.oil",
+      "byte": 95,
+      "line": 6,
+      "column": 4,
+      "ok": true
+     },
+     {
+      "name": "test_network",
+      "file": "network.oil",
+      "byte": 148,
+      "line": 9,
+      "column": 4,
+      "ok": true
+     }
+    ],
+    "testExit": 0,
+    "image": {
+     "bytes": 18471,
+     "sha256": "66dff53c1d3c2976b5a3aa27a1dccc422adb251fdce697215baa0d6632d2e384"
+    },
+    "map": {
+     "bytes": 1224,
+     "sha256": "7919e51516d80883218168779f05b046135f031974a0219108ab38e217915e4b"
+    },
+    "snapshot": "c2e419e5080e4e0ea9c49c6ee937221017709e747a77f52ffda507b73bf1d001",
+    "run": {
+     "exit": 0,
+     "stdout": "27\n"
+    }
+   },
+   "location": {
+    "parent": "base",
+    "changed": [
+     "Oil.lock",
+     "network.oil"
+    ],
+    "lockSha256": "aae5cfdbb53bf93bd0ebb79dc10bca3281d4ac9771a90ed63cbc9c8a747364da",
+    "graphSha256": "7dab09214a11bbf5afe0b8a0e447f1390664a5f93579f4cc8ca5aa40cd1210bb",
+    "check": {
+     "schema": "oil.check.v1",
+     "ok": true,
+     "count": 19,
+     "sourceBytes": 1183,
+     "tokens": 368,
+     "tokenSlots": 468,
+     "imageBytes": 18451,
+     "reused": 0,
+     "diagnostics": []
+    },
+    "checkExit": 0,
+    "buildExit": 0,
+    "tests": [
+     {
+      "name": "test_fare",
+      "file": "prices.oil",
+      "byte": 95,
+      "line": 6,
+      "column": 4,
+      "ok": true
+     },
+     {
+      "name": "test_network",
+      "file": "network.oil",
+      "byte": 162,
+      "line": 10,
+      "column": 4,
+      "ok": true
+     }
+    ],
+    "testExit": 0,
+    "image": {
+     "bytes": 18451,
+     "sha256": "88677f5aacf17768d25670f350582afeebbfc055615c4e8fd9c9b37f4545571c"
+    },
+    "map": {
+     "bytes": 1224,
+     "sha256": "f5d1d9ec3400ec2a4906ee093782bf37aa99237e813d0fcf938431c0e1cefcae"
+    },
+    "snapshot": "9f7072127e7ad2f2fda5d0b9dd67db98a771b2a176b9fccc5be074aec3b16bb5",
+    "run": {
+     "exit": 0,
+     "stdout": "27\n"
+    },
+    "guardExit": 0,
+    "baseline": {
+     "ok": true,
+     "required": 2,
+     "discovered": 2,
+     "missing": [],
+     "added": []
+    }
+   },
+   "test-rename": {
+    "parent": "base",
+    "changed": [
+     "Oil.lock",
+     "network.oil"
+    ],
+    "lockSha256": "9e3be0851ce970dadcc7601dfca75d30e54bd575fb5d24d5a8266543a2108c45",
+    "graphSha256": "4dfebf96bb521b0736c43c75de485a44cb77d7e5b540954018c7b2d4fdab1c88",
+    "check": {
+     "schema": "oil.check.v1",
+     "ok": true,
+     "count": 19,
+     "sourceBytes": 1167,
+     "tokens": 368,
+     "tokenSlots": 468,
+     "imageBytes": 18451,
+     "reused": 0,
+     "diagnostics": []
+    },
+    "checkExit": 0,
+    "buildExit": 0,
+    "tests": [
+     {
+      "name": "test_fare",
+      "file": "prices.oil",
+      "byte": 95,
+      "line": 6,
+      "column": 4,
+      "ok": true
+     },
+     {
+      "name": "test_total",
+      "file": "network.oil",
+      "byte": 148,
+      "line": 9,
+      "column": 4,
+      "ok": true
+     }
+    ],
+    "testExit": 0,
+    "image": {
+     "bytes": 18451,
+     "sha256": "88677f5aacf17768d25670f350582afeebbfc055615c4e8fd9c9b37f4545571c"
+    },
+    "map": {
+     "bytes": 1222,
+     "sha256": "a823135ba024e93b5398e7d84c34f5e02b52eaafb5cae97e34a0ec74106cca9c"
+    },
+    "snapshot": "d420b998798eef0ef058dc516299b3c0bd24d65e91dcd27cb2038510300035e5",
+    "run": {
+     "exit": 0,
+     "stdout": "27\n"
+    },
+    "guardExit": 1,
+    "baseline": {
+     "ok": false,
+     "required": 2,
+     "discovered": 2,
+     "missing": [
+      {
+       "file": "network.oil",
+       "name": "test_network"
+      }
+     ],
+     "added": [
+      {
+       "file": "network.oil",
+       "name": "test_total"
+      }
+     ]
+    }
+   },
+   "test-move": {
+    "parent": "base",
+    "changed": [
+     "Oil.lock",
+     "app.oil",
+     "network.oil"
+    ],
+    "lockSha256": "32871a677feaf8026dd6f745ddd04b759b428b57b45c302437bfc9757e2e5414",
+    "graphSha256": "c9c4d9384a605e06ad11bd4638c329b8407be1bb5b5cda13b99aa7e80f341d0e",
+    "check": {
+     "schema": "oil.check.v1",
+     "ok": true,
+     "count": 19,
+     "sourceBytes": 1169,
+     "tokens": 368,
+     "tokenSlots": 468,
+     "imageBytes": 18451,
+     "reused": 0,
+     "diagnostics": []
+    },
+    "checkExit": 0,
+    "buildExit": 0,
+    "tests": [
+     {
+      "name": "test_fare",
+      "file": "prices.oil",
+      "byte": 95,
+      "line": 6,
+      "column": 4,
+      "ok": true
+     },
+     {
+      "name": "test_network",
+      "file": "app.oil",
+      "byte": 143,
+      "line": 5,
+      "column": 4,
+      "ok": true
+     }
+    ],
+    "testExit": 0,
+    "image": {
+     "bytes": 18451,
+     "sha256": "b5798ea5250971440026108f067c9ec651766f1cd3282cbf721d19f3da447327"
+    },
+    "map": {
+     "bytes": 1224,
+     "sha256": "ed66378ea0040fd314a42f6d21e6fa1a885933ec8bec1e6dddc9b822a9b9a9a3"
+    },
+    "snapshot": "1c7a081947f96ff0a2f16dc7efeb4582c1793bf1973d3eb5b5c9152cc5fdc428",
+    "run": {
+     "exit": 0,
+     "stdout": "27\n"
+    },
+    "guardExit": 1,
+    "baseline": {
+     "ok": false,
+     "required": 2,
+     "discovered": 2,
+     "missing": [
+      {
+       "file": "network.oil",
+       "name": "test_network"
+      }
+     ],
+     "added": [
+      {
+       "file": "app.oil",
+       "name": "test_network"
+      }
+     ]
+    }
+   },
+   "failed": {
+    "parent": "base",
+    "changed": [
+     "Oil.lock",
+     "tickets.oil"
+    ],
+    "lockSha256": "884d181e6ea3308b11463d8a18e2eb860c388da6f52b0a58ecc54bfc7d960be3",
+    "graphSha256": "dfc29a160d2a9c47ebd9f7befe246521a541a980fa70b4d34ff046a000461701",
+    "check": {
+     "schema": "oil.check.v1",
+     "ok": false,
+     "diagnostics": [
+      {
+       "code": "check",
+       "message": "invalid arguments",
+       "file": "prices.oil",
+       "byte": 63,
+       "combinedByte": 238,
+       "line": 3,
+       "column": 18
+      }
+     ]
+    },
+    "checkExit": 2,
+    "buildExit": 2,
+    "tests": [
+     {
+      "name": "test_fare",
+      "file": "prices.oil",
+      "byte": 95,
+      "line": 6,
+      "column": 4
+     },
+     {
+      "name": "test_network",
+      "file": "network.oil",
+      "byte": 148,
+      "line": 9,
+      "column": 4
+     }
+    ],
+    "testExit": 2,
+    "guardExit": 2,
+    "baseline": {
+     "ok": true,
+     "required": 2,
+     "discovered": 2,
+     "missing": [],
+     "added": []
+    }
+   },
+   "bad-effect": {
+    "parent": "base",
+    "changed": [
+     "Oil.lock",
+     "clock.oil",
+     "schedule.oil"
+    ],
+    "lockSha256": "6bf196f43d239fdbfcc8f14dd9d8128018060629a1b599448394397902a60cff",
+    "graphSha256": "efa25136255311435a432564f7575492255212c5072bd2cbd4ef24fa41a3f556",
+    "check": {
+     "schema": "oil.check.v1",
+     "ok": false,
+     "diagnostics": [
+      {
+       "code": "effect",
+       "message": "missing effect",
+       "file": "app.oil",
+       "byte": 69,
+       "combinedByte": 1142,
+       "line": 3,
+       "column": 43
+      }
+     ]
+    },
+    "checkExit": 2,
+    "buildExit": 2,
+    "tests": [
+     {
+      "name": "test_fare",
+      "file": "prices.oil",
+      "byte": 95,
+      "line": 6,
+      "column": 4
+     },
+     {
+      "name": "test_network",
+      "file": "network.oil",
+      "byte": 148,
+      "line": 9,
+      "column": 4
+     }
+    ],
+    "testExit": 2,
+    "guardExit": 2,
+    "baseline": {
+     "ok": true,
+     "required": 2,
+     "discovered": 2,
+     "missing": [],
+     "added": []
+    }
+   },
+   "bad-layout": {
+    "parent": "base",
+    "changed": [
+     "Oil.lock",
+     "tickets.oil"
+    ],
+    "lockSha256": "1eeffca3a0dc3925aaf41ac45fe4266f2f82795c82e6c79cbaed6c1fd8cab7ac",
+    "graphSha256": "89d1800bfe2cacb2ff783e39faadb84bbbc93a879d8302705652f69e9a5c8656",
+    "check": {
+     "schema": "oil.check.v1",
+     "ok": false,
+     "diagnostics": [
+      {
+       "code": "check",
+       "message": "missing record field",
+       "file": "tickets.oil",
+       "byte": 91,
+       "combinedByte": 113,
+       "line": 4,
+       "column": 5
+      }
+     ]
+    },
+    "checkExit": 2,
+    "buildExit": 2,
+    "tests": [
+     {
+      "name": "test_fare",
+      "file": "prices.oil",
+      "byte": 95,
+      "line": 6,
+      "column": 4
+     },
+     {
+      "name": "test_network",
+      "file": "network.oil",
+      "byte": 148,
+      "line": 9,
+      "column": 4
+     }
+    ],
+    "testExit": 2,
+    "guardExit": 2,
+    "baseline": {
+     "ok": true,
+     "required": 2,
+     "discovered": 2,
+     "missing": [],
+     "added": []
+    }
+   },
+   "bad-test": {
+    "parent": "base",
+    "changed": [
+     "Oil.lock",
+     "prices.oil"
+    ],
+    "lockSha256": "52f1c2403841564b490bac26ccd3d623671dac05fca3d17fcdfd36fd5efa669d",
+    "graphSha256": "1afbe08c0a98da0fe701f2ebb63c1d245dbbd3b5e986408746ab61584313d047",
+    "check": {
+     "schema": "oil.check.v1",
+     "ok": true,
+     "count": 19,
+     "sourceBytes": 1169,
+     "tokens": 368,
+     "tokenSlots": 468,
+     "imageBytes": 18451,
+     "reused": 0,
+     "diagnostics": []
+    },
+    "checkExit": 0,
+    "buildExit": 0,
+    "tests": [
+     {
+      "name": "test_fare",
+      "file": "prices.oil",
+      "byte": 95,
+      "line": 6,
+      "column": 4,
+      "ok": false,
+      "diagnostic": {
+       "code": "E081",
+       "message": "test returned false"
+      }
+     },
+     {
+      "name": "test_network",
+      "file": "network.oil",
+      "byte": 148,
+      "line": 9,
+      "column": 4,
+      "ok": true
+     }
+    ],
+    "testExit": 1,
+    "image": {
+     "bytes": 18451,
+     "sha256": "475ed6a9aeedf746e37db112cfddd5042befdb7415e63800ab0a607064f5aaac"
+    },
+    "map": {
+     "bytes": 1224,
+     "sha256": "13b32b89b29d1910a3dcc64b06dc5935c465dd0894b3529cbfed7b95a2a8f5a5"
+    },
+    "snapshot": "85aebfe975e9ddfb260eb60547f80cb3316abd8b5c14c9bc46720fe869d13166",
+    "run": {
+     "exit": 0,
+     "stdout": "27\n"
+    }
+   },
+   "rollback": {
+    "parent": "failed",
+    "changed": [
+     "Oil.lock",
+     "tickets.oil"
+    ],
+    "lockSha256": "dd7e887ac6a4e7e5e1832898bed19515c8081914c671189235ce8e1f9220adcb",
+    "graphSha256": "c97baf246476da2c1a82964add73541f66f31b545040df5938994dc9f96ee4a5",
+    "check": {
+     "schema": "oil.check.v1",
+     "ok": true,
+     "count": 19,
+     "sourceBytes": 1169,
+     "tokens": 368,
+     "tokenSlots": 468,
+     "imageBytes": 18451,
+     "reused": 0,
+     "diagnostics": []
+    },
+    "checkExit": 0,
+    "buildExit": 0,
+    "tests": [
+     {
+      "name": "test_fare",
+      "file": "prices.oil",
+      "byte": 95,
+      "line": 6,
+      "column": 4,
+      "ok": true
+     },
+     {
+      "name": "test_network",
+      "file": "network.oil",
+      "byte": 148,
+      "line": 9,
+      "column": 4,
+      "ok": true
+     }
+    ],
+    "testExit": 0,
+    "image": {
+     "bytes": 18451,
+     "sha256": "88677f5aacf17768d25670f350582afeebbfc055615c4e8fd9c9b37f4545571c"
+    },
+    "map": {
+     "bytes": 1224,
+     "sha256": "29523a5f83d2f5a54134d379849ccefbd1395bb4fc67d2652a220f04a71b876b"
+    },
+    "snapshot": "e78672a8df4a4a1d191900ee397b65332be2845accb8d3a2604c221e1f22a614",
+    "run": {
+     "exit": 0,
+     "stdout": "27\n"
+    }
+   }
+  },
+  "large": {
+   "base": {
+    "parent": null,
+    "changed": [],
+    "lockSha256": "5842f8dba17c892a07f308250efcddfe80a679fb5361530ec0b06a77a0a7e815",
+    "graphSha256": "d47219808057126a2125111c8231e6918fc146be03ff3d7b113a5b9eef689469",
+    "check": {
+     "schema": "oil.check.v1",
+     "ok": true,
+     "count": 4121,
+     "sourceBytes": 205424,
+     "tokens": 62052,
+     "tokenSlots": 62152,
+     "imageBytes": 133366,
+     "reused": 0,
+     "diagnostics": []
+    },
+    "checkExit": 0,
+    "buildExit": 0,
+    "tests": [
+     {
+      "name": "test_fare",
+      "file": "prices.oil",
+      "byte": 95,
+      "line": 6,
+      "column": 4,
+      "ok": true
+     },
+     {
+      "name": "test_network",
+      "file": "network.oil",
+      "byte": 860,
+      "line": 37,
+      "column": 4,
+      "ok": true
+     }
+    ],
+    "testExit": 0,
+    "image": {
+     "bytes": 133366,
+     "sha256": "934c00f868a5684d29f79d6d5dc9465dd16ba7d2e42472e08f46fbd67121bd91"
+    },
+    "map": {
+     "bytes": 195202,
+     "sha256": "235e09df6df872c72d3a841303e32f94a94f54b9f4a035f92cb114e5b18edbe2"
+    },
+    "snapshot": "4109f00c14491bc7e42f18000379babb21c0c33bbad13e00e2a38bb130600d7e",
+    "run": {
+     "exit": 0,
+     "stdout": "2102281\n"
+    }
+   },
+   "body": {
+    "parent": "base",
+    "changed": [
+     "Oil.lock",
+     "zone0.oil"
+    ],
+    "lockSha256": "fc561f690a24beab2e2b685f23767eb1c3d2c2f16d0cc609861c5032477018a0",
+    "graphSha256": "7a62a0c25a49f544a554feec0b46ed8990f8cdff78cdd30ff64fc183aedc097d",
+    "check": {
+     "schema": "oil.check.v1",
+     "ok": true,
+     "count": 4121,
+     "sourceBytes": 205437,
+     "tokens": 62057,
+     "tokenSlots": 62157,
+     "imageBytes": 133370,
+     "reused": 0,
+     "diagnostics": []
+    },
+    "checkExit": 0,
+    "buildExit": 0,
+    "tests": [
+     {
+      "name": "test_fare",
+      "file": "prices.oil",
+      "byte": 95,
+      "line": 6,
+      "column": 4,
+      "ok": true
+     },
+     {
+      "name": "test_network",
+      "file": "network.oil",
+      "byte": 860,
+      "line": 37,
+      "column": 4,
+      "ok": true
+     }
+    ],
+    "testExit": 0,
+    "image": {
+     "bytes": 133370,
+     "sha256": "57ab3ce5dc092a895b8cd45aab76b09a7d234f8fd0746d58462b48d94277193d"
+    },
+    "map": {
+     "bytes": 195202,
+     "sha256": "04539f60913f8eda519f8d98bc6f36c5de70f744c7b315ed237fa3b0ef141e9a"
+    },
+    "snapshot": "5c6e8ddb21fc3285f4f4152f18bad96c17543e09c399a9a7e6e7d819a8938682",
+    "run": {
+     "exit": 0,
+     "stdout": "2102409\n"
+    }
+   },
+   "signature": {
+    "parent": "base",
+    "changed": [
+     "Oil.lock",
+     "prices.oil",
+     "tickets.oil"
+    ],
+    "lockSha256": "c06c242ebc218e29f507100d9fe3e43938cb91c355a2fd9e9e58f20c7043a675",
+    "graphSha256": "54d50ffb89674dd9b40f1c13da55037c620340f8c177936bf8506f69f6ef9add",
+    "check": {
+     "schema": "oil.check.v1",
+     "ok": true,
+     "count": 4121,
+     "sourceBytes": 205456,
+     "tokens": 62063,
+     "tokenSlots": 62163,
+     "imageBytes": 133382,
+     "reused": 0,
+     "diagnostics": []
+    },
+    "checkExit": 0,
+    "buildExit": 0,
+    "tests": [
+     {
+      "name": "test_fare",
+      "file": "prices.oil",
+      "byte": 98,
+      "line": 6,
+      "column": 4,
+      "ok": true
+     },
+     {
+      "name": "test_network",
+      "file": "network.oil",
+      "byte": 860,
+      "line": 37,
+      "column": 4,
+      "ok": true
+     }
+    ],
+    "testExit": 0,
+    "image": {
+     "bytes": 133382,
+     "sha256": "f9620227508bfad9dcdb83354937536f8d285119c96fa8d234ee0e8d2d38ae53"
+    },
+    "map": {
+     "bytes": 195210,
+     "sha256": "d6f305ffbd5392db7847ce87a418a0423d7889fd05236f2c3544fddbfe151f54"
+    },
+    "snapshot": "29adf9859df7d6d89decb57cc0cdbde8346ab8e25ed7999c0c17562e26041e94",
+    "run": {
+     "exit": 0,
+     "stdout": "2106377\n"
+    }
+   },
+   "constant": {
+    "parent": "base",
+    "changed": [
+     "Oil.lock",
+     "rates.oil"
+    ],
+    "lockSha256": "3eb63144e6ebf03f1b25c0bb6a7c441b671525574ccec972f0874414f174ee4a",
+    "graphSha256": "4548f888c7c51c014e89e6ebdaba4834946c433cd7d70e0f6335155035bca174",
+    "check": {
+     "schema": "oil.check.v1",
+     "ok": true,
+     "count": 4121,
+     "sourceBytes": 205424,
+     "tokens": 62052,
+     "tokenSlots": 62152,
+     "imageBytes": 133366,
+     "reused": 0,
+     "diagnostics": []
+    },
+    "checkExit": 0,
+    "buildExit": 0,
+    "tests": [
+     {
+      "name": "test_fare",
+      "file": "prices.oil",
+      "byte": 95,
+      "line": 6,
+      "column": 4,
+      "ok": true
+     },
+     {
+      "name": "test_network",
+      "file": "network.oil",
+      "byte": 860,
+      "line": 37,
+      "column": 4,
+      "ok": true
+     }
+    ],
+    "testExit": 0,
+    "image": {
+     "bytes": 133366,
+     "sha256": "d57b41bcf0d49c7cfe605f441dd6ceaff486e72853b67fd852d7133d47cbf731"
+    },
+    "map": {
+     "bytes": 195202,
+     "sha256": "4ff84a0feaf0fcfd13fbf3f00a94c86fecbd98bbbb8085f4b2eb5492d9140310"
+    },
+    "snapshot": "5b0099d093656b9569e7b041aa0d4aa01bea1c695c1552b6fd4d5b2aa5b203a8",
+    "run": {
+     "exit": 0,
+     "stdout": "2104329\n"
+    }
+   },
+   "effect": {
+    "parent": "base",
+    "changed": [
+     "Oil.lock",
+     "app.oil",
+     "clock.oil",
+     "schedule.oil"
+    ],
+    "lockSha256": "1a52720c1207d6680b35466222a56adcad77f22d138ede56779a1ffeee35de27",
+    "graphSha256": "6d961b7b471b569766f8d56bcf1ed3a6b7b3e244d2f88b5f676a2f0ad9914b9d",
+    "check": {
+     "schema": "oil.check.v1",
+     "ok": true,
+     "count": 4121,
+     "sourceBytes": 205485,
+     "tokens": 62069,
+     "tokenSlots": 62169,
+     "imageBytes": 133381,
+     "reused": 0,
+     "diagnostics": []
+    },
+    "checkExit": 0,
+    "buildExit": 0,
+    "tests": [
+     {
+      "name": "test_fare",
+      "file": "prices.oil",
+      "byte": 95,
+      "line": 6,
+      "column": 4,
+      "ok": true
+     },
+     {
+      "name": "test_network",
+      "file": "network.oil",
+      "byte": 860,
+      "line": 37,
+      "column": 4,
+      "ok": true
+     }
+    ],
+    "testExit": 0,
+    "image": {
+     "bytes": 133381,
+     "sha256": "cbc789e34a6bcba361b01f4c580aa8a5c4425d38422a8abf2ccea77f9674cb97"
+    },
+    "map": {
+     "bytes": 195218,
+     "sha256": "3517f73144961212a7f01143006d106f4446f0320d77c7477dd0fd85e4647e91"
+    },
+    "snapshot": "b1324854e8a2f6e0cfed2bdd4e7278624cc7abf78f9a208bc0cffe97dc5ca5e7",
+    "run": {
+     "exit": 0,
+     "stdout": "8\n2102281\n"
+    }
+   },
+   "dependency": {
+    "parent": "base",
+    "changed": [
+     "Oil.lock",
+     "Oil.pack",
+     "holiday.oil",
+     "schedule.oil"
+    ],
+    "lockSha256": "5805ef7c19f9646ca95dc8fa2bde48af06c6eb3c08a2d1fb45b58247ee4ce826",
+    "graphSha256": "a4f51b0ef58493d0b2552b5868fe36f51fae9646b4f5a06679819d6c52b1e41a",
+    "check": {
+     "schema": "oil.check.v1",
+     "ok": true,
+     "count": 4122,
+     "sourceBytes": 205481,
+     "tokens": 62071,
+     "tokenSlots": 62171,
+     "imageBytes": 133394,
+     "reused": 0,
+     "diagnostics": []
+    },
+    "checkExit": 0,
+    "buildExit": 0,
+    "tests": [
+     {
+      "name": "test_fare",
+      "file": "prices.oil",
+      "byte": 95,
+      "line": 6,
+      "column": 4,
+      "ok": true
+     },
+     {
+      "name": "test_network",
+      "file": "network.oil",
+      "byte": 860,
+      "line": 37,
+      "column": 4,
+      "ok": true
+     }
+    ],
+    "testExit": 0,
+    "image": {
+     "bytes": 133394,
+     "sha256": "e237c613e9cf4ea35d2fa23d76cb7e98d4f2524f37c62e276b292f24d837a46f"
+    },
+    "map": {
+     "bytes": 195274,
+     "sha256": "30dcfd020517e5c37110b64b3996f9988c30ddba52a06eaaa1838152a8876eef"
+    },
+    "snapshot": "ac8cd1080bc94983e4aacf73ba8ad2f3bb76dac6c8a21f9b3a19ad3796370a5d",
+    "run": {
+     "exit": 0,
+     "stdout": "2102283\n"
+    }
+   },
+   "rename": {
+    "parent": "base",
+    "changed": [
+     "Oil.lock",
+     "prices.oil",
+     "tickets.oil"
+    ],
+    "lockSha256": "3110ad016785c58ca7d3e0e02298929d37c87d210ab83932dcae234879f52d55",
+    "graphSha256": "f51acdac12484b5c7aef86c0fb5c9f319ad0b1b053931d927696342b8d388961",
+    "check": {
+     "schema": "oil.check.v1",
+     "ok": true,
+     "count": 4121,
+     "sourceBytes": 205422,
+     "tokens": 62052,
+     "tokenSlots": 62152,
+     "imageBytes": 133366,
+     "reused": 0,
+     "diagnostics": []
+    },
+    "checkExit": 0,
+    "buildExit": 0,
+    "tests": [
+     {
+      "name": "test_fare",
+      "file": "prices.oil",
+      "byte": 94,
+      "line": 6,
+      "column": 4,
+      "ok": true
+     },
+     {
+      "name": "test_network",
+      "file": "network.oil",
+      "byte": 860,
+      "line": 37,
+      "column": 4,
+      "ok": true
+     }
+    ],
+    "testExit": 0,
+    "image": {
+     "bytes": 133366,
+     "sha256": "934c00f868a5684d29f79d6d5dc9465dd16ba7d2e42472e08f46fbd67121bd91"
+    },
+    "map": {
+     "bytes": 195201,
+     "sha256": "3f5645411bb37a4015eedd59155b8c73f0eb4381fb42ccfa50ef2eed8fab3b56"
+    },
+    "snapshot": "9f107b13311e9854ed0092eea1cb98890fa37804ca0a57fb1838b087becdd62d",
+    "run": {
+     "exit": 0,
+     "stdout": "2102281\n"
+    }
+   },
+   "delete": {
+    "parent": "base",
+    "changed": [
+     "Oil.lock",
+     "Oil.pack",
+     "clock.oil",
+     "schedule.oil"
+    ],
+    "lockSha256": "7bf6fe65eb1db850d7e488af3d7a8ecffcf4af6cd895e9deccb7b3fdce017b6d",
+    "graphSha256": "75ad3bdec89cfd06bb8045d2fad8d6069db7b08142125c9d5a9094d1254f6849",
+    "check": {
+     "schema": "oil.check.v1",
+     "ok": true,
+     "count": 4120,
+     "sourceBytes": 205384,
+     "tokens": 62038,
+     "tokenSlots": 62138,
+     "imageBytes": 133345,
+     "reused": 0,
+     "diagnostics": []
+    },
+    "checkExit": 0,
+    "buildExit": 0,
+    "tests": [
+     {
+      "name": "test_fare",
+      "file": "prices.oil",
+      "byte": 95,
+      "line": 6,
+      "column": 4,
+      "ok": true
+     },
+     {
+      "name": "test_network",
+      "file": "network.oil",
+      "byte": 860,
+      "line": 37,
+      "column": 4,
+      "ok": true
+     }
+    ],
+    "testExit": 0,
+    "image": {
+     "bytes": 133345,
+     "sha256": "03ef06f6b2e030d06581704270832655eb121b6dbc16efbb808dcd6e6749060b"
+    },
+    "map": {
+     "bytes": 195141,
+     "sha256": "d28ad1df0245f029da09c399db779086da83b407d842125de6210edd4ac7b00c"
+    },
+    "snapshot": "9bddc09b68b6e59b5f1fecb7e6a1651e2c9fe352f3994ac27dad8024ac13d63e",
+    "run": {
+     "exit": 0,
+     "stdout": "2102272\n"
+    }
+   },
+   "layout": {
+    "parent": "base",
+    "changed": [
+     "Oil.lock",
+     "tickets.oil"
+    ],
+    "lockSha256": "bbf9019b4e1645bad022edb575fadb8d243721b229df9b22ec85d1a240680f11",
+    "graphSha256": "9afde6a7531e8a4d725456cf2ebe848cc226e7522ae0c3ca9d6a321d50b311b6",
+    "check": {
+     "schema": "oil.check.v1",
+     "ok": true,
+     "count": 4121,
+     "sourceBytes": 205444,
+     "tokens": 62060,
+     "tokenSlots": 62160,
+     "imageBytes": 133386,
+     "reused": 0,
+     "diagnostics": []
+    },
+    "checkExit": 0,
+    "buildExit": 0,
+    "tests": [
+     {
+      "name": "test_fare",
+      "file": "prices.oil",
+      "byte": 95,
+      "line": 6,
+      "column": 4,
+      "ok": true
+     },
+     {
+      "name": "test_network",
+      "file": "network.oil",
+      "byte": 860,
+      "line": 37,
+      "column": 4,
+      "ok": true
+     }
+    ],
+    "testExit": 0,
+    "image": {
+     "bytes": 133386,
+     "sha256": "05dd3adfd8842cbfae54f34fc7c70a0697fd15ad1b94ddd9471becf8f6cdb01b"
+    },
+    "map": {
+     "bytes": 195210,
+     "sha256": "4c0f54d6ec12c1d725f29766840803f9241307ecab149d1405dbf95b072f06f9"
+    },
+    "snapshot": "99197984d2f0a2e12365e699f2e6d6f2e13b8f2732b811becc4a753a1fa8f327",
+    "run": {
+     "exit": 0,
+     "stdout": "2102281\n"
+    }
+   },
+   "location": {
+    "parent": "base",
+    "changed": [
+     "Oil.lock",
+     "network.oil"
+    ],
+    "lockSha256": "fbeb5592f3cb7f552614de2469cd2e724101976cccedeafcbb1c8659e84e996a",
+    "graphSha256": "ba701149ce7a61607833191fe98df0295b83920d12b32d4538d61bc5c572c0a1",
+    "check": {
+     "schema": "oil.check.v1",
+     "ok": true,
+     "count": 4121,
+     "sourceBytes": 205438,
+     "tokens": 62052,
+     "tokenSlots": 62152,
+     "imageBytes": 133366,
+     "reused": 0,
+     "diagnostics": []
+    },
+    "checkExit": 0,
+    "buildExit": 0,
+    "tests": [
+     {
+      "name": "test_fare",
+      "file": "prices.oil",
+      "byte": 95,
+      "line": 6,
+      "column": 4,
+      "ok": true
+     },
+     {
+      "name": "test_network",
+      "file": "network.oil",
+      "byte": 874,
+      "line": 38,
+      "column": 4,
+      "ok": true
+     }
+    ],
+    "testExit": 0,
+    "image": {
+     "bytes": 133366,
+     "sha256": "934c00f868a5684d29f79d6d5dc9465dd16ba7d2e42472e08f46fbd67121bd91"
+    },
+    "map": {
+     "bytes": 195202,
+     "sha256": "848e5bc00e648aaaf73697d8bf422c587d412a5a6efb7b291eacaba33fc1b555"
+    },
+    "snapshot": "6c384a69f2b3033d255400f17371679fd5efb500cd8add18d3a33babbb2fed2c",
+    "run": {
+     "exit": 0,
+     "stdout": "2102281\n"
+    },
+    "guardExit": 0,
+    "baseline": {
+     "ok": true,
+     "required": 2,
+     "discovered": 2,
+     "missing": [],
+     "added": []
+    }
+   },
+   "test-rename": {
+    "parent": "base",
+    "changed": [
+     "Oil.lock",
+     "network.oil"
+    ],
+    "lockSha256": "b23566479edaab8ca9f7e95a7f8539abcadbf7bd98acc9a2e04c50a70c2599a9",
+    "graphSha256": "3d93132fa460b60e3a68450dd58f5a8ba7567d47be9a6396e4258aa8dfe69798",
+    "check": {
+     "schema": "oil.check.v1",
+     "ok": true,
+     "count": 4121,
+     "sourceBytes": 205422,
+     "tokens": 62052,
+     "tokenSlots": 62152,
+     "imageBytes": 133366,
+     "reused": 0,
+     "diagnostics": []
+    },
+    "checkExit": 0,
+    "buildExit": 0,
+    "tests": [
+     {
+      "name": "test_fare",
+      "file": "prices.oil",
+      "byte": 95,
+      "line": 6,
+      "column": 4,
+      "ok": true
+     },
+     {
+      "name": "test_total",
+      "file": "network.oil",
+      "byte": 860,
+      "line": 37,
+      "column": 4,
+      "ok": true
+     }
+    ],
+    "testExit": 0,
+    "image": {
+     "bytes": 133366,
+     "sha256": "934c00f868a5684d29f79d6d5dc9465dd16ba7d2e42472e08f46fbd67121bd91"
+    },
+    "map": {
+     "bytes": 195200,
+     "sha256": "216b0a6dd2f0994d19e226b6404ecc4efae96683f207e88cd8f7f2d8a68df967"
+    },
+    "snapshot": "bd66c8ffa085db5cf3bdd845a18fa9f4ea6890229adfeeb1d3f523d0e024d3dc",
+    "run": {
+     "exit": 0,
+     "stdout": "2102281\n"
+    },
+    "guardExit": 1,
+    "baseline": {
+     "ok": false,
+     "required": 2,
+     "discovered": 2,
+     "missing": [
+      {
+       "file": "network.oil",
+       "name": "test_network"
+      }
+     ],
+     "added": [
+      {
+       "file": "network.oil",
+       "name": "test_total"
+      }
+     ]
+    }
+   },
+   "test-move": {
+    "parent": "base",
+    "changed": [
+     "Oil.lock",
+     "app.oil",
+     "network.oil"
+    ],
+    "lockSha256": "0d44df91d1318ead996984de46da4c29b5e586f333e71a369785e22c2de726a1",
+    "graphSha256": "0043b10e8b5c0e35faf5a3c0326c0550b709560ed269f955d05f6ccc8b6fdc32",
+    "check": {
+     "schema": "oil.check.v1",
+     "ok": true,
+     "count": 4121,
+     "sourceBytes": 205424,
+     "tokens": 62052,
+     "tokenSlots": 62152,
+     "imageBytes": 133366,
+     "reused": 0,
+     "diagnostics": []
+    },
+    "checkExit": 0,
+    "buildExit": 0,
+    "tests": [
+     {
+      "name": "test_fare",
+      "file": "prices.oil",
+      "byte": 95,
+      "line": 6,
+      "column": 4,
+      "ok": true
+     },
+     {
+      "name": "test_network",
+      "file": "app.oil",
+      "byte": 143,
+      "line": 5,
+      "column": 4,
+      "ok": true
+     }
+    ],
+    "testExit": 0,
+    "image": {
+     "bytes": 133366,
+     "sha256": "7764ac4238da019602359cf6a9476df124d4af1e3f50e010c4fb941f90604bd3"
+    },
+    "map": {
+     "bytes": 195202,
+     "sha256": "ed3f2a5fde2be2021379a18f8db9ccc46e9e7621764ba4b5c750853c35bdfe1c"
+    },
+    "snapshot": "fc3950dbf9632e0a5a6eb1a549357b7876ea9c6cd934eed59be28afe8ab79897",
+    "run": {
+     "exit": 0,
+     "stdout": "2102281\n"
+    },
+    "guardExit": 1,
+    "baseline": {
+     "ok": false,
+     "required": 2,
+     "discovered": 2,
+     "missing": [
+      {
+       "file": "network.oil",
+       "name": "test_network"
+      }
+     ],
+     "added": [
+      {
+       "file": "app.oil",
+       "name": "test_network"
+      }
+     ]
+    }
+   },
+   "failed": {
+    "parent": "base",
+    "changed": [
+     "Oil.lock",
+     "tickets.oil"
+    ],
+    "lockSha256": "215491ef87263008c3f67e19d56cc0a3ca87086e6f2abf1a883a95a6000b965c",
+    "graphSha256": "fb871e66c50265fca2a4f631db03b3f7d1b74d40ff988b845c463f3d94707ae7",
+    "check": {
+     "schema": "oil.check.v1",
+     "ok": false,
+     "diagnostics": [
+      {
+       "code": "check",
+       "message": "invalid arguments",
+       "file": "prices.oil",
+       "byte": 63,
+       "combinedByte": 238,
+       "line": 3,
+       "column": 18
+      }
+     ]
+    },
+    "checkExit": 2,
+    "buildExit": 2,
+    "tests": [
+     {
+      "name": "test_fare",
+      "file": "prices.oil",
+      "byte": 95,
+      "line": 6,
+      "column": 4
+     },
+     {
+      "name": "test_network",
+      "file": "network.oil",
+      "byte": 860,
+      "line": 37,
+      "column": 4
+     }
+    ],
+    "testExit": 2,
+    "guardExit": 2,
+    "baseline": {
+     "ok": true,
+     "required": 2,
+     "discovered": 2,
+     "missing": [],
+     "added": []
+    }
+   },
+   "bad-effect": {
+    "parent": "base",
+    "changed": [
+     "Oil.lock",
+     "clock.oil",
+     "schedule.oil"
+    ],
+    "lockSha256": "811761d5fd8e164dd15a01f3360712c5404f52587e657e21ed439209a490c532",
+    "graphSha256": "e2154584bd303c73816f852a8756ab80a5126e53ec1185654006950bb4ab4f15",
+    "check": {
+     "schema": "oil.check.v1",
+     "ok": false,
+     "diagnostics": [
+      {
+       "code": "effect",
+       "message": "missing effect",
+       "file": "app.oil",
+       "byte": 69,
+       "combinedByte": 205397,
+       "line": 3,
+       "column": 43
+      }
+     ]
+    },
+    "checkExit": 2,
+    "buildExit": 2,
+    "tests": [
+     {
+      "name": "test_fare",
+      "file": "prices.oil",
+      "byte": 95,
+      "line": 6,
+      "column": 4
+     },
+     {
+      "name": "test_network",
+      "file": "network.oil",
+      "byte": 860,
+      "line": 37,
+      "column": 4
+     }
+    ],
+    "testExit": 2,
+    "guardExit": 2,
+    "baseline": {
+     "ok": true,
+     "required": 2,
+     "discovered": 2,
+     "missing": [],
+     "added": []
+    }
+   },
+   "bad-layout": {
+    "parent": "base",
+    "changed": [
+     "Oil.lock",
+     "tickets.oil"
+    ],
+    "lockSha256": "e05499942bb34906dd607ace518d9f5d9f8d62a7c8dfc2f7dafd7fdae1ddc531",
+    "graphSha256": "c110368cfe4fab7551f25c0c36a6d064b5ea5c6910cdd87deae3b8a15e7ffb6c",
+    "check": {
+     "schema": "oil.check.v1",
+     "ok": false,
+     "diagnostics": [
+      {
+       "code": "check",
+       "message": "missing record field",
+       "file": "tickets.oil",
+       "byte": 91,
+       "combinedByte": 113,
+       "line": 4,
+       "column": 5
+      }
+     ]
+    },
+    "checkExit": 2,
+    "buildExit": 2,
+    "tests": [
+     {
+      "name": "test_fare",
+      "file": "prices.oil",
+      "byte": 95,
+      "line": 6,
+      "column": 4
+     },
+     {
+      "name": "test_network",
+      "file": "network.oil",
+      "byte": 860,
+      "line": 37,
+      "column": 4
+     }
+    ],
+    "testExit": 2,
+    "guardExit": 2,
+    "baseline": {
+     "ok": true,
+     "required": 2,
+     "discovered": 2,
+     "missing": [],
+     "added": []
+    }
+   },
+   "bad-test": {
+    "parent": "base",
+    "changed": [
+     "Oil.lock",
+     "prices.oil"
+    ],
+    "lockSha256": "b791d95f98fe71d8bac336b8b1fd332fa83d2cd42118372dbafe65252459a49d",
+    "graphSha256": "548d057706ddd86d4cc3882094aa54bc59ca3ff8ba01c0ba5a0d1d9f4bdfbb11",
+    "check": {
+     "schema": "oil.check.v1",
+     "ok": true,
+     "count": 4121,
+     "sourceBytes": 205424,
+     "tokens": 62052,
+     "tokenSlots": 62152,
+     "imageBytes": 133366,
+     "reused": 0,
+     "diagnostics": []
+    },
+    "checkExit": 0,
+    "buildExit": 0,
+    "tests": [
+     {
+      "name": "test_fare",
+      "file": "prices.oil",
+      "byte": 95,
+      "line": 6,
+      "column": 4,
+      "ok": false,
+      "diagnostic": {
+       "code": "E081",
+       "message": "test returned false"
+      }
+     },
+     {
+      "name": "test_network",
+      "file": "network.oil",
+      "byte": 860,
+      "line": 37,
+      "column": 4,
+      "ok": true
+     }
+    ],
+    "testExit": 1,
+    "image": {
+     "bytes": 133366,
+     "sha256": "924488defca0ec12c26d4b89fd9fcda3e9ac406e028e98be68f23bfba096dc22"
+    },
+    "map": {
+     "bytes": 195202,
+     "sha256": "5dd3bc4d1d485713bfa3c5ab2a2c7cafe72b14ba2688aaebe91611fba386d6c5"
+    },
+    "snapshot": "280abafc60788b4e601748fd9beecb6cf066ffb797cf0fd6d59a7edb3649648c",
+    "run": {
+     "exit": 0,
+     "stdout": "2102281\n"
+    }
+   },
+   "rollback": {
+    "parent": "failed",
+    "changed": [
+     "Oil.lock",
+     "tickets.oil"
+    ],
+    "lockSha256": "5842f8dba17c892a07f308250efcddfe80a679fb5361530ec0b06a77a0a7e815",
+    "graphSha256": "d47219808057126a2125111c8231e6918fc146be03ff3d7b113a5b9eef689469",
+    "check": {
+     "schema": "oil.check.v1",
+     "ok": true,
+     "count": 4121,
+     "sourceBytes": 205424,
+     "tokens": 62052,
+     "tokenSlots": 62152,
+     "imageBytes": 133366,
+     "reused": 0,
+     "diagnostics": []
+    },
+    "checkExit": 0,
+    "buildExit": 0,
+    "tests": [
+     {
+      "name": "test_fare",
+      "file": "prices.oil",
+      "byte": 95,
+      "line": 6,
+      "column": 4,
+      "ok": true
+     },
+     {
+      "name": "test_network",
+      "file": "network.oil",
+      "byte": 860,
+      "line": 37,
+      "column": 4,
+      "ok": true
+     }
+    ],
+    "testExit": 0,
+    "image": {
+     "bytes": 133366,
+     "sha256": "934c00f868a5684d29f79d6d5dc9465dd16ba7d2e42472e08f46fbd67121bd91"
+    },
+    "map": {
+     "bytes": 195202,
+     "sha256": "235e09df6df872c72d3a841303e32f94a94f54b9f4a035f92cb114e5b18edbe2"
+    },
+    "snapshot": "4109f00c14491bc7e42f18000379babb21c0c33bbad13e00e2a38bb130600d7e",
+    "run": {
+     "exit": 0,
+     "stdout": "2102281\n"
+    }
+   }
+  }
+ }
+}
