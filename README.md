@@ -1,6 +1,6 @@
 <img src="assets/wordmark.svg" width="194" alt="Oil">
 
-# Oil 0.3.0
+# Oil 0.3
 
 **Oil is a self-hosting systems programming language designed for coding agents.**
 It powers its own [compiler](bootstrap/oil.oil), [command-line tools](bootstrap/tools/),
@@ -15,11 +15,20 @@ works on Linux, macOS, Windows and WebAssembly.
 
 [Release notes](docs/releases/v0.3.0.md) · [Live playground](https://nearbycoder.github.io/oil/) · [Language reference](docs/language.md) · [Agent guide](AGENTS.md) · [Benchmark lab](bench/README.md) · [Language gaps](docs/language-gaps.md) · [Roadmap](docs/roadmap.md)
 
+**On main** · [Development notes for 0.3.1-dev](docs/releases/v0.3.1-dev.md)
+cover the new [project templates](bootstrap/tools/odriver/),
+[typed notebook service](bootstrap/examples/notebook/),
+[language extensions](bootstrap/tools/oextend/) and
+[browser compiler](site/lab/). The last experimental release remains
+[v0.3.0](docs/releases/v0.3.0.md). Its Linux seeds have different hashes.
+
 **New in experimental 0.3.0** · [Try Crossing](https://nearbycoder.github.io/oil/crossing/).
 Pick a shuttle route, set its speed to zero and clear the field to reopen
 it. [One reversible change](bootstrap/examples/transit/migration/) added
 this option to the CLI, Linux service and Crude editor. The original
-10,000-event recording still reproduces every tick.
+10,000-event recording still reproduces every tick. The updated editor
+also [saves and replays maps](bootstrap/examples/transit/persistence/).
+To edit together on one machine, [start a room](bootstrap/examples/transit/sync/).
 
 [![Crossing route editor with five routes and seven stops](site/crossing/map.png)](https://nearbycoder.github.io/oil/crossing/)
 

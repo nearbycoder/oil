@@ -136,6 +136,7 @@ if [[ ${OIL_VERIFY_HISTORY:-0} == 1 ]]; then
     bench/agent/edit-oracle/verify.sh
     bench/agent/edit-latency/verify.sh
     bench/agent/build-native03/verify.sh
+    bench/agent/record-build/verify.sh
     python3 -IB bootstrap/tests/portable-03/verify.py
     python3 -IB bootstrap/tests/install-deps/verify.py
 fi
@@ -160,8 +161,10 @@ if [[ ${OIL_VERIFY_RELEASE:-0} == 1 ]]; then
     trap 'rm -rf "$work"' EXIT
     python3 -IB bootstrap/tests/crude-03/verify.py "$work/crude"
     python3 -IB bootstrap/examples/transit/migration/verify.py "$work/migration" --require-all
+    python3 -IB bootstrap/examples/transit/persistence/verify.py "$work/persistence" --base "$work/migration" --sync bootstrap/examples/transit/sync/browser.js
+    bootstrap/examples/transit/sync/verify.sh --base "$work/migration"
     for asset in index.html crude-LICENSE.txt hd-LICENSE.txt; do
-        cmp "site/crossing/$asset" "$work/migration/app/$asset"
+        cmp "site/crossing/$asset" "$work/persistence/app/$asset"
     done
     "$work/migration/app/replay" 1 png | cmp site/crossing/map.png -
     rm -rf "$work"
@@ -199,12 +202,14 @@ bootstrap/tests/targets/verify.sh
 python3 bootstrap/tests/targets/test_pixels.py
 python3 bootstrap/tests/local/verify.py
 python3 bootstrap/tests/local/listener.py
+python3 -IB bootstrap/tests/try-connect/verify.py
 bootstrap/models/examples/verify.sh
 python3 -IB bootstrap/models/verify_counter.py
 bootstrap/models/lifecycle/verify.sh
 bootstrap/models/concurrency/verify.sh
 python3 -B bootstrap/examples/notes/storage/verify.py
 bootstrap/examples/notes/verify.sh
+python3 -IB bootstrap/examples/notebook/verify.py
 python3 -IB bootstrap/examples/notes/typed/verify.py
 python3 -IB bootstrap/examples/events/verify.py
 bootstrap/examples/wasm-compiler/verify.sh
@@ -225,12 +230,14 @@ bootstrap/examples/loadout/verify.sh
 bootstrap/examples/kv/verify.sh
 python3 -IB bootstrap/examples/dispatch/verify.py
 python3 -IB bootstrap/tools/oilbox/verify.py
-for library in wire frames owned snapshot reactor session int checked regions scoped-regions channel tasks scope schedule deadline decimal decimal-signed float32 statistics fixed utf8 codec collections bitset keymap csv raster grid iter time path files arena inflate image http web websocket cli effect game json streams; do bootstrap/lib/"$library"/verify.sh; done
+for library in wire frames owned snapshot reactor session int checked regions scoped-regions channel tasks scope schedule deadline decimal decimal-signed float32 statistics fixed utf8 codec collections bitset keymap csv raster grid iter time path files arena inflate image http web websocket store cli effect game json streams; do bootstrap/lib/"$library"/verify.sh; done
 bootstrap/lib/websocket/verify-session.sh
+bootstrap/lib/web/async/verify.sh
+bootstrap/lib/web/live/verify.sh
 bootstrap/examples/agent-cycle/verify.sh
 python3 -IB bootstrap/examples/stack-trace/verify.py
 for target in wasm windows macos macos-x64; do bootstrap/targets/"$target"/verify.sh; done
-for command in opack oproject oagent odelta orepair ofield oguard ocheck osession otransaction ocontext03 oprojls omigrate ochange oinvalidate obuild odriver ofix oheal obatch orename oloan oresource ovis oeffects oaddr odescribe ocycle olsp oformat oarray oprotocol \
+for command in opack oproject oagent odelta orepair ofield oguard ocheck osession otransaction ocontext03 oprojls omigrate ochange oinvalidate obuild odriver otest ovariant oapi osyntax ospace oenum oscope oextend ofix oheal obatch orename oloan oresource ovis oeffects oaddr odescribe ocycle olsp oformat oarray oprotocol \
     ogrep ofd odu ojq oawk ofmt ounmap olint odoc owc ohead otail ocut ouniq opaste otr; do
     bootstrap/tools/"$command"/verify.sh
 done

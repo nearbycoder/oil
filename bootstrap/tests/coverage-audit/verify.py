@@ -38,6 +38,9 @@ CONDITIONAL = {
     "bootstrap/tests/install-03/verify.py": "[[ ${OIL_VERIFY_RELEASE:-0} == 1 ]]",
     "bootstrap/tests/crude-03/verify.py": "[[ ${OIL_VERIFY_RELEASE:-0} == 1 ]]",
     "bootstrap/examples/transit/migration/verify.py": "[[ ${OIL_VERIFY_RELEASE:-0} == 1 ]]",
+    "bootstrap/examples/transit/persistence/verify.py": "[[ ${OIL_VERIFY_RELEASE:-0} == 1 ]]",
+    "bootstrap/examples/transit/sync/verify.py": "[[ ${OIL_VERIFY_RELEASE:-0} == 1 ]]",
+    "bootstrap/examples/transit/sync/verify.sh": "[[ ${OIL_VERIFY_RELEASE:-0} == 1 ]]",
     "bootstrap/tests/install-deps/verify.py": "[[ ${OIL_VERIFY_HISTORY:-0} == 1 ]]",
     "bootstrap/examples/transit/editor/verify.sh": "[[ -n ${CRUDE_ROOT:-} ]]",
     "bootstrap/examples/transit/editor/verify.py": "[[ -n ${CRUDE_ROOT:-} ]]",
@@ -96,6 +99,7 @@ EXTRA = {
 # Imported helper modules with no independent CLI requirement. Require a call
 # to a particular entry point in the running driver, not a bare import.
 HELPERS = {
+    "bootstrap/tools/ochange/verify.py": {"verify_refactor": "verify"},
     "bootstrap/tests/resource-exits/verify.py": {"oracle": "replay"},
     "bootstrap/examples/transit/core/verify.py": {},
     "bootstrap/tools/oaddr/verify.py": {

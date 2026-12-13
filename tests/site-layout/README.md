@@ -12,11 +12,12 @@ node tests/site-layout/check.mjs out/pages.XXXXXX
 ```
 
 The runner opens a fresh offline context per case and fulfills requests from
-the flat Pages directory. It rejects other origins and missing files. Each
+the staged Pages directory. It rejects other origins and missing files. Each
 case loads the URL once, then measures an actual reload with caching disabled.
-Both 1440×900 desktop and 390×844 mobile emulation cover six views.
+Both 1440×900 desktop and 390×844 mobile emulation cover seven views.
 
 * `/oil/` checks the hero heading, actions and measurement strip.
+* `/oil/#crossing` checks the route preview, button contrast, touch targets and content width.
 * `/oil/#benchmarks` checks the default suite picker, headings and first row
   of the latest command comparison. The build includes these results in HTML.
 * `/oil/?suite=pure#benchmarks` checks the first archive while its prerendered

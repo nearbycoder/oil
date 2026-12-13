@@ -1,12 +1,19 @@
-# Working with Oil 0.3.0
+# Working with Oil 0.3
+
+The [development checkout](docs/releases/v0.3.1-dev.md) uses refreshed
+Linux compilers. Check them against [this revision's hashes](bootstrap/SHA256SUMS).
+For a new Linux app, use [odriver](bootstrap/tools/odriver/README.md)
+with `new DIR --template cli`, `api` or `desktop`, then `dev DIR --checked`.
+The [browser lab](site/lab/README.md) runs the self-hosted Wasm compiler.
+The embedded homepage editor uses the Rust reference compiler.
 
 For the experimental release, pin `v0.3.0` and check the compiler against
 the [release hashes](docs/releases/v0.3.0.md). The download manifest
 reports the package version and exact Git revision. Keep the compiler,
 target and flags with any diagnostic or benchmark you report.
 
-Start by identifying the compiler and target. The playground runs the
-Rust reference profile. Check with the compiler that will ship the program.
+Start by identifying the compiler and target. Check with the compiler
+that will ship the program.
 For a locked source project, start with [ochange](bootstrap/tools/ochange/README.md)
 to find callers, plan an edit and review its inverse.
 
@@ -196,6 +203,10 @@ The workflow below assumes the Linux checkout unless a tool lists another host.
 
 | Need | Use |
 | --- | --- |
+| Work with the development sources | [oextend](bootstrap/tools/oextend/README.md) lowers collection loops, interpolation, named workspace, generic enums and cleanup to ordinary Oil before checking it. |
+| Build an HTTP service | [oapi](bootstrap/tools/oapi/README.md) generates a client, routes, JSON codecs and OpenAPI from records. The [notebook](bootstrap/examples/notebook/README.md) includes a single-writer store. |
+| Change a public symbol | [ochange](bootstrap/tools/ochange/README.md) plans renames, signature edits and [variant changes](bootstrap/tools/ovariant/README.md). Use `--checked` on the plan and its replay. Review `show PLAN_SHA affected` and `show PLAN_SHA inverse`. |
+| Rerun affected tests | [otest](bootstrap/tools/otest/README.md) remembers a successful baseline in a private state directory. Run `--full` before shipping. |
 | Navigate a locked application | [ocontext03](bootstrap/tools/ocontext03/README.md) serves JSON pages for a checked snapshot. On Linux [oprojls](bootstrap/tools/oprojls/README.md) checks unsaved project drafts and serves the same index. LSP positions start at zero and default to UTF-16. |
 | Check a proposed API change | [otransaction](bootstrap/tools/otransaction/README.md) validates exact replacements and returns a reverse request. [ointerface](bootstrap/tools/ointerface/README.md) checks a provider against a consumer's saved contract on Linux. |
 | Recheck one buffer repeatedly | [ocheck](bootstrap/tools/ocheck/README.md) takes length-prefixed single-file requests up to 65,536 bytes. Inspect `--stats` for actual reuse. Use [olsp](bootstrap/tools/olsp/README.md) for editor integration. Append `--strict-borrows` to the `checked.sh` launcher for full borrow checks after each edit. |

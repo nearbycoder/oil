@@ -9,11 +9,14 @@ assert.ok(dir, "Usage: node tests/site-layout/check.mjs <built Pages directory>"
 const files = new Set(
   readdirSync(dir, { withFileTypes: true }).filter(f => f.isFile()).map(f => f.name),
 );
+// Only serve the one nested asset requested by the landing page.
+if (readdirSync(join(dir, "crossing")).includes("map.png")) files.add("crossing/map.png");
 const version = readFileSync(join(dir, "version.txt"), "utf8").trim();
 const { chromium } = createRequire(import.meta.url)("playwright");
 const origin = "https://oil.invalid";
 const views = [
   ["", [".hero h1", ".hero .actions", ".highlights"]],
+  ["#crossing", ["#crossing-title", ".crossing .button", ".crossing-details .link"]],
   ["#benchmarks", ["#benchmarks h2", "#suite > button", "#command-title", "#latest-peers-view .line"]],
   // The default command comparison needs no JSON. The first archive also has
   // prerendered rows, but fetches its data before enabling the controls.
@@ -100,7 +103,7 @@ async function measure(context, url, selectors) {
   await context.route("**/*", async route => {
     const request = route.request();
     const target = new URL(request.url());
-    const file = target.pathname.match(/^\/oil\/([\w.-]*)$/)?.[1];
+    const file = target.pathname.match(/^\/oil\/((?:crossing\/)?[\w.-]*)$/)?.[1];
     const name = file === "" ? "index.html" : file;
     if (target.origin !== origin || request.method() !== "GET" || !files.has(name))
       return route.abort("blockedbyclient");
@@ -177,6 +180,28 @@ async function measure(context, url, selectors) {
   if (shifts.length) console.log(shifts);
   assert.equal(score, 0, "Unexpected cumulative layout shift");
   assert.ok(delta <= 1, "Frame changed by more than 1 CSS pixel");
+  if (url.endsWith("#crossing")) {
+    const checks = await page.evaluate(() => {
+      const box = document.querySelector("#crossing");
+      const button = box.querySelector(".button");
+      const css = getComputedStyle(button);
+      const luminance = rgb => rgb.map(c => c / 255)
+        .map(c => c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4)
+        .reduce((sum, c, i) => sum + c * [0.2126, 0.7152, 0.0722][i], 0);
+      const colors = value => [...value.matchAll(/rgb\((\d+), (\d+), (\d+)\)/g)]
+        .map(match => luminance(match.slice(1).map(Number)));
+      const [ink] = colors(css.color);
+      const stops = colors(css.backgroundImage);
+      const contrast = stops.map(light => (light + 0.05) / (ink + 0.05));
+      return {
+        fits: box.scrollWidth <= box.clientWidth + 1,
+        clear: contrast.length >= 2 && Math.min(...contrast) >= 4.5,
+        touch: [...box.querySelectorAll("a")].every(link => link.getBoundingClientRect().height >= 44),
+        loaded: box.querySelector("img").naturalWidth > 0,
+      };
+    });
+    assert.deepEqual(checks, { fits: true, clear: true, touch: true, loaded: true });
+  }
   if (url.includes("?suite=apple")) await checkAppleRuns(page);
   assert.deepEqual(errors, []);
 }

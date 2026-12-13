@@ -53,6 +53,12 @@ cp bench/levenshtein/modern.json "$dir/levenshtein-kernel.json"
 cp bench/results/linux-x86_64.json "$dir/results.json"
 touch "$dir/.nojekyll"
 git rev-parse HEAD > "$dir/version.txt"
+lab=$(mktemp -d)
+trap 'rm -rf "$lab"' EXIT
+bootstrap/examples/wasm-compiler/build.sh "$lab/build"
+cp "$lab/build/compiler.wasm" "$dir/lab/"
+node scripts/lab.mjs "$dir"
+node tests/lab.mjs "$dir"
 node scripts/site.mjs "$dir"
 node tests/installs.mjs "$dir"
 if [[ ${OIL_VERIFY_RELEASE:-0} == 1 ]]; then

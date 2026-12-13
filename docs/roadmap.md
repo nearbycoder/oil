@@ -6,20 +6,33 @@ through the command, persistent service and desktop and browser clients.
 The [release ledger](oil-0.3.md) and [40 task records](oil-0.3.json) link
 the original acceptance tests to results and limitations.
 
+## Continuing the 0.3 series
+
+See [0.3.1-dev](releases/v0.3.1-dev.md) for project templates, opt-in
+language extensions, reversible refactoring, affected tests, browser
+lessons and persistent Crossing sessions. These features live on main.
+The release tag above stays fixed.
+
 ## Open work after 0.3
 
-- The [web libraries on main](../bootstrap/lib/web/) now support loopback
-  HTTP, an in-memory RESP2 subset and bounded PostgreSQL and MySQL sessions.
-  Next, isolate blocking database I/O from request handling and test
-  concurrent workloads. The [separate Oil storage plan](../bootstrap/lib/web/#separate-pure-oil-storage-engine-plan)
-  starts with a versioned key/value format, recovery tests and a single
-  writer. SQLite compatibility remains unimplemented.
+- The [SQL pool](../bootstrap/lib/web/async/) overlaps eight local sessions
+  with HTTP. Extend support to transactions with bounded lifetimes and
+  measure performance across concurrent clients. Keep the
+  [standalone storage engine](../bootstrap/lib/store/) independent of
+  the web stack. File locking, filesystem synchronization and larger
+  data sets need their own recovery tests.
+- Check generated code locations against the original source across
+  all [extension passes](../bootstrap/tools/oextend/). Expand supported
+  patterns and bring proven constructs into the native grammar.
+- Extend [Crossing sharing](../bootstrap/examples/transit/sync/) to the
+  desktop client. The current desktop editor exchanges files.
 - Run the [blind study](../bench/agent/edit-study/) with independent
   custody, an isolated runner and two approved configurations. Keep it
   separate from the public regression examples.
-- Close the gap between the [1.25× ordered build result](../bench/agent/build-native03/)
-  and the 2× first-edit goal. Reduce the cost of fresh locked snapshots
-  and small builds. Include setup, invalidation and publication in comparisons.
+- The [resident compiler](../bench/agent/record-build/) cleared the 2×
+  first-edit goal for live locked projects and ordered files on the large
+  synthetic graph. Reduce the cost of fresh snapshots, dependency-list
+  changes and small builds. Include setup and publication in comparisons.
 - Extend checked lifetime analysis beyond bounded helper summaries and
   explicit region APIs. Test cleanup on later deferred steps and callbacks.
 - Extend offline project drivers beyond Linux and measure more physical

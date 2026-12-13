@@ -1,6 +1,6 @@
 # Oil tools and freestanding commands
 
-To edit a locked application in Oil 0.3.0, start with [ochange](ochange/).
+To edit a locked application in Oil 0.3, start with [ochange](ochange/).
 For other tasks, choose a [developer tool](#developer-tools), build the
 [five Linux commands](#search-files-and-process-data) or try the
 [streaming pipeline](#seven-streaming-commands). Run commands from the
@@ -14,6 +14,20 @@ Run `bootstrap/tools/oilbox/oilbox list` to see which tools
 [oilbox](oilbox/) can install privately on this host. Its Python driver
 offers eight tools on Linux x64 and ARM64 and six on Apple silicon.
 For tools outside that catalog, use the linked build instructions.
+
+### Build an application on main
+
+- [odriver](odriver/) creates CLI, API and Crude desktop projects on Linux.
+  Use `dev DIR --checked` to rebuild, test and restart on a passing edit.
+- [oapi](oapi/) turns records and route descriptions into JSON codecs,
+  an HTTP client, a route table and OpenAPI. Try the [notebook](../examples/notebook/).
+- [oextend](oextend/) combines [interpolation and loops](osyntax/),
+  [named workspace](ospace/), [generic enums](oenum/) and
+  [block cleanup](oscope/) before checking the generated source.
+- [ochange](ochange/#refactor-across-packages) checks renames and signature
+  changes across packages. [ovariant](ovariant/) handles record fields
+  and enum variants. [otest](otest/) selects affected tests between
+  passing snapshots.
 
 ### Inspect source and compiler output
 

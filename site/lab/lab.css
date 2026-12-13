@@ -1,0 +1,180 @@
+header { position: static }
+.intro, .tools, .file, .filters, .limits, #input, .lesson, #results li, .links {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+}
+.intro, .limits, .file, #results li { justify-content: space-between }
+.intro { padding: clamp(26px, 4vw, 60px) 0; align-items: end }
+.intro p { max-width: 450px; font-size: 17px; margin-top: 0 }
+h1 { margin: 12px 0 0; font-size: clamp(43px, 4.5vw, 69px); white-space: nowrap }
+.studio { border-radius: 17px }
+.tools {
+  padding: 13px 18px 13px 24px;
+  background: linear-gradient(110deg, #211c16, #18181a 43%);
+  font-size: 14px;
+  font-weight: 550;
+}
+input, select {
+  color: var(--text);
+  background: #111113;
+  border: 1px solid #ffffff30;
+  padding-inline: 14px;
+  font: inherit;
+  border-radius: 9px;
+  min-width: 0;
+  height: 42px;
+  accent-color: var(--gold);
+}
+select { cursor: pointer; padding-right: 6px }
+#example { width: 260px }
+#reset { margin-left: auto; padding: 8px; color: var(--sub) }
+#reset:hover, #save:hover { color: var(--gold) }
+#run { height: 40px; min-width: 102px; border-radius: 10px }
+#run:not(.gold) svg { display: none }
+button:disabled { opacity: .65 }
+.desk {
+  display: grid;
+  grid-template-columns: 59% minmax(0, 1fr);
+  border-block: 1px solid var(--line);
+}
+.editor, .display { min-width: 0 }
+.display {
+  border-left: 1px solid var(--line);
+  background: #0e0e10;
+  display: flex;
+  flex-direction: column;
+}
+.file {
+  padding: 0 24px;
+  height: 48px;
+  font: 13px var(--mono);
+  border-bottom: 1px solid var(--line);
+}
+.file button, #status {
+  color: var(--sub);
+  font: 500 13px "DM Sans", sans-serif;
+}
+#save { padding-block: 9px }
+#status { margin: 0 }
+#status[data-state="ok"] { color: var(--mint) }
+#status[data-state="error"], #diagnostic { color: #ffa38e }
+.edit { height: 378px }
+.edit:focus-within { box-shadow: inset 0 0 0 2px #ffc668a6 }
+.gutter, #color, #source { font: 14px/23px var(--mono); font-variant-ligatures: none; padding-block: 16px }
+.gutter { color: #959498 }
+#color, #source { left: 50px; padding-left: 6px; tab-size: 4 }
+#color { pointer-events: none }
+#source.plain { color: var(--text) }
+#color mark { color: inherit; background: #a83b3266; border-bottom: 2px solid #ff8978 }
+#source::selection { background: #ffcc6a52 }
+#report {
+  flex: 1;
+  min-height: 0;
+  padding: 20px 24px;
+  overflow: auto;
+  max-height: 378px;
+  overflow-wrap: anywhere;
+}
+#frame {
+  display: block;
+  width: min(100%, 356px);
+  height: auto;
+  margin-inline: auto;
+  border-radius: 9px;
+  image-rendering: pixelated;
+}
+#stdout {
+  white-space: pre-wrap;
+  font: 15px/1.7 var(--mono);
+  color: var(--mint);
+}
+#diagnostic { font: 500 15px/1.6 var(--mono) }
+#hint-text { margin: 12px 0 }
+#input {
+  padding: 12px 24px;
+  border-top: 1px solid var(--line);
+  font-size: 14px;
+}
+#slider { height: 26px; padding: 0; flex: 1; cursor: pointer }
+output { color: var(--gold); font: 14px var(--mono); min-width: 3ch; text-align: right }
+.lesson { align-items: baseline; padding: 20px 24px; gap: 24px }
+.lesson .release { flex: none; color: var(--gold) }
+.lesson p { font-size: 15px; max-width: none }
+#files { margin-top: 6px; font: 12px/1.9 var(--mono); overflow-wrap: anywhere }
+#files a, details a, .links a { text-decoration: underline; text-underline-offset: 3px; text-decoration-color: #ffffff54 }
+#files a { margin-right: 14px }
+.limits {
+  margin: 18px 0;
+  align-items: baseline;
+  color: var(--sub);
+  font-size: 14px;
+}
+.limits > a { flex: none }
+summary { cursor: pointer }
+details p { margin-top: 10px }
+#library { padding-block: var(--section) }
+#library > p { margin-top: 16px }
+.filters { margin-top: 26px; font-size: 15px }
+#search { flex: 1 }
+#group { min-width: 172px }
+.filters label { display: flex; align-items: center; cursor: pointer; gap: 6px }
+#available { width: 16px; height: 16px }
+#count { color: var(--dim); font-size: 14px }
+#results { list-style: none; margin: 14px 0 22px; padding: 0; border-bottom: 1px solid var(--edge) }
+#results li { padding: 20px 0; border-top: 1px solid var(--edge) }
+#results code { font: 14px/1.75 var(--mono); overflow-wrap: anywhere; color: #e0e1ea }
+.links { margin-bottom: 8px; color: var(--dim); font-size: 13px; flex-wrap: wrap; gap: 4px 15px }
+.links span { color: var(--mint) }
+#results button { flex: none; padding-block: 10px }
+@media (max-width: 960px) {
+  .intro { flex-direction: column; align-items: start }
+  .intro p { max-width: none; font-size: 16px }
+  .desk { grid-template-columns: 55% minmax(0, 1fr) }
+  #color, #source { left: 35px }
+  .gutter { width: 33px }
+}
+@media (max-width: 1120px) {
+  .gutter { display: none }
+  #color, #source {
+    left: 0;
+    padding-inline: 16px;
+    white-space: pre-wrap;
+    overflow-wrap: break-word;
+    scrollbar-gutter: stable;
+  }
+}
+@media (max-width: 760px) {
+  .desk { grid-template-columns: minmax(0, 1fr) }
+  .display { border-left: 0; border-top: 1px solid var(--line) }
+  .edit { height: 285px }
+  #report { max-height: 340px; min-height: 86px }
+  .tools, .filters { gap: 10px; flex-wrap: wrap }
+  .tools, .file, .lesson, #input, #report { padding-inline: 15px }
+  .tools { padding-block: 10px }
+  .tools label { display: none }
+  #example { width: 0; flex: 1 }
+  #reset { margin-left: 0; padding-inline: 1px }
+  #run { min-width: 58px; padding-inline: 12px }
+  .lesson, #results li { flex-direction: column; align-items: start; gap: 5px }
+  .limits { flex-wrap: wrap; gap: 8px }
+  #search { flex-basis: 100% }
+  #group { flex: 1; min-width: 105px }
+}
+@media (max-width: 430px) {
+  h1 { font-size: min(43px, 12vw) }
+  .intro p { font-size: 15px }
+  #color, #source { font-size: 13px; line-height: 21px; padding-inline: 11px }
+  #run svg { display: none }
+  .tools { gap: 8px; padding-inline: 10px }
+  .file, #input { gap: 8px }
+  .file button, #status, .filters { font-size: 13px }
+  nav, footer { gap: 12px }
+  nav .brand img, footer .brand img { width: 62px }
+}
+@media (forced-colors: active) {
+  #color { display: none }
+  #source { color: CanvasText; caret-color: CanvasText }
+  #source::selection { color: HighlightText; background: Highlight }
+  .edit:focus-within { outline: 2px solid Highlight; outline-offset: -2px }
+}

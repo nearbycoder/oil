@@ -532,7 +532,32 @@ body > .picker {
 
 /* Playground */
 #playground .heading {
-  margin-bottom: 30px;
+  margin-bottom: 16px;
+}
+.playground-profiles {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0 24px;
+  margin-bottom: 16px;
+  font-size: 1rem;
+  line-height: 1.5;
+  color: #d2d0ce;
+}
+.playground-profiles p {
+  margin-right: auto;
+}
+.playground-profiles .link {
+  min-height: 44px;
+  font-size: inherit;
+  gap: 6px;
+}
+@media (max-width: 550px) {
+  .playground-profiles .link {
+    width: 100%;
+    justify-content: space-between;
+    border-bottom: 1px solid var(--line);
+  }
 }
 .note {
   display: block;
