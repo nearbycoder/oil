@@ -1,11 +1,14 @@
-Oil 0.2.0 | Rust reference compiler and browser playground | target/release/oil
+Oil 0.3.0 | Rust reference compiler and browser playground | target/release/oil
 
-The v0.2.0 release includes several compiler profiles. Fixed arrays and
-generic records from the self-hosted profile are outside this reference
-grammar. See https://github.com/nearbycoder/oil/blob/v0.2.0/docs/language.md
+Pin v0.3.0 for the experimental release. This profile accepts concrete
+option fields and bare numeric results. For fixed arrays, generic records,
+typed results or signed arithmetic use the self-hosted compiler and llms.txt.
+See https://github.com/nearbycoder/oil/blob/v0.3.0/docs/language.md
 
-Use oil describe for the reference vocabulary. The standalone seeds have a
-separate language profile in llms.txt and cannot use this guide directly.
+Run target/release/oil describe and check for "profile":"reference".
+Use this CLI's own argument order and exit codes. The native seeds and
+the reference CLI both emit oil.check.v1 with different diagnostic fields.
+For locked project tools and target selection start with AGENTS.md.
 
 Start with a single UTF-8 .oil file. Use ASCII identifiers and // comments.
 Files may import siblings with use name; at the top. No implicit casts, mutation,
@@ -87,8 +90,8 @@ For absence, use option<u64>, option<bool> or option<bytes>. Write
 let v:option<u64>=none; or infer from some(1). Handle both cases with
 match v { some(n){n} none{0} }. Use try only for results.
 
-A plain result carries ok(number) or err(code), both u64. Match both branches in
-order, e.g. match charge(120, 30) { ok(n) { n } err(code) { 0 } }.
+A plain result carries ok(number) or err(code), both u64. Match each
+branch once in either order, e.g. match charge(120, 30) { err(code) { 0 } ok(n) { n } }.
 checked_add, checked_sub, checked_mul and checked_div take two u64 values and
 return result. Error 1 means overflow or underflow. Error 2 means division by zero.
 parse_u64(bytes) returns a result with error 3 on invalid digits and 1 on overflow.

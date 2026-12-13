@@ -1,10 +1,12 @@
-# Freestanding commands
+# Oil tools and freestanding commands
 
-Choose a [developer tool](#developer-tools), build the
+To edit a locked application in Oil 0.3.0, start with [ochange](ochange/).
+For other tasks, choose a [developer tool](#developer-tools), build the
 [five Linux commands](#search-files-and-process-data) or try the
 [streaming pipeline](#seven-streaming-commands). Run commands from the
-repository root with the [native compiler](../README.md) for your host. The
-[hosted commands](../../tools/README.md) use the Rust toolchain.
+repository root with the [native compiler](../README.md) for your host.
+Some tools also require Bash or Python. The [hosted commands](../../tools/README.md)
+use the Rust toolchain.
 
 ## Developer tools
 
@@ -23,7 +25,7 @@ For tools outside that catalog, use the linked build instructions.
 | Locate a cycle on Linux | Save an [ocycle](ocycle/) snapshot before [`check --json --detail`](../README.md#diagnostics-for-agents). Give `ocycle context` that snapshot, all files in load order and the trace on stdin. |
 | Format a document | [ofmt](ofmt/) reads stdin. [oformat](oformat/) returns versioned LSP edits for one JSON request on Linux. |
 | Map compact diagnostics back to source | Run [ofmt](ofmt/) with `--compact` for text and `--compact --json` for the token map. Give [ounmap](ounmap/) on Linux the original, compact copy, map and file-local `byte`. |
-| Try experimental syntax on Linux | [oarray](oarray/) lowers fixed arrays and [oprotocol](oprotocol/) specializes static protocols. Compile the emitted Oil. |
+| Try experimental syntax on Linux | [oarray](oarray/) adds arrays of records and local constant indices. [oprotocol](oprotocol/) accepts `--specialize` to select instances at typed calls. Check and build the emitted Oil. |
 
 ### Review a change
 
@@ -31,19 +33,42 @@ For tools outside that catalog, use the linked build instructions.
 | --- | --- |
 | Review errors and early exits | [olint](olint/) flags likely mistakes. Add `--must-use` for swallowed errors. On Linux, [oguard](oguard/) shows exits that leave a result unread. |
 | Investigate a write or stale handle | [oloan](oloan/) checks slice overlaps during a borrow. [oresource](oresource/) tracks arena, owned storage and region handles. Both are optional Linux analyses. |
-| Review public interfaces | [odoc](odoc/) generates documentation and compares APIs. [oeffects](oeffects/) traces required capabilities to calls. On Linux, [ovis](ovis/) checks exports on locked projects and can enforce direct imports and effect limits. |
+| Review public interfaces | [odoc](odoc/) compares APIs. [oeffects](oeffects/) traces required capabilities to calls. On Linux, [ovis](ovis/) checks exports, direct imports and effect limits. [ointerface](ointerface/) checks a provider against a consumer's versioned contract before emitting separate source files. |
 | Change labeled field literals | [ofield](ofield/) proposes one boolean or unsigned integer edit. [obatch](obatch/) checks several together with the compiler. It rejects `use` and runs no tests. |
 | Repair quoted call arguments | [orepair](orepair/) proposes one edit from a detailed diagnostic. [ofix](ofix/) rechecks explicit files after each edit. Exit 1 can include a partial patch with errors remaining. |
 
 ### Work with a locked project
 
-Try the [two-package counter](../examples/project/) or [binary decoder](../examples/frames/)
-on Linux x64, Linux ARM64 or Apple silicon. Project drivers use Bash
-and the local seed. Only run native tests from trusted projects.
+Try the [route change](ochange/#try-one-change), [two-package counter](../examples/project/)
+or [binary decoder](../examples/frames/) on Linux x64, Linux ARM64 or
+Apple silicon. Use trusted projects and policies. Planning a change runs
+compiled tests on the host.
+
+For a first query, run these commands with Python 3.8+, Bash and the
+checkout seed. Keep the private directory outside the project.
+
+```sh
+set -eu
+c=bootstrap/tools/ochange/ochange
+project=bootstrap/tools/omigrate/route
+export OCHANGE_DIR="$(mktemp -d)"
+"$c" inspect "$project" > "$OCHANGE_DIR/start.json"
+snapshot=$(python3 -c 'import json,sys; print(json.load(sys.stdin)["snapshot"])' < "$OCHANGE_DIR/start.json")
+"$c" page "$project" "$snapshot" source routes::velocity
+```
+
+The declaration reads the scheduled speed from `r.speed`. For its callers
+change `source` to `refs`. Use `impact` for transitive users. Follow
+`next` with `--cursor NEXT` until null. Inspect again after each edit.
 
 | Task | Where to start |
 | --- | --- |
+| Plan, apply or reverse an edit | [ochange](ochange/) accepts exact function replacements and optional field migrations. Review `show PLAN_SHA256 diff` and `checks`. Validate and apply against the original snapshot. Roll back against the resulting snapshot. |
+| Inspect the complete evidence | [otransaction](otransaction/) validates declaration edits on copies and returns both locks and a reverse request. [omigrate](omigrate/) handles optional fields, publication and interrupted write recovery. |
+| Query symbols across packages | [ocontext03](ocontext03/) answers JSON lines on one checked snapshot. On Linux [oprojls](oprojls/) adds project diagnostics, draft navigation and mapped address lookup over LSP. |
+| Run a project offline on Linux | The standalone [odriver](odriver/) checks, tests, builds, formats and documents vendored projects for its host CPU. Get a verified binary from the [driver manifest](https://nearbycoder.github.io/oil/drivers.json) or build it locally. |
 | Resolve dependencies or build | [opack](opack/) verifies the lock and orders vendored sources and imports. [oproject](oproject/) checks, tests and builds separate files, preserving the scope of `private fn`. |
+| Compare two builds | [oinvalidate](oinvalidate/) reports changed declarations, affected callers and tests. On Linux [obuild](obuild/) can reuse eligible machine code across edits. It always writes a new executable. |
 | Plan a refactor | [oagent](oagent/) checks impact and proposes a rename or record labels. [orename](orename/) checks a saved plan for several typed renames. Both compare host images and run tests before publishing a diff. |
 | Repair a broken build | [oheal](oheal/) diagnoses without running tests. Its repair command tests the candidate before publishing a patch. Follow the [mixer example](../examples/agent-cycle/) on Linux. |
 | Select and run tests | [odelta](odelta/) compares two sets of files to prioritize tests. Give [`oproject test PROJECT --baseline FILE`](oproject/#tests) a passing full report to catch missing tests. |

@@ -1,12 +1,16 @@
-Oil 0.2.0 | Self-hosted Linux compiler
+Oil 0.3.0 | Self-hosted Linux compiler
 
-Pin v0.2.0 for the experimental release. Verify the exact revision and
+Pin v0.3.0 for the experimental release. Verify the exact revision and
 per-target SHA-256 in the download manifest. Release notes and limits
-https://github.com/nearbycoder/oil/blob/v0.2.0/docs/releases/v0.2.0.md
+https://github.com/nearbycoder/oil/blob/v0.3.0/docs/releases/v0.3.0.md
 
 Start with AGENTS.md for project workflows and other targets.
 https://nearbycoder.github.io/oil/#start installs a native compiler locally.
 https://nearbycoder.github.io/oil/install.json gives per-target hashes and argv.
+https://nearbycoder.github.io/oil/drivers.json lists offline Linux project
+drivers. Verify version, revision, target, size and SHA-256 before use.
+Run odriver test PROJECT on a trusted locked application. For source edits
+use bootstrap/tools/ochange/ochange in a matching checkout.
 On Apple silicon use oil-macos-arm64 for ARM64 Mach-O. Its OS builtins
 differ from Linux. Windows x64 uses the PE console subset. Run
 .\oil.exe check --json hello.oil then .\oil.exe build hello.oil -o app.exe
@@ -31,8 +35,8 @@ successful JSON check and then 42. No C compiler or runtime is needed.
       esac
       dir=$(mktemp -d)
       echo 'fn main() -> unit needs { stdout } { print(42) }' > "$dir/main.oil"
-      "$oil" check --json --detail "$dir/main.oil"
-      "$oil" build "$dir/main.oil" -o "$dir/app"
+      "$oil" check --json --detail --checked "$dir/main.oil"
+      "$oil" build --checked "$dir/main.oil" -o "$dir/app"
       "$dir/app"
     )
 
@@ -55,23 +59,28 @@ and host imageBytes. Exit 2 gives the first error by default. After
     --all      Up to 32 errors, one per function. Failed dependencies
                suppress follow-on errors. Some errors stop the check.
 
-Use --must-use and --strict-borrows before paths on check or build.
+On Linux and Apple silicon, --checked enables --must-use and
+--strict-borrows and rejects tracked writes when the checker cannot
+prove they miss the borrowed bytes. Use the same flags before paths
+on check and build. The pair --must-use --strict-borrows alone can
+accept unresolved writes. Record the compiler, target and flags.
 Read every result on each path, including before a helper call that can
 exit the process. Mark an intentional local discard with
-`let _discard_REASON = expr;`. Strict borrows track aliases of a loan.
-Pass distinct origins if a callee borrows one parameter while mutating
-another. This constraint follows direct calls, wrappers and fold state.
-On Linux and Apple silicon, strict checking also rejects direct writes
-when the compiler can prove that two byte ranges overlap. It tracks
-known slice fields, selected match and try payloads and decoded literal
-lengths through immutable locals. A helper can expose up to two
-fixed-width stores or a packed_copy. A result can carry a separate slice descriptor
-covering the same bytes. End loans before capture_end commits output
-or run invokes a deferred writer. Strict checks cover the first
-unconditional handler and selected capture commits across calls.
-Unknown addresses, variable output lengths and further stores can
-still escape the check.
-Run oloan --deny-unknown on the same sources and review gaps.
+`let _discard_REASON = expr;`. Pass disjoint ranges if a callee borrows
+one parameter while mutating another. Guard the destination and maximum
+length of a transfer. For packed_read use the requested capacity, even
+on a short read. For example, a copy starting at byte 12 can stay below
+a loan at byte 14 if its length is at most 2.
+
+Linux checks track helper store sequences, selected forwarded aliases,
+bounded transfers, capture commits and operations on the reviewed
+regions library. End a loan before capture_end commits output, run
+invokes a writer or region_reset clears the owner. Summaries have
+limited space. A checked refusal can include a safe runtime input.
+Review later deferred steps, indirect callbacks and other native effects
+separately. See bootstrap/tests/helper-lifetimes, dynamic-writes,
+alias-flow, output-loans and region-loans. For a second analysis run
+oloan --deny-unknown on the same sources and review gaps.
 End the borrow before reusing a buffer. For a stable binary copy include
 bootstrap/lib/snapshot/snapshot.oil. snapshot_take_packed takes a start
 and size in bytes, then a scratch start and capacity in cells. Reserve
@@ -147,9 +156,11 @@ cannot share a name with any global constant, record or enum.
 Label each field once in any order. Positional calls risk silent swaps
 after reordering. Never mix forms. Updates evaluate labeled overrides
 in order, then the same-type base once, preserving its type arguments.
-Records hold eight words at most. Integer, bool and generic fields use
-one word each. Optional fields use two, even for none. Constructors
-infer type arguments. Spell them out in annotations. No nested records.
+Records hold at most eight fields. An integer, bool or plain type parameter
+uses one word. An option uses two, even for none. An array counts as one
+field and uses the sum of its element widths. A record with an array field
+fits 16 words. Other records fit eight. Constructors infer type arguments.
+Spell them out in annotations. No nested records.
 
 Qualify enum constructors and patterns. Guards for the selected variant
 run in order until one succeeds. Give each variant an unguarded fallback
@@ -188,6 +199,11 @@ and % exclude zero and the pair (-9223372036854775808, -1). A signed
 remainder follows the dividend. No signed casts or direct i64 payloads
 for option, result or enum. A concrete record may contain an i64 field.
 
+For binary32 include bootstrap/lib/float32/float32.oil. A u32 holds
+the bit pattern. Use f32_from_u64(1) for numeric one. Add exact.oil
+for conversions that reject precision loss and native.oil for optional
+scalar arithmetic. See bootstrap/lib/float32/README.md.
+
 Declare const as u64 with optional bounds. Initializers and unsigned range endpoints
 accept decimal literals, earlier constants, parentheses and + - * / % & | ^.
 Each intermediate must fit u64. Calls and forward references fail.
@@ -208,15 +224,18 @@ with T set to u64, bool or bytes. Box(some(false)) infers Box<bool>.
 Use let b: Box<bool> = Box(none); for an empty box. These generic records
 work on Linux, Apple silicon, Windows x64 and both Wasm profiles. For a
 portable example see bootstrap/tests/portable/generic-option.oil.
-Use concrete parameter types on Windows and Wasm. An unconstrained
+Use concrete parameter types on Wasm. An unconstrained
 generic function cannot take option<T> or Box<T> of this form.
 For callbacks use fn apply(f: fn(u64) -> u64, x: u64) -> u64 { f(x) }.
 Pass a named pure function or forward an identical callback parameter.
 
-Bare result means result<u64,u64>. Each result<T,E> payload has at most
-seven words including enum tags. Wrap narrow payloads in records. Only
-nongeneric records qualify. Use unqualified ok and err. Resolve ambiguity
-with `let r: result<bool,bytes> = err("bad");`.
+Bare result means result<u64,u64>. Wrap narrow payloads in records.
+Each arm of result<T,E> fits seven words including enum tags, or 15 for
+a record containing an array. A concrete generic record can occur in
+either arm of an internal call. Its type arguments must be u64, bool
+or bytes. The larger arm counts against 16 argument words. Add one
+slot for the result tag when counting the 64 live slots. Use unqualified
+ok and err. Resolve ambiguity with `let r: result<bool,bytes> = err("bad");`.
 
     fn relay<T,E>(r: result<T,E>) -> result<T,E> {
         let x = try r;
@@ -227,8 +246,11 @@ A failed try exits its innermost block, skipping later cleanup. That block
 must return a result with the same error type. Generic functions and records
 infer up to four types from inputs, including result payloads for functions.
 Use u64, bool, bytes or an ordinary slice as type arguments.
-Deferred steps share result<u64,E>. Recovery takes E first.
-See bootstrap/tests/portable/readings.oil.
+On Linux, deferred steps share one result pair. The initial handler takes
+a u64 input. Success can carry u64 or a concrete record. and_then takes
+that success type first and recover takes the error type first. Include
+the one or two services in each handler's 16 argument words.
+See bootstrap/tests/route-effects/route.oil.
 
 Use for i in range(n) or while condition for unit loops. break and continue
 target the nearest loop and cannot cross folds or pending operands.
@@ -236,6 +258,17 @@ A fold carries state, e.g. fold i in range(3) with n = 0 { sat_add(n,i) }.
 
 Native immutable arrays hold one through eight u64 values. Constant reads
 and updates work on Linux, Apple silicon, Windows x64 and both Wasm modes.
+Records can also hold arrays of scalar options.
+    record Stops<T>(values: [option<T>; 2]);
+    fn schedule(open: bool) -> result<Stops<u64>, Stops<bytes>> {
+        if open { ok(Stops([none, some(42)])) }
+        else { err(Stops([some("closed"), none])) }
+    }
+The second element in Stops([none, some(42)]) can bind T. An all-absent
+array can use another field, the update base or a type annotation.
+Use [u64; N] or [option<T>; N] for fields. Bare [T; N] is unsupported.
+See bootstrap/tests/route-cross for the layout and rejection cases.
+
     fn second(a: [u64; 2]) -> u64 { a[1] }
     fn answer() -> u64 { second([10, 42]) }
 Length is part of the type. Indices start at zero and use literals, module
@@ -262,12 +295,14 @@ Arrays can also hold one through four options of u64, bool or bytes.
         array_get(a, i)
     }
 With [none, some(0)] the three outcomes are ok(none), ok(some(0)) and
-err(i) for an invalid index. A leading none needs an expected type.
+err(i) for an invalid index. In a standalone literal a leading none
+needs an expected type, e.g. let a: [option<u64>; 2] = [none, some(0)];
 array_with accepts up to four options. The extra result tag limits
 array_set to three. See bootstrap/examples/charge-board.
 For record elements or local fixed-index aliases, lower with bootstrap/tools/oarray first.
 See bootstrap/examples/loadout and bootstrap/examples/packet-log.
-Static protocols also require lowering with bootstrap/tools/oprotocol.
+For constrained functions, use oprotocol --specialize to select instances
+at typed calls. Check the generated Oil. See bootstrap/tools/oprotocol.
 
 Text and binary data
 
@@ -292,6 +327,46 @@ in the 32 MiB workspace.
 
 Editing existing code
 
+Start with bootstrap/tools/ochange/ochange on a trusted locked project.
+It needs Python 3.8+, Bash, the checkout tools and a locked app with
+main and at most 2 MiB of combined source. Keep OCHANGE_DIR
+private and outside PROJECT, e.g. export OCHANGE_DIR="$(mktemp -d)".
+For the runnable route example use AGENTS.md. In the protocol below
+SNAPSHOT comes from inspect. BEFORE, AFTER and PLAN are the before,
+after and planSha256 strings from plan.
+
+    c=bootstrap/tools/ochange/ochange
+    "$c" inspect PROJECT
+    "$c" page PROJECT SNAPSHOT refs routes::Route
+    "$c" plan PROJECT SNAPSHOT < bootstrap/tools/omigrate/speed-limit.json
+    "$c" show PLAN diff
+    "$c" show PLAN checks
+    "$c" validate PROJECT BEFORE PLAN
+    "$c" apply PROJECT BEFORE PLAN
+    "$c" rollback PROJECT AFTER PLAN
+
+The policy above applies to a copy of bootstrap/tools/omigrate/route.
+For an exact function edit see bootstrap/tools/ochange/reset.json.
+Planning validates private copies and executes both full host suites
+with --must-use --strict-borrows. Check the diff including Oil.lock,
+effects, tests and inverse before applying. Keep other writers away.
+Rollback reverses an applied plan. For interrupted publication run
+bootstrap/tools/omigrate/omigrate recover PROJECT.
+
+Follow each non-null next with --cursor NEXT on the same page or show
+command. Join text for source and diff. For a split row join fragment
+strings through more:false and parse once. Restart from inspect after
+an edit. Reuse IDs only on the snapshot that supplied them. On failure
+read error.code and, when provided, run "$c" diagnostic DIAGNOSTIC_SHA
+with error.diagnosticSha256. Keep OCHANGE_DIR for the whole session.
+
+For a persistent read-only session use ocontext03 PROJECT. Send JSON
+lines such as {"mode":"impact","name":"stock::order"} in the counter
+example. Its cursor is a JSON field. On Linux, oprojls PROJECT --must-use
+--strict-borrows checks unsaved buffers together and uses the same index.
+LSP defaults to zero-based UTF-16 code units. oil/context and oil/page
+use the original UTF-8 byte positions.
+
 Run bootstrap/tools/oilbox/oilbox list for an oil.tools.catalog.v1
 inventory of installable tools on this host (Python 3.8+).
 See bootstrap/tools/NAME/ for setup. For repeated single-file checks
@@ -312,9 +387,9 @@ Pin the original source hash before editing. Use a separate map per file.
 For one compact file use ounmap --expect-input SHA256 --all REPORT
 ORIGINAL COMPACT MAP. The compiler report itself has no snapshot digest.
 
-Start locked projects with a passing full suite.
+Before a manual edit, save a passing full suite outside the project.
 
-    bootstrap/tools/oproject/oproject test PROJECT --timeout 5 > before.json
+    bootstrap/tools/oproject/oproject test PROJECT --must-use --strict-borrows --timeout 5 > before.json
     bootstrap/tools/oagent/oagent context PROJECT NAME
 
 For repeated private names use oagent context-position PROJECT FILE_INDEX
@@ -323,8 +398,9 @@ a project containing private helpers. File indexes start at zero.
 Context gives root source, callers, tests and snapshot. --deps follows
 dependencies. Before reordering fields run oagent label PROJECT RECORD
 --snapshot HASH -o NEW_PATCH. Review the diff including Oil.lock. Run
-oproject test PROJECT --baseline before.json --timeout 5 to catch lost
-tests. Use --only NAME separately. Private test_* helpers are excluded.
+oproject test PROJECT --baseline before.json --timeout 5 with the same
+flags to catch lost tests. Use --only NAME separately. Private test_*
+helpers are excluded.
 For manual edits, test with --unlocked --baseline before.json, review the
 output of oproject lock PROJECT against Oil.lock, then update the lock and
 rerun the locked baseline. ovis check --direct-imports PROJECT imposes an
@@ -333,6 +409,9 @@ extra policy. Cross-file calls need a visible declaration (for example
 repair run oheal diagnose PROJECT --must-use --strict-borrows and pass
 the same flags and snapshot to oheal repair. Review the patch before use.
 Provide --baseline FILE to both commands with the last passing full test report.
+Use oinvalidate project BEFORE_DIR AFTER_DIR to compare two locked
+snapshots. Affected tests help prioritize checks. Verify behavior
+independently even when the test names and results agree.
 
 Build ocontext per oagent/native-context.md. Run ocontext --impact NAME
 FILE... for callers. Send osession FILE... JSON lines such as

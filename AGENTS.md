@@ -1,13 +1,14 @@
-# Working with Oil 0.2.0
+# Working with Oil 0.3.0
 
-For the experimental release, pin `v0.2.0` and check the compiler against
-the [release hashes](docs/releases/v0.2.0.md). The download manifest
+For the experimental release, pin `v0.3.0` and check the compiler against
+the [release hashes](docs/releases/v0.3.0.md). The download manifest
 reports the package version and exact Git revision. Keep the compiler,
 target and flags with any diagnostic or benchmark you report.
 
-Start by identifying the compiler and target. The same `.oil` extension is
-used by several profiles. A successful playground run answers a different
-question from a native build. Use the compiler that will ship the program.
+Start by identifying the compiler and target. The playground runs the
+Rust reference profile. Check with the compiler that will ship the program.
+For a locked source project, start with [ochange](bootstrap/tools/ochange/README.md)
+to find callers, plan an edit and review its inverse.
 
 ## Choose a compiler
 
@@ -38,9 +39,9 @@ hardware, emulation and cross-build coverage.
 
 For a machine-readable summary, use [`profile language`](bootstrap/agent/profile/README.md)
 in a Linux checkout. It lists driver arguments, generic records, array
-operations and limits for that revision. Check `result.optionSuccess`
-in the selected dialect before returning an optional value. Use
-`profile lookup NAME` for Linux builtin signatures.
+operations and limits for that revision. Select `drivers[driver].dialect`
+and read its `result.optionSuccess` and `result.genericRecord` entries
+under `dialects`. Use `profile lookup NAME` for Linux builtin signatures.
 Run the target compiler to verify the combination you plan to use.
 
 ## Check and run a first program
@@ -86,10 +87,65 @@ already created `hello.oil`. Use a fresh executable name.
 }
 ```
 
-The download includes the compiler. For the libraries, examples and
-project tools below, use an Oil source checkout at the same revision.
+For offline Linux builds, the separate [driver manifest](https://nearbycoder.github.io/oil/drivers.json)
+lists [odriver](bootstrap/tools/odriver/README.md) for each CPU. Verify
+its revision, target, size and hash too. Use `odriver test PROJECT` with
+a locked vendored project. The examples below use a matching checkout.
 
-## Edit a project without losing coverage
+## Plan and reverse a locked edit
+
+Use [ochange](bootstrap/tools/ochange/README.md) with Python 3.8+ and
+Bash on Linux or Apple silicon. The app needs `main` and at most 2 MiB
+of combined source. Planning runs both full test suites on the host.
+Use trusted inputs and keep `OCHANGE_DIR` private and outside the project.
+This example tries a [speed limit](bootstrap/tools/omigrate/speed-limit.json)
+on a disposable copy. A missing cap keeps the schedule and zero closes
+the route.
+
+```shell
+(
+  set -eu
+  c=bootstrap/tools/ochange/ochange
+  demo=bootstrap/tools/omigrate
+  work=$(mktemp -d)
+  export OCHANGE_DIR="$work/store"
+  project="$work/app"
+  cp -R "$demo/route" "$project"
+  read_field() { python3 -c 'import json,sys; print(json.load(sys.stdin)[sys.argv[1]])' "$1"; }
+  "$c" inspect "$project" > "$work/start.json"
+  before=$(read_field snapshot < "$work/start.json")
+  "$c" page "$project" "$before" refs routes::Route --budget 4096
+  "$c" plan "$project" "$before" < "$demo/speed-limit.json" > "$work/plan.json"
+  sha=$(read_field planSha256 < "$work/plan.json")
+  after=$(read_field after < "$work/plan.json")
+  "$c" show "$sha" diff --budget 8192 > "$work/diff.json"
+  read_field text < "$work/diff.json"
+  "$c" validate "$project" "$before" "$sha"
+  "$c" apply "$project" "$before" "$sha"
+  bootstrap/tools/oproject/oproject build "$project" --must-use --strict-borrows -o "$work/run"
+  "$work/run"
+  "$c" rollback "$project" "$after" "$sha"
+  diff -ru "$demo/route" "$project"
+)
+```
+
+The program prints `12` twice. A cap of 16 leaves the scheduled speed
+of 12 unchanged. The final comparison should be empty.
+
+For your own edit, stop before `apply` and review the source, lock, effects
+and tests. Repeat each
+`page` or `show` with `--cursor NEXT` while `next` is non-null. The
+plan digest identifies the saved evidence. The two snapshot hashes
+identify the required input for apply and rollback respectively.
+Reinspect and replan if the inputs change. After an interruption use
+[`omigrate recover PROJECT`](bootstrap/tools/omigrate/README.md).
+Keep other writers away during publication.
+
+For the larger [Crossing migration](bootstrap/examples/transit/migration/README.md),
+check the independent replay as well. A passing project suite can miss
+a wrong cap.
+
+## Keep test coverage through a manual edit
 
 For a locked project on Linux or Apple silicon, start with a passing
 baseline. These commands use the [two-package counter](bootstrap/examples/project/README.md)
@@ -124,10 +180,10 @@ work=$(mktemp -d)
    actual target.
 
 For repeated builds of the same snapshot, pass `--cache-dir "$work/cache"`
-to [oproject](bootstrap/tools/oproject/README.md) and inspect `cache.hit`
-in its JSON. Tests still execute on a hit. For a first build after an edit,
-the [measured projects](bench/agent/project-edits-tail/README.md) built
-faster without a cache.
+to [oproject](bootstrap/tools/oproject/README.md) and inspect `cache.hit`.
+Tests still execute on a hit. Across edits, [oinvalidate](bootstrap/tools/oinvalidate/README.md)
+compares affected declarations and tests. On Linux [obuild](bootstrap/tools/obuild/README.md)
+can reuse eligible compiled functions from the previous build.
 
 ## Pick a tool for the next edit
 
@@ -140,6 +196,8 @@ The workflow below assumes the Linux checkout unless a tool lists another host.
 
 | Need | Use |
 | --- | --- |
+| Navigate a locked application | [ocontext03](bootstrap/tools/ocontext03/README.md) serves JSON pages for a checked snapshot. On Linux [oprojls](bootstrap/tools/oprojls/README.md) checks unsaved project drafts and serves the same index. LSP positions start at zero and default to UTF-16. |
+| Check a proposed API change | [otransaction](bootstrap/tools/otransaction/README.md) validates exact replacements and returns a reverse request. [ointerface](bootstrap/tools/ointerface/README.md) checks a provider against a consumer's saved contract on Linux. |
 | Recheck one buffer repeatedly | [ocheck](bootstrap/tools/ocheck/README.md) takes length-prefixed single-file requests up to 65,536 bytes. Inspect `--stats` for actual reuse. Use [olsp](bootstrap/tools/olsp/README.md) for editor integration. Append `--strict-borrows` to the `checked.sh` launcher for full borrow checks after each edit. |
 | Trace dependencies, effects or tests | [osession](bootstrap/tools/osession/README.md) serves JSON lines for one immutable snapshot. Follow `nextOffset` and restart after edits. Use [oeffects](bootstrap/tools/oeffects/README.md) for call paths. |
 | Find several errors or explain a call | Choose `check --json --all` for up to 32 diagnostics or `--detail` for the first. Use [ocycle](bootstrap/tools/ocycle/README.md) on a cycle trace. Recheck after each repair. |
@@ -153,26 +211,22 @@ The workflow below assumes the Linux checkout unless a tool lists another host.
   Keep `private fn` definitions in their source file. Include library sources
   or load sibling modules with leading `use name;` declarations.
 - Declare transitive effects. Match both result arms or propagate the same
-  error type with `try`. Account for early exits before cleanup. Use
-  `--must-use` and `--strict-borrows` where supported. Strict checking follows
-  known origins. If a helper borrows one parameter while writing through
-  another, pass [distinct origins](bootstrap/tests/borrow-conflicts/README.md).
-  On Linux and Apple silicon, the compiler also rejects [direct writes
-  when it can determine both byte ranges](bootstrap/tests/strict-spans/README.md).
-  For example, after `borrow v = packed_slice(14, 4);`, `put_cell(2, 66)`
-  would write bytes 16 through 23 and overlap the loan. The check also
-  follows [known slice fields and selected payloads](bootstrap/tests/field-spans/README.md)
-  through copies, updates, `match` and `try`. With known bounds it can
-  also reject a [helper write](bootstrap/tests/helper-loans/README.md),
-  a [copy](bootstrap/tests/helper-copies/README.md) or a write through
-  a [result carrying a slice](bootstrap/tests/pair-spans/README.md).
-  Watch where a write takes effect. Finish the loan before
-  [`capture_end()`](bootstrap/tests/capture-loans/README.md) commits
-  captured bytes or [`run`](bootstrap/tests/deferred-loans/README.md)
-  invokes a writer. The checker follows up to [two fixed stores](bootstrap/tests/helper-stores/README.md),
-  [local address aliases](bootstrap/tests/helper-alias/README.md) and
-  [known capture commits across calls](bootstrap/tests/capture-relay/README.md).
-  Further stores and unresolved destinations or output counts can escape it.
+  error type with `try`. Account for early exits before cleanup. On Linux
+  and Apple silicon, use `--must-use --strict-borrows` on check and build.
+  For a stronger check, replace those flags with [`--checked`](bootstrap/tests/helper-lifetimes/README.md).
+  It enables both and rejects tracked writes when it cannot prove they
+  miss the borrowed bytes. This can reject code that would write to a
+  disjoint range at runtime.
+- Keep a borrowed range disjoint from writes, including through helpers.
+  After `borrow v = packed_slice(14, 4);`, `put_cell(2, 66)` would write
+  bytes 16 through 23 and overlap the loan. On Linux, guard [transfer
+  lengths](bootstrap/tests/dynamic-writes/README.md) and check [forwarded
+  destinations](bootstrap/tests/alias-flow/README.md) at the call site.
+  End loans before [`capture_end()`](bootstrap/tests/output-loans/README.md)
+  commits captured bytes, [`run`](bootstrap/tests/deferred-loans/README.md)
+  invokes a writer or [`region_reset`](bootstrap/tests/region-loans/README.md)
+  clears the owner. The analysis has bounded storage. Review indirect
+  callbacks, later deferred steps and changes to the regions library separately.
 - A borrow reads the current bytes. End it before reusing the buffer.
   For an immutable copy, include [snapshot.oil](bootstrap/lib/snapshot/snapshot.oil)
   and call `snapshot_take_packed(start, size, scratch, capacity)`.
@@ -194,14 +248,21 @@ The workflow below assumes the Linux checkout unless a tool lists another host.
 - For an optional field in a [generic record](bootstrap/tests/generic-options/README.md),
   declare `record Box<T>(item: option<T>);`. Use `Box(some(false))`
   or supply a type for absence with `let b: Box<bool> = Box(none);`.
-  Only `u64`, `bool` and `bytes` can fill that parameter. The
-  [same program](bootstrap/tests/portable/generic-option.oil) distinguishes
-  unknown, off and on across Linux, Apple silicon, Windows x64 and both
-  Wasm modes. Use concrete function signatures such as `Reading<bool>`
-  when targeting Windows or Wasm. See the [shared cases](bootstrap/tests/generic-cross/README.md).
+  Only `u64`, `bool` and `bytes` can fill that parameter.
+- For [array fields](bootstrap/tests/route-cross/README.md), use
+  `record Stops<T>(values: [option<T>; 2]);`. In a constructor,
+  `Stops([none, some(42)])` infers `Stops<u64>`. Annotate an empty
+  value with `let s: Stops<bool> = Stops([none, none]);`. Internal calls
+  can use `result<Stops<u64>, Stops<bytes>>`. Each record has up to
+  eight fields. With an array field it fits 16 words, or 15 in a result
+  arm. Without arrays those limits are eight and seven. The [Linux
+  service plan](bootstrap/tests/route-effects/README.md) passes a concrete
+  route through deferred handlers.
 - On Linux, use `if end > start { 42 / (end - start) } else { 0 }` with
   the same unsigned locals. A weak `>=` guard admits zero. Choose signed
-  types explicitly and handle out-of-range input.
+  types explicitly and handle out-of-range input. For [binary32](bootstrap/lib/float32/README.md),
+  use `u32` bit patterns and include `exact.oil` alongside `float32.oil`
+  when integer conversions must reject precision loss.
 - On Linux, Apple silicon, Windows x64 and Wasm, use
   [native fixed arrays](bootstrap/tests/native-arrays/README.md)
   for one to eight unsigned words. `let a: [u64; 2] = [10, 32];` allows
@@ -223,7 +284,9 @@ The workflow below assumes the Linux checkout unless a tool lists another host.
   can also be `bool` or `bytes`. See the [charge board](bootstrap/examples/charge-board/README.md).
   Use [oarray](bootstrap/tools/oarray/README.md) for arrays of records or local
   constant aliases in fixed indices.
-  [Protocols](bootstrap/tools/oprotocol/README.md) also require lowering.
+  For [protocols](bootstrap/tools/oprotocol/README.md), lower with
+  `oprotocol --specialize` to select instances at typed calls, then
+  check the emitted Oil.
 - Keep the [model replay](bootstrap/models/README.md) name and revision
   stable across fixes. `oagent` refuses model renames because saved replays
   contain the name. Bump the revision when the meaning of events changes.
@@ -242,4 +305,6 @@ After changing the compiler, check self-rebuilds, refresh the
 [builtin inventory](bootstrap/agent/README.md) and test successes and
 rejections. Identify which target programs actually ran. Keep benchmark
 inputs, checked outputs, repetitions and regressions with each comparison.
-See the [0.2 release ledger](docs/oil-0.2.md) for verified cases and open limits.
+See the [0.3 release notes](docs/releases/v0.3.0.md) for verified cases
+and open limits. The [blind agent study](bench/agent/external/README.md)
+is deferred. Replay results alone cannot establish agent efficiency.
