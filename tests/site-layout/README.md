@@ -14,10 +14,14 @@ node tests/site-layout/check.mjs out/pages.XXXXXX
 The runner opens a fresh offline context per case and fulfills requests from
 the staged Pages directory. It rejects other origins and missing files. Each
 case loads the URL once, then measures an actual reload with caching disabled.
-Both 1440×900 desktop and 390×844 mobile emulation cover seven views.
+Both 1440×900 desktop and 390×844 mobile emulation cover eight views.
+At 320×640 the two app sections get an extra pass. The initial viewport
+contains the title, description and primary action. All three sizes check
+button contrast and touch target size, then scroll to every secondary
+action and hit test the visible link.
 
 * `/oil/` checks the hero heading, actions and measurement strip.
-* `/oil/#crossing` checks the route preview, button contrast, touch targets and content width.
+* `/oil/#relay` and `/oil/#crossing` check the app previews and setup actions.
 * `/oil/#benchmarks` checks the default suite picker, headings and first row
   of the latest command comparison. The build includes these results in HTML.
 * `/oil/?suite=pure#benchmarks` checks the first archive while its prerendered

@@ -202,6 +202,19 @@ async function measure(context, url, selectors) {
       };
     });
     assert.deepEqual(checks, { fits: true, clear: true, touch: true, loaded: true });
+    // On a short phone the details follow the preview below the fold.
+    // Scroll to each action and verify the center belongs to the link.
+    const actions = page.locator(new URL(url).hash + " .showcase-details a");
+    assert.ok(await actions.count() > 0);
+    for (const action of await actions.all()) {
+      await action.evaluate(a => a.scrollIntoView({ block: "center", behavior: "instant" }));
+      await action.click({ trial: true });
+      assert.ok(await action.evaluate(a => {
+        const b = a.getBoundingClientRect();
+        return b.left >= 0 && b.right <= innerWidth && b.top >= 0 && b.bottom <= innerHeight &&
+          a.contains(document.elementFromPoint(b.left + b.width / 2, b.top + b.height / 2));
+      }), await action.textContent());
+    }
   }
   if (url.includes("?suite=apple")) await checkAppleRuns(page);
   assert.deepEqual(errors, []);
@@ -222,7 +235,8 @@ try {
       context.setDefaultTimeout(8000);
       console.log(`${width}x${height} /oil/${suffix}`);
       try {
-        await measure(context, origin + "/oil/" + suffix, selectors);
+        const visible = width === 320 ? [suffix + " h2", suffix + " p", suffix + " .button"] : selectors;
+        await measure(context, origin + "/oil/" + suffix, visible);
       } catch (error) {
         console.error(error);
         process.exitCode = 1;
