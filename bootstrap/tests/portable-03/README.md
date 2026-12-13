@@ -52,8 +52,9 @@ checks. Intel Mac and the Rust reference dialect are outside the six rows.
   decimal input, short writes and unchanged bytes, a full collection,
   retried I/O, a partial final word and failed clock samples.
 * The sole intentional change to a selected HOST-1 probe is
-  `reject.option-array-field`. The tag rejects it and the current drivers
-  build and run it. The tag also rejects the first array in [the map](../../lib/portable/map.oil).
+  `lang.option-array-field`. The verifier pins the 0.2 rejection separately
+  and the current drivers build and run it. The tag also rejects the first
+  array in [the map](../../lib/portable/map.oil).
   Current drivers run [map.oil](map.oil) and [migrate.oil](migrate.oil)
   and reject a [wrong generic substitution](bad-layout.oil). The
   [migration guide](../../lib/portable/#migrate-a-02-collection) explains

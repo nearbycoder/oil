@@ -135,6 +135,7 @@ python3 -B -m unittest bench.agent.perf-baseline.test_verify bench.agent.command
 if [[ ${OIL_VERIFY_HISTORY:-0} == 1 ]]; then
     bench/agent/edit-oracle/verify.sh
     bench/agent/edit-latency/verify.sh
+    bench/agent/build-native03/verify.sh
     python3 -IB bootstrap/tests/portable-03/verify.py
     python3 -IB bootstrap/tests/install-deps/verify.py
 fi

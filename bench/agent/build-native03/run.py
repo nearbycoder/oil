@@ -22,6 +22,7 @@ CPU = 12
 TARGET = "linux-x64"
 FLAGS = ["--must-use", "--strict-borrows"]
 RELEASE = "7f8c078f3cdfca4fc3184e1ba5fbecab2998840d"
+MEASURED = "874e541521531b9d1a89355324af4b69f3bd8965"
 SEED = "fd403784d217ab00fcf4ed60a5c6856694eb61b95d876a1178a4286945b2bc0e"
 ROUNDS = 36
 WARMUP = 2
@@ -38,19 +39,29 @@ def run(*args, cwd=ROOT):
     return result.stdout
 
 
-def tools(work):
-    # Bootstrap the checkout, never use the release compiler as just one arm.
+def tools(work, measured):
+    # Replay the archived run with the compiler it measured. Never execute
+    # an arbitrary revision supplied by a recording.
+    root = ROOT
+    if measured:
+        root = work / "measured"
+        root.mkdir()
+        sources = run("git", "archive", MEASURED, "bootstrap/oil.oil",
+                      "bootstrap/seeds/oil-linux-x64", "bootstrap/lib/ascii.oil",
+                      "bootstrap/targets/macos/sha256.oil", "bootstrap/tools/opack",
+                      "bootstrap/tools/ocheck/prepare.oil", "bootstrap/tools/obuild")
+        subprocess.run(["tar", "-xf", "-"], input=sources, cwd=root, check=True)
     seed = work / "seed"
     seed.write_bytes(run("git", "show", RELEASE + ":bootstrap/seeds/oil-linux-x64"))
     assert seed.stat().st_size == 313625 and sha(seed.read_bytes()) == SEED
     seed.chmod(0o700)
-    source = ROOT / "bootstrap/oil.oil"
+    source = root / "bootstrap/oil.oil"
     run(seed, "build", source, "-o", work / "oil", "--target", TARGET)
     run(work / "oil", "build", source, "-o", work / "stage", "--target", TARGET)
     assert (work / "oil").read_bytes() == (work / "stage").read_bytes() == (
-        ROOT / "bootstrap/seeds/oil-linux-x64").read_bytes()
-    run("bootstrap/tools/opack/build.sh", work / "opack", TARGET)
-    run("bootstrap/tools/obuild/build.sh", work / "obuild", TARGET)
+        root / "bootstrap/seeds/oil-linux-x64").read_bytes()
+    run("bootstrap/tools/opack/build.sh", work / "opack", TARGET, cwd=root)
+    run("bootstrap/tools/obuild/build.sh", work / "obuild", TARGET, cwd=root)
     return dict(release=RELEASE, target=TARGET, flags=FLAGS, mapped=True,
                 source=sha(source.read_bytes()), fixtures=sha(Path(fixtures.__file__).read_bytes()),
                 sha256={name: sha((work / name).read_bytes())
@@ -263,8 +274,8 @@ def fingerprint(report):
                           sort_keys=True, separators=(",", ":")).encode())
 
 
-def study(work, collect):
-    chain = tools(work)
+def study(work, collect, measured=False):
+    chain = tools(work, measured)
     frozen = json.loads((Path(fixtures.__file__).parent / "v0.2.0.json").read_bytes())["projects"]
     cases = {(n, e): Case(work, n, e, frozen[n][e]) for n in fixtures.PROJECTS for e in fixtures.EDITS}
     evidence = {f"{n}/{e}": case.evidence for (n, e), case in cases.items()}
@@ -313,7 +324,8 @@ def main():
         saved = json.loads(args.verify.read_bytes())
         verify_samples(saved)
     with tempfile.TemporaryDirectory() as tmp:
-        result = study(Path(tmp), args.collect is not None)
+        result = study(Path(tmp), args.collect is not None,
+                       measured=args.verify is not None and saved["revision"] == MEASURED)
     if args.collect:
         with args.collect.open("x") as f:
             json.dump(result, f, indent=1, sort_keys=True)

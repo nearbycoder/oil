@@ -117,8 +117,10 @@ seed byte for byte. The compiler SHA-256 was
 The recording also pins the worker, launcher, packager and fixture hashes.
 
 Use the repository root on Linux x64 with Python 3.11+, Bash, GNU
-coreutils, the release Git object and executable scratch space. Replay
-rebuilds the tools and all 64 transitions, checks the retained evidence,
+coreutils, tar, Git history for both the measured commit and v0.2.0,
+and executable scratch space. Replay of the recording extracts the pinned
+tool sources from Git. Fresh collection uses the current checkout.
+Replay rebuilds the tools and all 64 transitions, checks the retained evidence,
 recomputes the summaries and compares the generated tables. Only
 collection requires affinity to CPU 12.
 
