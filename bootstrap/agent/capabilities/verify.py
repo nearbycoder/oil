@@ -142,6 +142,14 @@ def compiler(target, work, args):
                WINEDLLOVERRIDES="winemenubuilder.exe=d")
     pe = work / "oil.exe"
     run([tool, "build", *sources, "-o", pe], work)
+    # A check, build and execution each launch a separate PE process.
+    # Allow gaps between probes without racing Wine's idle shutdown.
+    # The final -w drains this prefix before the temporary directory goes away.
+    server = Path(shutil.which(wine)).with_name("wineserver")
+    if server.is_file():
+        Path(env["WINEPREFIX"]).mkdir(mode=0o700)
+        subprocess.run([server, "-p10"], env=env, cwd=work, check=True,
+                       stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, timeout=30)
     # Isolate Wine's initial setup messages from diagnostic and runtime bytes.
     (work / "warmup.oil").write_text("fn main() -> unit {}\n")
     run([wine, pe, "check", "--json", "warmup.oil"], work, env=env, timeout=90)
