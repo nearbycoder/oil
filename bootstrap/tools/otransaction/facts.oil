@@ -1,0 +1,34 @@
+// Emit every declaration in a single pass, with the same IDs, signatures,
+// file-local ranges and test predicate used by osession. No graph root or
+// pagination is needed for a transaction's complete set of preconditions.
+fn main() -> unit needs { args, native, stdout, fs } {
+    if argc() == 0 { process_exit(2) };
+    let digest = load_sources();
+    for i in range(cell(8)) {
+        let d = decl(i);
+        if !same_input(get(d, 1), get(d, 3)) { syntax(cell(d), "cross_file_declaration") }
+    };
+    out("{\"sessionSnapshot\":\"");
+    out(digest);
+    out("\",\"declarations\":[");
+    for i in range(cell(8)) {
+        comma(i);
+        session_row(decl(i))
+    };
+    out("],\"tests\":[");
+    let tests = fold i in range(cell(8)) with count = 0 {
+        let d = decl(i);
+        if project_test(d) {
+            comma(count);
+            out("{\"file\":");
+            flush();
+            path(get(token(cell(d)), 4));
+            out(",\"name\":");
+            name(cell(d));
+            out("}");
+            wrap_add(count, 1)
+        } else { count }
+    };
+    out("]}\n");
+    flush()
+}

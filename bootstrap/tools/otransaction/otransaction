@@ -1,0 +1,287 @@
+#!/usr/bin/env python3
+"""Check a reversible edit against a locked Oil application without publishing it."""
+
+from bisect import bisect_right
+from hashlib import sha256
+import json
+import os
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+
+
+HERE = Path(__file__).resolve().parent
+TOOLS = HERE.parent
+HOSTS = {("Linux", "x86_64"): "linux-x64", ("Linux", "aarch64"): "linux-arm64",
+         ("Darwin", "arm64"): "macos-arm64"}
+CONTEXT = "oil.transaction.context.v1"
+REQUEST = "oil.transaction.request.v1"
+REPLY = "oil.transaction.reply.v1"
+LIMIT = 16 * 1024 * 1024
+FLAGS = ["--must-use", "--strict-borrows"]
+USAGE = """Usage: otransaction describe PROJECT
+       otransaction validate PROJECT < REQUEST.json
+Describe returns the complete 'before' object. Validate uses private copies
+and runs both full test suites on the host. See README.md for the v1 contract."""
+
+
+class Refusal(Exception):
+    def __init__(self, code, message):
+        self.error = {"code": code, "message": message}
+
+
+def require(condition, code, message):
+    if not condition:
+        raise Refusal(code, message)
+
+
+def encode(value):
+    # JSON booleans must remain distinct from integers, even for nested IDs.
+    return json.dumps(value, separators=(",", ":"), sort_keys=True, ensure_ascii=False).encode()
+
+
+def unique(pairs):
+    result = dict(pairs)
+    require(len(result) == len(pairs), "invalid_json", "duplicate object key")
+    return result
+
+
+def invalid_number(text):
+    raise Refusal("invalid_request", "expected unsigned integer coordinates")
+
+
+def fields(obj, keys):
+    require(isinstance(obj, dict) and obj.keys() == set(keys.split()),
+            "invalid_request", "expected fields " + keys)
+
+
+def request():
+    data = sys.stdin.buffer.read(LIMIT + 1)
+    require(len(data) <= LIMIT, "request_limit", "request exceeds 16 MiB")
+    try:
+        req = json.loads(data.decode(), object_pairs_hook=unique,
+                         parse_float=invalid_number, parse_constant=invalid_number)
+        encode(req)  # Reject unpaired surrogates in JSON escapes.
+    except (ValueError, RecursionError) as exc:
+        raise Refusal("invalid_json", "expected a single UTF-8 JSON object") from exc
+    fields(req, "schema before intent edits")
+    require(req["schema"] == REQUEST, "unsupported_version", "expected " + REQUEST)
+    intent = req["intent"]
+    fields(intent, "kind reason allowApiChange effectChanges")
+    require(intent["kind"] in ("replace", "migration") and
+            isinstance(intent["reason"], str) and intent["reason"].strip() and
+            type(intent["allowApiChange"]) is bool and isinstance(intent["effectChanges"], list),
+            "invalid_request", "invalid intent")
+    require(isinstance(req["edits"], list) and 1 <= len(req["edits"]) <= 16384,
+            "invalid_request", "expected 1 to 16384 edits")
+    for edit in req["edits"]:
+        fields(edit, "id file start end old new")
+        require(all(type(edit[k]) is int and edit[k] >= 0 for k in ("id", "file", "start", "end"))
+                and all(isinstance(edit[k], str) and "\0" not in edit[k] for k in ("old", "new")),
+                "invalid_request", "expected unsigned coordinates and NUL-free text")
+    return req
+
+
+def run(code, *args, cwd=None):
+    result = subprocess.run(args, cwd=cwd, stdin=subprocess.DEVNULL,
+                            stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    if result.returncode:
+        detail = (result.stdout or result.stderr).decode(errors="replace").strip()
+        raise Refusal(code, f"{Path(args[0]).name} exited {result.returncode} {detail[:1024]}")
+    return result.stdout
+
+
+def snapshot(work, project):
+    return run("lock", work / "opack", "snapshot-locked", project, "--manifest-digest")
+
+
+def unpack(work, project, directory):
+    # Only opack's verified paths may enter the private copy. Recheck the
+    # separately read manifest and lock against the exact captured stream.
+    original = snapshot(work, project)
+    directory.mkdir()
+    for name in ("Oil.pack", "Oil.lock"):
+        (directory / name).write_bytes((project / name).read_bytes())
+    entries = original.split(b"\n", 1)[1].split(b"\0")
+    require(entries[-2:] == [b"", b""] and len(entries) % 2 == 0,
+            "lock", "incomplete locked snapshot")
+    for path, source in zip(entries[:-2:2], entries[1:-2:2]):
+        dest = directory / path.decode("ascii")
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        with dest.open("xb") as f:
+            f.write(source)
+        try:
+            source.decode()
+        except UnicodeDecodeError as exc:
+            raise Refusal("invalid_utf8", f"{path.decode()} byte {exc.start}") from exc
+    require(snapshot(work, directory) == original, "conflict", "project changed during capture")
+    return original
+
+
+def describe(work, directory):
+    graph = json.loads(run("lock", work / "opack", "graph-locked", directory))
+    files = [{k: mod[k] for k in ("path", "package", "sha256")} for mod in graph["modules"]]
+    paths = [f["path"] for f in files]
+    agent = json.loads(run("check", TOOLS / "oagent/oagent", "context", directory, "main"))
+    facts = json.loads(run("index", work / "facts", *paths, cwd=directory))
+    require(agent["context"]["files"] == paths and agent["context"]["total"] == len(facts["declarations"]),
+            "index", "oagent and the session disagree on project inputs")
+    return dict(target=agent["target"], snapshot=agent["snapshot"], files=files,
+                manifestSha256=graph["manifestSha256"],
+                lockSha256=sha256((directory / "Oil.lock").read_bytes()).hexdigest(), **facts)
+
+
+def preconditions(expected, actual):
+    fields(expected, "target snapshot sessionSnapshot manifestSha256 lockSha256 files declarations tests")
+    for key, code in (("target", "target"), ("snapshot", "stale_snapshot"),
+                      ("sessionSnapshot", "stale_snapshot"), ("manifestSha256", "stale_lock"),
+                      ("lockSha256", "stale_lock"), ("files", "stale_files"),
+                      ("declarations", "stale_symbol"), ("tests", "stale_tests")):
+        require(encode(expected[key]) == encode(actual[key]), code, f"before.{key} differs")
+
+
+def patch(state, sources, edits):
+    """Splice original bytes once per file. Accumulate inverse byte offsets as we go."""
+    buffers = [bytearray() for _ in sources]
+    cursors = [0] * len(sources)
+    reverse = []
+    previous = (-1, -1)
+    for i, edit in enumerate(edits):
+        f, start, end = edit["file"], edit["start"], edit["end"]
+        key = edit["id"]
+        require(key < len(state["declarations"]), "symbol", f"unknown declaration at edit {i}")
+        decl = state["declarations"][key]
+        require(decl["id"] == key and decl["file"] == f, "symbol", f"wrong file at edit {i}")
+        require(decl["start"] <= start <= end <= decl["end"],
+                "span", f"edit {i} escapes its declaration")
+        require((f, start) > previous and start >= cursors[f],
+                "overlap", f"unordered or conflicting edit {i}")
+        source, buf = sources[f], buffers[f]
+        require(all(p == len(source) or source[p] & 0xc0 != 0x80 for p in (start, end)),
+                "span", f"edit {i} splits a UTF-8 character")
+        require(source[start:end] == edit["old"].encode(), "old_text", f"edit {i} has stale bytes")
+        require(edit["old"] != edit["new"], "empty_edit", f"edit {i} changes nothing")
+        buf.extend(source[cursors[f]:start])
+        begin = len(buf)
+        buf.extend(edit["new"].encode())
+        reverse.append(dict(file=f, start=begin, end=len(buf), old=edit["new"], new=edit["old"]))
+        previous, cursors[f] = (f, start), end
+    result = [bytes(buf) + src[pos:] for buf, src, pos in zip(buffers, sources, cursors)]
+    return result, reverse
+
+
+def effects(before, after):
+    def by_function(state):
+        return {(d["file"], d["name"]): d["effects"] for d in state["declarations"] if d["effects"]}
+    a, b = by_function(before), by_function(after)
+    return [dict(file=f, name=name, before=a.get((f, name), []), after=b.get((f, name), []))
+            for f, name in sorted(a.keys() | b.keys()) if a.get((f, name)) != b.get((f, name))]
+
+
+def policy(before, after, intent):
+    def tests(state):
+        return sorted((test["file"], test["name"]) for test in state["tests"])
+
+    def interface(state):
+        return sorted((d["file"], d["signature"]) for d in state["declarations"]
+                      if not d["signature"].startswith("private fn "))
+
+    def models(state):
+        return [d["signature"] for d in state["declarations"] if d["kind"] == "model"]
+
+    require(tests(before) == tests(after), "test_membership", "runnable test paths or names changed")
+    require(models(before) == models(after), "model_identity", "model declarations must stay stable")
+    require(encode(intent["effectChanges"]) == encode(effects(before, after)),
+            "effects", "expected the exact ordered list of declared effect changes")
+    require(interface(before) == interface(after) or
+            (intent["kind"] == "migration" and intent["allowApiChange"]),
+            "api", "shared signature changes require an authorized migration")
+
+
+def evidence(work, directory, state, baseline=None):
+    runner = TOOLS / "oproject/oproject"
+    guard = ["--baseline", baseline] if baseline else []
+    report = run("tests", runner, "test", directory, *FLAGS, "--timeout", "5", *guard)
+    actual = json.loads(report)
+    rows = [dict(file=t["file"], name=t["name"]) for t in actual["suite"]["tests"]]
+    require(rows and rows == state["tests"] and actual["target"] == state["target"],
+            "test_membership", "expected matching full-suite membership on this host")
+    if not baseline:
+        (work / "baseline.json").write_bytes(report)
+    build = json.loads(run("build", runner, "build", directory, *FLAGS,
+                           "-o", work / (directory.name + ".image")))
+    return build["artifact"]["sha256"]
+
+
+def validate(work, req, before):
+    preconditions(req["before"], before)
+    a, b = work / "a", work / "b"
+    paths = [f["path"] for f in before["files"]]
+    sources = [(a / p).read_bytes() for p in paths]
+    candidate, undo = patch(before, sources, req["edits"])
+    require(sources != candidate, "empty_edit", "edits cancel each other")
+    b.mkdir()
+    (b / "Oil.pack").write_bytes((a / "Oil.pack").read_bytes())
+    for path, source in zip(paths, candidate):
+        (b / path).parent.mkdir(parents=True, exist_ok=True)
+        (b / path).write_bytes(source)
+    (b / "Oil.lock").write_bytes(run("lock", work / "opack", "lock", b))
+    after = describe(work, b)
+    require([f["path"] for f in after["files"]] == paths, "conflict", "file order changed")
+    policy(before, after, req["intent"])
+
+    # Resolve IDs against the new snapshot. Never copy original IDs on faith.
+    positions = [(d["file"], d["start"]) for d in after["declarations"]]
+    for e in undo:
+        index = bisect_right(positions, (e["file"], e["start"])) - 1
+        require(index >= 0, "inverse", "no declaration covers the inverse")
+        e["id"] = after["declarations"][index]["id"]
+    try:
+        restored, _ = patch(after, candidate, undo)
+    except Refusal as exc:
+        raise Refusal("inverse", exc.error["message"]) from exc
+    require(restored == sources, "inverse", "inverse did not restore original bytes")
+    intent = dict(req["intent"], effectChanges=effects(after, before))
+    inverse = dict(schema=REQUEST, before=after, intent=intent, edits=undo)
+    require(len(encode(inverse)) < LIMIT, "request_limit", "inverse exceeds 16 MiB")
+    old = evidence(work, a, before)
+    new = evidence(work, b, after, work / "baseline.json")
+    lock = dict(before=(a / "Oil.lock").read_bytes().decode(), after=(b / "Oil.lock").read_bytes().decode())
+    return dict(req, schema=REPLY, ok=True, after=after, inverse=inverse, lock=lock,
+                images=dict(before=old, after=new))
+
+
+def main():
+    if sys.argv[1:] == ["--help"]:
+        print(USAGE)
+        return
+    require(len(sys.argv) == 3 and sys.argv[1] in ("describe", "validate") and sys.argv[2],
+            "usage", USAGE)
+    host = HOSTS.get((os.uname().sysname, os.uname().machine))
+    require(host, "target", "expected Linux x64/ARM64 or Apple silicon")
+    req = request() if sys.argv[1] == "validate" else None
+    project = Path(sys.argv[2]).resolve()
+    scratch = Path(os.environ.get("TMPDIR") or "/tmp").resolve()
+    require(project != scratch and project not in scratch.parents,
+            "usage", "choose a temporary directory outside the project")
+    with tempfile.TemporaryDirectory(dir=scratch) as tmp:
+        work = Path(tmp)
+        os.environ["TMPDIR"] = tmp
+        run("bootstrap", TOOLS / "opack/build.sh", work / "opack", host)
+        run("bootstrap", HERE / "build.sh", work / "facts")
+        original = unpack(work, project, work / "a")
+        before = describe(work, work / "a")
+        reply = validate(work, req, before) if req else dict(schema=CONTEXT, ok=True, before=before)
+        require(snapshot(work, project) == original, "conflict", "project changed during verification")
+    sys.stdout.buffer.write(encode(reply) + b"\n")
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except (Refusal, OSError, ValueError) as exc:
+        error = exc.error if isinstance(exc, Refusal) else dict(code="driver", message=str(exc))
+        schema = CONTEXT if sys.argv[1:2] == ["describe"] else REPLY
+        sys.stdout.buffer.write(encode(dict(schema=schema, ok=False, error=error)) + b"\n")
+        sys.exit(2)

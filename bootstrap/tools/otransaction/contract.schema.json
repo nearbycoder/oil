@@ -1,0 +1,175 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Oil project transaction v1",
+  "description": "Wire shape. See README.md for byte framing, equality, ordering, acceptance and inverse rules.",
+  "oneOf": [
+    {"$ref": "#/$defs/context"},
+    {"$ref": "#/$defs/request"},
+    {"$ref": "#/$defs/reply"},
+    {"$ref": "#/$defs/refusal"}
+  ],
+  "$defs": {
+    "digest": {"type": "string", "pattern": "^[a-f0-9]{64}$"},
+    "index": {"type": "integer", "minimum": 0},
+    "name": {"type": "string", "pattern": "^[a-zA-Z_][a-zA-Z_0-9]*$"},
+    "effects": {"type": "array", "items": {"$ref": "#/$defs/name"}},
+    "file": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["path", "package", "sha256"],
+      "properties": {
+        "path": {"type": "string", "minLength": 1},
+        "package": {"type": "string", "minLength": 1},
+        "sha256": {"$ref": "#/$defs/digest"}
+      }
+    },
+    "declaration": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "name", "kind", "file", "start", "end", "signature", "effects"],
+      "properties": {
+        "id": {"$ref": "#/$defs/index"},
+        "name": {"$ref": "#/$defs/name"},
+        "kind": {"enum": ["function", "record", "enum", "model", "const"]},
+        "file": {"$ref": "#/$defs/index"},
+        "start": {"$ref": "#/$defs/index"},
+        "end": {"$ref": "#/$defs/index"},
+        "signature": {"type": "string", "minLength": 1},
+        "effects": {"$ref": "#/$defs/effects"}
+      }
+    },
+    "test": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["file", "name"],
+      "properties": {
+        "file": {"type": "string", "minLength": 1},
+        "name": {"type": "string", "pattern": "^test_[a-zA-Z_0-9]*$"}
+      }
+    },
+    "state": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["target", "snapshot", "sessionSnapshot", "manifestSha256", "lockSha256", "files", "declarations", "tests"],
+      "properties": {
+        "target": {"enum": ["linux-x64", "linux-arm64", "macos-arm64"]},
+        "snapshot": {"$ref": "#/$defs/digest"},
+        "sessionSnapshot": {"$ref": "#/$defs/digest"},
+        "manifestSha256": {"$ref": "#/$defs/digest"},
+        "lockSha256": {"$ref": "#/$defs/digest"},
+        "files": {"type": "array", "minItems": 1, "items": {"$ref": "#/$defs/file"}},
+        "declarations": {"type": "array", "minItems": 1, "items": {"$ref": "#/$defs/declaration"}},
+        "tests": {"type": "array", "items": {"$ref": "#/$defs/test"}}
+      }
+    },
+    "effectChange": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["file", "name", "before", "after"],
+      "properties": {
+        "file": {"$ref": "#/$defs/index"},
+        "name": {"$ref": "#/$defs/name"},
+        "before": {"$ref": "#/$defs/effects"},
+        "after": {"$ref": "#/$defs/effects"}
+      }
+    },
+    "intent": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "reason", "allowApiChange", "effectChanges"],
+      "properties": {
+        "kind": {"enum": ["replace", "migration"]},
+        "reason": {"type": "string", "pattern": "\\S"},
+        "allowApiChange": {"type": "boolean"},
+        "effectChanges": {"type": "array", "items": {"$ref": "#/$defs/effectChange"}}
+      }
+    },
+    "edit": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "file", "start", "end", "old", "new"],
+      "properties": {
+        "id": {"$ref": "#/$defs/index"},
+        "file": {"$ref": "#/$defs/index"},
+        "start": {"$ref": "#/$defs/index"},
+        "end": {"$ref": "#/$defs/index"},
+        "old": {"type": "string", "pattern": "^[^\\u0000]*$"},
+        "new": {"type": "string", "pattern": "^[^\\u0000]*$"}
+      }
+    },
+    "edits": {"type": "array", "minItems": 1, "maxItems": 16384, "items": {"$ref": "#/$defs/edit"}},
+    "request": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["schema", "before", "intent", "edits"],
+      "properties": {
+        "schema": {"const": "oil.transaction.request.v1"},
+        "before": {"$ref": "#/$defs/state"},
+        "intent": {"$ref": "#/$defs/intent"},
+        "edits": {"$ref": "#/$defs/edits"}
+      }
+    },
+    "context": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["schema", "ok", "before"],
+      "properties": {
+        "schema": {"const": "oil.transaction.context.v1"},
+        "ok": {"const": true},
+        "before": {"$ref": "#/$defs/state"}
+      }
+    },
+    "reply": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["schema", "ok", "before", "after", "intent", "edits", "inverse", "lock", "images"],
+      "properties": {
+        "schema": {"const": "oil.transaction.reply.v1"},
+        "ok": {"const": true},
+        "before": {"$ref": "#/$defs/state"},
+        "after": {"$ref": "#/$defs/state"},
+        "intent": {"$ref": "#/$defs/intent"},
+        "edits": {"$ref": "#/$defs/edits"},
+        "inverse": {"$ref": "#/$defs/request"},
+        "lock": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["before", "after"],
+          "properties": {"before": {"type": "string"}, "after": {"type": "string"}}
+        },
+        "images": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["before", "after"],
+          "properties": {"before": {"$ref": "#/$defs/digest"}, "after": {"$ref": "#/$defs/digest"}}
+        }
+      }
+    },
+    "refusal": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["schema", "ok", "error"],
+      "properties": {
+        "schema": {"enum": ["oil.transaction.context.v1", "oil.transaction.reply.v1"]},
+        "ok": {"const": false},
+        "error": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["code", "message"],
+          "properties": {
+            "code": {
+              "enum": [
+                "usage", "target", "bootstrap", "driver", "request_limit", "invalid_json",
+                "unsupported_version", "invalid_request", "lock", "invalid_utf8", "conflict",
+                "stale_snapshot", "stale_lock", "stale_files", "stale_symbol", "stale_tests",
+                "symbol", "span", "overlap", "old_text", "empty_edit", "check", "index",
+                "test_membership", "model_identity", "effects", "api", "inverse", "tests", "build"
+              ]
+            },
+            "message": {"type": "string", "minLength": 1}
+          }
+        }
+      }
+    }
+  }
+}
