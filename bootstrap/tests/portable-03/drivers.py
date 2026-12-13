@@ -135,6 +135,7 @@ def compilers(boot, work):
     env.pop("DISPLAY", None)
     env.pop("WAYLAND_DISPLAY", None)
     try:
+        HOST["start_wine_server"](work, env)
         run([wine, "cmd.exe", "/c", "exit", "0"], work, env=env, timeout=90)
         yield "windows-x64", pe, "wine", *commands(pe, [wine], env)
     finally:
