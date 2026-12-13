@@ -11,7 +11,7 @@ node tests/picker.mjs
 node tests/requests.mjs
 mkdir -p out
 dir=$(mktemp -d "$PWD/out/pages.XXXXXX")
-cp site/* "$dir/"
+cp -R site/. "$dir/"
 scripts/native-downloads.sh "$dir"
 cp target/wasm32-unknown-unknown/release/oil_lang.wasm "$dir/oil.wasm"
 cp AGENTS.md llms.txt llms-reference.txt bootstrap/agent/builtins.json assets/icon.svg "$dir/"

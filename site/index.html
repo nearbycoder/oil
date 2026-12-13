@@ -133,9 +133,9 @@
           </div>
           <h1>A systems language<br />for <em>AI agents.</em></h1>
           <p>
-            Build native tools, servers and interactive WebAssembly apps.
-            Oil’s compiler is written in Oil and reports type and effect
-            errors in a format agents can act on.
+            Build native tools, servers and WebAssembly apps. Ask Oil which
+            callers a change affects, review the patch, run the tests and
+            roll back the edit from one project snapshot.
           </p>
           <div class="actions">
             <a class="button gold" href="#playground"
@@ -208,6 +208,33 @@
           </div>
         </div>
         <p id="hint"></p>
+      </section>
+      <section id="crossing" class="wrap block crossing" aria-labelledby="crossing-title">
+        <div>
+          <span class="note">Built with Oil 0.3 and Crude</span>
+          <h2 id="crossing-title">Run a transit network</h2>
+          <p>
+            Place stops, connect routes and set a speed limit. Try zero to close
+            a route, then clear the field to restore its original speed.
+            Crossing runs locally in your browser.
+          </p>
+          <p>
+            One reversible change added that field to the editor, the replay
+            command and the service. All 9,977 ticks of the original recording
+            still match.
+          </p>
+          <div class="resources">
+            <a class="button gold" href="./crossing/"><svg><use href="#play" /></svg>Open Crossing</a>
+            <a class="link" href="https://github.com/nearbycoder/oil/tree/v0.3.0/bootstrap/examples/transit/migration">Review the change <svg><use href="#out" /></svg></a>
+          </div>
+          <div class="resources">
+            <a class="link" href="https://github.com/nearbycoder/oil/tree/v0.3.0/bootstrap/tools/ochange">Try a checked edit</a>
+            <a class="link" href="https://github.com/nearbycoder/oil/blob/v0.3.0/docs/releases/v0.3.0.md">Release notes</a>
+          </div>
+        </div>
+        <a class="crossing-preview" href="./crossing/" aria-label="Open the Crossing route editor">
+          <img src="./crossing/map.png" alt="Five color-coded routes crossing the river between two neighborhoods" loading="lazy" width="784" height="552" />
+        </a>
       </section>
       <section class="wrap block" id="benchmarks">
         <div class="heading">
@@ -1764,7 +1791,8 @@
             <p class="fine">
               Review the <a class="link" href="https://github.com/nearbycoder/oil/tree/main/bootstrap#verification-and-provenance">seed provenance</a>
               before running a binary. For automation, use the
-              <a class="link" href="./install.json">JSON download manifest</a>.
+              <a class="link" href="./install.json">Compiler manifest</a> ·
+              <a class="link" href="./drivers.json">Linux project drivers</a>.
               See the <a class="link" href="./llms.txt">Linux compiler guide</a>
               and <a class="link" href="./builtins.json">builtin signatures</a>.
             </p>

@@ -159,6 +159,10 @@ if [[ ${OIL_VERIFY_RELEASE:-0} == 1 ]]; then
     trap 'rm -rf "$work"' EXIT
     python3 -IB bootstrap/tests/crude-03/verify.py "$work/crude"
     python3 -IB bootstrap/examples/transit/migration/verify.py "$work/migration" --require-all
+    for asset in index.html crude-LICENSE.txt hd-LICENSE.txt; do
+        cmp "site/crossing/$asset" "$work/migration/app/$asset"
+    done
+    "$work/migration/app/replay" 1 png | cmp site/crossing/map.png -
     rm -rf "$work"
     trap - EXIT
 fi

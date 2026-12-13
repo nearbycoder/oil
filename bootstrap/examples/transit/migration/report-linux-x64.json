@@ -11,7 +11,7 @@
             "server": "bfef4064a5c7909340a754a52a4a8aa3948bded66787a3ff9a39a9c025be8b2c",
             "transit": "322aab0ef88c39ef98378d83cc055b8624614a2711f270711dd57880694f9870"
         },
-        "compilerSourceSha256": "e2f2981e01076bbe601f4242cde33d5f112998836031467f65110e8f3caaa60a",
+        "compilerSourceSha256": "89e1c593a5ca6f9087600ac772b3a771cb73e37760fffaf25b65860ad3511f07",
         "crude": "860a1c642f2572e2612486e943a921f7d059d0f7",
         "diffSha256": "065ce54c9db7f45e7a1008e8849e002e1cc1e32dee43c6d0cf4f7a2ca18d80c8",
         "flags": [
@@ -271,10 +271,10 @@
         ],
         "schema": "oil.transit.build.v2",
         "seed": "oil-linux-x64",
-        "seedSha256": "7356f82917f80e5399250485f92b321b6a1e03b596ce63f385518925736c635d",
+        "seedSha256": "9d170bb3cf6ca7c0ce54491c93477d49f28b9bd3886fb7f5c93c371fd31a3362",
         "target": "linux-x64",
         "templateSha256": "70bf86235eb009d26b8867345bca2497b39fb03e45e174e53f4fcf0c509542cb",
-        "transactionSha256": "f5c0bb6b115132e85ede463107f43d1e0581ae002964d4d4eba7ce75987b271f",
+        "transactionSha256": "1b38e5f14a77c98297878f626244380e678ab070002770c912d6f1b619e3f82b",
         "wasmFlags": [
             "--runtime",
             "--locations"
@@ -370,13 +370,13 @@
     },
     "migration": {
         "apply": {
-            "after": "6a480a97083742b70805ae8a4190c0accad53d08de2133d68d4f8ad9c57474dc",
-            "before": "39c0a48fdb0a7e3d4b1b4bdb13e465ea77177d25f62eefc71c2ba647c2cdfb66",
+            "after": "3f6586675c7d6bdcd47f119bb44e9458e5ad47c35e30944f8daf4372b7c5b655",
+            "before": "d2f73dca5fbf76fd55ce70d5269a7d977fbd73bf158c2e97f6fbc47b600ea045",
             "images": {
                 "after": "17b159fe14aa3120d20802ff6ab9754ea6afd493f028d8e8325d307bdb41eac9",
                 "before": "8fb23d923bf0f96ad5fbdfd9160d61566a2324a1b6a8f6c4e11538a71629d5d3"
             },
-            "transactionSha256": "f5c0bb6b115132e85ede463107f43d1e0581ae002964d4d4eba7ce75987b271f"
+            "transactionSha256": "1b38e5f14a77c98297878f626244380e678ab070002770c912d6f1b619e3f82b"
         },
         "cache": {
             "after": {
@@ -405,19 +405,19 @@
             }
         },
         "edits": 25,
-        "invalidation": "4b2311ff3c9a9bbffca504903b23925f91558bd29cb0ac8c7e62a914fd71dc65",
+        "invalidation": "1aa559b5a15b2ae4c9cc8ed260cbe0cb7a352434ae1bf274a32d905c924666b2",
         "restored": [
             "core/sim.oil",
             "events/events.oil"
         ],
         "rollback": {
-            "after": "39c0a48fdb0a7e3d4b1b4bdb13e465ea77177d25f62eefc71c2ba647c2cdfb66",
-            "before": "6a480a97083742b70805ae8a4190c0accad53d08de2133d68d4f8ad9c57474dc",
+            "after": "d2f73dca5fbf76fd55ce70d5269a7d977fbd73bf158c2e97f6fbc47b600ea045",
+            "before": "3f6586675c7d6bdcd47f119bb44e9458e5ad47c35e30944f8daf4372b7c5b655",
             "images": {
                 "after": "8fb23d923bf0f96ad5fbdfd9160d61566a2324a1b6a8f6c4e11538a71629d5d3",
                 "before": "17b159fe14aa3120d20802ff6ab9754ea6afd493f028d8e8325d307bdb41eac9"
             },
-            "transactionSha256": "f5c0bb6b115132e85ede463107f43d1e0581ae002964d4d4eba7ce75987b271f"
+            "transactionSha256": "1b38e5f14a77c98297878f626244380e678ab070002770c912d6f1b619e3f82b"
         },
         "sourceTrees": [
             "965f6f071eb4b696b0bae4185885aad1f3ce8b88ca137f31344b98461f875b73",
@@ -442,7 +442,7 @@
     "platforms": {
         "linux-arm64": {
             "cli": "c1042953c69cf6ddd52031511f660c4ae2b51b2382dcbaf47b6fd15a62686993",
-            "compiler": "7356f82917f80e5399250485f92b321b6a1e03b596ce63f385518925736c635d",
+            "compiler": "9d170bb3cf6ca7c0ce54491c93477d49f28b9bd3886fb7f5c93c371fd31a3362",
             "execution": "QEMU",
             "flags": [
                 "--must-use",
@@ -468,7 +468,7 @@
         },
         "linux-x64": {
             "cli": "322aab0ef88c39ef98378d83cc055b8624614a2711f270711dd57880694f9870",
-            "compiler": "7356f82917f80e5399250485f92b321b6a1e03b596ce63f385518925736c635d",
+            "compiler": "9d170bb3cf6ca7c0ce54491c93477d49f28b9bd3886fb7f5c93c371fd31a3362",
             "execution": "native",
             "flags": [
                 "--must-use",
@@ -494,7 +494,7 @@
         },
         "macos-arm64": {
             "cli": "8fc48eb190075f213f503e95ccddee77fc397618f7d0d5aaa88462841c3c4e69",
-            "compiler": "25a15be7296613a90fb055c127825afe4755825a7ae4e71f987d18d6227202a6",
+            "compiler": "fcfa98b48107f00f93aa3157766f23bd102a8b6ccfa94fe4dc220eab9b8923ea",
             "execution": "Linux ARM64 syscall adapter under QEMU",
             "flags": [
                 "--must-use",

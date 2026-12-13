@@ -2301,3 +2301,27 @@ footer a:last-child {
     transition: none !important;
   }
 }
+
+.crossing {
+  display: grid;
+  grid-template-columns: 0.9fr 1.1fr;
+  gap: clamp(28px, 5vw, 80px);
+  align-items: center;
+}
+.crossing h2 { margin-top: 12px; }
+.crossing p {
+  line-height: 1.65;
+  max-width: 48ch;
+  margin-top: 18px;
+  color: var(--sub);
+}
+.crossing-preview img {
+  display: block;
+  width: 100%;
+  height: auto;
+  border-radius: var(--radius);
+  box-shadow: var(--rim);
+}
+@media (max-width: 850px) {
+  .crossing { grid-template-columns: minmax(0, 1fr); }
+}
