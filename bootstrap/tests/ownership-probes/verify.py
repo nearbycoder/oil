@@ -40,8 +40,8 @@ def check(compiler, source, *flags):
         return issue["message"], issue["byte"]
 
 
-def execute(compiler, host, source, case, strict):
-    flags = ["--strict-borrows"] if strict else []
+def execute(compiler, host, source, case, strict, policy="--strict-borrows"):
+    flags = [policy] if strict else []
     issue = check(compiler, source, *flags)
     assert strict or not issue, (case.name, issue)
     assert issue == check(compiler, source, "--must-use", *flags), (case.name, issue)
@@ -80,7 +80,7 @@ def classify(case, marked, trace, issue):
     return "protected"
 
 
-def check_batch(compiler, host, tmp, programs):
+def check_batch(compiler, host, tmp, programs, policy):
     # Repeated private helper names and different orders exercise recovery
     # after each failed body. Each writer is marked after its helper.
     sources = []
@@ -100,7 +100,7 @@ def check_batch(compiler, host, tmp, programs):
     entry.write_text("fn main() -> unit needs {native, stdout} {" + calls + "}\n")
     for order in ([entry, *sources], [*reversed(sources), entry]):
         for strict in (False, True):
-            flags = ["--strict-borrows"] if strict else []
+            flags = [policy] if strict else []
             proc = run(*compiler, "check", "--json", "--all", "--must-use", *flags, *order)
             assert not proc.stderr and proc.returncode == (2 if strict else 0), proc
             report = json.loads(proc.stdout)
@@ -111,7 +111,7 @@ def check_batch(compiler, host, tmp, programs):
     print(f"{host} --all recovered all seven diagnostics in both file orders")
 
 
-def verify(compiler, host, tmp, programs, verbose):
+def verify(compiler, host, tmp, programs, verbose, policy="--strict-borrows"):
     decisions = {}
     counts = Counter()
     mutations = set()
@@ -121,7 +121,7 @@ def verify(compiler, host, tmp, programs, verbose):
         source.write_text(marked.replace("@", ""))
         try:
             _, trace = execute(compiler, host, source, case, False)
-            issue, checked = execute(compiler, host, source, case, True)
+            issue, checked = execute(compiler, host, source, case, True, policy)
             verdict = classify(case, marked, trace, issue)
         except Exception:
             print(host, case.name, source.read_text(), sep="\n", file=sys.stderr)
@@ -150,7 +150,9 @@ def main():
     parser.add_argument("--verbose", action="store_true", help="show every verdict and pair of samples")
     parser.add_argument("--exact", action="store_true", help="also fail on any accepted mutation")
     parser.add_argument("--emit", metavar="NAME", help="print one standalone program and exit")
+    parser.add_argument("--checked", action="store_true", help="use the checked profile for the strict half")
     args = parser.parse_args()
+    policy = "--checked" if args.checked else "--strict-borrows"
     programs = list(cases())
     assert len({c.name for c in programs}) == len({c.program() for c in programs}) == len(programs)
     if args.emit:
@@ -175,9 +177,9 @@ def main():
             stage = directory.resolve() / f"oil-{host}"
             if not args.compilers and not darwin:
                 build([BOOT / "seeds" / f"oil-{native}"], BOOT / "oil.oil", stage, host)
-            results, gaps = verify([*runner, stage], host, tmp, programs, args.verbose)
+            results, gaps = verify([*runner, stage], host, tmp, programs, args.verbose, policy)
             if args.exact and not gaps:
-                check_batch([*runner, stage], host, tmp, programs)
+                check_batch([*runner, stage], host, tmp, programs, policy)
             if reference is not None:
                 for name, result in results.items():
                     assert result == reference[name], (name, reference[name], result)

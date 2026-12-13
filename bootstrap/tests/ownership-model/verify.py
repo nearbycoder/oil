@@ -20,7 +20,6 @@ from generics.verify import build, hosts
 import model
 from programs import cases
 
-STRICT = "--strict-borrows"
 DIAG_WORDS = (
     "borrow", "loan", "overlap", "alias", "region",
     "reset", "stale", "unknown", "dynamic", "write",
@@ -83,7 +82,7 @@ def build_and_run(compiler, host, sources, stem, suffix, flags, expected_err, ex
     return image.read_bytes(), (side.read_bytes() if mapped else None)
 
 
-def replay_legacy(compilers_dir, require_both, host_names):
+def replay_legacy(compilers_dir, require_both, host_names, policy="--strict-borrows"):
     """Replay all 277 legacy 0.2 strict cases with --exact and verify counts."""
     suites = (
         (
@@ -108,6 +107,8 @@ def replay_legacy(compilers_dir, require_both, host_names):
     summary = {}
     for name, script, pattern, (total, stable, rejected) in suites:
         cmd = [sys.executable, "-IB", str(script), str(compilers_dir), "--exact"]
+        if policy == "--checked":
+            cmd.append("--checked")
         if require_both:
             cmd.append("--both")
         proc = run(*cmd, timeout=240)
@@ -129,7 +130,7 @@ def replay_legacy(compilers_dir, require_both, host_names):
     return summary
 
 
-def verify_witnesses(compiler, host, tmp, suite, verbose):
+def verify_witnesses(compiler, host, tmp, suite, verbose, policy="--strict-borrows"):
     decisions = {}
     counts = Counter()
     family_counts = defaultdict(Counter)
@@ -150,8 +151,8 @@ def verify_witnesses(compiler, host, tmp, suite, verbose):
             )
 
             # Strict mode must agree with and without --must-use.
-            strict_issue = check_oil(compiler, sources, (STRICT,))
-            assert check_oil(compiler, sources, ("--must-use", STRICT)) == strict_issue, (case.name, strict_issue)
+            strict_issue = check_oil(compiler, sources, (policy,))
+            assert check_oil(compiler, sources, ("--must-use", policy)) == strict_issue, (case.name, strict_issue)
 
             if case.required:
                 assert overlapped and mutated and len(sites) == 1, (case.name, sites)
@@ -161,14 +162,14 @@ def verify_witnesses(compiler, host, tmp, suite, verbose):
                     case.name, strict_issue, sites,
                 )
                 build_and_run(
-                    compiler, host, sources, source, "strict", (STRICT,),
+                    compiler, host, sources, source, "strict", (policy,),
                     strict_issue, expected_out, stdin=case.stdin,
                 )
                 verdict = "tracked"
             elif not case.expected_mutation:
                 assert not sites and strict_issue is None, (case.name, sites, strict_issue)
                 strict_pair = build_and_run(
-                    compiler, host, sources, source, "strict", (STRICT,),
+                    compiler, host, sources, source, "strict", (policy,),
                     None, expected_out, stdin=case.stdin,
                 )
                 assert strict_pair == plain_pair, (case.name, "strict/plain image or map mismatch")
@@ -177,7 +178,7 @@ def verify_witnesses(compiler, host, tmp, suite, verbose):
                 assert overlapped and mutated and sites, (case.name, overlapped, mutated, sites)
                 if strict_issue is None:
                     strict_pair = build_and_run(
-                        compiler, host, sources, source, "strict", (STRICT,),
+                        compiler, host, sources, source, "strict", (policy,),
                         None, expected_out, stdin=case.stdin,
                     )
                     assert strict_pair == plain_pair, (case.name, "strict/plain image or map mismatch")
@@ -188,7 +189,7 @@ def verify_witnesses(compiler, host, tmp, suite, verbose):
                     assert issue_file == str(source) and byte in sites, (case.name, strict_issue, sites)
                     assert any(word in message.lower() for word in DIAG_WORDS), (case.name, strict_issue)
                     build_and_run(
-                        compiler, host, sources, source, "strict", (STRICT,),
+                        compiler, host, sources, source, "strict", (policy,),
                         strict_issue, expected_out, stdin=case.stdin,
                     )
                     verdict = "protected"
@@ -207,7 +208,7 @@ def verify_witnesses(compiler, host, tmp, suite, verbose):
     return decisions, counts, family_counts, gap_names
 
 
-def verify_repros(compiler, host, tmp, verbose):
+def verify_repros(compiler, host, tmp, verbose, policy="--strict-borrows"):
     repro_results = {}
     repro_gaps = []
     for filename, stdin, use_regions, expected_out in REPRO_SPECS:
@@ -220,11 +221,11 @@ def verify_repros(compiler, host, tmp, verbose):
         plain_pair = build_and_run(
             compiler, host, sources, stem, "plain", (), None, expected_out, stdin=stdin,
         )
-        strict_issue = check_oil(compiler, sources, (STRICT,))
-        assert check_oil(compiler, sources, ("--must-use", STRICT)) == strict_issue, (filename, strict_issue)
+        strict_issue = check_oil(compiler, sources, (policy,))
+        assert check_oil(compiler, sources, ("--must-use", policy)) == strict_issue, (filename, strict_issue)
         if strict_issue is None:
             strict_pair = build_and_run(
-                compiler, host, sources, stem, "strict", (STRICT,), None, expected_out, stdin=stdin,
+                compiler, host, sources, stem, "strict", (policy,), None, expected_out, stdin=stdin,
             )
             assert strict_pair == plain_pair, filename
             verdict = "gap"
@@ -235,7 +236,7 @@ def verify_repros(compiler, host, tmp, verbose):
             assert issue_file == str(path), (filename, strict_issue)
             assert any(word in message.lower() for word in DIAG_WORDS), (filename, strict_issue)
             build_and_run(
-                compiler, host, sources, stem, "strict", (STRICT,), strict_issue, expected_out, stdin=stdin,
+                compiler, host, sources, stem, "strict", (policy,), strict_issue, expected_out, stdin=stdin,
             )
             verdict = "protected"
             norm_issue = (message, byte)
@@ -255,7 +256,9 @@ def main():
     parser.add_argument("--emit", metavar="NAME", help="print one standalone SAFE-1 Oil program and exit")
     parser.add_argument("--json", action="store_true", help="print a machine-readable JSON summary")
     parser.add_argument("--skip-legacy", action="store_true", help="skip replaying the 277 legacy 0.2 cases")
+    parser.add_argument("--checked", action="store_true", help="use the checked profile for the strict half")
     args = parser.parse_args()
+    policy = "--checked" if args.checked else "--strict-borrows"
 
     model.self_check()
     suite = list(cases())
@@ -296,7 +299,7 @@ def main():
                 build([BOOT / "seeds" / f"oil-{native}"], BOOT / "oil.oil", staged_dir / f"oil-{host}", host)
 
         if not args.skip_legacy:
-            legacy_summary = replay_legacy(staged_dir, args.both, host_names)
+            legacy_summary = replay_legacy(staged_dir, args.both, host_names, policy)
             if not args.json:
                 print(
                     f"Replayed 277 legacy 0.2 cases on {', '.join(host_names)}: "
@@ -309,9 +312,9 @@ def main():
             tmp.mkdir()
             compiler = [*runner, staged_dir / f"oil-{host}"]
             decisions, counts, family_counts, gap_names = verify_witnesses(
-                compiler, host, tmp, suite, args.verbose,
+                compiler, host, tmp, suite, args.verbose, policy,
             )
-            repro_results, repro_gaps = verify_repros(compiler, host, tmp, args.verbose)
+            repro_results, repro_gaps = verify_repros(compiler, host, tmp, args.verbose, policy)
 
             # Enforce minimum SAFE-1 coverage floors across every family.
             assert counts["tracked"] >= 2, counts
@@ -355,6 +358,7 @@ def main():
     if args.json:
         doc = {
             "schema": "oil.safe1.v1",
+            "policy": policy,
             "legacy": legacy_summary,
             "hosts": host_reports,
             "exact": args.exact,

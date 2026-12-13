@@ -15,7 +15,6 @@ sys.path[:0] = [str(HERE), str(HERE.parent)]
 from generics.verify import build, hosts
 from programs import cases
 
-STRICT = "--strict-borrows"
 OVERLAP = "write overlaps borrowed slice"
 
 
@@ -68,7 +67,7 @@ def build_and_run(compiler, host, source, suffix, flags, expected_error, expecte
     return image.read_bytes(), side.read_bytes() if mapped else None
 
 
-def verify_cases(compiler, host, tmp, suite, verbose):
+def verify_cases(compiler, host, tmp, suite, verbose, policy="--strict-borrows"):
     decisions = {}
     counts = Counter()
     for case in suite:
@@ -87,8 +86,8 @@ def verify_cases(compiler, host, tmp, suite, verbose):
             )
 
             # Strict mode must agree with and without --must-use.
-            strict_issues = check(compiler, source, (STRICT,))
-            assert check(compiler, source, ("--must-use", STRICT)) == strict_issues, (case.name, strict_issues)
+            strict_issues = check(compiler, source, (policy,))
+            assert check(compiler, source, ("--must-use", policy)) == strict_issues, (case.name, strict_issues)
 
             if not case.limit:
                 if overlaps:
@@ -96,14 +95,14 @@ def verify_cases(compiler, host, tmp, suite, verbose):
                     expected = [(OVERLAP, sites[0])]
                     assert strict_issues == expected, (case.name, strict_issues, expected)
                     build_and_run(
-                        compiler, host, source, "strict", (STRICT,), expected[0],
+                        compiler, host, source, "strict", (policy,), expected[0],
                         expected_out, case.expected_stderr, expected_exit=case.expected_exit,
                     )
                     verdict = "rejected"
                 else:
                     assert not sites and not strict_issues, (case.name, sites, strict_issues)
                     strict_pair = build_and_run(
-                        compiler, host, source, "strict", (STRICT,), None,
+                        compiler, host, source, "strict", (policy,), None,
                         expected_out, case.expected_stderr, expected_exit=case.expected_exit,
                     )
                     assert strict_pair == plain_pair, (case.name, "strict/plain image or map mismatch")
@@ -115,13 +114,13 @@ def verify_cases(compiler, host, tmp, suite, verbose):
                     msg, byte = strict_issues[0]
                     assert msg == OVERLAP and byte in sites, (case.name, strict_issues, sites)
                     build_and_run(
-                        compiler, host, source, "strict", (STRICT,), strict_issues[0],
+                        compiler, host, source, "strict", (policy,), strict_issues[0],
                         expected_out, case.expected_stderr, expected_exit=case.expected_exit,
                     )
                     verdict = "limit-protected"
                 else:
                     strict_pair = build_and_run(
-                        compiler, host, source, "strict", (STRICT,), None,
+                        compiler, host, source, "strict", (policy,), None,
                         expected_out, case.expected_stderr, expected_exit=case.expected_exit,
                     )
                     assert strict_pair == plain_pair, (case.name, "strict/plain image or map mismatch")
@@ -138,7 +137,7 @@ def verify_cases(compiler, host, tmp, suite, verbose):
     return decisions, counts
 
 
-def verify_ownership_captures(compiler, host, tmp, verbose):
+def verify_ownership_captures(compiler, host, tmp, verbose, policy="--strict-borrows"):
     # Pin transfer.capture-1, transfer.capture-2 and transfer.capture-3 directly
     # from ownership-probes/programs.py with exact capture_end byte offsets.
     programs = runpy.run_path(str(HERE.parent / "ownership-probes/programs.py"))
@@ -157,16 +156,16 @@ def verify_ownership_captures(compiler, host, tmp, verbose):
         assert check(compiler, source) == [], case.name
         assert check(compiler, source, ("--must-use",)) == [], case.name
         plain_pair = build_and_run(compiler, host, source, "plain", (), None, trace, b"")
-        strict_issues = check(compiler, source, (STRICT,))
-        assert check(compiler, source, ("--must-use", STRICT)) == strict_issues, (case.name, strict_issues)
+        strict_issues = check(compiler, source, (policy,))
+        assert check(compiler, source, ("--must-use", policy)) == strict_issues, (case.name, strict_issues)
         if changed:
             site = plain.index("capture_end()")
             assert strict_issues == [(OVERLAP, site)], (case.name, strict_issues, site)
-            build_and_run(compiler, host, source, "strict", (STRICT,), (OVERLAP, site), trace, b"")
+            build_and_run(compiler, host, source, "strict", (policy,), (OVERLAP, site), trace, b"")
             verdict = "rejected"
         else:
             assert strict_issues == [], (case.name, strict_issues)
-            strict_pair = build_and_run(compiler, host, source, "strict", (STRICT,), None, trace, b"")
+            strict_pair = build_and_run(compiler, host, source, "strict", (policy,), None, trace, b"")
             assert strict_pair == plain_pair, case.name
             verdict = "stable"
         found[case.name] = (verdict, tuple(strict_issues), trace[:4], trace[4:8])
@@ -177,7 +176,7 @@ def verify_ownership_captures(compiler, host, tmp, verbose):
     return found
 
 
-def verify_recovery(compiler, tmp):
+def verify_recovery(compiler, tmp, policy="--strict-borrows"):
     # An unfinished capture in a rejected function must not leak into the next
     # function, and effect errors on capture primitives must not break a later
     # strict capture_end overlap diagnostic.
@@ -214,7 +213,7 @@ fn main() -> unit needs { native, stdout } {
         ("effect", "missing effect", source.index("capture_end();", source.index("missing_stdout"))),
     ]
     strict_expected = [*base, ("check", OVERLAP, source.rindex("capture_end()"))]
-    for strict in ((), (STRICT,)):
+    for strict in ((), (policy,)):
         expected = strict_expected if strict else base
         for extra in ((), ("--must-use",)):
             actual = check(compiler, path, flags=strict + extra, with_codes=True)
@@ -228,7 +227,9 @@ def main():
     parser.add_argument("--verbose", action="store_true", help="print every case decision and trace")
     parser.add_argument("--exact", action="store_true", help="also fail on any accepted limit probe")
     parser.add_argument("--emit", metavar="NAME", help="print one standalone Oil program and exit")
+    parser.add_argument("--checked", action="store_true", help="use the checked profile for the strict half")
     args = parser.parse_args()
+    policy = "--checked" if args.checked else "--strict-borrows"
 
     suite = list(cases())
     assert len({c.name for c in suite}) == len(suite), "duplicate case names"
@@ -258,9 +259,9 @@ def main():
             if not args.compilers and not darwin:
                 build([BOOT / "seeds" / f"oil-{native}"], BOOT / "oil.oil", stage, host)
             compiler = [*runner, stage]
-            decisions, counts = verify_cases(compiler, host, tmp, suite, args.verbose)
-            owned = verify_ownership_captures(compiler, host, tmp, args.verbose)
-            verify_recovery(compiler, tmp)
+            decisions, counts = verify_cases(compiler, host, tmp, suite, args.verbose, policy)
+            owned = verify_ownership_captures(compiler, host, tmp, args.verbose, policy)
+            verify_recovery(compiler, tmp, policy)
             combined = {**decisions, **owned}
             print(
                 f"{host} verified {counts['rejected']} exact rejections, {counts['stable']} untouched controls, "

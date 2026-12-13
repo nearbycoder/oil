@@ -321,7 +321,9 @@ def main():
     parser.add_argument("--verbose", action="store_true", help="show samples and diagnostic offsets")
     parser.add_argument("--exact", action="store_true", help="fail on any accepted mutation")
     parser.add_argument("--emit", metavar="NAME", help="print one standalone Oil program and exit")
+    parser.add_argument("--checked", action="store_true", help="use the checked profile for the strict half")
     args = parser.parse_args()
+    policy = "--checked" if args.checked else "--strict-borrows"
     cases = [*chains(), *offsets(), *slices_and_noops(), *wide_and_scopes(), *tracked_and_gaps()]
     assert len({c.name for c in cases}) == len({c.marked for c in cases}) == len(cases)
     if args.emit:
@@ -344,7 +346,7 @@ def main():
             stage = directory.resolve() / f"oil-{host}"
             if not args.compilers and not darwin:
                 build([BOOT / "seeds" / f"oil-{native}"], BOOT / "oil.oil", stage, host)
-            results, gaps = loans.verify([*runner, stage], host, tmp, cases, args.verbose)
+            results, gaps = loans.verify([*runner, stage], host, tmp, cases, args.verbose, policy)
             if reference is not None:
                 for name, result in results.items():
                     assert result == reference[name], (name, result, reference[name])

@@ -32,8 +32,8 @@ def check(compiler, source, *flags):
         return issue["message"], issue["byte"]
 
 
-def execute(compiler, host, source, expected, strict):
-    flags = ["--strict-borrows"] if strict else []
+def execute(compiler, host, source, expected, strict, policy="--strict-borrows"):
+    flags = [policy] if strict else []
     issue = check(compiler, source, *flags)
     assert issue == check(compiler, source, "--must-use", *flags), (source, issue)
     assert strict or not issue, (source, issue)
@@ -69,7 +69,7 @@ def classify(case, site, changed, issue):
     return "protected"
 
 
-def verify(compiler, host, tmp, programs, verbose):
+def verify(compiler, host, tmp, programs, verbose, policy="--strict-borrows"):
     decisions = {}
     counts = Counter()
     for case in programs:
@@ -79,7 +79,7 @@ def verify(compiler, host, tmp, programs, verbose):
         try:
             expected = case.trace()
             _, trace = execute(compiler, host, source, expected, False)
-            issue, checked = execute(compiler, host, source, expected, True)
+            issue, checked = execute(compiler, host, source, expected, True, policy)
             n = len(case.loan)
             before, after = trace[:n], trace[n:2*n]
             verdict = classify(case, len(prefix), before != after, issue)
