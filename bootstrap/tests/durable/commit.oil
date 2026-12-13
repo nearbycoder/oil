@@ -1,0 +1,53 @@
+// Leave the current image accessible on every exit, including sync errors.
+private fn confirm_idle() -> unit needs { native } {
+    match store_rollback() {
+        err(e) { if e != 9 { let failed = fault("expected idle state", e); } }
+        ok(n) { let failed = fault("published transaction rolled back", n); }
+    }
+}
+
+private fn change() -> result needs { native, fs, stdout } {
+    let begin = try store_begin();
+    let current = match store_get(7, 0, 4096) {
+        ok(n) { packed_word(0) }
+        err(e) { 0 }
+    };
+    let saved = packed_put_word(0, sat_add(current, 1));
+    let row = try store_put(7, 0, 4096);
+    let done = try match store_commit_durable() {
+        err(e) {
+            let undone = try store_rollback();
+            print(f"rolled back {e}");
+            ok(0)
+        }
+        ok(report) {
+            if report.synced {
+                print(f"synced {report.directory_error}")
+            } else {
+                print(f"visible {report.directory_error}")
+            };
+            ok(0)
+        }
+    };
+    confirm_idle();
+    let n = try store_get(7, 0, 4096);
+    print(packed_word(0));
+    store_close()
+}
+
+fn main() -> unit needs { args, native, fs, stdout } {
+    let opened = if equal(arg(0), "v1") { store_open("state") } else { store_open_table("state") };
+    match opened {
+        ok(done) {
+            match store_commit_durable() {
+                ok(report) { let failed = fault("no transaction", 0); }
+                err(e) { if e != 9 { let failed = fault("wrong state", e); } }
+            };
+            match change() {
+                ok(n) {}
+                err(e) { let failed = fault("transaction", e); }
+            }
+        }
+        err(e) { let failed = fault("open", e); }
+    }
+}

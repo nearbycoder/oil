@@ -1,7 +1,7 @@
 {
   "schema": "oil.builtins.v1",
   "source": "bootstrap/oil.oil",
-  "sourceSha256": "bdb368c1e0a29daeddcc9386667bbd04b433bc5ced82a6792501b3442d594fb3",
+  "sourceSha256": "32ba8175b5b0f4f89857cbbc979eef3133971cb588a842a4d91d7bd4f9bcad57",
   "targets": ["linux-x64", "linux-arm64"],
   "capabilities": ["native", "stdin", "stdout", "args", "fs", "local", "clock", "stderr", "env", "network"],
   "builtins": [
@@ -32,6 +32,7 @@
     {"name":"file_read_at","args":["u64","u64","u64"],"returns":"result","needs":["native","fs"]},
     {"name":"file_remove_at","args":["u64"],"returns":"result","needs":["native","fs"]},
     {"name":"file_replace_at","args":["u64","u64","u64"],"returns":"result","needs":["native","fs"]},
+    {"name":"file_replace_sync_at","args":["u64","u64","u64"],"returns":"result","needs":["native","fs"]},
     {"name":"file_write_new","args":["bytes","u64","u64"],"returns":"result","needs":["native","fs"]},
     {"name":"file_write_new_at","args":["u64","u64","u64"],"returns":"result","needs":["native","fs"]},
     {"name":"has_env","args":["bytes"],"returns":"bool","needs":["env"]},

@@ -842,6 +842,13 @@ temporary file before a rename. The regular-file check and the subsequent
 operation are separate system calls. This API does not guarantee persistence
 through a power loss. See the [notes store](examples/notes/storage.oil).
 
+With the Linux directory lock held, use
+[`file_replace_sync_at(name, start, count)`](tests/durable/) to request
+a file sync before rename and a directory sync after it. The parameter
+layout follows `file_replace_at`. Its result distinguishes failure before
+publication (`err(errno)`), synchronized success (`ok(0)`), and a visible
+replacement whose directory sync failed (`ok(errno)`).
+
 ## Local streams and time
 
 Both Linux targets support one blocking stream, up to 16 nonblocking

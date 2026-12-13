@@ -39,6 +39,9 @@ for suite in lexing forward imports module-graph ranges try services optim recor
     bootstrap/tests/"$suite"/verify.sh
 done
 bootstrap/tests/native-iteration/verify.sh
+bootstrap/tests/native-enums/verify.sh
+bootstrap/tests/native-interpolation/verify.sh
+bootstrap/tests/native-cleanup/verify.sh
 bootstrap/tests/record-options/verify.sh
 bootstrap/tests/generic-options/verify.sh
 bootstrap/tests/result-options/verify.sh
@@ -189,6 +192,7 @@ python3 -IB bootstrap/examples/local-api/verify.py
 python3 -m unittest bench.language.test_run
 python3 bootstrap/tests/input/verify.py
 python3 bootstrap/tests/components/verify.py
+python3 -IB bootstrap/tests/durable/verify.py
 python3 bootstrap/tests/capture/verify.py
 python3 bootstrap/tests/packed/verify.py
 python3 -m unittest bench.levenshtein.test_study

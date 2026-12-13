@@ -23,10 +23,10 @@ def short_write():
     resource.setrlimit(resource.RLIMIT_FSIZE, (127, 127))
 
 
-def check(command, root):
+def check(command, root, *, cycle_timeout=10):
     def call(op, path, size=0, variant="", *, error=None, data=None, limited=False):
         argv = [*command, op, path, str(size), variant]
-        r = subprocess.run(argv, cwd=root, input=b"", capture_output=True, timeout=10,
+        r = subprocess.run(argv, cwd=root, input=b"", capture_output=True, timeout=cycle_timeout if op == "cycle" else 10,
                            umask=0o027, preexec_fn=short_write if limited else descriptor_limit)
         if error is not None:
             expected = f"err {error}\n".encode()

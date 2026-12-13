@@ -1,0 +1,16 @@
+enum Item<T> { View(T), Missing }
+
+fn window(data: slice) -> Item<slice> { Item.View(subslice(data, 2, 4)) }
+
+fn main() -> unit needs { native, stdout } {
+    let item = window(packed_slice(12, 8));
+    let view = match item { Item.View(v) { v } Item.Missing { packed_slice(0, 0) } };
+    borrow live = view;
+    let written = packed_set(18, 33);
+    print(slice_len(live));
+    let direct = Item::View(packed_slice(20, 5));
+    match direct {
+        Item<slice>.View(part) if slice_len(part) > 0 { print(slice_len(part)) }
+        _ { print(0) }
+    }
+}

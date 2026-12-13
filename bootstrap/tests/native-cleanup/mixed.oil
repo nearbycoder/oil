@@ -1,0 +1,38 @@
+enum Choice<T, K> { Value(T), Fault(K), Missing }
+
+fn inspect(choice: Choice<bytes, u64>) -> unit needs { stdout } {
+    match choice {
+        Choice::Missing { print("absent") }
+        Choice.Value(value) { print(f"saved {value}") }
+        Choice.Fault(n) { print(f"error {n}") }
+    }
+}
+
+fn show(text: result<bytes, u64>) -> unit needs { stdout } {
+    match text {
+        ok(name) { print(f"name {name}") }
+        err(num) { print(f"code {num}") }
+    }
+}
+
+fn step(n: u64) -> u64 needs { stdout } {
+    print(f"read {n}");
+    n
+}
+
+fn route(value: u64) -> result<Choice<bytes, u64>, u64> needs { stdout, native } {
+    on_exit inspect(Choice<bytes, u64>::Missing);
+    on_exit show(format(1, 16, f"route {step(value)}"));
+    let name = try format(1, 4, f"#{value}");
+    on_exit inspect(Choice::Value(name));
+    ok(Choice::Value(name))
+}
+
+fn main() -> unit needs { stdout, native } {
+    for n in [1, 10000] {
+        match route(n) {
+            ok(item) { inspect(item) }
+            err(e) { print(f"no route {e}") }
+        }
+    }
+}

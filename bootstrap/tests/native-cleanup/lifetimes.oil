@@ -1,0 +1,47 @@
+fn store(at: u64, value: u8) -> unit needs { native } {
+    let written = packed_set(at, value);
+}
+
+fn read(borrow view: slice) -> unit needs { native, stdout } {
+    match slice_get(view, 0) {
+        ok(first) { print(first) }
+        err(code) { print("bad view") }
+    }
+}
+
+fn sample() -> u64 needs { stdout, native } {
+    store(8, 65);
+    let view = packed_slice(8, 1);
+    on_exit print(packed_get(8));
+    on_exit read(view);
+    on_exit store(8, 67);
+    store(8, 66);
+    if true {
+        borrow held = view;
+        on_exit read(held);
+        on_exit store(9, 10);
+    };
+    write("shared ");
+    packed_get(8)
+}
+
+fn on_exit(value: u64) -> unit needs { stdout } {
+    print(value)
+}
+
+fn main() -> unit needs { stdout, native } {
+    let on_exit = 99;
+    on_exit on_exit(100);
+    on_exit(on_exit);
+    print(sample());
+    print(packed_get(8));
+    print(packed_get(9));
+    for i, item in [5, 6, 7] {
+        on_exit print(item);
+        if i == 0 { continue };
+        if i == 1 { break };
+        print("unreachable")
+    };
+    on_exit print(if true { on_exit print("argument"); 42 } else { 0 });
+    print("body")
+}

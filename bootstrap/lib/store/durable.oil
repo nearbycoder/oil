@@ -1,0 +1,10 @@
+// Include after store.oil on Linux. A failed directory sync still
+// publishes the new image. Callers must keep that view and report it.
+record StoreCommit(synced: bool, directory_error: u64);
+
+fn store_commit_durable() -> result<StoreCommit, u64> needs { native, fs } {
+    let size = try store_stage_commit();
+    let status = try file_replace_sync_at(STORE_NAME, STORE_DISK, size);
+    let finished = try store_published();
+    ok(StoreCommit(synced: status == 0, directory_error: status))
+}

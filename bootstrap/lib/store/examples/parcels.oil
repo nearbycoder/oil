@@ -1,0 +1,89 @@
+// A parcel number is the primary key. Three little-endian u64 fields
+// hold the pickup minute of day, depot number and parcel weight in grams.
+record Parcel(id: u64, minute: u64, depot: u64, grams: u64);
+
+fn parcel_put(p: Parcel) -> result needs { native } {
+    let a = packed_put_word(0, p.minute);
+    let b = packed_put_word(8, p.depot);
+    let c = packed_put_word(16, p.grams);
+    store_put(p.id, 0, 24)
+}
+
+fn parcel_get(id: u64) -> result<Parcel, u64> needs { native } {
+    let size = try store_get(id, 0, 24);
+    if size != 24 { err(74) } else {
+        ok(Parcel(id: id, minute: packed_word(0), depot: packed_word(8), grams: packed_word(16)))
+    }
+}
+
+fn parcel_batch() -> result needs { native, fs } {
+    let batch = fold i in range(4096) with state = ok(0) {
+        let saved = try state;
+        parcel_put(Parcel(id: i + 1, minute: 480 + (i * 37) % 480,
+                          depot: 1 + i % 32, grams: 100 + (i * 71) % 4901))
+    };
+    let last = try batch;
+    store_commit()
+}
+
+fn parcel_prepare() -> result needs { native, fs } {
+    let opened = try store_open_table("parcels.kv");
+    let count = try store_count();
+    if count == 0 {
+        let begun = try store_begin();
+        match parcel_batch() {
+            ok(done) { store_close() }
+            err(code) {
+                let undone = try store_rollback();
+                let closed = try store_close();
+                err(code)
+            }
+        }
+    } else { store_close() }
+}
+
+fn parcel_report() -> result needs { native, stdout } {
+    let times = try store_index(1, 0);
+    let depots = try store_index(2, 8);
+    let first = try store_range(1, 480, 484);
+    let local = try store_range(2, 7, 7);
+    // Load just the parcels matching the first five minutes of the day.
+    let total = fold i in range(first.count) with grams = ok(0) {
+        let prior = try grams;
+        let key = try store_range_key(first, i);
+        match key {
+            none { err(74) }
+            some(id) {
+                let parcel = try parcel_get(id);
+                ok(sat_add(prior, parcel.grams))
+            }
+        }
+    };
+    let weight = try total;
+    print(first.count);
+    print(weight);
+    print(local.count);
+    ok(0)
+}
+
+fn parcels() -> result needs { native, fs, stdout } {
+    // A separate process can run the report while the writer stays open.
+    let opened = try store_snapshot("parcels.kv");
+    let report = parcel_report();
+    let closed = store_close();
+    match report {
+        ok(done) { closed }
+        err(code) {
+            let _discard_close = closed;
+            err(code)
+        }
+    }
+}
+
+fn main() -> unit needs { native, fs, args, stdout } {
+    let outcome = if equal(arg(0), "load") { parcel_prepare() } else { parcels() };
+    match outcome {
+        ok(done) {}
+        err(code) { let failed = fault("parcel report", code); }
+    }
+}

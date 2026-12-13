@@ -1,0 +1,42 @@
+record Block(data: [u64; 7]);
+record Sample(size: u64[1..=6], data: [u64; 3], accepted: option<bool>);
+enum Packet<T> { Data(T), End }
+enum Status { Ready, Waiting }
+
+fn show(a: Packet<Block>, b: Packet<Block>) -> unit needs { stdout } {
+    match a { Packet.Data(row) { print(row.data[6]) } Packet.End { print("end") } };
+    match b { Packet.Data(row) { print(row.data[0]) } Packet.End { print("end") } }
+}
+
+fn unpack(input: result<Packet<Sample>, Packet<bytes>>) -> result<Sample, Packet<bytes>> {
+    let packet = try input;
+    match packet {
+        Packet.Data(s) { ok(s) }
+        Packet.End { err(Packet.End) }
+    }
+}
+
+fn report(input: result<Packet<Sample>, Packet<bytes>>) -> unit needs { stdout } {
+    match unpack(input) {
+        ok(s) {
+            print(42 / s.size);
+            print(s.data[2]);
+            let status = match s.accepted {
+                some(yes) { if yes { Status.Ready } else { Status.Waiting } }
+                none { Status.Waiting }
+            };
+            match status { Status.Ready { print("ready") } Status.Waiting { print("waiting") } }
+        }
+        err(e) { match e { Packet.Data(text) { print(text) } Packet.End { print("empty") } } }
+    }
+}
+
+fn main() -> unit needs { stdout } {
+    let a = Packet.Data(Block([1, 2, 3, 4, 5, 6, 18446744073709551615]));
+    let b = Packet<Block>::Data(Block(data: [8, 9, 10, 11, 12, 13, 14]));
+    show(a, b);
+    show(Packet.End, a);
+    report(ok(Packet.Data(Sample(size: 6, data: [7, 8, 9223372036854775808], accepted: some(true)))));
+    report(ok(Packet.End));
+    report(err(Packet.Data("offline")))
+}

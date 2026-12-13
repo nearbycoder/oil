@@ -1,0 +1,15 @@
+// The component verifier expects a byte count on success. Preserve that
+// interface but require confirmed directory sync before reporting it.
+fn replace(name: u64, start: u64, count: u64) -> result needs { native, fs } {
+    let lock = try dir_lock();
+    match file_replace_sync_at(name, start, count) {
+        err(code) {
+            let closed = try dir_unlock();
+            err(code)
+        }
+        ok(status) {
+            let closed = try dir_unlock();
+            if status == 0 { ok(count) } else { err(status) }
+        }
+    }
+}

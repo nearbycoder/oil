@@ -257,6 +257,21 @@ This query extracts an example that prints `42` and `closed` using
 "$profile" language | jq -r '.dialects[.drivers.linux.dialect].result.genericRecord.examples.bothArms.source'
 ```
 
+## Enums, formatted output and cleanup
+
+The bootstrap dialect lists [generic enum](../../tests/native-enums/)
+arguments and qualifiers under `genericEnums`. It also describes
+[interpolation](../../tests/native-interpolation/) for output. Check
+`drivers[name].formatInterpolation` before storing the message in a
+workspace. Both Wasm modes can print, and only `wasm-runtime` can
+format to a snapshot.
+
+Check `collectionLoops` for the accepted sources and bindings. Use
+`blockCleanup.statement` only if `blockCleanup` is non-null. The Linux
+and Apple silicon drivers evaluate [cleanup](../../tests/native-cleanup/)
+arguments on registration and run the saved calls in reverse order
+when leaving the block. Process termination bypasses remaining calls.
+
 ## Linux builtin queries
 
 For example, the lookup above returns

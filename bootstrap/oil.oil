@@ -4,7 +4,9 @@
 // row count 122..123, callback state 124..127, packed text 128..529999 (byte ranges
 // 1024..9999 builtins, 10000..4204303 input, 4210000..4239997 driver),
 // nominal descriptors 530000..538703, parameters 539001..547192,
-// nominal widths 548000..548255, record type parameter counts 548256..548511,
+// cleanup state 547200..547201, active calls 547202..547777,
+// captured argument facts 547778..547841 and region keys 547842..547905,
+// nominal widths 548000..548255, type parameter counts 548256..548511,
 // local field bounds 548512..549535, immutable field origins and loan facts
 // 549536..549663, tokens 550001..1598576,
 // region library and body state 1598600..1598607, local key origins
@@ -38,7 +40,8 @@
 // 4113536..4129919, imports 4130000..4159115, ordered bodies
 // 4160000..4176383, module prefixes 4176384..4178431, constant expression
 // stack 4178432..4179967, function name buckets 4180000..4188191,
-// constant buckets 4188192..4189215, constants 4189216..4193311.
+// constant buckets 4188192..4189215, constants 4189216..4193311,
+// interpolation depth and opening positions 4193600..4194112.
 fn add(x: u64, y: u64) -> u64 {
     wrap_add(x, y)
 }
@@ -941,6 +944,10 @@ fn input_runtime() -> unit needs { native, args, stdout } {
     builtin("file_write_new_at", 111, 5, 17, "4881ecc001000041b8000040004929d00f828c0100004c39c10f87830100004c8d0ccd000000104c898c24b001000048899424b8010000483d000040000f835f010000488d3cc50000001031f64881ff000000120f83480100004c8b074981f8ff0000000f87380100004183f82f0f842e010000448804344585c0741a4883c708ffc681fe0001000072c248c7c0dcffffffe91201000085f60f8403010000803c242e751983fe010f84f400000083fe02750b807c24012e0f84e400000048c7c79cffffff488d3424bac100080041ba80010000b8010100000f054883f8fc74f34885c00f88bf0000004c8b8c24b00100004c8b8424b80100004889c741504881ec001000004d85c0744dba001000004939d0490f42d04929d031c9418a0188040c4983c10848ffc14839d172ee4889e6b8010000000f054883f8fc74f34885c0781d740a4801c64829c275e4ebb748c7c0fbffffffeb08488b8424001000004989c04881c408100000b8030000000f054d85c0780d4885c078054c89c0eb294989c048c7c79cffffff488d342431d2b8070100000f054883f8fc74f34c89c0eb0748c7c0eaffffff4881c4c00100004885c0790c48f7d8488d044501000000c34801c0", "ff0307d10308a0d2630002ebc30c00543f0003eb880c00540400a2d2840c018be40b1ba90308a0d21f0003ebc20b0054630000cb0400a2d2840c008b050080d2bf0003eb020b0054867865f8dffc03f1a80a0054dfbc00f1600a0054e66b2538c60000b4a5040091bf0004f1a3feff54600480924d000014650900b4e6034039dfb8007101010054bf0400f1c0080054bf0800f181000054e6074039dfb8007120080054e1030091221880d20201a0f2033080d2080780d2600c8092010000d41f1000b1a0ffff541f0000f1eb060054ea2f5ba9e9030aaaea030baaec0300aaff0740d14a0300b4020082d25f0102eb4231829a4a0102cb030080d224854038e46b2338630400917f0002eb83ffff54e1030091080880d2e0030caa010000d41f1000b1a0ffff541f0000f12b010054a00000542100008b420000ebe1feff54e9ffff178000809202000014e0030baae90300aaff074091e0030caa280780d2010000d43f0100f1cb0000541f0000f16b000054e00309aa0c000014e90300aae1030091020080d2680480d2600c8092010000d41f1000b1a0ffff54e00309aa02000014a0028092ff0307911f0000f100a480dae1a79f9a2004008b");
     // Replace a regular file via exclusive .oil.tmp (or .oil.tm2) and renameat after a successful close.
     builtin("file_replace_at", 111, 5, 17, "4881ecc001000041b8000040004929d00f82330200004c39c10f872a0200004c8d0ccd000000104c898c24b001000048899424b8010000483d000040000f8306020000488d3cc50000001031f64881ff000000120f83ef0100004c8b074981f8ff0000000f87df0100004183f82f0f84d5010000448804344585c0741a4883c708ffc681fe0001000072c248c7c0dcffffffe9b901000085f60f84aa010000803c242e751983fe010f849b01000083fe02750b807c24012e0f848b01000048c7c79cffffff4889e6488d94241001000041ba00010000b8060100000f054883f8fc74f34885c00f88640100008b8424280100002500f000003d008000000f854601000048b82e6f696c2e746d704889842400010000c68424080100000048390424750f807c2408007508c68424070100003248c7c79cffffff488db42400010000bac100080041ba80010000b8010100000f054883f8fc74f34885c00f88ee0000004c8b8c24b00100004c8b8424b80100004889c741504881ec001000004d85c0744dba001000004939d0490f42d04929d031c9418a0188040c4983c10848ffc14839d172ee4889e6b8010000000f054883f8fc74f34885c0781d740a4801c64829c275e4ebb748c7c0fbffffffeb08488b8424001000004989c04881c408100000b8030000000f054d85c078384885c0783048c7c79cffffff488db4240001000048c7c29cffffff4989e2b8080100000f054883f8fc74f34885c078054c89c0eb2d4989c048c7c79cffffff488db4240001000031d2b8070100000f054883f8fc74f34c89c0eb0748c7c0eaffffff4881c4c00100004885c0790c48f7d8488d044501000000c34801c0", "ff0307d10308a0d2630002eb831100543f0003eb481100540400a2d2840c018be40b1ba90308a0d21f0003eb82100054630000cb0400a2d2840c008b050080d2bf0003ebc20f0054867865f8dffc03f1680f0054dfbc00f1200f0054e66b2538c60000b4a5040091bf0004f1a3feff546004809273000014250e00b4e6034039dfb8007101010054bf0400f1800d0054bf0800f181000054e6074039dfb80071e00c0054e1030091e2430491032080d2e80980d2600c8092010000d41f1000b1a0ffff541f0000f1cb0b0054e42341b9840c1412030090529f00036b010b0054c4e58dd2248dadf2c485cef2a40deef2e48300f9ff230439e50340f9bf0004eba1000054e62340396600003547068052e71f0439e1030491221880d20201a0f2033080d2080780d2600c8092010000d41f1000b1a0ffff541f0000f12b080054ea2f5ba9e9030aaaea030baaec0300aaff0740d14a0300b4020082d25f0102eb4231829a4a0102cb030080d224854038e46b2338630400917f0002eb83ffff54e1030091080880d2e0030caa010000d41f1000b1a0ffff541f0000f12b010054a00000542100008b420000ebe1feff54e9ffff178000809202000014e0030baae90300aaff074091e0030caa280780d2010000d43f0100f10b0200541f0000f1ab010054e1030491620c8092e3030091c80480d2600c8092010000d41f1000b1a0ffff541f0000f16b000054e00309aa0c000014e90300aae1030491020080d2680480d2600c8092010000d41f1000b1a0ffff54e00309aa02000014a0028092ff0307911f0000f100a480dae1a79f9a2004008b");
+    // Under dir_lock, fsync our temporary file, close, rename and fsync
+    // the locked parent. Before rename return err(errno). After rename
+    // return ok(directory_errno_or_zero). Assembly in tests/durable.
+    builtin("file_replace_sync_at", 111, 5, 17, "4881ecc00100004885db0f84550200004883bb98010000000f844702000041b8000040004929d00f82410200004c39c10f87380200004c8d0ccd000000104c898c24b001000048899424b8010000483d000040000f8314020000488d3cc50000001031f64881ff000000120f83fd0100004c8b074981f8ff0000000f87ed0100004183f82f0f84e3010000448804344585c0741a4883c708ffc681fe0001000072c248c7c0dcffffffe9c701000085f60f84b8010000803c242e751983fe010f84a901000083fe02750b807c24012e0f8499010000488bbb980100004889e6488d94241001000041ba00010000b8060100000f054883f8fc74f34885c00f88720100008b8424280100002500f000003d008000000f855401000048b82e6f696c2e746d704889842400010000c68424080100000048390424750f807c2408007508c684240701000032488db42400010000bac100080041ba80010000b8010100000f054883f8fc74f34885c00f88030100004889c74c8b8c24b00100004c8b8424b80100004881ec001000004d85c0744dba001000004939d0490f42d04929d031c9418a0188040c4983c10848ffc14839d172ee4889e6b8010000000f054883f8fc74f34885c07822740a4801c64829c275e4ebb748c7c0fbffffffeb0db84a0000000f054883f8fc74f34989c04881c400100000b8030000000f054d85c078414885c07839488bbb98010000488db424000100004889fa4989e2b8080100000f054883f8fc74f34885c07812b84a0000000f054883f8fc74f348f7d8eb364989c0488bbb98010000488db4240001000031d2b8070100000f054883f8fc74f34c89c0eb1048c7c0f7ffffffeb0748c7c0eaffffff4881c4c00100004885c0790c48f7d8488d044501000000c34801c0", "ff0307d1181300b40dcf40f9cd1200b40308a0d2630002eba31200543f0003eb681200540400a2d2840c018be40b1ba90308a0d21f0003eba2110054630000cb0400a2d2840c008b050080d2bf0003ebe2100054867865f8dffc03f188100054dfbc00f140100054e66b2538c60000b4a5040091bf0004f1a3feff54600480927c000014450f00b4e6034039dfb8007101010054bf0400f1a00e0054bf0800f181000054e6074039dfb80071000e0054e1030091e2430491032080d2e80980d2e0030daa010000d41f1000b1a0ffff541f0000f1eb0c0054e42341b9840c1412030090529f00036b210c0054c4e58dd2248dadf2c485cef2a40deef2e48300f9ff230439e50340f9bf0004eba1000054e62340396600003547068052e71f0439e1030491221880d20201a0f2033080d2080780d2e0030daa010000d41f1000b1a0ffff541f0000f14b090054e92b5ba9ec0300aaff0740d14a0300b4020082d25f0102eb4231829a4a0102cb030080d224854038e46b2338630400917f0002eb83ffff54e1030091080880d2e0030caa010000d41f1000b1a0ffff541f0000f1ab010054a00000542100008b420000ebe1feff54e9ffff178000809206000014e0030caa480a80d2010000d41f1000b180ffff54e90300aaff074091e0030caa280780d2010000d43f0100f1ab0200541f0000f14b020054e1030491e2030daae3030091c80480d2e0030daa010000d41f1000b1a0ffff541f0000f10b010054e0030daa480a80d2010000d41f1000b180ffff54e00300cb0e000014e90300aae1030491020080d2680480d2e0030daa010000d41f1000b1a0ffff54e00309aa040000140001809202000014a0028092ff0307911f0000f100a480dae1a79f9a2004008b");
     // Require a regular file without following symlinks, then unlinkat.
     builtin("file_remove_at", 1, 5, 17, "4881ecc0010000483d000040000f83c5000000488d3cc50000001031f64881ff000000120f83ae0000004c8b074981f8ff0000000f879e0000004183f82f0f8494000000448804344585c074174883c708ffc681fe0001000072c248c7c0dcffffffeb7b85f67470803c242e751183fe01746583fe027507807c24012e745948c7c79cffffff4889e6488d94241001000041ba00010000b8060100000f054883f8fc74f34885c078368b8424280100002500f000003d00800000751c48c7c79cffffff488d342431d2b8070100000f054883f8fc74f3eb0748c7c0eaffffff4881c4c00100004885c0790c48f7d8488d044501000000c34801c0", "ff0307d10308a0d21f0003eba2060054630000cb0400a2d2840c008b050080d2bf0003ebe2050054867865f8dffc03f188050054dfbc00f140050054e66b2538c60000b4a5040091bf0004f1a3feff546004809224000014450400b4e6034039dfb8007101010054bf0400f1a0030054bf0800f181000054e6074039dfb8007100030054e1030091e2430491032080d2e80980d2600c8092010000d41f1000b1a0ffff541f0000f1eb010054e42341b9840c1412030090529f00036b21010054e1030091020080d2680480d2600c8092010000d41f1000b1a0ffff5402000014a0028092ff0307911f0000f100a480dae1a79f9a2004008b");
 
@@ -1198,19 +1205,75 @@ fn lex_string(p: u64, end: u64) -> unit needs { native, args, stdout } {
     if closed { inc(20) };
     // Check the token budget before reporting an unterminated string.
     tok(p, wrap_sub(cell(20), p), 3);
-    if !closed { stop("unterminated string", wrap_sub(p, 10000)) }
+    if !closed {
+        if cell(4193600) > 4193600 {
+            stop("unclosed interpolation", sub(cell(cell(4193600)) / 4294967296, 10000))
+        };
+        stop("unterminated string", wrap_sub(p, 10000))
+    }
+}
+
+// Interpolated text has an opening f" (kind 5), literal runs (6) and
+// a closing quote (7). Each run includes one byte of padding on either
+// side so both ELF and Mach-O can reuse their ordinary literal emitter.
+// A doubled brace ends the run at its first byte. The second byte is
+// padding, never a delimiter. Keep the source and all offsets intact.
+fn lex_text(start: u64, end: u64) -> unit needs { native, args, stdout } {
+    set(21, cell(20));
+    while true {
+        let p = cell(20);
+        require(p < end, "unclosed interpolated string", sub(start, 10000));
+        let c = packed_get(p);
+        let at = sub(p, 10000);
+        let next = if add(p, 1) < end { packed_get(add(p, 1)) } else { 0 };
+        if c == 92 {
+            require(next == 110 || next == 114 || next == 116 || next == 34 || next == 92,
+                "invalid string escape", at);
+            set(20, add(p, 2))
+        } else { if (c == 123 || c == 125) && c == next {
+            tok(sub(cell(21), 1), add(sub(p, cell(21)), 3), 6);
+            set(20, add(p, 2));
+            set(21, cell(20))
+        } else { if c == 34 || c == 123 {
+            if cell(21) < p || (c == 34 && p == add(start, 2)) {
+                tok(sub(cell(21), 1), add(sub(p, cell(21)), 2), 6)
+            };
+            inc(20);
+            if c == 34 {
+                tok(p, 1, 7);
+                dec(4193600)
+            } else {
+                // Real braces keep field expressions visible to imports,
+                // reachability, callbacks and the usual expression parser.
+                tok(p, 1, 4);
+                set(cell(4193600), mul(start, 4294967296) | 1)
+            };
+            break
+        } else {
+            require(c >= 32, "invalid string byte", at);
+            require(c != 125, "use }} for a literal closing brace", at);
+            inc(20)
+        } } }
+    }
 }
 
 // Scan whole tokens. Cell 20 points to the next byte, end is exclusive,
 // and a NUL separating explicit files acts like a newline outside strings.
 fn lex_span(start: u64, end: u64) -> unit needs { native, args, stdout } {
     set(20, start);
+    set(4193600, 4193600);
     while cell(20) < end {
         let p = cell(20);
         let c = packed_get(p);
         let advance = put_cell(20, wrap_add(p, 1));
         if c == 32 || (c <= 13 && (c == 10 || c == 13 || c == 9 || c == 0)) {
             // Whitespace consumes just the current byte.
+        } else { if c == 102 && cell(20) < end && packed_get(cell(20)) == 34 {
+            require(cell(4193600) < 4194112, "nesting limit", sub(p, 10000));
+            inc(4193600);
+            inc(20);
+            tok(p, 2, 5);
+            lex_text(p, end)
         } else { if wrap_sub(c | 32, 97) < 26 || c == 95 || (c == 36 && p >= 4210000) {
             // A leading $ is private to the generated model driver.
             while cell(20) < end && word_byte(packed_get(cell(20))) {
@@ -1234,9 +1297,20 @@ fn lex_span(start: u64, end: u64) -> unit needs { native, args, stdout } {
                 let pair = (next == 61 && (c == 33 || c == 61 || c == 60 || c == 62)) ||
                     (c == 45 && next == 62) || ((c == 124 || c == 38) && c == next);
                 if pair { let skip = put_cell(20, wrap_add(p, 2)); };
-                tok(p, wrap_sub(cell(20), p), 4)
+                tok(p, wrap_sub(cell(20), p), 4);
+                if cell(4193600) > 4193600 {
+                    let top = cell(4193600);
+                    if c == 123 { inc(top) };
+                    if c == 125 {
+                        dec(top);
+                        if (cell(top) & 4294967295) == 0 { lex_text(cell(top) / 4294967296, end) }
+                    }
+                }
             }
-        } } } }
+        } } } } }
+    };
+    if cell(4193600) > 4193600 {
+        stop("unclosed interpolation", sub(cell(cell(4193600)) / 4294967296, 10000))
     }
 }
 
@@ -2351,29 +2425,57 @@ fn array_record(t: u64) -> bool needs { native } {
     }
 }
 
-fn payload_annotation(optional: bool) -> u64 needs { native, args, stdout } {
-    if optional { option_annotation(false) } else {
-        let start = cursor();
-        let head = typename();
-        let t = if head == 16 {
-            need("<");
-            let item = option_annotation(false);
-            need(">");
-            add(16, item)
-        } else { if record_arity(head) != 0 && at_word("<") {
-            record_annotation(head, false)
-        } else { head } };
-        // Restrict result instances to concrete, non-borrowing types.
-        // Bare generic names have no substitutions and fail here too.
-        let concrete = fold i in range(record_arity(t)) with valid = true {
-            valid && option_scalar(record_argument(t, add(10, i)))
+// Enum arguments can change the register count, unlike the one-word
+// parameters of a generic record. Intern each concrete instance in the
+// nominal table so result pairs, loans and call signatures can use the
+// ordinary enum representation. The first variant's two unused bounds
+// hold its template and up to four nine-bit payload IDs, in source order.
+fn enum_template(t: u64) -> u64 needs { native } {
+    if is_enum(t) { getn(t, 4) } else { 0 }
+}
+
+fn enum_argument_scale(i: u64) -> u64 {
+    fold j in range(i) with scale = 1 { mul(scale, 512) }
+}
+
+fn enum_argument(types: u64, i: u64) -> u64 {
+    let scale = enum_argument_scale(i);
+    let id = if scale == 0 { 0 } else { (types / scale) & 511 };
+    if id < 256 { id } else { record_slot(sub(id, 256)) }
+}
+
+fn variant_type(t: u64) -> bool needs { native } {
+    option_scalar(t) || t == 6 || (is_record(t) && !is_enum(t) && record_arity(t) == 0)
+}
+
+fn enum_instance(d: u64, types: u64, at: u64) -> u64 needs { native, args, stdout } {
+    // Declarations precede all uses, so record_find always sees the
+    // original name first, including after restarting a forward call.
+    let prior = fold i in range(cell(97)) with found = 0 {
+        let p = record_slot(i);
+        if cell(p) == cell(d) && getn(p, 5) == types { p } else { found }
+    };
+    if prior != 0 { prior } else {
+        require(cell(97) < 256, "too many nominal types (limit 256)", at);
+        let instance = record_slot(cell(97));
+        set(instance, cell(d));
+        put(instance, 1, getn(d, 1));
+        put(instance, 4, d);
+        put(instance, 5, types);
+        let width = fold i in range(getn(d, 1)) with widest = 2 {
+            let src = field_slot(d, i);
+            let dst = field_slot(instance, i);
+            let ty = getn(src, 1);
+            let payload = if type_variable(ty) { enum_argument(types, sub(ty, 10)) } else { ty };
+            set(dst, cell(src));
+            put(dst, 1, payload);
+            let words = add(1, value_width(payload));
+            if words > widest { words } else { widest }
         };
-        let success = (is_array_value(t) || is_option(t)) && at_word(",") && is_at(add(cursor(), 1), "u64");
-        require(t != 4 && t != 5 && t != 8 && concrete &&
-            (value_width(t) <= 7 || (array_record(t) && value_width(t) <= 15)) &&
-            (plain_payload(start) || success || record_arity(t) != 0),
-            "invalid result payload type", sub(pos(start), 10000));
-        t
+        put(548000, cell(97), width);
+        put(548256, cell(97), 0);
+        inc(97);
+        instance
     }
 }
 
@@ -2383,6 +2485,52 @@ fn end_type_arguments(binding: bool) -> unit needs { native, args, stdout } {
     if !(binding && eat(">=")) {
         need(">");
         if binding { need("=") }
+    }
+}
+
+fn enum_annotation(d: u64, binding: bool) -> u64 needs { native, args, stdout } {
+    let at = sub(pos(sub(cursor(), 1)), 10000);
+    must(record_arity(d) != 0, "unexpected enum type arguments");
+    require(eat("<"), "expected enum type arguments", at);
+    let types = fold i in range(record_arity(d)) with packed = 0 {
+        if i != 0 { must(eat(","), "wrong enum type argument count") };
+        must(!at_word(">") && !at_word(">=") && !at_word(","), "wrong enum type argument count");
+        let start = cursor();
+        let t = typename();
+        require(variant_type(t) && plain_payload(start), "invalid enum type argument", sub(pos(start), 10000));
+        require(value_width(t) <= 7, "invalid variant payload type", sub(pos(start), 10000));
+        packed | mul(payload_id(t), enum_argument_scale(i))
+    };
+    must(!at_word(","), "wrong enum type argument count");
+    end_type_arguments(binding);
+    enum_instance(d, types, at)
+}
+
+fn payload_annotation(optional: bool) -> u64 needs { native, args, stdout } {
+    if optional { option_annotation(false) } else {
+        let start = cursor();
+        let head = typename();
+        let t = if head == 16 {
+            need("<");
+            let item = option_annotation(false);
+            need(">");
+            add(16, item)
+        } else { if is_enum(head) && record_arity(head) != 0 {
+            enum_annotation(head, false)
+        } else { if record_arity(head) != 0 && at_word("<") {
+            record_annotation(head, false)
+        } else { head } } };
+        // Restrict result instances to concrete, non-borrowing types.
+        // Bare generic names have no substitutions and fail here too.
+        let concrete = fold i in range(record_arity(t)) with valid = true {
+            valid && option_scalar(record_argument(t, add(10, i)))
+        };
+        let success = (is_array_value(t) || is_option(t)) && at_word(",") && is_at(add(cursor(), 1), "u64");
+        require(t != 4 && t != 5 && t != 8 && concrete &&
+            (value_width(t) <= 7 || (array_record(t) && value_width(t) <= 15)) &&
+            (plain_payload(start) || success || record_arity(t) != 0 || enum_template(t) != 0),
+            "invalid result payload type", sub(pos(start), 10000));
+        t
     }
 }
 
@@ -2417,11 +2565,13 @@ fn annotation(binding: bool) -> u64 needs { native, args, stdout } {
     } else {
         // Only a nominal descriptor from typename can take record arguments.
         let nominal = t >= 530000;
-        if nominal && record_arity(t) != 0 { record_annotation(t, binding) } else {
+        if nominal && is_enum(t) && (record_arity(t) != 0 || at_word("<")) {
+            enum_annotation(t, binding)
+        } else { if nominal && record_arity(t) != 0 { record_annotation(t, binding) } else {
             if nominal { must(!at_word("<"), "unexpected record type arguments") };
             if binding { need("=") };
             t
-        }
+        } }
     }
 }
 
@@ -2431,7 +2581,9 @@ fn nominal_declaration(variant: bool) -> u64 needs { native, args, stdout } {
     let at = sub(pos(name), 10000);
     require(c >= 65 && c <= 90, if variant { "enum name must start with an uppercase letter" } else { "record name must start with an uppercase letter" }, at);
     require(find_constant(name) == 0, "duplicate constant", at);
-    require(record_find(name) == 0 && find_fn(name, false) == 0, "duplicate record", at);
+    let prior = record_find(name);
+    require(prior == 0 && find_fn(name, false) == 0,
+        if variant || is_enum(prior) { "duplicate enum name" } else { "duplicate record" }, at);
     require(cell(97) < 256, "too many records", at);
     let d = record_slot(cell(97));
     set(d, name);
@@ -2442,6 +2594,12 @@ fn nominal_declaration(variant: bool) -> u64 needs { native, args, stdout } {
 
 fn enum_declaration() -> unit needs { native, args, stdout } {
     let d = nominal_declaration(true);
+    let index = cell(97);
+    inc(97);
+    if eat("<") { type_parameters() };
+    put(548256, index, cell(106));
+    put(d, 4, 0);
+    put(d, 5, 0);
     need("{");
     while !at_word("}") {
         let key = ident();
@@ -2451,16 +2609,19 @@ fn enum_declaration() -> unit needs { native, args, stdout } {
         require(c >= 65 && c <= 90, "variant must start with an uppercase letter", at);
         require(n < 8, "too many variants", at);
         require(field_index(d, key) == 8, "duplicate variant", at);
-        need("(");
-        let start = cursor();
-        let t = typename();
-        // Reserve one register for the tag. Each arm shares the widest layout.
-        require((t == 1 || t == 2 || t == 3 || t == 6 ||
-            (is_record(t) && !is_enum(t) && record_arity(t) == 0 && value_width(t) <= 7)) && plain_payload(start),
-            "invalid variant payload type", sub(pos(start), 10000));
+        // Zero denotes a tag without a payload. Keep its otherwise unused
+        // register so every layout has the same tag register.
+        let t = if eat("(") {
+            must(!at_word(")"), "expected one variant payload type");
+            let start = cursor();
+            let ty = typename();
+            require((type_variable(ty) || variant_type(ty)) && value_width(ty) <= 7 && plain_payload(start),
+                "invalid variant payload type", sub(pos(start), 10000));
+            must(eat(")"), "expected one variant payload type");
+            ty
+        } else { 0 };
         let words = add(value_width(t), 1);
-        if words > getn(548000, cell(97)) { put(548000, cell(97), words) };
-        need(")");
+        if words > getn(548000, index) { put(548000, index, words) };
         let p = field_slot(d, n);
         set(p, key);
         put(p, 1, t);
@@ -2469,7 +2630,13 @@ fn enum_declaration() -> unit needs { native, args, stdout } {
     };
     must(getn(d, 1) > 0, "empty enum");
     need("}");
-    inc(97)
+    for i in range(cell(106)) {
+        let used = fold j in range(getn(d, 1)) with seen = false {
+            seen || getn(field_slot(d, j), 1) == add(10, i)
+        };
+        require(used, "unused enum type parameter", sub(pos(getn(107, i)), 10000))
+    };
+    set(106, 0)
 }
 
 fn field_words(t: u64) -> u64 needs { native } {
@@ -3431,8 +3598,20 @@ fn check_branch_type(first: u64, message: bytes) -> unit needs { native, args, s
     }
 }
 
+// An earlier arm can settle arguments that a later tag cannot infer.
+// Preserve the pair as well when an arm returned a typed result.
+fn inherit_enum_context() -> unit needs { native } {
+    let t = cell(9);
+    if enum_template(t) != 0 || (is_result(t) &&
+        (enum_template(payload_type(t, true)) != 0 || enum_template(payload_type(t, false)) != 0)) {
+        save(15, t)
+    }
+}
+
 fn variant_index(d: u64) -> u64 needs { native, args, stdout } {
-    need(".");
+    if eat(":") {
+        must(pos(cursor()) == add(pos(sub(cursor(), 1)), 1) && eat(":"), "expected ::")
+    } else { must(eat("."), "expected qualified variant") };
     let key = ident();
     let i = field_index(d, key);
     require(i < getn(d, 1), "unknown variant", sub(pos(key), 10000));
@@ -3459,12 +3638,25 @@ fn variant_arm() -> unit needs { native, args, stdout } {
     let d = f(3);
     let name = ident();
     require(same(cell(d), name), "wrong enum in match", sub(pos(name), 10000));
+    if at_word("<") {
+        let template = enum_template(d);
+        must(template != 0, "unexpected enum type arguments");
+        require(enum_annotation(template, false) == d, "wrong enum instance", sub(pos(name), 10000))
+    };
     let i = variant_index(d);
-    need("(");
-    let key = ident();
-    need(")");
-    let slot = cell(7);
     let ty = getn(field_slot(d, i), 1);
+    // A tag with no binding still reserves an anonymous slot. Its guard
+    // and nested matches must not overwrite the current branch table.
+    let key = if ty == 0 {
+        must(!at_word("("), "variant takes no payload");
+        0
+    } else {
+        must(eat("("), "expected one variant binding");
+        let binding = ident();
+        must(eat(")"), "expected one variant binding");
+        binding
+    };
+    let slot = cell(7);
     bind_value(key, ty, slot, f(12));
     if is_record(ty) { reserve_fields(ty) };
     let table = variant_branches(slot);
@@ -3520,7 +3712,7 @@ fn variant_arm() -> unit needs { native, args, stdout } {
         if is_record(ty) {
             shift_payload(ty, false);
             store_product(slot, ty)
-        } else { local(slot, true) }
+        } else { if ty != 0 { local(slot, true) } }
     } else { resolve(prior) };
     if eat("if") {
         // A separate conditional frame keeps the guard's range proof
@@ -3621,6 +3813,7 @@ fn variant_match(s: u64) -> unit needs { native, args, stdout } {
             if f(5) == 0 { save(5, branch(false)) } else {
                 jump(if arm() { f(5) } else { sub(f(5), 1) }, false)
             };
+            inherit_enum_context();
             variant_pattern()
         }
     }
@@ -3671,6 +3864,7 @@ fn match_step(s: u64) -> unit needs { native, args, stdout } {
             resolve(f(3));
             state(54);
             must(!at_word(arm_name(f(8), f(9) == 1)), "duplicate match arm");
+            inherit_enum_context();
             match_arm(f(9) == 0)
         } else {
             check_branch_type(f(4), "match branches have different types");
@@ -3730,6 +3924,8 @@ fn header() -> unit needs { native, args, stdout } {
     must(cell(6) < 16384, "too many functions");
     set(7, 0);
     // Also reset after a forward-call restart or a rejected body.
+    set(547200, 0);
+    set(547201, 0);
     set(1718785, 0);
     set(1718786, 0);
     set(1718787, 0);
@@ -4652,28 +4848,28 @@ fn signed_output() -> unit needs { native, args, stdout } {
     resolve(done)
 }
 
+fn output_descriptor(text: bool, newline: bool) -> u64 needs { native } {
+    if newline { by_label(if text { "print3" } else { "print1" }) } else {
+        by_label(if text { "write3" } else { "write1" })
+    }
+}
+
+// Only the outer call of an on_exit statement has a block in state 13
+// directly below it. Nested calls in its arguments are eager.
+fn registering_cleanup() -> bool needs { native } {
+    cell(sub(cell(8), 16)) == 13
+}
+
 fn output_callee() -> u64 needs { native, args, stdout } {
     let t = f(2);
     if is_at(t, "print") || is_at(t, "write") {
         if f(3) == 8 {
-            signed_output();
+            if !registering_cleanup() { signed_output() };
             save(3, 1)
         };
         let sig = f(3);
         must(sig == 1 || sig == 3, "expected bytes or u64 or i64");
-        if is_at(t, "print") {
-            by_label(if sig == 1 {
-                "print1"
-            } else {
-                "print3"
-            })
-        } else {
-            by_label(if sig == 1 {
-                "write1"
-            } else {
-                "write3"
-            })
-        }
+        output_descriptor(sig == 3, is_at(t, "print"))
     } else {
         0
     }
@@ -4841,12 +5037,29 @@ fn substitution(t: u64) -> u64 needs { native } {
     type_binding(f(15), t)
 }
 
+// A comma in Choice<A,B>.Tag belongs to the qualifier, not a surrounding
+// call. Its closing '>' also precedes a qualified arm in the callback
+// scope scan. Arguments are single tokens and there are at most four.
+fn enum_qualifier(t: u64) -> u64 needs { native } {
+    let open = fold i in range(4) with k = t {
+        if k >= 3 && (k == t || is_at(k, ",")) { sub(k, 2) } else { k }
+    };
+    if !is_at(open, "<") { 0 } else {
+        let name = sub(open, 1);
+        let d = record_find(name);
+        let end = add(open, mul(record_arity(d), 2));
+        if is_enum(d) && end >= t && end < cell(4) && is_at(end, ">") &&
+            (is_at(add(end, 1), ".") || is_at(add(end, 1), ":")) { name } else { 0 }
+    }
+}
+
 // Only --json --detail (111) needs argument spans. Walk the tokens of the
 // failing call once, reusing the cursor on this terminal path. Nested calls,
 // blocks and string literals cannot introduce top-level separators.
 fn skip_call_argument() -> unit needs { native } {
     set(112, 0);
-    while cursor() < cell(4) && (cell(112) != 0 || (!at_word(",") && !at_word(")") && !at_word("}"))) {
+    while cursor() < cell(4) && (cell(112) != 0 ||
+        ((!at_word(",") || enum_qualifier(cursor()) != 0) && !at_word(")") && !at_word("}"))) {
         if at_word("(") || at_word("{") || at_word("[") { inc(112) };
         if at_word(")") || at_word("}") || at_word("]") { dec(112) };
         inc(5)
@@ -4928,11 +5141,14 @@ fn write_value_type(t: u64, d: u64) -> unit needs { native, stdout } {
 
 fn write_payload_type(t: u64, d: u64) -> unit needs { native, stdout } {
     write_value_type(t, d);
-    if record_arity(t) != 0 {
+    let template = enum_template(t);
+    let n = record_arity(if template != 0 { template } else { t });
+    if n != 0 {
         write("<");
-        for i in range(record_arity(t)) {
+        for i in range(n) {
             if i != 0 { write(",") };
-            write_value_type(record_argument(t, add(10, i)), d)
+            let arg = if template != 0 { enum_argument(getn(t, 5), i) } else { record_argument(t, add(10, i)) };
+            write_value_type(arg, d)
         };
         write(">")
     }
@@ -5641,6 +5857,7 @@ fn capture_path() -> u64 needs { native } {
         let p = add(1721048, mul(i, 16));
         let s = cell(p);
         if path == 0 || s == 4 || s == 5 || s == 6 || s == 50 || s == 51 || s == 52 ||
+            s == 70 || s == 71 || (s == 72 && getn(p, 7) == 0) ||
             (s == 7 && getn(p, 14) == 0) || (s == 3 && (getn(p, 4) >= 3 ||
                 (getn(p, 9) != 0 && getn(p, 9) != getn(p, 4)))) {
             path
@@ -6656,7 +6873,8 @@ fn region_call(d: u64) -> bool needs { native } {
             region_substitute(args, getn(p, 2))
         }
     };
-    region_mark(f(2), key);
+    // A cleanup checks its writes but cannot replace the block's key.
+    if f(0) != 65 { region_mark(f(2), key) };
     cell(1598606) != 0
 }
 
@@ -7034,6 +7252,68 @@ fn emit_known(d: u64, slots: u64, at: u64) -> unit needs { native, args, stdout 
     state(2)
 }
 
+// Each active registration owns a frame address, callee token and
+// descriptor, first local, first argument bounds, mutable and borrowed
+// roots, and last argument type (for signed output). One operand and one
+// region key per logical argument fit alongside its physical local slots.
+fn cleanup_row(i: u64) -> u64 {
+    add(547202, mul(i, 9))
+}
+
+fn cleanup_words(d: u64) -> u64 needs { native } {
+    let slots = getn(d, 5);
+    add(slots & 255, (slots / 256) & 31)
+}
+
+fn register_cleanup(d: u64, at: u64) -> unit needs { native, args, stdout } {
+    let block = sub(cell(8), 16);
+    require(getn(d, 3) == 4 && getn(d, 1) != 0, "on_exit requires a function returning unit", at);
+    require(cell(547201) != 2 && (call_summary(d) & 48) == 0, "on_exit cannot unwind process termination", at);
+    require(cell(547200) < 64, "too many active cleanups (limit 64)", at);
+    let row = cleanup_row(cell(547200));
+    let slot = cell(7);
+    let words = cleanup_words(d);
+    require(add(slot, words) <= 64, "too many local slots (limit 64)", at);
+    must(eat(";"), "expected ';' after on_exit");
+    set(row, block);
+    put(row, 1, f(2));
+    put(row, 2, d);
+    put(row, 3, slot);
+    put(row, 8, if f(4) != 0 { cell(9) } else { 0 });
+    if cell(1718784) != 0 {
+        put(row, 4, f(5));
+        put(row, 5, f(8));
+        put(row, 6, cell(call_loans()));
+        put(row, 7, getn(call_loans(), 1));
+        for i in range(f(4)) {
+            put(547778, add(slot, i), getn(argument_origins(), i));
+            if cell(1598600) != 0 {
+                put(547842, add(slot, i), region_argument(region_arguments(), i))
+            }
+        }
+    };
+    // The final word is still in rax/x0. Drain earlier arguments and
+    // all product lanes in reverse order, keeping the stack balanced.
+    for i in range(words) {
+        if i != 0 { stack_field(0, false) };
+        local(add(slot, i), true)
+    };
+    reserve_slots(words);
+    inc(547200);
+    set(547201, 1);
+    set(8, block);
+    state(10)
+}
+
+// A cleanup returns unit and has a real entry point. Keep the block's
+// saved type, proofs, result paths and borrow origins across the call.
+fn emit_cleanup(d: u64) -> unit needs { native, args, stdout } {
+    if cell(1718784) != 0 { let ignored = workspace_value(d); };
+    if f(4) != 0 { push_value() };
+    jump(getn(d, 1), true);
+    discard(cleanup_words(d))
+}
+
 fn invoke_known(d: u64) -> unit needs { native, args, stdout } {
     let at = wrap_sub(pos(f(2)), 10000);
     if d == 0 { reject_body("unknown function", at) } else {
@@ -7044,7 +7324,13 @@ fn invoke_known(d: u64) -> unit needs { native, args, stdout } {
         } else {
             if getn(d, 2) != f(3) { check_borrow_arguments(d, at) };
             let caps = getn(d, 4);
-            if (caps & cell(10)) != caps { reject_body("missing effect", at) } else {
+            if d < fnbase(cell(29)) && (caps & 1) != 0 && call_summary(d) == 16 {
+                require(cell(547201) != 1, "on_exit cannot unwind process termination", at);
+                set(547201, 2)
+            };
+            if (caps & cell(10)) != caps { reject_body("missing effect", at) } else { if registering_cleanup() {
+                register_cleanup(d, at)
+            } else {
                 if cell(1718784) != 0 && conflicting_call() {
                     reject_body(if is_at(f(2), "slice_put") {
                         "cannot write to slice while borrowed"
@@ -7067,10 +7353,10 @@ fn invoke_known(d: u64) -> unit needs { native, args, stdout } {
                         reject_body(region_message(), at)
                     } else {
                         note_dependency(d);
-                        emit_known(d, slots, at)
+                        if f(0) == 65 { emit_cleanup(d) } else { emit_known(d, slots, at) }
                     }
                 } } } } } }
-            }
+            } }
         }
     }
 }
@@ -7265,6 +7551,241 @@ fn argument_expr(record_type: u64) -> unit needs { native, args, stdout } {
             expr(1, if is_result(expected) { resolve_pair(expected) } else { expected })
         }
     }
+}
+
+// Keep calls to a function or callback named format ordinary unless a
+// direct argument is an interpolated string. Ignore nested calls, array
+// items and block expressions. The lexer stack is idle during parsing.
+fn format_call(t: u64) -> bool needs { native } {
+    set(4193600, add(t, 2));
+    set(4193601, 0);
+    while cell(4193600) < cell(4) {
+        let i = cell(4193600);
+        if kind(i) == 5 && cell(4193601) == 0 { break };
+        if kind(i) == 4 {
+            if is_at(i, "(") || is_at(i, "[") || is_at(i, "{") { inc(4193601) };
+            if is_at(i, ")") || is_at(i, "]") || is_at(i, "}") {
+                if cell(4193601) == 0 { break };
+                dec(4193601)
+            }
+        };
+        inc(4193600)
+    };
+    cell(4193600) < cell(4) && kind(cell(4193600)) == 5
+}
+
+// Output and capture adapters have a fixed stack ABI on every target.
+// Resolve their actual runtime descriptors, independent of local names.
+fn text_call(d: u64) -> unit needs { native, args, stdout } {
+    jump(getn(d, 1), true);
+    discard(getn(d, 5) & 255);
+    if getn(d, 3) == 5 { unpack_host_result() }
+}
+
+fn text_pair(base: u64, name: bytes) -> unit needs { native, args, stdout } {
+    local(base, false);
+    push_value();
+    local(add(base, 1), false);
+    push_value();
+    text_call(by_label(name))
+}
+
+// capture_end has committed the text. Keep the size in the capacity
+// slot and require room for a terminator before taking the snapshot.
+fn format_snapshot(base: u64) -> unit needs { native, args, stdout } {
+    text_call(by_label("capture_end"));
+    let overflow = skip_tag(true);
+    local(add(base, 1), true);
+    push_value();
+    text_call(by_label("bytes_remaining"));
+    pop_left();
+    // cmp rcx,rax | jb +5    cmp x1,x0 | b.lo +8
+    ins("4839c17205", "3f0000eb43000054");
+    let exhausted = branch(false);
+    text_pair(base, "bytes_from_cells");
+    emit_tag(true);
+    let done = branch(false);
+    resolve(exhausted);
+    immediate(28);
+    emit_tag(false);
+    resolve(done);
+    resolve(overflow)
+}
+
+// The capture is private to this operation. If a caller is already
+// capturing, begin fails and leaves its destination and count unchanged.
+// A successful commit writes exactly like bytes_to_cells. Forward that
+// transfer through helpers, retaining exact output lengths where known.
+fn format_commit() -> unit needs { native, args, stdout } {
+    set(125, cell(125) | 8192);
+    forget_bytes();
+    let args = argument_origins();
+    let d = by_label("capture_begin");
+    let n = cell(call_loans());
+    let count = if n <= 4194308 { sub(n, 3) } else { 18446744073709551615 };
+    let at = sub(pos(f(2)), 10000);
+    set(1950199, 0);
+    if transfer_write(d, args, 9, cell(args), getn(args, 1), count, false) {
+        reject_body("write overlaps borrowed slice", at)
+    } else { if unresolved_overlap(d) {
+        reject_body("cannot prove write disjoint from borrowed slice", at)
+    } }
+}
+
+// Each field has already run once into an anonymous scalar
+// slot. Its descriptor holds the token after '}' instead of a source
+// binding. Replay only literals and these saved values, never expressions.
+fn emit_text() -> unit needs { native, args, stdout } {
+    let base = f(3);
+    let snapshot = f(4) == 2;
+    let newline = is_at(f(2), "print");
+    let busy = if snapshot {
+        text_pair(base, "capture_begin");
+        set(call_loans(), 3);
+        skip_tag(true)
+    } else { 0 };
+    save(13, add(base, f(4)));
+    set(5, f(9));
+    while kind(cursor()) != 7 {
+        if kind(cursor()) == 6 {
+            literal(cursor());
+            set(9, 3);
+            save(8, add(cell(1718796), 1));
+            inc(5)
+        } else {
+            let row = variable(f(13));
+            local(f(13), false);
+            set(9, getn(row, 1));
+            set(5, getn(row, 2));
+            save(8, getn(row, 3));
+            save(5, getn(row, 4));
+            save(13, add(f(13), 1))
+        };
+        if cell(9) == 8 { signed_output() };
+        let d = output_descriptor(cell(9) == 3, newline && kind(cursor()) == 7);
+        if cell(1718784) != 0 {
+            if snapshot { capture_output(call_loans(), d) } else { append_output(d) }
+        };
+        push_value();
+        text_call(d)
+    };
+    inc(5);
+    let comma = eat(",");
+    must(eat(")"), "interpolated string must be the final argument");
+    restore_locals(base);
+    if snapshot {
+        format_snapshot(base);
+        resolve(busy);
+        if f(7) != 0 { resolve(f(7)) };
+        result_type(result_pair(3, 1));
+        if must_use() { set(1718802, cell(1718802) | f(12)) }
+    } else { result_type(4) };
+    state(2);
+    if snapshot && cell(1718784) != 0 { format_commit() }
+}
+
+fn next_field() -> unit needs { native, args, stdout } {
+    while kind(cursor()) == 6 { inc(5) };
+    if kind(cursor()) == 7 { emit_text() } else {
+        let at = offset();
+        need("{");
+        require(!at_word("}"), "expected an interpolation expression", at);
+        save(6, cursor());
+        save(10, if eat("try") {
+            require(f(4) == 2 && !at_word("}"), "use {try expression} only in format", sub(pos(f(6)), 10000));
+            1
+        } else { 0 });
+        state(72);
+        expr(1, 0)
+    }
+}
+
+fn start_text() -> unit needs { native, args, stdout } {
+    must(kind(cursor()) == 5, "expected format(start, capacity, f\"...\")");
+    inc(5);
+    save(9, cursor());
+    next_field()
+}
+
+// States 70 and 71 evaluate the workspace arguments before any fields.
+// Slots 7 and 12 collect the error exits of {try expression} in format.
+// All temporaries live below the frame pointer, including across branches.
+fn begin_text(t: u64) -> unit needs { native, args, stdout } {
+    let snapshot = is_at(t, "format");
+    let caps = if snapshot { 5 } else { 4 };
+    if (cell(10) & caps) != caps {
+        reject_body("missing effect", sub(pos(t), 10000))
+    } else {
+        save(2, t);
+        save(3, cell(7));
+        save(4, 0);
+        save(7, 0);
+        save(12, 0);
+        if snapshot {
+            state(70);
+            save(6, cursor());
+            expr(1, 0)
+        } else { start_text() }
+    }
+}
+
+fn field_try() -> unit needs { native, args, stdout } {
+    let at = sub(pos(f(6)), 10000);
+    require(is_result(cell(9)), "try expects result", at);
+    require(payload_type(cell(9), false) == 1, "try error type mismatch", at);
+    if must_use() {
+        save(12, f(12) | cell(1718802));
+        both_paths(cell(1718801))
+    };
+    let site = skip_tag(true);
+    if f(7) == 0 { save(7, site) } else {
+        link(site, if arm() { f(7) } else { sub(f(7), 1) }, false)
+    };
+    // The success must itself be a writable scalar. Its value is already
+    // in register zero. Do not reuse the result's tag as a byte length.
+    unbounded_type(payload_type(cell(9), true))
+}
+
+fn text_step(s: u64) -> unit needs { native, args, stdout } {
+    let at = sub(pos(f(6)), 10000);
+    let slot = cell(7);
+    if s == 72 {
+        must(!at_word(":"), "format specifiers are unsupported");
+        must(eat("}"), "expected a single interpolation expression");
+        if f(10) != 0 { field_try() };
+        let ty = cell(9);
+        if ty != 1 && ty != 3 && ty != 8 {
+            reject_body("expected bytes or u64 or i64", at)
+        } else {
+            require(slot < 64, "too many local slots (limit 64)", at);
+            bind(0, ty, cursor());
+            local(slot, true);
+            // Preserve the same capture facts as an ordinary write.
+            if cell(1718784) != 0 {
+                let fact = cell(1718794);
+                let exact = ty == 1 && cell(17) != cell(18) && fact != 0 && fact <= 33554433;
+                let low = if ty == 3 { fact } else { if exact { sub(fact, 1) } else { cell(17) } };
+                put(variable(slot), 3, low);
+                put(variable(slot), 4, if exact { low } else { cell(18) })
+            };
+            next_field()
+        }
+    } else { if cell(9) != 1 {
+        reject_body("expected u64 format argument", at)
+    } else {
+        if cell(1718784) != 0 { put(argument_origins(), f(4), transfer_operand(1)) };
+        require(slot < 64, "too many local slots (limit 64)", at);
+        bind(0, 1, slot);
+        local(slot, true);
+        save(4, add(f(4), 1));
+        must(eat(","), "expected format(start, capacity, f\"...\")");
+        if s == 70 {
+            must(kind(cursor()) != 5, "expected format(start, capacity, f\"...\")");
+            state(71);
+            save(6, cursor());
+            expr(1, 0)
+        } else { start_text() }
+    } }
 }
 
 fn begin_call(t: u64, c: u64) -> unit needs { native, args, stdout } {
@@ -7587,9 +8108,22 @@ fn argument(p: u64, record_type: u64) -> unit needs { native, args, stdout } {
 
 fn variant_payload() -> unit needs { native, args, stdout } {
     let i = f(3);
-    must(cell(9) == getn(field_slot(f(2), i), 1), "variant payload type mismatch");
-    let comma = eat(",");
-    need(")");
+    let ty = getn(field_slot(f(2), i), 1);
+    if ty != 0 {
+        if type_variable(ty) {
+            // Only a one-parameter template can reach this point without
+            // an expected type. The payload expression ran exactly once.
+            let at = sub(pos(f(4)), 10000);
+            require(variant_type(cell(9)), "invalid enum type argument", at);
+            require(value_width(cell(9)) <= 7, "invalid variant payload type", at);
+            save(2, enum_instance(f(2), payload_id(cell(9)), at))
+        } else {
+            require(cell(9) == ty, "variant payload type mismatch",
+                if enum_template(f(2)) == 0 { offset() } else { sub(pos(f(4)), 10000) })
+        };
+        let comma = eat(",");
+        must(eat(")"), "expected one variant payload")
+    };
     if is_record(cell(9)) { shift_payload(cell(9), true) };
     if arm() { arm_immediate(i, 1) } else { emit(185); word(i) };
     let flag = if must_use() && cell(9) == 2 { single_outcome() } else { 0 };
@@ -7604,6 +8138,39 @@ fn variant_payload() -> unit needs { native, args, stdout } {
     set(1718794, fact);
     if must_use() { set(1718807, add(i, 1) | mul(flag, 16)) };
     state(2)
+}
+
+fn variant_constructor(d: u64, name: u64) -> unit needs { native, args, stdout } {
+    let context = enum_template(f(15));
+    let instance = if at_word("<") {
+        let explicit = enum_annotation(d, false);
+        // Let a direct call report the full argument span and both
+        // instance names under --detail. Otherwise point at the qualifier.
+        require(context == 0 || explicit == f(15) || cell(sub(cell(8), 16)) == 6,
+            "wrong enum instance", sub(pos(name), 10000));
+        explicit
+    } else {
+        if context == d { f(15) } else { d }
+    };
+    let i = variant_index(d);
+    let ty = getn(field_slot(instance, i), 1);
+    if record_arity(instance) != 0 {
+        require(record_arity(instance) == 1 && type_variable(ty),
+            "cannot infer enum type arguments", sub(pos(name), 10000))
+    };
+    save(2, instance);
+    save(3, i);
+    if ty == 0 {
+        must(!at_word("("), "variant takes no payload");
+        immediate(0);
+        result_type(4);
+        variant_payload()
+    } else {
+        must(eat("(") && !at_word(")"), "expected one variant payload");
+        save(4, cursor());
+        state(55);
+        expr(1, ty)
+    }
 }
 
 // Keep the last literal and the last local separately. A one-token
@@ -7685,10 +8252,13 @@ fn simple(t: u64, c: u64, k: u64) -> unit needs { native, args, stdout } {
         // it can survive a local copy, grouping and a selected branch.
         if cell(1718784) != 0 { set(1718794, add(cell(1718796), 1)) }
     } else { if k != 1 {
-        reject_body("expected expression", sub(pos(t), 10000))
+        reject_body(if k == 5 { "interpolated string requires print, write or format" } else {
+            "expected expression"
+        }, sub(pos(t), 10000))
     } else {
         let constant = if cell(119) != 0 && cell(wrap_add(1719400, c)) != 0 { search_constant_bucket(t) } else { 0 };
-        let d = if cell(97) != 0 && c >= 65 && c <= 90 && at_word(".") { record_find(t) } else { 0 };
+        let d = if cell(97) != 0 && c >= 65 && c <= 90 &&
+            (at_word(".") || at_word("<") || at_word(":")) { record_find(t) } else { 0 };
         if constant != 0 {
             if at_word("(") { stop("constant is not callable", sub(pos(t), 10000)) };
             integer_literal(t, getn(constant, 1), 1)
@@ -7698,11 +8268,7 @@ fn simple(t: u64, c: u64, k: u64) -> unit needs { native, args, stdout } {
             if cell(1718784) != 0 { set(1718794, tagged_loan(if c == 116 { 1 } else { 2 }, 0)) };
             if must_use() { known_path(c == 116) }
         } else { if d != 0 && is_enum(d) && lookup(t) == 0 {
-            save(2, d);
-            save(3, variant_index(d));
-            need("(");
-            state(55);
-            expr(1, 0)
+            variant_constructor(d, t)
         } else { if special(t, c) {
             need("(");
             special_call(t)
@@ -7711,7 +8277,10 @@ fn simple(t: u64, c: u64, k: u64) -> unit needs { native, args, stdout } {
             // Existing bare locals named some or none still resolve.
             if c == 115 && is_at(t, "some") { special_call(t) } else {
                 if c == 110 && is_at(t, "none") { stop("none takes no payload", sub(pos(t), 10000)) };
-                begin_call(t, c)
+                if ((c == 112 || c == 119) && kind(cursor()) == 5 && (is_at(t, "print") || is_at(t, "write"))) ||
+                    (c == 102 && is_at(t, "format") && format_call(t)) {
+                    begin_text(t)
+                } else { begin_call(t, c) }
             }
         } else { read_name(t) } } } } }
     } }
@@ -8129,6 +8698,86 @@ fn comparison_guard() -> unit needs { native } {
     }
 }
 
+// A registration is a statement, never a general expression. Resolve only
+// named functions. Keep ordinary calls and bindings named on_exit valid.
+fn begin_cleanup() -> unit needs { native, args, stdout } {
+    inc(5);
+    let name = ident();
+    let at = sub(pos(name), 10000);
+    require(eat("("), "expected on_exit name(arguments);", at);
+    require(callback_binding(name) == 0, "on_exit requires a named function", at);
+    if find_fn(name, false) == 0 && !is_at(name, "print") && !is_at(name, "write") {
+        unresolved_call(name)
+    } else {
+        state(13);
+        let call = enter(6);
+        save(15, 0);
+        begin_call(name, token_byte(name, 0))
+    }
+}
+
+fn has_cleanup(first: u64) -> bool needs { native } {
+    let n = cell(547200);
+    n != 0 && cell(cleanup_row(sub(n, 1))) >= first
+}
+
+// Recreate the checked operands in a fresh call continuation. Resolve
+// mutable destinations against the loans live here, including borrows
+// made after registration. No argument expression runs a second time.
+fn replay_cleanup(row: u64) -> unit needs { native, args, stdout } {
+    let d = getn(row, 2);
+    let slot = getn(row, 3);
+    save(2, getn(row, 1));
+    save(3, getn(d, 2));
+    save(4, getn(d, 5) & 255);
+    save(14, d);
+    set(9, getn(row, 8));
+    if cell(1718784) != 0 {
+        save(5, getn(row, 4));
+        save(8, getn(row, 5));
+        set(call_loans(), getn(row, 6));
+        put(call_loans(), 1, getn(row, 7));
+        for i in range(f(4)) {
+            put(argument_origins(), i, getn(547778, add(slot, i)));
+            if cell(1598600) != 0 && region_arguments() != 0 {
+                put(region_arguments(), i, getn(547842, add(slot, i)))
+            }
+        }
+    };
+    let words = cleanup_words(d);
+    for i in range(words) {
+        if i != 0 { push_value() };
+        local(add(slot, sub(words, add(i, 1))), false)
+    };
+    if cell(9) == 8 && (is_at(f(2), "print") || is_at(f(2), "write")) { signed_output() };
+    invoke_known(d)
+}
+
+// A transfer emits a copy of this path's calls. Only the normal end of a
+// block removes registrations from the compiler stack. Preserve every
+// volatile return lane, including wide results and their independent tag.
+fn unwind(first: u64, preserve: bool, remove: bool) -> bool needs { native, args, stdout } {
+    let block = cell(8);
+    let ty = cell(9);
+    let width = if preserve && ty != 4 { type_width(ty) } else { 0 };
+    for i in range(width) { stack_field(i, true) };
+    let call = enter(65);
+    let n = cell(547200);
+    for i in range(n) {
+        let row = cleanup_row(sub(n, add(i, 1)));
+        if cell(row) < first { break };
+        replay_cleanup(row);
+        if cell(8) == 0 { break };
+        if remove { dec(547200) }
+    };
+    if cell(8) == 0 { false } else {
+        set(8, block);
+        set(9, ty);
+        for i in range(width) { stack_field(sub(width, add(i, 1)), false) };
+        true
+    }
+}
+
 // Only loop bodies are targets. Walk out through the active continuations,
 // stopping at the first while or for, even inside a larger expression.
 // No jump may leave a fold (including its limit and initializer), a saved
@@ -8161,8 +8810,7 @@ fn loop_control() -> bool needs { native } {
 // Slot 10 holds the first break, 11 the first for-continue. Later jumps
 // share that unconditional branch, whose x64 opcode precedes its patch.
 // A while-continue already knows the start of the complete condition.
-fn loop_transfer() -> unit needs { native, args, stdout } {
-    let target = loop_target();
+fn transfer_to(target: u64) -> unit needs { native, args, stdout } {
     let exiting = at_word("break");
     if must_use() {
         let counted = cell(target) == 22;
@@ -8186,6 +8834,11 @@ fn loop_transfer() -> unit needs { native, args, stdout } {
     };
     inc(5);
     result_type(4)
+}
+
+fn loop_transfer() -> unit needs { native, args, stdout } {
+    let target = loop_target();
+    if !has_cleanup(target) || unwind(target, false, false) { transfer_to(target) }
 }
 
 // Without an interval guard (slot 12 zero), slots 7 and 8 hold the
@@ -8279,6 +8932,7 @@ fn conditional(s: u64) -> unit needs { native, args, stdout } {
                     save(4, branch(false));
                     resolve(f(2));
                     state(9);
+                    inherit_enum_context();
                     block(if cell(9) == 8 { 8 } else { f(15) })
                 } else {
                     must(cell(9) == 4, "missing else");
@@ -8319,17 +8973,8 @@ fn conditional(s: u64) -> unit needs { native, args, stdout } {
 // error jump in this block, its exact error type and the source offset.
 // Slot 10 restores the incoming loans. Slot 11 collects possible origins
 // on early returns. Check every exit, including the final expression.
-fn try_binding() -> unit needs { native, args, stdout } {
-    let at = sub(pos(f(6)), 10000);
-    require(is_result(cell(9)), "try expects result", at);
-    if must_use() {
-        // Failure skips to this block's end, preserving outer obligations.
-        save(12, f(12) | leave_results(f(1), cell(1718802)));
-        both_paths(cell(1718801));
-        set(1718807, 0) // The extracted payload has an unknown tag.
-    };
+fn try_binding(at: u64, site: u64) -> unit needs { native, args, stdout } {
     let error = payload_type(cell(9), false);
-    let site = skip_tag(true);
     if f(7) == 0 {
         save(11, 0);
         save(9, at);
@@ -8350,6 +8995,31 @@ fn try_binding() -> unit needs { native, args, stdout } {
         set(1718794, if (loan_tag(fact) & 3) == 1 { payload_loan(fact, success) } else { 0 })
     };
     set(9, success)
+}
+
+// Failure leaves exactly this block. Link the failure jump past the
+// normal end's calls, which may include registrations not yet reached.
+fn try_exit() -> unit needs { native, args, stdout } {
+    let at = sub(pos(f(6)), 10000);
+    require(is_result(cell(9)), "try expects result", at);
+    if must_use() {
+        save(12, f(12) | leave_results(f(1), cell(1718802)));
+        both_paths(cell(1718801));
+        set(1718807, 0)
+    };
+    if has_cleanup(cell(8)) {
+        let success = skip_tag(false);
+        // These calls only run on failure. Mark the path conditional
+        // even for the first try so a capture can stay open on success.
+        let prior = f(7);
+        save(7, 1);
+        if unwind(cell(8), true, false) {
+            save(7, prior);
+            let failure = branch(false);
+            resolve(success);
+            try_binding(at, failure)
+        }
+    } else { try_binding(at, skip_tag(true)) }
 }
 
 fn end_block() -> unit needs { native, args, stdout } {
@@ -8376,6 +9046,10 @@ fn end_block() -> unit needs { native, args, stdout } {
     let popped = put_cell(8, wrap_sub(p, 16));
 }
 
+fn complete_block() -> unit needs { native, args, stdout } {
+    if !has_cleanup(cell(8)) || unwind(cell(8), true, true) { end_block() }
+}
+
 // A named borrow and a slice traversal protect the same origins and
 // span. The enclosing block has already saved the outer loans.
 fn begin_loan() -> unit needs { native } {
@@ -8398,7 +9072,7 @@ fn statements(s: u64) -> unit needs { native, args, stdout } {
     if s == 10 {
         if at_word("}") {
             result_type(4);
-            end_block()
+            complete_block()
         } else {
             // Mapped builds use spare token slots after EOF for (source, PC).
             // Coalesce statements that emit no bytes at the same address.
@@ -8412,7 +9086,9 @@ fn statements(s: u64) -> unit needs { native, args, stdout } {
                 set(token(add(cell(4), cell(123))), mul(offset(), 4294967296) | address)
             };
             let plain = eat("let");
-            if plain || borrow_marker() {
+            if !plain && at_word("on_exit") && kind(add(cursor(), 1)) == 1 {
+                begin_cleanup()
+            } else { if plain || borrow_marker() {
                 if !plain { inc(5) };
                 let adjacent = sub(cursor(), 1) == cell(56);
                 save(2, ident());
@@ -8444,11 +9120,11 @@ fn statements(s: u64) -> unit needs { native, args, stdout } {
                 state(12);
                 if must_use() { save(2, cursor()) };
                 if loop_control() { loop_transfer() } else { expr(1, f(15)) }
-            }
+            } }
         }
     } else {
-        if s == 11 {
-            if f(6) != 0 { try_binding() };
+        if s == 11 && f(6) != 0 { try_exit() };
+        if s == 11 && cell(8) != 0 {
             if f(3) == 9 {
                 require(cell(9) == 6 || cell(9) == 9, "borrow requires slice", sub(pos(f(2)), 10000));
                 begin_loan()
@@ -8506,7 +9182,8 @@ fn statements(s: u64) -> unit needs { native, args, stdout } {
                 set(57, slot);
                 state(10)
             } }
-        } else {
+        };
+        if s == 12 {
             if eat(";") {
                 if must_use() && is_result(cell(9)) {
                     reject_body(discard_message(), sub(pos(f(2)), 10000))
@@ -8514,7 +9191,7 @@ fn statements(s: u64) -> unit needs { native, args, stdout } {
                     if cell(9) != 4 { reject_body("unused expression", offset()) } else { state(10) }
                 }
             } else {
-                end_block()
+                complete_block()
             }
         }
     }
@@ -8841,6 +9518,7 @@ fn loops(s: u64) -> unit needs { native, args, stdout } {
 }
 
 fn other_step(s: u64) -> unit needs { native, args, stdout } {
+    if s >= 70 && s <= 72 { text_step(s) };
     if s == 60 { fixed_element() };
     if s >= 61 && s <= 64 { fixed_operation(s) };
     if s == 3 {
@@ -9296,9 +9974,11 @@ fn direct_call(t: u64, ch: u64) -> bool needs { native } {
     // A single dot qualifies a variant. Two introduce an update base,
     // whose first token may be a forward call or part of a cycle.
     (before != 46 || is_at(wrap_sub(t, 2), ".")) &&
+        (before != 58 || !is_at(wrap_sub(t, 2), ":")) &&
         !(ch == 105 && is_at(t, "if")) && !(ch == 119 && is_at(t, "while")) &&
         !(ch == 114 && is_at(t, "range") && is_at(prev, "in")) &&
         !(ch == 105 && collection_in(t)) &&
+        !(ch == 102 && is_at(t, "format") && format_call(t)) &&
         !(((ch == 98 && is_at(t, "bytes")) || (ch == 115 && is_at(t, "slice"))) && collection_in(prev)) &&
         !(ch == 116 && is_at(t, "try") && is_at(prev, "=") && is_at(wrap_sub(t, 3), "let"))
 }
@@ -9357,8 +10037,11 @@ fn graph_pending(t: u64, index: u64, accum: u64) -> unit needs { native, args, s
 fn graph_pattern(head: u64) -> bool needs { native } {
     // An arm starts just inside the match or after the previous arm.
     // A constructor in a scrutinee or initializer binds nothing.
-    let qualified = is_at(sub(head, 1), ".");
-    let prev = sub(head, if qualified { 3 } else { 1 });
+    let colon = is_at(sub(head, 1), ":") && is_at(sub(head, 2), ":");
+    let qualified = colon || is_at(sub(head, 1), ".");
+    let end = sub(head, if colon { 3 } else { 2 });
+    let start = if qualified && is_at(end, ">") { enum_qualifier(end) } else { end };
+    let prev = sub(if qualified { start } else { head }, 1);
     (is_at(prev, "{") || is_at(prev, "}")) &&
         (qualified || is_at(head, "ok") || is_at(head, "err") || is_at(head, "some"))
 }
@@ -9408,7 +10091,8 @@ fn scan_callback_scopes(d: u64, start: u64, length: u64) -> unit needs { native,
     set(1991000, start);
     for i in range(length) {
         let t = add(start, i);
-        let ch = token_byte(t, 0);
+        // Literal runs can start with a padding brace.
+        let ch = if kind(t) == 6 { 34 } else { token_byte(t, 0) };
         let pending = getn(1991000, cell(127)) == 0;
         if pending && graph_nested(t, ch) { graph_pending(t, 0, 0) };
         // Range loops defer their names at the closing parenthesis.
@@ -9447,7 +10131,7 @@ fn scan_callback_scopes(d: u64, start: u64, length: u64) -> unit needs { native,
             };
             put(1991000, cell(127), add(t, 1))
         };
-        if (ch == 44 || ch == 40) && cell(slot) < 65536 {
+        if ((ch == 44 && enum_qualifier(t) == 0) || ch == 40) && cell(slot) < 65536 {
             if ch == 44 { set(slot, cell(slot) / 2) };
             let name = add(t, 1);
             if (cell(slot) & 1) != 0 && kind(name) == 1 &&

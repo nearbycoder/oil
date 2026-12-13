@@ -258,8 +258,8 @@ fn alias(name: u64, target: u64, param: u64) -> unit needs { native, stdout } {
     insert(Entry(name, row.params, row.ret, row.mask, row.name))
 }
 
-// callee() compares two spellings, checks the signature, retests the
-// first name, then selects a label per argument type in each branch.
+// The dispatcher compares two spellings, checks the signature, retests
+// the first name, then selects a label per argument type in each branch.
 fn read_aliases(signed: bool) -> unit needs { native, stdout } {
     // Signed output lowers to the existing u64 writer in callee().
     // Require the complete diagnostic for the decoded scalar table.
@@ -272,10 +272,31 @@ fn read_aliases(signed: bool) -> unit needs { native, stdout } {
     require(compare(first, second) != 0 && next_literal(check) == 0);
     seek(after);
     require(compare(first, identifier(next_literal(stop))) == 0);
-    for i in range(2) {
-        let name = if i == 0 { first } else { second };
-        alias(name, identifier(next_literal(stop)), 1);
-        alias(name, identifier(next_literal(stop)), 3)
-    };
-    require(next_literal(stop) == 0)
+    let retest = pc();
+    let inline = next_literal(stop);
+    if inline == 0 {
+        // 0.4 shares the output descriptor with interpolation. Follow
+        // the two calls after the retest to the actual label selector.
+        seek(retest);
+        push();
+        let compare_name = call_site(2);
+        push();
+        let selector = call_site(2);
+        require(prologue(compare_name) && selector < check && pc() < stop);
+        body(selector);
+        let limit = frame(selector, true);
+        for i in range(2) {
+            let name = if i == 0 { first } else { second };
+            let text = identifier(next_literal(limit));
+            alias(name, identifier(next_literal(limit)), 1);
+            alias(name, text, 3)
+        };
+        require(next_literal(limit) == 0)
+    } else {
+        alias(first, identifier(inline), 1);
+        alias(first, identifier(next_literal(stop)), 3);
+        alias(second, identifier(next_literal(stop)), 1);
+        alias(second, identifier(next_literal(stop)), 3);
+        require(next_literal(stop) == 0)
+    }
 }

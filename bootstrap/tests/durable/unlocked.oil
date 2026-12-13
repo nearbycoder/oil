@@ -1,0 +1,20 @@
+private fn unlocked() -> unit needs { native, fs, stdout } {
+    match file_replace_sync_at(0, 64, 1) {
+        err(e) { print(e) }
+        ok(status) { let failed = fault("unlocked publication", status); }
+    }
+}
+
+fn main() -> unit needs { native, fs, stdout } {
+    let at = put_cell(0, 97);
+    unlocked();
+    match dir_lock() {
+        err(e) { let failed = fault("lock", e); }
+        ok(n) {
+            match dir_unlock() {
+                err(e) { let failed = fault("unlock", e); }
+                ok(count) { unlocked() }
+            }
+        }
+    }
+}

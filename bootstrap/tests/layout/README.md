@@ -22,6 +22,18 @@ bytes, halfwords, words and instruction templates. A 40,000-loop input
 must stop during emission, before literal relocation. The ARM64 driver
 also checks the combined size of code and constants at relocation.
 
+## Scoped calls and interpolation
+
+The five layouts reserve two cleanup counters and 64 nine-cell
+registrations at cells 547200–547777. A cleanup without arguments
+still occupies a registration. Saved argument origins and region keys use
+two 64-cell tables immediately afterwards. Each capture shares the local
+slot budget of its body. New bodies clear both counters, including after
+a forward-call restart. The lexer keeps its interpolation cursor and
+512 opening positions at 4193600–4194112. Generic enum instances reuse
+the nominal descriptor and width tables. The mutation tests independently
+change allocation guards, strides, reset sites and readers.
+
 ## What the regions cover
 
 - [layout.py](layout.py) reads selected allocation expressions, guards,

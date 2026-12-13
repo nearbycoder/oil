@@ -1,0 +1,53 @@
+enum Item<T> { Value(T), Bad(bytes), Missing }
+enum Unused<T> { One(T) }
+
+fn read(x: u64) -> result<Item<u64>, Item<bytes>> {
+    if x == 0 { err(Item.Bad("zero")) } else { ok(Item.Value(x)) }
+}
+
+fn relay(input: result<Item<u64>, Item<bytes>>) -> result<Item<u64>, Item<bytes>> {
+    let state = try input;
+    ok(fold i in range(3) with item = state {
+        match item {
+            Item.Value(n) { Item.Value(sat_add(n, 1)) }
+            _ { Item.Missing }
+        }
+    })
+}
+
+fn mark(n: u64) -> u64 needs { stdout } {
+    print("once");
+    n
+}
+
+fn report(x: u64) -> unit needs { stdout } {
+    let r = if x < 100 { read(x) } else { err(Item.Missing) };
+    match relay(r) {
+        ok(item) { match item { Item.Value(n) { print(n) } _ { print(0) } } }
+        err(item) { match item { Item.Bad(reason) { print(reason) } _ { print("absent") } } }
+    }
+}
+
+fn main() -> unit needs { stdout } {
+    report(39);
+    report(0);
+    report(100);
+    let values = [11, 22];
+    let first = Item.Value(values[0]);
+    let second = match first {
+        Item.Value(n) { Item.Value(mark(n)) }
+        Item.Missing { Item.Bad("no data") }
+        _ { Item.Missing }
+    };
+    match second { Item.Value(x) { print(x) } _ { print(0) } };
+    let third = match array_get(values, 1) {
+        ok(n) { Item.Value(n) }
+        err(code) { Item.Missing }
+    };
+    match third { Item.Value(n) { print(n) } _ { print(0) } };
+    let yes = true;
+    match if yes { Item.Value(yes) } else { Item.Missing } {
+        Item.Value(flag) if if flag { true } else { false } { print("ready") }
+        _ { print("wrong guard") }
+    }
+}

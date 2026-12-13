@@ -1,0 +1,20 @@
+// print(f"ignored {bad()}") should never start interpolation.
+fn main() -> unit needs { stdout } {
+    let stop = "West";
+    let open = true;
+    print(f"{{{stop}}} {if open { "yes" } else { "no" }} {"}"}");
+    write(f"{-9223372036854775808} ");
+    print(f"{18446744073709551615}");
+    write(f"\\ \" \r\n\t {{}} é");
+    print(f"");
+    write(f"");
+    print(f"order {trace(7)}{trace(8)}");
+    print(f"{trace(1)} {if open { write(f"[{trace(2)}]"); 3 } else { 0 }} {trace(4)}");
+    for i in range(2) { print(f"{i} = {i + 41}") };
+    print("f\"{plain}\"")
+}
+
+fn trace(n: u64) -> u64 needs { stdout } {
+    write(n);
+    n
+}

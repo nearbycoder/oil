@@ -1,22 +1,33 @@
-// Linux preview. Hold the working directory lock across recovery and every
-// transaction. Reserve cells [3000000, 3750000) for this singleton store.
+// Linux. One directory-locked writer or a read-only snapshot per process.
+// Reserve cells [3000000, 3750000) for the store, including optional indexes.
 const STORE_LIMIT: u64 = 128;
+const STORE_TABLE_LIMIT: u64 = 4096;
 const STORE_MAX_VALUE: u64 = 4096;
 const STORE_PAGE: u64 = 16 + STORE_MAX_VALUE;
 const STORE_FILE_MAX: u64 = 20 + STORE_LIMIT * STORE_PAGE;
 const STORE_MAGIC: u64 = 5558257999; // OILK followed by little-endian version 1
+const STORE_TABLE_MAGIC: u64 = STORE_MAGIC + 4294967296;
 
-// Metadata and disk I/O addresses are cells. The page arrays use bytes.
-const STORE_STATE: u64 = 3000000; // closed, ready, writing
+// Metadata and disk I/O addresses are cells. Row addresses are packed bytes.
+const STORE_STATE: u64 = 3000000; // closed, ready, writing, snapshot
 const STORE_COUNT: u64 = STORE_STATE + 1;
 const STORE_SAVED: u64 = STORE_STATE + 2;
+const STORE_FORMAT: u64 = STORE_STATE + 3;
+const STORE_REVISION: u64 = STORE_STATE + 4;
+const STORE_SESSION: u64 = STORE_STATE + 5;
+const STORE_TAG: u64 = 3000009;
 const STORE_NAME: u64 = 3000010;
 const STORE_TEMP: u64 = 3000270;
 const STORE_INIT: u64 = 3000280;
 const STORE_CRC: u64 = 3000300;
 const STORE_PREFIX: u64 = 3000560;
-const STORE_LIVE: u64 = 24008000;
-const STORE_UNDO: u64 = STORE_LIVE + STORE_LIMIT * STORE_PAGE;
+// One sorted address per row and a sentinel pointing just past the last.
+// The data region holds exactly the on-disk body, with no unused tails.
+const STORE_ROWS: u64 = 3001000;
+const STORE_LIVE: u64 = STORE_ROWS * 8;
+const STORE_ROW_BYTES: u64 = (STORE_TABLE_LIMIT + 1) * 8;
+const STORE_DATA: u64 = STORE_LIVE + STORE_ROW_BYTES;
+const STORE_UNDO: u64 = STORE_DATA + STORE_LIMIT * STORE_PAGE;
 const STORE_DISK: u64 = 3150000;
 
 record StoreWindow(lo: u64, hi: u64);
@@ -25,11 +36,19 @@ private fn store_set(at: u64, value: u64) -> unit needs { native } {
     let stored = put_cell(at, value);
 }
 
-private fn store_page(i: u64) -> u64 {
-    wrap_add(STORE_LIVE, wrap_mul(i, STORE_PAGE))
+private fn store_page(i: u64) -> u64 needs { native } {
+    cell(wrap_add(STORE_ROWS, i))
 }
 
-private fn store_range(start: u64, n: u64) -> result {
+private fn store_changed() -> unit needs { native } {
+    store_set(STORE_REVISION, wrap_add(cell(STORE_REVISION), 1))
+}
+
+private fn store_limit() -> u64 needs { native } {
+    if cell(STORE_FORMAT) == STORE_MAGIC { STORE_LIMIT } else { STORE_TABLE_LIMIT }
+}
+
+private fn store_buffer(start: u64, n: u64) -> result {
     if n > STORE_MAX_VALUE { err(27) } else {
         if start > wrap_sub(33554432, n) ||
             (n != 0 && start < 30000000 && wrap_add(start, n) > 24000000) {
@@ -39,7 +58,7 @@ private fn store_range(start: u64, n: u64) -> result {
 }
 
 fn store_count() -> result needs { native } {
-    if cell(STORE_STATE) == 0 { err(9) } else { ok(cell(STORE_COUNT) & 255) }
+    if cell(STORE_STATE) == 0 { err(9) } else { ok(cell(STORE_COUNT) & 8191) }
 }
 
 // Use the option payload to return all 64 key bits, including zero.
@@ -48,10 +67,10 @@ fn store_key(i: u64) -> result<option<u64>, u64> needs { native } {
     if i >= count { ok(none) } else { ok(some(packed_word(store_page(i)))) }
 }
 
-// The sorted pages are a clustered index. Eight bisections suffice for
-// all 129 insertion points, even when the last page is occupied.
+// One round per significant bit, including the last insertion point.
 private fn store_lower(key: u64, count: u64) -> u64 needs { native } {
-    let found = fold step in range(8) with w = StoreWindow(0, count) {
+    let rounds = wrap_sub(64, leading_zeros(count));
+    let found = fold step in range(rounds) with w = StoreWindow(0, count) {
         let middle = wrap_add(w.lo, w.hi) / 2;
         if w.lo == w.hi { w } else {
             if packed_word(store_page(middle)) < key {
@@ -64,12 +83,12 @@ private fn store_lower(key: u64, count: u64) -> u64 needs { native } {
 
 private fn store_find(key: u64, count: u64) -> result needs { native } {
     let i = store_lower(key, count);
-    if i == count || packed_word(store_page(i)) != key { err(2) } else { ok(i & 127) }
+    if i == count || packed_word(store_page(i)) != key { err(2) } else { ok(i & 4095) }
 }
 
 fn store_get(key: u64, dst: u64, cap: u64) -> result needs { native } {
     let count = try store_count();
-    let valid = try store_range(dst, cap);
+    let valid = try store_buffer(dst, cap);
     let i = try store_find(key, count);
     let at = store_page(i);
     let n = packed_word(wrap_add(at, 8));
@@ -79,44 +98,84 @@ fn store_get(key: u64, dst: u64, cap: u64) -> result needs { native } {
     }
 }
 
+// Undo addresses still point into the live region. Copy only occupied
+// slots and the sentinel, so small transactions need no table-sized copy.
+private fn store_copy_view(dst: u64, src: u64, count: u64) -> unit needs { native } {
+    let offset = wrap_mul(count, 8);
+    let end = packed_word(wrap_add(src, offset));
+    let slots = packed_copy(dst, src, wrap_add(offset, 8));
+    let rows = packed_copy(wrap_add(dst, STORE_ROW_BYTES), wrap_add(src, STORE_ROW_BYTES),
+                           wrap_sub(end, STORE_DATA));
+}
+
 fn store_begin() -> result needs { native } {
     let count = try store_count();
-    if cell(STORE_STATE) == 2 { err(16) } else {
-        let copied = packed_copy(STORE_UNDO, STORE_LIVE, wrap_mul(count, STORE_PAGE));
-        store_set(STORE_SAVED, count);
-        store_set(STORE_STATE, 2);
-        ok(0)
+    if cell(STORE_STATE) == 3 { err(30) } else {
+        if cell(STORE_STATE) == 2 { err(16) } else {
+            store_copy_view(STORE_UNDO, STORE_LIVE, count);
+            store_set(STORE_SAVED, count);
+            store_set(STORE_STATE, 2);
+            ok(0)
+        }
     }
 }
 
 fn store_rollback() -> result needs { native } {
     if cell(STORE_STATE) != 2 { err(9) } else {
         let count = cell(STORE_SAVED);
-        let copied = packed_copy(STORE_LIVE, STORE_UNDO, wrap_mul(count, STORE_PAGE));
+        store_copy_view(STORE_LIVE, STORE_UNDO, count);
         store_set(STORE_COUNT, count);
         store_set(STORE_STATE, 1);
+        store_changed();
+        ok(0)
+    }
+}
+
+// Replace [i, from) with one row of 'size' bytes or remove it if size is
+// zero. Validate both limits before moving either the rows or their index.
+private fn store_resize(i: u64, from: u64, size: u64) -> result needs { native } {
+    let count = cell(STORE_COUNT);
+    let to = if size == 0 { i } else { wrap_add(i, 1) };
+    let rest = wrap_sub(count, from);
+    let next = wrap_add(to, rest);
+    let src = store_page(from);
+    let dst = wrap_add(store_page(i), size);
+    let bytes_left = wrap_sub(store_page(count), src);
+    if next > store_limit() || wrap_add(dst, bytes_left) > STORE_UNDO { err(28) } else {
+        if src != dst {
+            let moved = packed_copy(dst, src, bytes_left);
+            // Include the end sentinel. Copy before adjusting so overlapping
+            // entries remain valid in both directions.
+            let slots = wrap_add(rest, 1);
+            let first = wrap_add(STORE_ROWS, to);
+            if from != to {
+                let start = wrap_add(STORE_ROWS, from);
+                let shifted = packed_copy(wrap_mul(first, 8), wrap_mul(start, 8), wrap_mul(slots, 8));
+            };
+            for j in range(slots) {
+                let at = wrap_add(first, j);
+                store_set(at, wrap_add(dst, wrap_sub(cell(at), src)))
+            }
+        };
+        store_set(STORE_COUNT, next);
+        store_changed();
         ok(0)
     }
 }
 
 fn store_put(key: u64, src: u64, n: u64) -> result needs { native } {
     if cell(STORE_STATE) != 2 { err(9) } else {
-        let valid = try store_range(src, n);
+        let valid = try store_buffer(src, n);
         let count = cell(STORE_COUNT);
         let i = store_lower(key, count);
         let at = store_page(i);
         let insert = i == count || packed_word(at) != key;
-        if insert && count == STORE_LIMIT { err(28) } else {
-            if insert {
-                let rest = wrap_mul(wrap_sub(count, i), STORE_PAGE);
-                let shifted = packed_copy(wrap_add(at, STORE_PAGE), at, rest);
-                store_set(STORE_COUNT, wrap_add(count, 1));
-            };
-            let id = packed_put_word(at, key);
-            let size = packed_put_word(wrap_add(at, 8), n);
-            let copied = packed_copy(wrap_add(at, 16), src, n);
-            ok(n & 8191)
-        }
+        let from = if insert { i } else { wrap_add(i, 1) };
+        let resized = try store_resize(i, from, wrap_add(16, n));
+        let id = packed_put_word(at, key);
+        let size = packed_put_word(wrap_add(at, 8), n);
+        let copied = packed_copy(wrap_add(at, 16), src, n);
+        ok(n & 8191)
     }
 }
 
@@ -124,12 +183,7 @@ fn store_delete(key: u64) -> result needs { native } {
     if cell(STORE_STATE) != 2 { err(9) } else {
         let count = cell(STORE_COUNT);
         let i = try store_find(key, count);
-        let at = store_page(i);
-        let next = wrap_sub(count, 1);
-        let rest = wrap_mul(wrap_sub(next, i), STORE_PAGE);
-        let shifted = packed_copy(at, wrap_add(at, STORE_PAGE), rest);
-        store_set(STORE_COUNT, next);
-        ok(0)
+        store_resize(i, wrap_add(i, 1), 0)
     }
 }
 
@@ -169,16 +223,13 @@ private fn store_write_word(at: u64, width: u64, value: u64) -> unit needs { nat
 // Persist only live bytes. An overwrite with a shorter value must never
 // expose the old tail in a later image.
 private fn store_encode(count: u64) -> u64 needs { native } {
-    store_write_word(0, 8, STORE_MAGIC);
+    store_write_word(0, 8, cell(STORE_FORMAT));
     store_write_word(8, 8, count);
-    let end = fold i in range(count) with cursor = 16 {
-        let page = store_page(i);
-        let size = wrap_add(16, packed_word(wrap_add(page, 8)));
-        for j in range(size) {
-            store_set(wrap_add(STORE_DISK, wrap_add(cursor, j)), packed_get(wrap_add(page, j)))
-        };
-        wrap_add(cursor, size)
+    let size = wrap_sub(store_page(count), STORE_DATA);
+    for j in range(size) {
+        store_set(wrap_add(STORE_DISK + 16, j), packed_get(wrap_add(STORE_DATA, j)))
     };
+    let end = wrap_add(16, size);
     store_write_word(end, 4, store_crc(end));
     wrap_add(end, 4)
 }
@@ -187,9 +238,9 @@ private fn store_decode_page(i: u64, at: u64, end: u64) -> result needs { native
     if sat_sub(end, at) < 16 { err(74) } else {
         let key = store_read_word(at, 8);
         let n = store_read_word(wrap_add(at, 8), 8);
-        let page = store_page(i);
+        let page = wrap_add(STORE_DATA, wrap_sub(at, 16));
         if n > STORE_MAX_VALUE || n > sat_sub(end, wrap_add(at, 16)) ||
-           (i != 0 && packed_word(wrap_sub(page, STORE_PAGE)) >= key) {
+           (i != 0 && packed_word(store_page(wrap_sub(i, 1))) >= key) {
             err(74)
         } else {
             let size = wrap_add(n, 16);
@@ -197,6 +248,7 @@ private fn store_decode_page(i: u64, at: u64, end: u64) -> result needs { native
                 let b = cell(wrap_add(STORE_DISK, wrap_add(at, j)));
                 let copied = packed_set(wrap_add(page, j), b);
             };
+            store_set(wrap_add(STORE_ROWS + 1, i), wrap_add(page, size));
             ok(wrap_add(at, size) & 1048575)
         }
     }
@@ -205,16 +257,16 @@ private fn store_decode_page(i: u64, at: u64, end: u64) -> result needs { native
 // State remains closed until the checksum, every page and EOF agree.
 private fn store_decode(size: u64) -> result needs { native } {
     let end = sat_sub(size, 4);
-    if size < 20 || store_read_word(0, 8) != STORE_MAGIC ||
+    if size < 20 || store_read_word(0, 8) != cell(STORE_FORMAT) ||
        store_crc(end) != store_read_word(end, 4) { err(74) } else {
         let count = store_read_word(8, 8);
-        if count > STORE_LIMIT { err(74) } else {
+        if count > store_limit() { err(74) } else {
             let pages = fold i in range(count) with state = ok(16) {
                 let at = try state;
                 store_decode_page(i, at, end)
             };
             let consumed = try pages;
-            if consumed != end { err(74) } else { ok(count & 255) }
+            if consumed != end { err(74) } else { ok(count & 8191) }
         }
     }
 }
@@ -236,11 +288,11 @@ private fn store_same(a: u64, b: u64, size: u64) -> bool needs { native } {
 // A create interrupted after opening the base can leave a partial file.
 // Only a complete marker naming this file authorizes removing a short
 // prefix of the canonical empty image. Never remove a complete image.
-private fn store_recover_create(name_size: u64) -> result needs { native, fs } {
-    match file_read_at(STORE_INIT, STORE_DISK, 256) {
+private fn store_recover_create(marker: u64, name_size: u64) -> result needs { native, fs } {
+    match file_read_at(STORE_INIT, STORE_DISK, 257) {
         err(code) { if code == 2 { ok(0) } else { err(code) } }
         ok(size) {
-            if size > name_size || !store_same(STORE_NAME, STORE_DISK, size) { err(17) } else {
+            if size > name_size || !store_same(marker, STORE_DISK, size) { err(17) } else {
                 let clear = try store_no_temp();
                 let base = try match file_read_at(STORE_NAME, STORE_PREFIX, 20) {
                     err(code) {
@@ -264,15 +316,15 @@ private fn store_recover_create(name_size: u64) -> result needs { native, fs } {
     }
 }
 
-private fn store_reopen(name_size: u64) -> result needs { native, fs } {
-    let recovered = try store_recover_create(name_size);
+private fn store_reopen(marker: u64, name_size: u64) -> result needs { native, fs } {
+    let recovered = try store_recover_create(marker, name_size);
     match file_read_at(STORE_NAME, STORE_DISK, STORE_FILE_MAX) {
         err(code) {
             if code == 2 {
                 let clear = try store_no_temp();
                 // Include the terminating zero so a partial marker can never
                 // name a shorter file. No transaction starts until removal.
-                let marked = try file_write_new_at(STORE_INIT, STORE_NAME, name_size);
+                let marked = try file_write_new_at(STORE_INIT, marker, name_size);
                 let size = store_encode(0);
                 let written = try file_write_new_at(STORE_NAME, STORE_DISK, size);
                 file_remove_at(STORE_INIT)
@@ -301,7 +353,7 @@ private fn store_valid_name(name: bytes) -> bool {
     }
 }
 
-fn store_open(name: bytes) -> result needs { native, fs } {
+private fn store_setup(name: bytes) -> result needs { native } {
     if cell(STORE_STATE) != 0 { err(16) } else {
         if !store_valid_name(name) { err(22) } else {
             let n = try bytes_to_cells(name, STORE_NAME, 255);
@@ -310,43 +362,108 @@ fn store_open(name: bytes) -> result needs { native, fs } {
             store_set(wrap_add(STORE_TEMP, m), 0);
             let k = try bytes_to_cells(".oil.init", STORE_INIT, 9);
             store_set(wrap_add(STORE_INIT, k), 0);
-            // The runtime shares .oil.tmp between filenames. Lock the
-            // directory before inspecting either the base or temporary.
-            match dir_lock() {
-                err(code) { if code == 11 { err(16) } else { err(code) } }
-                ok(held) {
-                    store_crc_init();
-                    match store_reopen(wrap_add(n, 1)) {
-                        err(code) {
-                            let _discard_unlock = dir_unlock();
-                            err(code)
-                        }
-                        ok(count) {
-                            store_set(STORE_COUNT, count);
-                            store_set(STORE_STATE, 1);
-                            ok(0)
-                        }
-                    }
+            store_set(STORE_ROWS, STORE_DATA);
+            store_crc_init();
+            ok(wrap_add(n, 1))
+        }
+    }
+}
+
+private fn store_activate(count: u64, state: u64) -> result needs { native } {
+    store_changed();
+    store_set(STORE_SESSION, cell(STORE_REVISION));
+    store_set(STORE_COUNT, count);
+    store_set(STORE_STATE, state);
+    ok(0)
+}
+
+private fn store_writer(name: bytes, format: u64) -> result needs { native, fs } {
+    let n = try store_setup(name);
+    // The runtime shares .oil.tmp between filenames. Lock the directory
+    // before inspecting any file. A slash cannot start a v1 marker.
+    match dir_lock() {
+        err(code) { if code == 11 { err(16) } else { err(code) } }
+        ok(held) {
+            store_set(STORE_FORMAT, format);
+            store_set(STORE_TAG, 47);
+            let table = format == STORE_TABLE_MAGIC;
+            let marker = if table { STORE_TAG } else { STORE_NAME };
+            let size = if table { wrap_add(n, 1) } else { n };
+            match store_reopen(marker, size) {
+                err(code) {
+                    let _discard_unlock = dir_unlock();
+                    err(code)
                 }
+                ok(count) { store_activate(count, 1) }
             }
         }
     }
 }
 
-fn store_commit() -> result needs { native, fs } {
+fn store_open(name: bytes) -> result needs { native, fs } {
+    store_writer(name, STORE_MAGIC)
+}
+
+fn store_open_table(name: bytes) -> result needs { native, fs } {
+    store_writer(name, STORE_TABLE_MAGIC)
+}
+
+// Creation writes the empty base in place. A snapshot must never accept
+// even a complete empty file while its initialization marker is pending.
+private fn store_initialized() -> result needs { native, fs } {
+    match file_info_at(STORE_INIT, STORE_PREFIX, false) {
+        ok(info) { err(16) }
+        err(code) { if code == 2 { ok(0) } else { err(code) } }
+    }
+}
+
+// file_read_at reads the entire image through one descriptor. Even if a
+// writer renames at the same time, all bytes belong to the same inode.
+// Never acquire/release a writer lock or create, remove or repair files.
+fn store_snapshot(name: bytes) -> result needs { native, fs } {
+    let n = try store_setup(name);
+    let ready = try store_initialized();
+    match file_read_at(STORE_NAME, STORE_DISK, STORE_FILE_MAX) {
+        err(code) { if code == 27 { err(74) } else { err(code) } }
+        ok(size) {
+            let complete = try store_initialized();
+            let format = store_read_word(0, 8);
+            if format != STORE_MAGIC && format != STORE_TABLE_MAGIC { err(74) } else {
+                store_set(STORE_FORMAT, format);
+                let count = try store_decode(size);
+                store_activate(count, 3)
+            }
+        }
+    }
+}
+
+// Shared with the optional durable publisher. Publication must complete
+// before leaving the writing state. Pre-rename errors allow rollback.
+fn store_stage_commit() -> result needs { native } {
     if cell(STORE_STATE) != 2 { err(9) } else {
-        let size = store_encode(cell(STORE_COUNT));
-        let written = try file_replace_at(STORE_NAME, STORE_DISK, size);
+        ok(store_encode(cell(STORE_COUNT)) & 1048575)
+    }
+}
+
+fn store_published() -> result needs { native } {
+    if cell(STORE_STATE) != 2 { err(9) } else {
         store_set(STORE_STATE, 1);
         ok(0)
     }
 }
 
+fn store_commit() -> result needs { native, fs } {
+    let size = try store_stage_commit();
+    let written = try file_replace_at(STORE_NAME, STORE_DISK, size);
+    store_published()
+}
+
 fn store_close() -> result needs { native, fs } {
-    if cell(STORE_STATE) == 0 { err(9) } else {
-        if cell(STORE_STATE) == 2 { err(16) } else {
+    let state = cell(STORE_STATE);
+    if state == 0 { err(9) } else {
+        if state == 2 { err(16) } else {
             store_set(STORE_STATE, 0);
-            dir_unlock()
+            if state == 3 { ok(0) } else { dir_unlock() }
         }
     }
 }

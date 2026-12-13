@@ -1,0 +1,28 @@
+use readings;
+use types;
+
+private fn local() -> Reading<u64> { Reading::Value(7) }
+
+fn main() -> unit needs { stdout } {
+    first();
+    match local() { Reading.Value(n) { print(n) } _ { print(0) } };
+    let a = Choice<Step, bytes>.Left(Step(size: 6));
+    report(flip(a));
+    report(flip(Choice::Right("online")));
+    let empty: Choice<Step,bytes>=Choice.Missing;
+    report(flip(empty))
+}
+
+fn report(item: Choice<bytes, Step>) -> unit needs { stdout } {
+    match item {
+        Choice<bytes,Step>::Right(s) if s.size <= 7 { print(42 / s.size) }
+        Choice.Left(text) { print(text) }
+        Choice.Missing if false { print("wrong guard") }
+        Choice::Missing {
+            match local() { Reading.Value(n) { print("missing") } _ { print(none_message()) } }
+        }
+        _ { print("wrong fallback") }
+    }
+}
+
+fn none_message() -> bytes { "not found" }

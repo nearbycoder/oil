@@ -1,0 +1,18 @@
+use types;
+
+private fn local() -> Reading<bytes> { Reading.Value("remote") }
+
+fn first() -> unit needs { stdout } {
+    match local() {
+        Reading.Value(text) { print(text) }
+        _ { print("wrong helper") }
+    }
+}
+
+fn flip(input: Choice<Step, bytes>) -> Choice<bytes, Step> {
+    match input {
+        Choice.Left(s) { Choice.Right(s) }
+        Choice.Right(text) { Choice.Left(text) }
+        Choice.Missing { Choice.Missing }
+    }
+}

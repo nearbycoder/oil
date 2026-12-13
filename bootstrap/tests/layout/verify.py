@@ -87,6 +87,11 @@ class LayoutTests(unittest.TestCase):
         self.assertEqual(linux["module delimiters"].end, linux["ELF"].start)
         for target, areas in tables.items():
             for name, first, end in [
+                ("cleanup state", 547200, 547202),
+                ("cleanup rows", 547202, 547778),
+                ("cleanup origins", 547778, 547842),
+                ("cleanup keys", 547842, 547906),
+                ("interpolation stack", 4193600, 4194113),
                 ("field loan pairs", 549536, 549664),
                 ("region state", 1598600, 1598608),
                 ("region keys", 1598620, 1598684),
@@ -205,6 +210,16 @@ class LayoutTests(unittest.TestCase):
             mutate(oil, "offset < 512", "offset < 511", "partial region argument", fn="region_arguments")
             mutate(oil, "1599980", "1599979", "partial region argument row or entry")
             for fn, old, new in [
+                ("enum_instance", "cell(97) < 256", "cell(97) <= 256"),
+                ("enum_instance", "put(548256, cell(97)", "put(548255, cell(97)"),
+                ("header", "set(547201, 0)", "set(547202, 0)"),
+                ("cleanup_row", "mul(i, 9)", "mul(i, 10)"),
+                ("register_cleanup", "cell(547200) < 64", "cell(547200) <= 64"),
+                ("register_cleanup", "add(slot, words) <= 64", "add(slot, words) <= 65"),
+                ("register_cleanup", "put(547778,", "put(547779,"),
+                ("replay_cleanup", "getn(547842,", "getn(547843,"),
+                ("lex_span", "cell(4193600) < 4194112", "cell(4193600) <= 4194112"),
+                ("lex_text", "dec(4193600)", "dec(4193601)"),
                 ("transfer_range", "lo > 33554432", "lo >= 33554432"),
                 ("transfer_range", "hi > 33554432", "hi >= 33554432"),
                 ("transfer_range", "mul(low, 67108864)", "mul(low, 33554432)"),

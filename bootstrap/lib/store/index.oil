@@ -1,0 +1,153 @@
+// Optional ordered indexes over the active store view. Slot zero is the
+// primary key. Each other slot indexes one little-endian u64 in the value.
+// The reserved area starts after the largest disk image in store.oil.
+const STORE_INDEX_SLOTS: u64 = 4;
+const STORE_INDEX_META: u64 = 3680000;
+const STORE_INDEX_DATA: u64 = 3680100;
+const STORE_INDEX_MERGE: u64 = STORE_INDEX_DATA + STORE_INDEX_SLOTS * STORE_TABLE_LIMIT;
+
+record StoreIndex(base: u64, field: u64, count: u64, binding: u64);
+record StoreRange(slot: u64, first: u64, count: u64, revision: u64, binding: u64);
+
+private fn store_index_meta(slot: u64) -> u64 {
+    // Per-slot metadata: session, field, binding, revision, count.
+    wrap_add(STORE_INDEX_META, wrap_mul(wrap_sub(slot, 1), 5))
+}
+
+private fn store_index_min(a: u64, b: u64) -> u64 {
+    if a < b { a } else { b }
+}
+
+private fn store_index_word(base: u64, pos: u64, field: u64) -> u64 needs { native } {
+    packed_word(wrap_add(cell(wrap_add(base, pos)), field))
+}
+
+// Merge two adjacent runs of row addresses. On ties take the left row
+// first, preserving primary-key order even at both u64 extremes.
+private fn store_merge(base: u64, field: u64, start: u64, mid: u64, end: u64)
+    -> unit needs { native } {
+    let done = fold i in range(wrap_sub(end, start)) with p = StoreWindow(start, mid) {
+        let left = p.hi == end || (p.lo < mid &&
+            store_index_word(base, p.lo, field) <= store_index_word(base, p.hi, field));
+        let pos = if left { p.lo } else { p.hi };
+        let out = wrap_add(STORE_INDEX_MERGE, wrap_add(start, i));
+        let saved = put_cell(out, cell(wrap_add(base, pos)));
+        if left { StoreWindow(wrap_add(p.lo, 1), p.hi) }
+        else { StoreWindow(p.lo, wrap_add(p.hi, 1)) }
+    };
+}
+
+// Build once per changed view. The temporary array is shared across slots.
+// No allocation and no file I/O, even when a writer rolls a batch back.
+private fn store_index_build(base: u64, field: u64, rows: u64) -> u64 needs { native } {
+    let count = fold i in range(rows) with n = 0 {
+        let row = cell(wrap_add(STORE_ROWS, i));
+        let size = packed_word(wrap_add(row, 8));
+        if wrap_add(16, size) >= wrap_add(field, 8) {
+            let saved = put_cell(wrap_add(base, n), row);
+            wrap_add(n, 1)
+        } else { n }
+    };
+    let passes = wrap_sub(64, leading_zeros(sat_sub(count, 1)));
+    let sorted = fold pass in range(passes) with width = 1 {
+        let stride = wrap_mul(width, 2);
+        if stride > 0 {
+            let runs = wrap_add(1, wrap_sub(count, 1) / stride);
+            for group in range(runs) {
+                let start = wrap_mul(group, stride);
+                let mid = store_index_min(wrap_add(start, width), count);
+                let end = store_index_min(wrap_add(start, stride), count);
+                store_merge(base, field, start, mid, end)
+            };
+            let copied = packed_copy(wrap_mul(base, 8), STORE_INDEX_MERGE * 8, wrap_mul(count, 8));
+        };
+        stride
+    };
+    count
+}
+
+private fn store_index_view(slot: u64) -> result<StoreIndex, u64> needs { native } {
+    let rows = try store_count();
+    if slot == 0 {
+        ok(StoreIndex(base: STORE_ROWS, field: 0, count: rows, binding: 0))
+    } else {
+        if slot > STORE_INDEX_SLOTS { err(22) } else {
+            let meta = store_index_meta(slot);
+            if cell(meta) != cell(STORE_SESSION) { err(2) } else {
+                let base = wrap_add(STORE_INDEX_DATA, wrap_mul(wrap_sub(slot, 1), STORE_TABLE_LIMIT));
+                let field = cell(wrap_add(meta, 1));
+                let binding = cell(wrap_add(meta, 2));
+                if cell(wrap_add(meta, 3)) != cell(STORE_REVISION) {
+                    let count = store_index_build(base, field, rows);
+                    let saved = put_cell(wrap_add(meta, 4), count);
+                    let valid = put_cell(wrap_add(meta, 3), cell(STORE_REVISION));
+                };
+                ok(StoreIndex(base: base, field: field, count: cell(wrap_add(meta, 4)), binding: binding))
+            }
+        }
+    }
+}
+
+// A short row has no value at this offset. Omit it from this index.
+// A repeated binding on the same view is a constant-time operation.
+fn store_index(slot: u64, offset: u64) -> result needs { native } {
+    let rows = try store_count();
+    if slot == 0 || slot > STORE_INDEX_SLOTS || offset > STORE_MAX_VALUE - 8 { err(22) } else {
+        let meta = store_index_meta(slot);
+        let field = wrap_add(offset, 16);
+        if cell(meta) != cell(STORE_SESSION) || cell(wrap_add(meta, 1)) != field {
+            let session = put_cell(meta, cell(STORE_SESSION));
+            let bound = put_cell(wrap_add(meta, 1), field);
+            let token = wrap_add(meta, 2);
+            let changed = put_cell(token, wrap_add(cell(token), 1));
+            let dirty = put_cell(wrap_add(meta, 3), wrap_sub(cell(STORE_REVISION), 1));
+        };
+        let index = try store_index_view(slot);
+        ok(index.count & 8191)
+    }
+}
+
+private fn store_index_bound(index: StoreIndex, value: u64, upper: bool) -> u64 needs { native } {
+    let rounds = wrap_sub(64, leading_zeros(index.count));
+    let found = fold step in range(rounds) with w = StoreWindow(0, index.count) {
+        if w.lo == w.hi { w } else {
+            let mid = wrap_add(w.lo, w.hi) / 2;
+            let here = store_index_word(index.base, mid, index.field);
+            if here < value || (upper && here == value) {
+                StoreWindow(wrap_add(mid, 1), w.hi)
+            } else { StoreWindow(w.lo, mid) }
+        }
+    };
+    found.lo
+}
+
+// Inclusive endpoints support an exact match and ranges ending at u64::MAX
+// without incrementing the caller's upper bound.
+fn store_range(slot: u64, low: u64, high: u64) -> result<StoreRange, u64> needs { native } {
+    if high < low { err(22) } else {
+        let index = try store_index_view(slot);
+        let first = store_index_bound(index, low, false);
+        let end = store_index_bound(index, high, true);
+        ok(StoreRange(slot: slot, first: first, count: wrap_sub(end, first),
+                      revision: cell(STORE_REVISION), binding: index.binding))
+    }
+}
+
+// Range positions are relative to the first match. Check the revision
+// before looking up any saved position. Never trust caller-supplied spans.
+fn store_range_key(view: StoreRange, i: u64) -> result<option<u64>, u64> needs { native } {
+    if cell(STORE_STATE) == 0 { err(9) } else {
+        if view.revision != cell(STORE_REVISION) { err(116) } else {
+            let index = try store_index_view(view.slot);
+            if view.binding != index.binding { err(116) } else {
+                if view.first > index.count || view.count > sat_sub(index.count, view.first) {
+                    err(22)
+                } else {
+                    if i >= view.count { ok(none) } else {
+                        ok(some(store_index_word(index.base, wrap_add(view.first, i), 0)))
+                    }
+                }
+            }
+        }
+    }
+}

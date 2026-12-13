@@ -1,0 +1,19 @@
+enum Choice<A, B> { Left(A), Right(B), Empty }
+
+fn main() -> unit needs { stdout } {
+    print(apply(Choice<u64, bytes>::Left(41), increment));
+    print(apply(Choice<u64, bytes>.Empty, increment))
+}
+
+// The variant name above does not call this function.
+fn Left() -> unit needs { stdout } { main() }
+
+fn apply(item: Choice<u64, bytes>, op: fn(u64) -> u64) -> u64 {
+    match item {
+        Choice<u64, bytes>::Left(n) { op(n) }
+        Choice.Right(text) { len(text) }
+        Choice.Empty { 0 }
+    }
+}
+
+fn increment(n: u64) -> u64 { wrap_add(n, 1) }

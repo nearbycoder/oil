@@ -183,11 +183,15 @@ class Compiler:
         s.expect("nominal_declaration", "put(548000, cell(97),")
         s.expect("record_declaration", "put(548256, sub(cell(97), 1),")
         s.expect("record_words", f"wrap_add(548000, wrap_sub(d, {base}) / {stride})) / 16")
+        s.expect("enum_instance", f"require(cell(97) < {records},", "let instance = record_slot(cell(97))",
+                 "put(instance, 4, d)", "put(instance, 5, types)", "put(548000, cell(97), width)",
+                 "put(548256, cell(97), 0)", "inc(97)")
         m.cells("nominal widths", 548000, records)
         m.cells("type parameter counts", 548256, records)
         s.expect("bind", "let index = cell(7)", "let q = variable(index)")
         slots = s.number("bind", "if add(index, type_width(t)) > # {")
         require(slots <= 64, "local origin mask exceeds one word")
+        self.scope_tables(m, slots)
         require(fields * 2 <= 16, "field pairs exceed a caller's argument row")
         s.expect("field_bounds", f"wrap_add(548512, wrap_add(wrap_mul(index, {fields * 2}), wrap_mul(i, 2)))")
         m.cells("field bounds", 548512, slots * fields * 2)
@@ -288,6 +292,25 @@ class Compiler:
         count = s.number("constant_declaration", "require(cell(119) < #,")
         m.cells("constant rows", s.number("constant_declaration", "add(#, mul(cell(119), 2))"), count * 2)
         self.scratch_tables(m, single, frames)
+
+    def scope_tables(self, m, slots):
+        s = self.source
+        # A cleanup with zero arguments occupies a row, but no locals.
+        s.expect("header", "set(547200, 0)", "set(547201, 0)")
+        s.expect("cleanup_row", "add(547202, mul(i, 9))")
+        s.expect("register_cleanup", "require(cell(547200) < 64,", "let row = cleanup_row(cell(547200))",
+                 "let slot = cell(7)", f"require(add(slot, words) <= {slots},", "put(row, 8,",
+                 "put(547778, add(slot, i),", "put(547842, add(slot, i),", "reserve_slots(words)", "inc(547200)")
+        s.expect("replay_cleanup", "getn(547778, add(slot, i))", "getn(547842, add(slot, i))")
+        m.cells("cleanup state", 547200, 2)
+        m.cells("cleanup rows", 547202, 9 * 64)
+        m.cells("cleanup origins", 547778, slots)
+        m.cells("cleanup keys", 547842, slots)
+        # The lexer's cursor is incremented before writing the first frame.
+        s.expect("lex_span", "set(4193600, 4193600)", "require(cell(4193600) < 4194112,",
+                 "inc(4193600)", "lex_text(p, end)", "let top = cell(4193600)")
+        s.expect("lex_text", "dec(4193600)", "set(cell(4193600), mul(start, 4294967296) | 1)")
+        m.cells("interpolation stack", 4193600, 1 + 512, FRONTEND)
 
     def alias_tables(self, m, slots):
         s = self.source

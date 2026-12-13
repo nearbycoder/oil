@@ -1,0 +1,3 @@
+record Step(size: u64[1..=7]);
+enum Choice<L, R> { Left(L), Right(R), Missing }
+enum Reading<T> { Value(T), Fault(bytes), Missing }

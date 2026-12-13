@@ -146,10 +146,17 @@ def legacy_dispatch(tmp, compiler, target, *, signed=False):
     array = '    if is_fixed_array(t) { write("[u64;"); write(sub(t, 20)); write("]") }\n'
     assert text.count(array) == 1
     text = text.replace(array, '')
+    select = 'output_descriptor(sig == 3, is_at(t, "print"))'
+    assert text.count(select) == 1
+    text = text.replace(select,
+        'if is_at(t, "print") { by_label(if sig == 1 { "print1" } else { "print3" }) } '
+        'else { by_label(if sig == 1 { "write1" } else { "write3" }) }')
     for before, after in [] if signed else [
         ('    if t == 8 { write("i64") };\n', ''),
-        ('        if f(3) == 8 {\n            signed_output();\n            save(3, 1)\n        };\n', ''),
-        ('"expected bytes or u64 or i64"', '"expected bytes or u64"'),
+        ('        if f(3) == 8 {\n            if !registering_cleanup() { signed_output() };\n            save(3, 1)\n        };\n', ''),
+        ('reject_body("expected bytes or u64 or i64", at)', 'reject_body("expected bytes or u64", at)'),
+        ('must(sig == 1 || sig == 3, "expected bytes or u64 or i64")',
+         'must(sig == 1 || sig == 3, "expected bytes or u64")'),
     ]:
         assert text.count(before) == 1
         text = text.replace(before, after)
@@ -206,6 +213,16 @@ def malformed(tool, image):
                 (original.index(b"packed_get\0") + len("packed_get") + 4) & ~3):
         reject(original[:pos] + bytes([original[pos] ^ 128]) + original[pos + 1:])
     arm = original[18] == 183
+    if original.count(signed) == 2:
+        # Corrupt the actual shared selector. The old table still has
+        # valid labels, so a reader must follow the call to catch this.
+        site = original.index(signed)
+        label = original.rindex(b"print3\0", 0, site)
+        reject(original[:label] + b"print1" + original[label + 6:])
+        retest = original.index(b"print\0", site)
+        call = retest + (32 if arm else 24)
+        assert (original[call + 3] >> 2 == 37 if arm else original[call] == 232)
+        reject(original[:call] + bytes(4) + original[call + 4:])
     if b"[u64;\0" in original:
         reject(original.replace(b"[u64;\0", b"[u32;\0", 1))
         # Changing the guard or the width bias must not silently fall

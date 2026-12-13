@@ -8,4 +8,4 @@ range.oil	field outside declared range
 type.oil	record field type mismatch
 unknown.oil	unknown record field
 unproved.oil	field outside declared range
-variant.oil	)
+variant.oil	expected one variant payload

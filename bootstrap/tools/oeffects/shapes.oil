@@ -36,8 +36,9 @@ fn primitive_shape(i: u64) -> u64 needs { native } {
         is_name(i, "packed_pair_mask") || is_name(i, "packed_remove") || is_name(i, "read_link") ||
         is_name(i, "slice_put") || is_name(i, "subslice") { set(913, 3) };
     if is_name(i, "dir_read_at") || is_name(i, "file_read_at") || is_name(i, "file_replace_at") ||
-        is_name(i, "file_write_new_at") || is_name(i, "local_poll") || is_name(i, "local_read") ||
-        is_name(i, "local_write") || is_name(i, "packed_dir_read_at") || is_name(i, "packed_dir_scan") { set(913, 23) };
+        is_name(i, "file_replace_sync_at") || is_name(i, "file_write_new_at") || is_name(i, "local_poll") ||
+        is_name(i, "local_read") || is_name(i, "local_write") || is_name(i, "packed_dir_read_at") ||
+        is_name(i, "packed_dir_scan") { set(913, 23) };
     if is_name(i, "file_info_at") || is_name(i, "packed_file_info_at") || is_name(i, "packed_file_info_in") ||
         is_name(i, "packed_usage_in") { set(913, 39) };
     cell(913)

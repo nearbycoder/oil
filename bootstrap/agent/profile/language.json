@@ -15,6 +15,27 @@
   "concreteRecordOptionPayloads": ["u64", "bool", "bytes"],
   "dialects": {
     "bootstrap": {
+      "genericEnums": {
+        "maxTypeParameters": 4,
+        "maxVariants": 8,
+        "argumentTypes": ["u64", "bool", "bytes", "slice", "nonGenericRecord"],
+        "qualifiers": [".", "::"],
+        "emptyVariant": "bare",
+        "maxRecordPayloadWords": 7,
+        "examples": {
+          "empty": {
+            "source": "enum Slot<T> { Empty, Full(T) }\nfn main() -> unit needs { stdout } {\n    let s: Slot<u64> = Slot.Empty;\n    match s { Slot::Empty { print(42) } Slot.Full(n) { print(n) } }\n}",
+            "stdout": "42\n"
+          }
+        }
+      },
+      "interpolation": {
+        "output": ["print", "write"],
+        "fieldTypes": ["bytes", "u64", "i64"],
+        "literalBraces": ["{{", "}}"],
+        "formatResult": "result<bytes,u64>",
+        "formatNeeds": ["native", "stdout"]
+      },
       "genericRecords": {
         "minTypeParameters": 1,
         "maxTypeParameters": 4,
@@ -201,6 +222,8 @@
       }
     },
     "reference": {
+      "genericEnums": null,
+      "interpolation": null,
       "genericRecords": null,
       "result": {
         "bare": ["u64", "u64"],
@@ -225,6 +248,8 @@
         "indexBase": 0,
         "sourceEvaluations": 1
       },
+      "formatInterpolation": true,
+      "blockCleanup": {"statement": "on_exit", "maxActive": 64, "order": "lifo", "argumentEvaluation": "registration"},
       "checked": {"flag": "--checked", "implies": ["--must-use", "--strict-borrows"], "rejectsUnprovedTrackedWrites": true},
       "checkArgs": ["check", "--json", "--must-use", "--strict-borrows", "{source}"],
       "checkModes": ["--all", "--detail"],
@@ -250,6 +275,8 @@
         "indexBase": 0,
         "sourceEvaluations": 1
       },
+      "formatInterpolation": true,
+      "blockCleanup": {"statement": "on_exit", "maxActive": 64, "order": "lifo", "argumentEvaluation": "registration"},
       "checked": {"flag": "--checked", "implies": ["--must-use", "--strict-borrows"], "rejectsUnprovedTrackedWrites": true},
       "checkArgs": ["check", "--json", "--must-use", "--strict-borrows", "{source}"],
       "checkModes": ["--all", "--detail"],
@@ -259,6 +286,15 @@
     "windows-x64": {
       "dialect": "bootstrap",
       "genericFunctions": true,
+      "collectionLoops": {
+        "sources": ["fixedArray", "optionArray", "bytes", "slice"],
+        "forms": ["for item in source", "for index, item in source"],
+        "sliceNeeds": ["native"],
+        "indexBase": 0,
+        "sourceEvaluations": 1
+      },
+      "formatInterpolation": true,
+      "blockCleanup": null,
       "checked": null,
       "checkArgs": ["check", "--json", "{source}"],
       "checkModes": [],
@@ -268,6 +304,15 @@
     "wasm": {
       "dialect": "bootstrap",
       "genericFunctions": false,
+      "collectionLoops": {
+        "sources": ["fixedArray", "optionArray", "bytes", "slice"],
+        "forms": ["for item in source", "for index, item in source"],
+        "sliceNeeds": ["native"],
+        "indexBase": 0,
+        "sourceEvaluations": 1
+      },
+      "formatInterpolation": false,
+      "blockCleanup": null,
       "checked": null,
       "checkArgs": null,
       "buildArgs": ["--locations", "{source}", "-o", "{output}"]
@@ -275,6 +320,15 @@
     "wasm-runtime": {
       "dialect": "bootstrap",
       "genericFunctions": false,
+      "collectionLoops": {
+        "sources": ["fixedArray", "optionArray", "bytes", "slice"],
+        "forms": ["for item in source", "for index, item in source"],
+        "sliceNeeds": ["native"],
+        "indexBase": 0,
+        "sourceEvaluations": 1
+      },
+      "formatInterpolation": true,
+      "blockCleanup": null,
       "checked": null,
       "checkArgs": null,
       "buildArgs": ["--runtime", "--locations", "{source}", "-o", "{output}"]
@@ -282,6 +336,9 @@
     "rust": {
       "dialect": "reference",
       "genericFunctions": false,
+      "collectionLoops": null,
+      "formatInterpolation": false,
+      "blockCleanup": null,
       "checked": null,
       "checkArgs": ["check", "{source}", "--json"],
       "checkModes": [],

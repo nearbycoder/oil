@@ -2051,7 +2051,7 @@ def enums():
             (b"Reading(1)", "unqualified-variant", b"Reading", "expected qualified variant", b"Reading"),
             (b"Reading.New(0)", "unknown-variant", b"New", "unknown variant", b"Reading"),
             (b"Reading.Count()", "variant-arity", b"Count", "expected expression", b"Count"),
-            (b"Reading.Count(1,2)", "variant-arity", b"Count", ")", b"Count"),
+            (b"Reading.Count(1,2)", "variant-arity", b"Count", "expected one variant payload", b"Count"),
             (b"Reading.Flag((1))", "variant-payload", b"Flag", "variant payload type mismatch", b"Flag"),
             (b"match r{Reading.Flag(x){r}}", "missing-arm", b"}", "missing match arm", b"Count"),
             (b"match r{Level.Count(n){r}}", "wrong-enum", b"Level", "wrong enum in match", b"Reading"),
@@ -2621,7 +2621,7 @@ def loopback_files():
         check(b"fn f()->unit needs{local,network}{let _r=" + call + b";}", [], ("--strict",))
     check(b"fn f()->unit needs{network,local}{let _r=local_connect(path);}",
           [("unused-effect", b"network")], ("--strict",))
-    for name in (b"file_read_at", b"file_write_new_at", b"file_replace_at", b"file_remove_at"):
+    for name in (b"file_read_at", b"file_write_new_at", b"file_replace_at", b"file_replace_sync_at", b"file_remove_at"):
         call = name + (b"(1)" if name == b"file_remove_at" else b"(1,2,3)")
         doc = check(b"fn f()->unit{let r=" + call + b";}",
                     [("unused-result", b"r"), ("missing-effect", name)])

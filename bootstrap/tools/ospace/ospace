@@ -258,7 +258,7 @@ SPANS = {
     **{name: ("bytes", (1,), 2, None) for name in
        ("packed_dir_read", "packed_dir_read_at", "packed_dir_scan")},
     **{name: ("cells", (1,), 2, None) for name in
-       ("file_read", "file_read_at", "file_write_new", "file_write_new_at", "file_replace_at",
+       ("file_read", "file_read_at", "file_write_new", "file_write_new_at", "file_replace_at", "file_replace_sync_at",
         "dir_read", "dir_read_at", "read_link", "local_read", "local_write")},
     **{name: ("cells", (1,), None, 16) for name in
        ("file_info", "file_info_at", "packed_file_info_at", "packed_file_info_in")},

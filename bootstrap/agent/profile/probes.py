@@ -544,6 +544,54 @@ def flags(command, work, name, driver, target):
                 run([*command, "check", source, "--json", flag], work, 1, error=True)
 
 
+def additions(dialect, driver):
+    enums = dialect["genericEnums"]
+    if enums:
+        yield from examples("enum-04-", enums["examples"])
+        yield "enum-instance-04", """
+            enum Item<T> { Empty, Value(T) }
+            fn main()->unit needs{stdout}{
+                let n=Item<bool>::Value(true);
+                match n{Item.Empty{print(0)} Item.Value(v){if v{print(42)}}}
+            }
+        """, b"42\n"
+    if driver["collectionLoops"]:
+        yield "collection-04", """
+            fn main()->unit needs{stdout}{
+                let ids=[40,1];
+                for i,id in ids { write(wrap_add(i,id)) };
+                for c in "A" { print(c) }
+            }
+        """, b"40265\n"
+    if dialect["interpolation"]:
+        yield "interpolation-04", """
+            fn main()->unit needs{stdout}{
+                let n=42; print(f"{{answer}} {n}")
+            }
+        """, b"{answer} 42\n"
+        if driver["formatInterpolation"]:
+            yield "format-04", """
+                fn main()->unit needs{stdout,native}{
+                    match format(0,10,f"item {42}"){ok(s){print(s)} err(code){print(code)}}
+                }
+            """, b"item 42\n"
+    cleanup = driver["blockCleanup"]
+    if cleanup:
+        assert cleanup["order"] == "lifo" and cleanup["argumentEvaluation"] == "registration"
+        yield "cleanup-04", """
+            fn mark(x:u64)->unit needs{stdout}{print(x)}
+            fn early()->result needs{stdout}{
+                on_exit mark(3); on_exit mark(2); mark(1); err(4)
+            }
+            fn main()->unit needs{stdout}{
+                match early(){ok(n){print(n)}err(code){print(code)}}
+            }
+        """, b"1\n2\n3\n4\n"
+        yield "cleanup-limit-04", ("fn finish()->unit{} fn main()->unit{" +
+                                  "on_exit finish();" * (cleanup["maxActive"] + 1) + "}"), \
+            f"too many active cleanups (limit {cleanup['maxActive']})"
+
+
 def exercise(profile, tmp, name, command, runner, target=None):
     driver = profile["drivers"][name]
     dialect = profile["dialects"][driver["dialect"]]
@@ -553,7 +601,8 @@ def exercise(profile, tmp, name, command, runner, target=None):
     magic = {"windows-x64": b"MZ", "macos-arm64": b"\xcf\xfa\xed\xfe"}
     accepted = rejected = 0
     family = "wasm" if name.startswith("wasm") else "pe" if name == "windows-x64" else "native"
-    cases = chain(programs(profile["constants"], dialect, strict), generics(profile, dialect, driver),
+    cases = chain(additions(dialect, driver), programs(profile["constants"], dialect, strict),
+                  generics(profile, dialect, driver),
                   record_arrays(dialect, family),
                   option_results(dialect["result"], family, driver), option_arrays(dialect, family))
     if name == "linux":
