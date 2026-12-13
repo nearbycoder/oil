@@ -1,8 +1,10 @@
 # Oil benchmark lab
 
-Start with the [Oil v0.2.0 command comparisons](agent/commands-passes/v0.2.0/)
+Start with the [Oil v0.3.0 command comparisons](agent/commands-passes/v0.3.0/)
 for the five strictly checked self-hosted commands, verified outputs and
-disk launch-order results. The historical studies below use the compilers,
+disk launch-order results. See also the [Apple silicon pairs](agent/apple-tools/v0.3.0/), [additional disk](agent/disk-03/) and [stream cases](agent/streams-03/), and [first-edit timings](agent/edit-latency/).
+
+The historical studies below use the compilers,
 command implementations and inputs identified in each report.
 
 **12 December 2026 · Linux x86-64 · AMD Ryzen AI Max+ 395 · one logical CPU**
