@@ -278,6 +278,8 @@ fn type_parameters(d: u64) -> unit needs { native, stdout } {
         while !eat(">") {
             let name = identifier();
             check_type_name(name);
+            // The current record enters the nominal table only after its fields.
+            require_at(!is_nominal(d) || !same_name(cell(d), name), "invalid type parameter", name);
             require_at(variable_type(name) == 0, "duplicate type parameter", name);
             require_at(cell(names) < 4, "too many type parameters", name);
             inc(names);

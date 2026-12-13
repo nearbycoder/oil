@@ -41,6 +41,8 @@ bootstrap/seeds/oil-linux-x64 build "$p/source.oil" "$p/expressions.oil" "$p/sta
 "$d/oil-pe" build "$p/typed-results.oil" -o "$d/typed-results.exe"
 "$d/oil-pe" build "$p/option-results.oil" -o "$d/option-results.exe"
 "$d/oil-pe" build "$p/option-arrays.oil" -o "$d/option-arrays.exe"
+"$d/oil-pe" check --json "$p/route.oil"
+"$d/oil-pe" build "$p/route.oil" -o "$d/route.exe"
 "$d/oil-pe" build "$p/array-set.oil" -o "$d/array-set.exe"
 "$d/oil-pe" build bootstrap/tests/portable/records.oil -o "$d/records.exe"
 "$d/oil-pe" build bootstrap/tests/portable/record-options.oil -o "$d/record-options.exe"
@@ -159,8 +161,8 @@ zero on this x64 target, independent of the generator's host.
 
 Declare exactly one entry point, `main`, anywhere among up to 1,024
 [helper functions](functions.oil). Helpers accept up to 16 parameter
-words and may call one another in any declaration order. A record uses
-two words per option field and one per other field. An enum uses one
+words and may call one another in any declaration order. A record counts
+each scalar or array element once and each embedded option twice. An enum uses one
 word for its tag plus enough words for its widest payload. A result
 parameter counts its wider payload. A standalone option parameter counts
 one word. A result with an option success counts two words.
@@ -416,8 +418,9 @@ and guard the binding, as in `let d = a[0]; if d > 0 { print(42 / d) }`.
 
 Arrays can pass through helpers, branches, matches and folds. All their
 words count toward the 16 argument words and 64 live slots. Arrays use
-no record or enum descriptors. Compare elements individually. Nested
-arrays, array fields and array payloads in options and enums are unsupported.
+no record or enum descriptors. Compare elements individually. A record
+can contain an array. Nested arrays and direct array payloads in options
+and enums are unsupported.
 
 #### Optional elements
 
@@ -444,7 +447,7 @@ This prints `absent`, `0`, `miss 2` and `new` on separate lines.
 Likewise, `some(0)` and `some(false)` are distinct from `none`.
 Inference proceeds left to right. In `[some(false), none]` the first
 element supplies the type. A leading `none` needs context from a binding,
-parameter or return type. Context passes through `ok`, fixed reads and
+field, parameter or return type. Context passes through `ok`, fixed reads and
 the receivers of array operations. Both updates take the replacement
 type from the receiver, so `array_set(labels, i, none)` clears one slot
 on a copy and returns `result<[option<bytes>; 2], u64>`.
@@ -488,9 +491,11 @@ fn swap(s: Sample) -> Sample {
 }
 ```
 
-Use one to eight distinct field names and at most eight words. An
-integer with an optional range or a `bool` uses one word. Each `option<u64>`, `option<bool>`
-or `option<bytes>` uses two words, even when its value is `none`. Supply
+Use one to eight distinct field names. A record containing an array can
+occupy up to 16 words. Other records can occupy up to eight. An integer
+with an optional range or a `bool` uses one word. Each `option<u64>`,
+`option<bool>` or `option<bytes>` uses two words, even when its value is
+`none`. An array uses the sum of its [element widths](#fixed-arrays). Supply
 each field exactly once when constructing a record from scratch. Use
 either positional arguments or labels throughout.
 
@@ -539,6 +544,8 @@ of an `if` or `match`, and fold updates must agree on the record type.
 Two different declarations with identical fields are distinct types.
 Compare individual scalar fields to test equality. Use `match` to inspect
 an option field. A record cannot directly contain another record.
+A field whose type is the record itself produces `recursive record layout`
+at the field name.
 
 Running `records.exe` prints the final readings followed by the unchanged
 original readings and exits with status 0.
@@ -591,6 +598,20 @@ can supply the payload type. In a field expression a typed `if` or `match`
 arm can resolve another arm's `none`. A fold needs the accumulator type
 before its body. If no field or base determines the type, supply a matching
 local, return or helper parameter annotation as for `empty` above.
+
+The same restriction applies to `[option<T>; N]` fields. A later `some`
+in the literal can resolve a leading `none` when constructing a generic
+record. For an all-absent field, give the constructor a type or use a
+base with a known type. Project a constant index with `r.stops[0]` or
+check a runtime index with `array_get(r.stops, i)`.
+
+```oil
+record Route<T>(id: u64, stops: [option<T>; 3]);
+
+fn clear(r: Route<bool>) -> Route<bool> {
+    Route(stops: [none, none, none], ..r)
+}
+```
 
 Helpers can declare up to four type parameters, each used in an input.
 The checker verifies one body with each parameter treated as an opaque
@@ -698,11 +719,14 @@ between options and results. A `try` binding requires a result.
 
 A `result<Success, Error>` carries either `ok(value)` or `err(problem)`.
 Each payload can be `u64`, `bool`, `bytes`, `slice`, a scalar type parameter,
-a non-generic record or an enum.
+a record or an enum. A generic record on either side must supply a
+concrete `u64`, `bool` or `bytes` for each type parameter. The argument
+order and types must agree when propagating a record error with `try`.
 An array can be the success type when the error is `u64`. It may contain
 one to seven unsigned words or one to three scalar options.
 The length must match exactly, including for a one-element array.
-The limit is seven words per payload. When a result carries an enum,
+Records containing arrays can use up to 15 words per result payload.
+All other payloads use at most seven. When a result carries an enum,
 the enum's record payload has room for six words because both outer tags count.
 The [nested example](../../tests/record-options/pass/nested.oil) passes
 three independent options through both `ok` and `err`.
@@ -717,6 +741,24 @@ expect a numeric payload. For example, write
 `let status: result<bool, bytes> = ok(true);` to specify the error type.
 An inferred binding such as `let status = enabled(frame);` keeps the
 complete return type of the helper.
+
+The [route example](route.oil) imports [two generic records](routes.oil).
+Its `route` helper returns `result<Route<u64>, Missing<bytes>>`. The
+seven-word success and its outer tag use eight live slots. The error
+type supplies the element type for `err(Missing(id, [none]))`. The
+`replace` helper propagates an invalid index with `try` and copies
+all other stops on success. Running `route.exe` prints
+
+```text
+absent
+0
+18446744073709551615
+invalid 18446744073709551615
+43
+unchanged
+rejected 18446744073709551615
+missing 18446744073709551615
+```
 
 An option can be the success type when the error type is `u64`. The
 supported pairs are `result<option<u64>, u64>`, `result<option<bool>, u64>`
@@ -986,10 +1028,10 @@ This mode stops at the first error. The Linux compiler's `--detail` and
 
 ## Limits
 
-Options carry only `u64`, `bool` or `bytes`. Array elements require concrete
-payloads. Nested options, `[option<T>; N]` with a type parameter and
-option-valued errors are unsupported. An enum or result can carry a
-non-generic record with option fields. A direct option payload is allowed
+Options carry only `u64`, `bool` or `bytes`. Only record fields can use
+`[option<T>; N]` with a type parameter. Nested options and option-valued
+errors are unsupported. An enum can carry a non-generic record with
+option fields. A direct option payload is allowed
 only on the success side of a result with a `u64` error. The checker rejects
 `result<option<T>, u64>` with a type parameter, nested results, borrowed
 slices, `unit`, narrow integers and payload ranges such as
@@ -1087,8 +1129,12 @@ An array occupies consecutive words in index order. Even a single-element
 array uses the value area for a computed result. A record occupies
 consecutive words in field order. Each option element or field holds a
 full payload word followed by a full tag word, including for `none`.
-Projections load both into RAX and RDX. Constructors and updates stage
-both words before evaluating later fields or the base.
+Every word is eight bytes and aligned to eight bytes. A fixed option
+projection loads both words into RAX and RDX. Projecting an entire array
+from a computed record copies words in increasing index order toward the
+start of the value area. Constructors stage all words before evaluating
+later fields or the base. Updates copy each override directly to its
+field offset so inherited fields survive.
 
 An enum occupies two to eight consecutive words. The payload starts in
 the first word and the last word holds the zero-based variant index.
@@ -1111,21 +1157,22 @@ copies both words into the value area and clears EDX. A successful
 `array_set` updates only the staged copy. A miss sets the error tag
 in EDX and returns the index in RAX for an unsigned read or in the first
 word of the value area for an option read or checked update.
-A return using the value area copies the payload to a
-dedicated eight-word area in the caller, separate from pending arguments
+A return using the value area copies the payload in ascending word order
+to the corresponding area in the caller, separate from pending arguments
 and locals.
 
 Main and every helper use the same frame size. The base frame has 120 bytes
 for outgoing arguments, service state and scratch space, 64 local words,
 two banks of 64 temporaries and 192 tag bytes. Programs using arrays,
 results with option successes, records, enums or helpers with more than
-three parameters add 128 argument words and the eight-word value area,
-then reserve 320 tag bytes.
-Both frame sizes (1,848 and 3,064 bytes) keep RSP aligned to 16 bytes at
+three parameters add 128 argument words and an eight-word value area,
+then reserve 320 tag bytes. Declaring a record wider than eight words
+expands the value area to 16 words for the whole image.
+All frame sizes (1,848, 3,064 and 3,128 bytes) keep RSP aligned to 16 bytes at
 calls. The shared writer uses a separate 72-byte frame. Images with up to
 256 helpers reserve 1 MiB of stack, 257–512 reserve 2 MiB and 513–1,024
 reserve 4 MiB. All initially commit one 4 KiB page. A chain of 1,024
-extended frames plus main, including return addresses, uses 3,148,800 bytes.
+helpers plus main uses at most 3,214,400 bytes including return addresses.
 
 ### Tests
 
@@ -1231,6 +1278,14 @@ JSON errors against the native compiler's byte offsets. The verifier
 also runs the [result matrix](../../tests/parametric/verify.py) through
 generic helpers and checks both tags of all 16 scalar pairs.
 
+For each width from seven through sixteen words, the verifier compares a
+generic record with its concrete equivalent byte for byte. It checks each
+return copy's source and destination offsets, the frame size in the unwind
+table and both directions of `try` across storage layouts through fifteen
+words. The [route example](route.oil) checks a sibling import and a named
+error. Other cases use the final nominal slot with four type arguments
+in both result arms and fill the 16 argument words and 64 live slots.
+
 The [enum fixtures](../../tests/variants) cover scalar and record payloads,
 including [eight-word values](../../tests/variants/pass/wide.oil).
 Generated programs exercise one to eight arms in different orders and
@@ -1329,14 +1384,15 @@ compares JSON success and failure output byte for byte, then reproduces
 `oil-linux.exe` and both Linux ELF compilers. It compiles
 the temperature, rate, label and portable option field examples, guard
 and wildcard traces, imported protocol, imported generic records, private
-helpers and word counter. The third stage also rebuilds 16 standalone
+helpers and word counter. The third stage also rebuilds 13 programs with
+array fields, including the imported route example, and 16 standalone
 generic programs, 31 unsigned and 12 option array programs, the five
 option result programs and their record equivalents, `singletons.oil`, `controls.oil`,
 `operands.oil` and `differences.oil`. It compares diagnostics for
 119 standalone unsigned arithmetic cases, 39 guarded subtraction cases,
-203 unsigned array cases, 112 generic cases, 39 option result cases and
+203 unsigned array cases, the shared generic cases, 39 option result cases and
 15 private function rejections. It checks both plain and JSON diagnostics
-for 111 additional option array rejections.
+for 111 additional option array rejections and 23 array field rejections.
 It also tests exclusive output.
 It checks each exit code and uses `fc.exe` to compare executables and stdout
 against expected bytes. It exits with status 0 on success. On a mismatch it exits with
