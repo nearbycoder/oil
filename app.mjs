@@ -1,6 +1,6 @@
-import { initRaces } from "./replay.mjs?v=a65b0962eb2c";
-import { picker } from "./picker.mjs?v=a65b0962eb2c";
-import { samples } from "./samples.mjs?v=a65b0962eb2c";
+import { initRaces } from "./replay.mjs?v=935335996912";
+import { picker } from "./picker.mjs?v=935335996912";
+import { samples } from "./samples.mjs?v=935335996912";
 const $ = (id) => document.getElementById(id);
 const platforms = [...document.querySelectorAll(".install .runs button")].map(b => b.id);
 switchRun(platforms, (index) => {
@@ -31,7 +31,7 @@ const example = picker(
   samples.map(([label]) => label),
   load,
 );
-import { gutter, highlight, checked, measurement } from "./view.mjs?v=a65b0962eb2c";
+import { gutter, highlight, checked, measurement } from "./view.mjs?v=935335996912";
 function color() {
   document.querySelector(".gutter").textContent = gutter(editor.value);
   $("color").innerHTML = highlight(editor.value);
@@ -82,7 +82,7 @@ function resetWorker() {
 function run(action = "eval", initial = false) {
   clearTimeout(timer);
   if (timer) resetWorker();
-  if (!worker) worker = new Worker("./worker.mjs?v=a65b0962eb2c", { type: "module" });
+  if (!worker) worker = new Worker("./worker.mjs?v=935335996912", { type: "module" });
   if (!initial) $("status").textContent = "Checking…";
   const fail = (message) => {
     resetWorker();
@@ -166,9 +166,9 @@ if (editor.defaultValue === samples[0][2]) {
   editor.value = editor.defaultValue;
   run("eval", true);
 } else load();
-import { metrics, laboratory, chartCsv, chartControls, pipeRounds, commandSuite } from "./charts.mjs?v=a65b0962eb2c";
-import { suites, requestedStudy } from "./studies.mjs?v=a65b0962eb2c";
-import { onDemand } from "./requests.mjs?v=a65b0962eb2c";
+import { metrics, laboratory, chartCsv, chartControls, pipeRounds, commandSuite } from "./charts.mjs?v=935335996912";
+import { suites, requestedStudy } from "./studies.mjs?v=935335996912";
+import { onDemand } from "./requests.mjs?v=935335996912";
 
 function benchmarks() {
   let study,
@@ -333,7 +333,7 @@ function benchmarks() {
   }
 }
 benchmarks();
-import { compiler } from "./charts.mjs?v=a65b0962eb2c";
+import { compiler } from "./charts.mjs?v=935335996912";
 async function loadData(url) {
   const response = await fetch(url);
   if (!response.ok) throw new Error("Cannot load " + url);
@@ -381,7 +381,7 @@ appleLosses.onclick = () => {
 for (const group of document.querySelectorAll("#inputs-run-view .runs"))
   switchPanels([...group.querySelectorAll("button")].map(button => button.id));
 const loadInputs = onDemand(async () => {
-  const [module, data] = await Promise.all([import("./inputs.mjs?v=a65b0962eb2c"), loadData("./command-inputs.json?v=a65b0962eb2c")]);
+  const [module, data] = await Promise.all([import("./inputs.mjs?v=935335996912"), loadData("./command-inputs.json?v=935335996912")]);
   return module.inputPlots(data);
 }, {
   pending() {
@@ -417,7 +417,7 @@ function reviewGroup() {
   return revision === "combined" ? baseline : revision + "-" + baseline;
 }
 const loadReview = onDemand(async () => {
-  const [module, data] = await Promise.all([import("./signed.mjs?v=a65b0962eb2c"), loadData("./signed-cost.json?v=a65b0962eb2c")]);
+  const [module, data] = await Promise.all([import("./signed.mjs?v=935335996912"), loadData("./signed-cost.json?v=935335996912")]);
   return module.signedPlots(data);
 }, {
   pending() {
@@ -486,14 +486,14 @@ switchRun(["pure-checks", "hosted-checks"], (hosted) => {
     ? "Oil frontends with C engines. Each case compares stdout and exit status against a native command. Coverage is selective."
     : pureScope;
   $("case-results").href = hosted
-    ? "./conformance.json?v=a65b0962eb2c"
-    : "./standalone-x64.json?v=a65b0962eb2c";
+    ? "./conformance.json?v=935335996912"
+    : "./standalone-x64.json?v=935335996912";
   $("arm-results").hidden = !!hosted;
 });
 const sources = [
-  "./compiler.json?v=a65b0962eb2c",
-  "./previous-compiler.json?v=a65b0962eb2c",
-  "./initial-compiler.json?v=a65b0962eb2c",
+  "./compiler.json?v=935335996912",
+  "./previous-compiler.json?v=935335996912",
+  "./initial-compiler.json?v=935335996912",
 ];
 const speedButtons = ["speed", "prior", "initial"];
 const firstPlot = $("latency").innerHTML;
