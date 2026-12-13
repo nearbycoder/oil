@@ -1,0 +1,206 @@
+// OTRP v2 editor history. The replay core reads the active prefix at
+// TRANSIT_SNAPSHOT. The redo suffix survives a rewind until the next edit.
+// Cell 214 = active count, 215 = tip, 216 = first undoable boundary,
+// 217 = replay mode, 218 = return tick, 219 = status, 220 = file seed.
+const HISTORY_IO: u64 = 1700000 * 8;
+const HISTORY_BACKUP: u64 = 1850000 * 8;
+
+fn history_size() -> u64 needs { native } { ((cell(214) & 65535) + 1) * TRANSIT_WIDTH }
+
+private fn history_header(base: u64, count: u64) -> unit needs { native } {
+    let signature = packed_put_word(base, TRANSIT_MAGIC + TRANSIT_VERSION * TRANSIT_U32 + TRANSIT_WIDTH * TRANSIT_U48);
+    let meta = packed_put_word(plus(base, 8), (cell(220) & 2147483647) + (count & 65535) * TRANSIT_U32);
+}
+
+// Only accepted live events or valid stops/routes from the simulation reach
+// this writer. The codec's byte-zero workspace belongs to Crude while editing.
+private fn history_write(base: u64, e: TransitEvent) -> unit needs { native } {
+    let pos = plus(base, (e.id & 65535) * TRANSIT_WIDTH);
+    let key = packed_put_word(pos, (e.id & 65535) + (e.tick & 65535) * TRANSIT_U32);
+    let data = packed_put_word(plus(pos, 8), (e.kind & 255) + (e.subject & 255) * 256
+        + (e.a & 65535) * 65536 + (e.b & 65535) * TRANSIT_U32 + (e.reserved & 65535) * TRANSIT_U48);
+}
+
+fn history_submit(e: TransitEvent) -> result needs { native } {
+    let id = try transit_apply(e);
+    history_write(TRANSIT_SNAPSHOT, e);
+    history_header(TRANSIT_SNAPSHOT, id);
+    set_cell(214, id);
+    set_cell(215, id);
+    ok(id)
+}
+
+fn history_setup(scale: u64) -> unit needs { native } {
+    set_cell(220, 42);
+    set_cell(217, 0);
+    set_cell(219, 0);
+    edit_setup(scale);
+    set_cell(216, transit_applied())
+}
+
+// Compact a map to stops followed by routes and any nonzero dwell settings.
+// All events have tick zero, so a map starts with fresh vehicles.
+fn history_map() -> u64 needs { native } {
+    let stops = fold i in range(16) with n = 0 {
+        let stop = transit_stop(i);
+        if stop.placed {
+            let id = plus(n, 1);
+            history_write(HISTORY_IO, TransitEvent(id: id, tick: 0, kind: 1, subject: i, a: stop.x, b: stop.y, reserved: 0));
+            id
+        } else { n }
+    };
+    let count = fold i in range(8) with n = stops {
+        let route = transit_route(i);
+        if route.active {
+            let id = plus(n, 1);
+            let code = match route.speed_limit { none { 0 } some(speed) { plus(speed, 1) } };
+            history_write(HISTORY_IO, TransitEvent(id: id, tick: 0, kind: 2, subject: i,
+                a: route.endpoints[0], b: route.endpoints[1], reserved: code));
+            if route.dwell == 0 { id } else {
+                history_write(HISTORY_IO, TransitEvent(id: plus(id, 1), tick: 0, kind: 3, subject: i, a: route.dwell, b: 0, reserved: 0));
+                plus(id, 1)
+            }
+        } else { n }
+    };
+    history_header(HISTORY_IO, count);
+    ((count & 65535) + 1) * TRANSIT_WIDTH
+}
+
+private fn history_controls() -> unit needs { native } {
+    set_cell(203, 16);
+    set_cell(207, 0);
+    edit_focus_on(1);
+    edit_draft();
+    edit_controls()
+}
+
+private fn history_start(ticks: u64) -> unit needs { native } {
+    transit_reset();
+    set_cell(TRANSIT_COUNT, cell(214));
+    set_cell(TRANSIT_END, ticks);
+    set_cell(209, 0)
+}
+
+private fn history_advance(n: u64) -> unit needs { native } {
+    for i in range(minimum(n, minus(cell(TRANSIT_END), transit_tick()))) {
+        match transit_next_checked() {
+            ok(hash) { set_cell(209, hash) }
+            err(code) { let bad = fault("history diverged", code); }
+        }
+    }
+}
+
+// Restore edits at the chosen tick before stepping it, just like live input.
+// Undo and redo keep the clock fixed, even after stepping past the last edit.
+private fn history_seek(tick: u64) -> unit needs { native } {
+    history_start(tick);
+    history_advance(tick);
+    for i in range(minus(cell(214), transit_applied())) {
+        let event = transit_event_at(TRANSIT_SNAPSHOT, plus(transit_applied(), 1));
+        match transit_apply(event) {
+            ok(id) {}
+            err(code) { let bad = fault("invalid history cursor", code); }
+        }
+    };
+    set_cell(217, 0);
+    set_cell(208, 0);
+    history_controls()
+}
+
+// Preserve the host's low cells while the unmodified codec operates at zero.
+// transit_load validates the complete input before touching the live world.
+fn history_open(size: u64) -> result needs { native } {
+    if size > TRANSIT_BYTES { err(8) } else {
+        let backup = packed_copy(HISTORY_BACKUP, 0, size);
+        let staged = packed_copy(0, HISTORY_IO, size);
+        let loaded = transit_load(size);
+        let restore = packed_copy(0, HISTORY_BACKUP, size);
+        let ticks = try loaded;
+        let count = cell(TRANSIT_COUNT);
+        set_cell(220, packed_word(TRANSIT_SNAPSHOT + 8) % TRANSIT_U32);
+        history_header(TRANSIT_SNAPSHOT, count);
+        set_cell(214, count);
+        set_cell(215, count);
+        set_cell(216, 0);
+        set_cell(219, 0);
+        history_seek(minus(ticks, 1));
+        ok(count)
+    }
+}
+
+fn history_move(redo: bool) -> unit needs { native } {
+    let head = cell(214);
+    if cell(217) == 0 && ((redo && head < cell(215)) || (!redo && head > cell(216))) {
+        let next = if redo { plus(head, 1) } else { minus(head, 1) };
+        set_cell(214, next);
+        history_header(TRANSIT_SNAPSHOT, next);
+        set_cell(219, if redo { 2 } else { 1 });
+        let event = transit_event_at(TRANSIT_SNAPSHOT, next);
+        history_seek(if redo && event.tick > transit_tick() { event.tick } else { transit_tick() })
+    }
+}
+
+fn history_replay() -> unit needs { native } {
+    if cell(217) == 1 { history_seek(cell(218)) } else {
+        if cell(214) > 0 {
+            let event = transit_event_at(TRANSIT_SNAPSHOT, cell(214));
+            set_cell(218, transit_tick());
+            history_start(plus(event.tick, 1));
+            set_cell(217, 1);
+            set_cell(208, 1);
+            set_cell(219, 0);
+            history_controls()
+        }
+    }
+}
+
+private fn history_watch(kind: u64, value: u64, extra: u64) -> unit needs { native } {
+    let tap = kind == 3 && extra >= 20 && extra < 60;
+    let toggle = (kind == 1 && value == 32) || (tap && value >= 556 && value < 656);
+    let step = (kind == 2 && value == 46) || (tap && value >= 664 && value < 760);
+    if kind == 1 && value == 65307 { history_replay() } else {
+        if toggle { set_cell(208, if cell(208) == 1 { 0 } else { 1 }) };
+        if step || (kind == 4 && cell(208) == 1) {
+            if step { set_cell(208, 0) };
+            history_advance(if step { 1 } else { minimum(value, 20) });
+            if transit_tick() == cell(TRANSIT_END) {
+                set_cell(217, 0);
+                set_cell(208, 0);
+                set_cell(219, 3)
+            }
+        };
+        history_controls()
+    }
+}
+
+fn history_input(kind: u64, value: u64, extra: u64) -> unit needs { native } {
+    let shortcut = kind == 2 && edit_focus() != 12;
+    let key = value | 32;
+    if shortcut && key == 114 { history_replay() } else {
+        if cell(217) == 1 { history_watch(kind, value, extra) } else {
+            if shortcut && (key == 122 || key == 121) { history_move(key == 121) } else {
+                if kind != 4 { set_cell(219, 0) };
+                edit_input(kind, value, extra)
+            }
+        }
+    }
+}
+
+fn history_hint() -> bytes needs { native } {
+    let message = cell(219);
+    if cell(217) == 1 { "Replay. Space pauses, period steps, Esc returns." } else {
+        if message == 0 { edit_hint() } else {
+            if message <= 3 {
+                if message == 1 { "Edit undone." } else { if message == 2 { "Edit redone." } else { "Replay complete." } }
+            } else {
+                if message == 4 { "Map saved to crossing-map.otrp" } else {
+                    if message == 5 { "Replay saved to crossing-replay.otrp" } else {
+                        if message == 6 { "Opened file." } else {
+                            if message == 7 { "Cannot save file." } else { "Cannot open file. Map unchanged." }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

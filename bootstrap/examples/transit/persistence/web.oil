@@ -1,0 +1,28 @@
+fn history_shortcuts() -> bytes {
+    "Z undo    Y redo    R replay    S stops    C connect    D dwell    L speed"
+}
+
+// Keep the original input ABI. Import from HISTORY_IO, export a copy of
+// either the compact map or the complete active history to the same range.
+fn main() -> unit needs { native, stdout } {
+    let op = cell(60);
+    if op == 0 { history_setup(cell(61)) };
+    if op >= 1 && op <= 4 { history_input(op, cell(61), cell(62)) };
+    if op == 5 { edit_paint() };
+    if op == 6 { edit_snapshot() };
+    if op == 7 && cell(217) == 0 { edit_focus_on(cell(61)); set_cell(206, 0); set_cell(207, 0); edit_controls() };
+    if op == 8 {
+        match history_open(cell(61)) {
+            ok(count) { set_cell(63, 0) }
+            err(reason) { set_cell(63, reason) }
+        }
+    };
+    if op == 9 {
+        let size = history_size();
+        let copied = packed_copy(HISTORY_IO, TRANSIT_SNAPSHOT, size);
+        set_cell(63, size)
+    };
+    if op == 10 { set_cell(63, history_map()) };
+    if op == 11 || op == 12 { history_move(op == 12) };
+    if op == 13 { history_replay() }
+}

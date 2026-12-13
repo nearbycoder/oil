@@ -1,0 +1,132 @@
+// Six nonblocking peers with private packed request and response storage.
+// The shared socket scratch is reused after each 4096-byte turn. A slow
+// reader keeps its original response while other peers advance the room.
+const PEERS: u64 = 6;
+const TABLE: u64 = 410000;
+const SCRATCH: u64 = 420000;
+const STOP: u64 = TABLE - 1;
+
+private fn slot(i: u64[0..=5]) -> u64 {
+    // Handle, acceptance time, response span, sent count, then space
+    // for 133280 request cells and 131208 response cells.
+    500000 + i * 280000
+}
+
+private fn release(peer: u64) -> unit needs { native, local } {
+    let _discard_disconnected = local_close(cell(peer));
+    let cleared = put_cell(peer, 0);
+}
+
+private fn accept_peer(peer: u64, listener: u64, now: u64) -> result needs { native, local } {
+    match local_try_accept(listener) {
+        ok(stream) {
+            http_put(peer, 0, stream);
+            http_put(peer, 1, now);
+            http_put(peer, 2, 0);
+            http_put(peer, 3, 0);
+            http_request_init(wrap_add(peer, 4), 64, 16384, TRANSIT_BYTES)
+        }
+        err(code) {
+            if code == 4 || code == 11 || code == 103 { ok(0) } else { err(code) }
+        }
+    }
+}
+
+private fn read_request(peer: u64) -> result needs { native, local, fs } {
+    let req = wrap_add(peer, 4);
+    let out = wrap_add(peer, 140000);
+    let n = try local_read(cell(peer), SCRATCH, 4096);
+    if n == 0 { ok(1) } else {
+        for i in range(n) {
+            let copied = packed_set(wrap_add(SCRATCH * 8, i), cell(wrap_add(SCRATCH, i)));
+        };
+        let span = try match http_feed(req, SCRATCH * 8, n, false) {
+            ok(used) { if http_ready(req) { handle_request(req, out) } else { ok(0) } }
+            err(code) { parse_error(out, code) }
+        };
+        http_put(peer, 2, span);
+        ok(0)
+    }
+}
+
+private fn write_response(peer: u64, span: u64) -> result needs { native, local } {
+    let sent = http_get(peer, 3);
+    let left = sat_sub(http_size(span), sent);
+    let start = wrap_add(http_start(span), sent);
+    let n = if left > 4096 { 4096 } else { left };
+    for i in range(n) {
+        let copied = put_cell(wrap_add(SCRATCH, i), packed_get(wrap_add(start, i)));
+    };
+    let written = try local_write(cell(peer), SCRATCH, n);
+    http_put(peer, 3, wrap_add(sent, written));
+    if written == 0 || written == left { ok(1) } else { ok(0) }
+}
+
+private fn step(listener: u64) -> result needs { native, local, fs, clock } {
+    for i in range(PEERS) {
+        let peer = slot(i);
+        let stream = cell(peer);
+        let handle = if stream == 0 { listener } else { stream };
+        let flags = if stream != 0 && http_get(peer, 2) != 0 { 4 } else { 1 };
+        http_put(TABLE + i * 3, 0, handle);
+        http_put(TABLE + i * 3, 1, flags)
+    };
+    let count = try local_poll(TABLE, PEERS, 500);
+    let now = try monotonic_ms();
+    for i in range(PEERS) {
+        let peer = slot(i);
+        let ready = cell(TABLE + i * 3 + 2) != 0;
+        if cell(peer) == 0 {
+            if ready {
+                match accept_peer(peer, listener, now) {
+                    ok(accepted) {}
+                    err(code) { let stop = put_cell(STOP, code); }
+                }
+            }
+        } else {
+            if sat_sub(now, http_get(peer, 1)) >= 10000 { release(peer) } else {
+                if ready {
+                    let span = http_get(peer, 2);
+                    let transfer = if span == 0 { read_request(peer) } else { write_response(peer, span) };
+                    match transfer {
+                        ok(done) { if done == 1 { release(peer) } }
+                        err(code) { if code != 4 && code != 11 { release(peer) } }
+                    }
+                }
+            }
+        }
+    };
+    ok(count)
+}
+
+private fn require(value: result, message: bytes) -> u64 needs { native } {
+    match value {
+        ok(n) { n }
+        err(code) { fault(message, code) }
+    }
+}
+
+private fn port(text: bytes) -> u64 needs { native } {
+    let field = require(http_text(0, 5, text), "invalid port");
+    require(http_number(field, false), "invalid port")
+}
+
+fn main() -> unit needs { args, native, fs, network, local, clock, stdout } {
+    if argc() == 0 || argc() > 2 {
+        let bad = fault("usage serve INDEX.HTML [PORT], arguments", argc());
+    };
+    let requested = if argc() == 2 { port(arg(1)) } else { 3000 };
+    let page = require(load_page(arg(0)), "cannot read editor");
+    let listener = require(loopback_listen(requested), "cannot listen");
+    let bound = require(loopback_port(listener), "cannot get port");
+    let saved = put_cell(BOUND_PORT, bound);
+    let opened = require(open_session(), "cannot open crossing.bin");
+    print(bound);
+    while cell(STOP) == 0 {
+        match step(listener) {
+            ok(ready) {}
+            err(code) { if code != 4 { let stop = put_cell(STOP, code); } }
+        }
+    };
+    let failed = fault("poll failed", cell(STOP));
+}

@@ -1,0 +1,16 @@
+<div id="files" role="group" aria-label="Maps and replays">
+  <button id="undo" aria-keyshortcuts="Z" title="Undo the last edit (Z)">
+    <svg aria-hidden="true" viewBox="0 0 20 20"><path d="M7 3 2 8l5 5M3 8h8q7 0 7 8"/></svg>Undo
+  </button>
+  <button id="redo" aria-keyshortcuts="Y" title="Redo the last edit (Y)">
+    <svg aria-hidden="true" viewBox="0 0 20 20"><path d="m13 3 5 5-5 5m4-5H9q-7 0-7 8"/></svg>Redo
+  </button>
+  <input id="file" type="file" hidden accept=".otrp,.bin">
+  <button id="open" title="Open a map or replay from a file">Open file</button>
+  <button id="save-map" title="Download the network with fresh vehicles">Save map</button>
+  <button id="save-replay" title="Download the full edit history to share">Save replay</button>
+  <button id="watch" aria-keyshortcuts="R">Watch replay</button>
+  <button id="reset">Reset</button>
+</div>
+<p id="file-status" role="status"></p>
+<div id="sync"></div>

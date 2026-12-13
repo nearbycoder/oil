@@ -1,0 +1,17 @@
+#files { margin:18px 2px 0; display:flex; gap:8px; flex-wrap:wrap; align-items:center }
+#files button { display:inline-flex; align-items:center; justify-content:center; gap:6px;
+  border:1px solid #41566b; background:#1f2e40; color:#f5f8f8; min-height:38px;
+  padding:6px 13px; border-radius:7px; cursor:pointer; font:600 14px/1.4 system-ui,sans-serif }
+#files button:enabled:hover { background:#2f4154 }
+#files button:disabled { color:#8499ab; background:transparent; cursor:default }
+#files button:focus-visible { outline:2px solid #ffce65; outline-offset:2px }
+#files #watch:enabled { color:#79edc7 }
+#files #reset { margin-inline-start:auto }
+#files svg { width:16px; height:16px; fill:none; stroke:currentColor; stroke-width:1.7;
+  stroke-linecap:round; stroke-linejoin:round }
+#file-status { margin:8px 4px 0; color:#a9bcca; font-size:14px }
+#file-status[data-error] { color:#ffce65 }
+@media(max-width:550px) {
+  #files { gap:6px }
+  #files button { padding:6px 10px; flex:auto; min-height:44px }
+}

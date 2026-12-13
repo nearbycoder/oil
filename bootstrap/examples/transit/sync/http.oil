@@ -1,0 +1,75 @@
+// Serve the editor and a single shared room on the same loopback origin.
+// The caller gives each response private storage until it finishes sending.
+private fn host_matches(req: u64) -> bool needs { native } {
+    match http_header(req, "Host") {
+        err(code) { false }
+        ok(host) {
+            if http_is(host, "127.0.0.1") { cell(BOUND_PORT) == 80 } else {
+                let start = http_start(host);
+                let n = http_size(host);
+                if n < 11 || n > 15 || !http_matches(start, 10, "127.0.0.1:", false) {
+                    false
+                } else {
+                    match http_slice(host, 10, sat_sub(n, 10)) {
+                        err(code) { false }
+                        ok(port) {
+                            match http_number(port, false) {
+                                ok(parsed) { parsed == cell(BOUND_PORT) }
+                                err(code) { false }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+private fn reply(out: u64, status: u64, page: bool) -> result needs { native } {
+    let cells = try http_response_init(out, status, true, false, TRANSIT_BYTES + 1024);
+    let cache = try http_header_text(out, "Cache-Control", "no-store");
+    let version = try http_header_number(out, "X-Crossing-Version", cell(REVISION));
+    let kind = if page { "text/html; charset=utf-8" } else { "application/octet-stream" };
+    let media = try http_header_text(out, "Content-Type", kind);
+    let body = try if page { http_span(PAGE, cell(PAGE_SIZE)) } else {
+        if status == 200 || status == 409 { http_span(SHARED, cell(SIZE)) }
+        else { http_span(0, 0) }
+    };
+    http_finish(out, body)
+}
+
+private fn session_status(req: u64, method: u64) -> result needs { native, fs } {
+    let read = http_is(method, "GET");
+    let version = try match http_header(req, "X-Crossing-Version") {
+        ok(value) { http_number(value, false) }
+        err(code) { if read && code == 12 { ok(TRANSIT_U32) } else { err(code) } }
+    };
+    if read {
+        if version == cell(REVISION) || cell(REVISION) == 0 { ok(204) } else { ok(200) }
+    } else {
+        let body = try http_body(req);
+        if http_is(method, "PUT") { ok(save_session(version, body)) } else { ok(400) }
+    }
+}
+
+fn handle_request(req: u64, out: u64) -> result needs { native, fs } {
+    let method = try http_method(req);
+    let path = try http_path(req);
+    if !host_matches(req) { reply(out, 400, false) } else {
+        if http_is(method, "GET") && (http_is(path, "/") || http_is(path, "/index.html")) {
+            reply(out, 200, true)
+        } else {
+            if http_is(path, "/session") {
+                match session_status(req, method) {
+                    ok(status) { reply(out, status, false) }
+                    err(code) { reply(out, 400, false) }
+                }
+            } else { reply(out, 404, false) }
+        }
+    }
+}
+
+fn parse_error(out: u64, code: u64) -> result needs { native } {
+    let status = if code == 9 { 413 } else { if code == 6 || code == 11 { 431 } else { 400 } };
+    reply(out, status, false)
+}

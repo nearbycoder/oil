@@ -1,0 +1,122 @@
+// The codec validates the candidate at packed byte zero. Keep the committed
+// replay (second MiB) and the HTML (third MiB) disjoint from all staging.
+const SHARED: u64 = TRANSIT_BYTES;
+const PAGE: u64 = 2 * TRANSIT_BYTES;
+const REVISION: u64 = 400000;
+const SIZE: u64 = REVISION + 1;
+const PAGE_SIZE: u64 = REVISION + 2;
+const BOUND_PORT: u64 = REVISION + 3;
+const NAME: u64 = 400010;
+const TEMP: u64 = 400030;
+const DISK: u64 = 2500000;
+
+private fn filename(start: u64, name: bytes) -> unit needs { native } {
+    for i in range(len(name)) {
+        let saved = put_cell(wrap_add(start, i), byte_or(name, i, 0));
+    };
+    let end = put_cell(wrap_add(start, len(name)), 0);
+}
+
+fn load_page(path: bytes) -> result needs { native, fs } {
+    let n = try file_read(path, DISK, TRANSIT_BYTES);
+    for i in range(n) {
+        let copied = packed_set(wrap_add(PAGE, i), cell(wrap_add(DISK, i)));
+    };
+    let size = put_cell(PAGE_SIZE, n);
+    if n == 0 { err(22) } else { ok(n) }
+}
+
+// A revision and its bitwise complement prefix the OTRP file. Revision
+// zero means no participant has submitted a map yet.
+private fn stage_revision(version: u64) -> unit needs { native } {
+    let rest = fold i in range(4) with n = version {
+        let low = put_cell(DISK + i, n & 255);
+        let high = put_cell(DISK + 4 + i, 255 - (n & 255));
+        n / 256
+    };
+}
+
+private fn publish(version: u64, n: u64) -> unit needs { native } {
+    let copied = packed_copy(SHARED, 0, n);
+    let size = put_cell(SIZE, n);
+    let saved = put_cell(REVISION, version);
+}
+
+private fn validate_map(n: u64) -> result needs { native } {
+    let count = try transit_validate(n);
+    if packed_get(4) != 2 { err(3) } else { ok(count) }
+}
+
+private fn recover_session(size: u64) -> result needs { native, fs } {
+    if size < 8 { err(22) } else {
+        let header = fold i in range(8) with word = 0 {
+            wrap_mul(word, 256) | cell(DISK + 7 - i)
+        };
+        let version = header % TRANSIT_U32;
+        let n = sat_sub(size, 8);
+        if (version ^ (header / TRANSIT_U32)) != 4294967295 || (version == 0 && n != 0) {
+            err(22)
+        } else {
+            for i in range(n) {
+                let copied = packed_set(i, cell(wrap_add(DISK + 8, i)));
+            };
+            let valid = try if version == 0 { ok(0) } else { validate_map(n) };
+            // A process killed before rename can leave a partial replacement.
+            // Only discard it after checking the complete committed image.
+            let removed = try match file_remove_at(TEMP) {
+                ok(done) { ok(done) }
+                err(code) { if code == 2 { ok(0) } else { err(code) } }
+            };
+            publish(version, n);
+            ok(version)
+        }
+    }
+}
+
+private fn initialize() -> result needs { native, fs } {
+    match file_info_at(TEMP, DISK, false) {
+        ok(info) { err(17) }
+        err(code) {
+            if code != 2 { err(code) } else {
+                stage_revision(0);
+                let created = try file_write_new_at(NAME, DISK, 8);
+                publish(0, 0);
+                ok(0)
+            }
+        }
+    }
+}
+
+fn open_session() -> result needs { native, fs } {
+    filename(NAME, "crossing.bin");
+    filename(TEMP, ".oil.tmp");
+    match file_read_at(NAME, DISK, TRANSIT_BYTES + 8) {
+        ok(n) { recover_session(n) }
+        err(code) { if code == 2 { initialize() } else { err(code) } }
+    }
+}
+
+// One event-loop turn covers comparison, validation, rename and publish.
+// A stale client receives the committed map. Never wrap the version counter.
+fn save_session(expected: u64, body: u64) -> u64 needs { native, fs } {
+    let n = http_size(body);
+    if expected != cell(REVISION) { 409 } else {
+        if expected >= 4294967295 || n > TRANSIT_BYTES { 400 } else {
+            let copied = packed_copy(0, http_start(body), n);
+            match validate_map(n) {
+                err(reason) { 400 }
+                ok(count) {
+                    let version = wrap_add(expected, 1);
+                    stage_revision(version);
+                    for i in range(n) {
+                        let staged = put_cell(wrap_add(DISK + 8, i), packed_get(i));
+                    };
+                    match file_replace_at(NAME, DISK, wrap_add(n, 8)) {
+                        ok(written) { publish(version, n); 204 }
+                        err(code) { 500 }
+                    }
+                }
+            }
+        }
+    }
+}

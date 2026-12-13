@@ -1,0 +1,52 @@
+// Linux host. Both filenames are relative to a private working directory.
+const CROSSING_NAME: u64 = 1999900;
+const CROSSING_DISK: u64 = 2000000;
+
+fn history_shortcuts() -> bytes {
+    "M save map   O open   E export replay   I import   Z undo   Y redo   R replay"
+}
+
+private fn crossing_name(map: bool) -> unit needs { native } {
+    let name = if map { "crossing-map.otrp" } else { "crossing-replay.otrp" };
+    for i in range(len(name)) { set_cell(plus(CROSSING_NAME, i), byte_or(name, i, 0)) };
+    set_cell(plus(CROSSING_NAME, len(name)), 0)
+}
+
+private fn crossing_save(map: bool) -> result needs { native, fs } {
+    let size = if map { history_map() } else { history_size() };
+    let base = if map { HISTORY_IO } else { TRANSIT_SNAPSHOT };
+    for i in range(size) { set_cell(plus(CROSSING_DISK, i), packed_get(plus(base, i))) };
+    match file_write_new_at(CROSSING_NAME, CROSSING_DISK, size) {
+        ok(n) { ok(n) }
+        err(e) { if e == 17 { file_replace_at(CROSSING_NAME, CROSSING_DISK, size) } else { err(e) } }
+    }
+}
+
+private fn crossing_open() -> result needs { native, fs } {
+    let n = try file_read_at(CROSSING_NAME, CROSSING_DISK, TRANSIT_BYTES);
+    for i in range(n) { let saved = packed_set(plus(HISTORY_IO, i), cell(plus(CROSSING_DISK, i))); };
+    history_open(n)
+}
+
+fn crossing_text(value: u64) -> unit needs { native, fs } {
+    let key = value | 32;
+    let map = key == 109 || key == 111;
+    let save = key == 109 || key == 101;
+    if cell(217) == 1 || edit_focus() == 12 || (!map && key != 101 && key != 105) {
+        history_input(2, value, 0)
+    } else {
+        crossing_name(map);
+        if save {
+            match crossing_save(map) {
+                ok(n) { set_cell(219, if map { 4 } else { 5 }) }
+                err(code) { set_cell(219, 7) }
+            }
+        } else {
+            match crossing_open() {
+                ok(n) { set_cell(219, 6) }
+                err(code) { set_cell(219, 8) }
+            }
+        };
+        edit_controls()
+    }
+}
