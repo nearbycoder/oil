@@ -1037,20 +1037,20 @@ impl<'a> Parser<'a> {
             return self.option_match(at, subject);
         }
         if matches!(self.t(), "ok" | "err") {
-            self.need("ok")?;
-            let ok = self.match_binding()?;
-            let yes = self.block_with([&ok])?;
+            let error_first = self.t() == "err";
+            self.need(if error_first { "err" } else { "ok" })?;
+            let first = self.match_binding()?;
+            let first_arm = self.block_with([&first])?;
             self.reject_wildcard()?;
-            self.need("err")?;
-            let err = self.match_binding()?;
-            let no = self.block_with([&err])?;
+            self.need(if error_first { "ok" } else { "err" })?;
+            let second = self.match_binding()?;
+            let second_arm = self.block_with([&second])?;
             self.reject_wildcard()?;
             self.need("}")?;
-            return Ok(Kind::Match(
-                subject,
-                (ok, Box::new(yes)),
-                (err, Box::new(no)),
-            ));
+            let a = (first, Box::new(first_arm));
+            let b = (second, Box::new(second_arm));
+            let (ok, err) = if error_first { (b, a) } else { (a, b) };
+            return Ok(Kind::Match(subject, ok, err));
         }
         if self.t() == "}" {
             return Err(self.err("expected at least one match arm"));

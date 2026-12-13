@@ -481,3 +481,19 @@ fn jumps_in_option_arms_obey_the_enclosing_target_and_operand_barriers() {
         assert_eq!(err["byte"], src.find("break").unwrap());
     }
 }
+
+#[test]
+fn result_matches_permit_the_error_arm_first_and_require_both_tags() {
+    let src = r#"
+        fn read(r: result) -> u64 {
+            match r { err(e) { wrap_add(e, 10) } ok(n) { n } }
+        }
+        fn main() -> unit needs { stdout } {
+            print(read(err(5)));
+            print(read(ok(3)));
+        }
+    "#;
+    assert_eq!(native(src), b"15\n3\n");
+    reject(&src.replace("ok(n)", "err(n)"), "E002");
+    reject(&src.replace("ok(n) { n }", ""), "E002");
+}
