@@ -229,27 +229,35 @@ def stream(c, root):
     # zero in the ordinary stream, including when a body is reused.
     # In ordinary mode bind clears every readable slot, and header resets
     # the loan count even when a cached body skips the statement checker.
-    # Only the editor listener can enable strict mode. It discards the whole
-    # workspace after each reply, so it never uses the selective reset.
+    # Both adapters enter strict mode through start_session. They restart
+    # after each reply, before either adapter can use the selective reset.
     for adapter in (s, single, reuse, listener):
         calls = re.findall(r"\bdriver_options?\s*\(", adapter.code)
-        require(len(calls) == (1 if adapter is listener else 0) and not re.search(
+        require(len(calls) == (1 if adapter is s else 0) and not re.search(
                 r"\b(?:set|inc|dec|put|put_cell)\s*\(\s*(?:1718784|1718788|171879[789]|195019[3-9])\b",
                 adapter.code),
                 f"{adapter.path}: review strict scratch reuse")
+    require(re.search(r'\bif\s+equal\(arg\(first\),\s*"--checked"\)\s*\{\s*wrap_add\(first,\s*1\)\s*\}'
+                      r'\s*else\s*\{\s*first\s*\}', single.clean),
+            "ocheck: review strict session option")
     require(re.search(r'\blet\s+strict\s*=\s*argc\(\)\s*==\s*add\(option,\s*1\)\s*&&\s*'
-                      r'equal\(arg\(option\),\s*"--strict-borrows"\)\s*;', listener.clean),
+                      r'\(equal\(arg\(option\),\s*"--strict-borrows"\)\s*\|\|\s*'
+                      r'equal\(arg\(option\),\s*"--checked"\)\)\s*;', listener.clean),
             "olsp: review strict session option")
     c.source.expect("driver_option", "inc(1718784)")
+    single.expect("stream_label", "let first = if show_stats() { 1 } else { 0 }")
+    s.expect("start_session", "if strict { driver_options(option, false, false, false);"
+             "set(NONSCALAR, 1) }; remember_runtime()")
+    reuse.expect("compile_body", "if cell(NONSCALAR) != 0 { fresh_compile_body(limit) }")
     single.expect("single_source", "group_prefixes(cursor())", "check_declarations()")
     reuse.expect("check_declarations", "let supported = cell(119) == 0 && fold i in range(cell(97))",
                  "record_arity(record_slot(i)) != 0", "if supported { if compatible_program() { set(RETRY, cell(3)) };"
                  "set(OLD_FIRST, cursor()) } else { set(NONSCALAR, 1) }", "declarations(true)")
     image = m.packed("ELF", c.image, c.image_size)
     frame = s.number("request", "if size > # {")
-    s.expect("request", f"packed_read(wrap_add({c.text}, pos),")
+    s.expect("request", f"packed_read(wrap_add({c.text}, pos),", "check_frame(size, strict)")
     s.expect("check_frame", "set(117, 1)", "set(3, wrap_add(size, 1))", f"packed_find({c.text}, size, 0)",
-             "single_source()", "remember_program()", "check_report()")
+             "single_source(); if !strict { remember_program() }; check_report(); if strict { restart_check() }")
     # Include cell rounding of the reset span, including the sentinel.
     live = m.packed("request", c.text, ((frame + CELL) // CELL) * CELL, FRONTEND)
     retry = m.cells("retry length", reuse.constant("RETRY"))
@@ -314,18 +322,20 @@ def stream(c, root):
     for name in ("first loan summary descriptor", "parser frames", "argument origins", "loan pairs"):
         require(m.regions[name].start >= preserved, f"olsp: restart must discard {name}")
     reset = f"clear_slots(0, if pending == 0 {{ {preserved // CELL} }} else {{ {c.text // CELL} }})"
-    s.expect("main", reset)
+    s.expect("main", "let option = if show_stats() { 1 } else { 0 }", "let label = stream_label()",
+             "let strict = label != option", "let pending = cell(RETRY)", reset, "set(RETRY, 0)",
+             "start_session(option, strict)", "if pending != 0 { check_frame(sub(pending, 1), strict);",
+             "while request(strict) { clear_request() }")
     listener.expect("main", "let option = add(label, 2)", "let strict =", "let restarting = cell(117) != 0",
                     "let peer = if restarting { cell(PEER) }", "let pending = cell(RETRY)", "if restarting {",
                     "finish_capture(peer, pending != 0)", reset, "set(PEER, peer)", "set(RETRY, 0)",
-                    "if strict && !driver_option(option, true, false, false) { process_exit(2) }",
-                    "remember_runtime()", "if pending != 0 { check_one(peer, sub(pending, 1), strict) }",
+                    "start_session(option, strict)", "if pending != 0 { check_one(peer, sub(pending, 1), strict) }",
                     f"packed_word({c.text})", "if size > CHECK_LIMIT {",
                     "receive(peer, size, false)", "check_one(peer, size, strict)")
     listener.expect("receive", "local_read(peer, TRANSFER, if left < CHECK_CHUNK { left } else { CHECK_CHUNK })",
                     f"packed_set(add(add({c.text}, pos), j)")
     listener.expect("check_one", "capture_begin(TRANSFER, CHECK_REPLY_LIMIT)",
-                    "check_frame(n); if strict { restart_check() }; finish_capture(peer, false)",
+                    "check_frame(n, strict); finish_capture(peer, false)",
                     "clear_request()")
     s.expect("diagnostic", "if cell(RETRY) != 0 { restart_check() }", "fresh_diagnostic(message, off)")
     s.expect("diagnostic_end", "if cell(117) == 1 { restart_check() }")

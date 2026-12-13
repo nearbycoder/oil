@@ -1,6 +1,7 @@
-# Freestanding Oil 0.3.0
+# Freestanding Oil 0.3.1-dev
 
-Use the [experimental v0.3.0 release notes](../docs/releases/v0.3.0.md)
+Development builds use the [checkout hashes](SHA256SUMS).
+For the tagged release, use the [experimental v0.3.0 release notes](../docs/releases/v0.3.0.md)
 for compiler hashes and upgrade checks. The [0.3 overview](../docs/oil-0.3.md)
 and [platform matrix](../docs/platform-bootstrap.md) describe the evidence
 for each target. This guide uses the Linux driver. Check the
@@ -839,6 +840,7 @@ pathname has type `bytes` and the other arguments and payloads are `u64`.
 | `local_accept(listener)` | `local` | Block for a connection and return its stream handle |
 | `local_try_accept(listener)` | `local` | Return a nonblocking stream handle or `err(11)` when no connection is queued |
 | `local_connect(path)` | `local` | Fresh nonzero handle for a pathname of 1–107 bytes |
+| `local_try_connect(path)` | `local` | Nonblocking Unix stream for a private pathname of 1–107 bytes |
 | `local_read(handle, start, count)` | `local, native` | Bytes read, or zero at EOF. Each received byte replaces one cell. |
 | `local_write(handle, start, count)` | `local, native` | Bytes sent from the low byte of each cell, including zeros |
 | `local_wait(handle, timeout_ms)` | `local` | 1 on input, hangup or socket error, 0 on timeout |
@@ -858,6 +860,12 @@ of 0–60,000 ms, then read to distinguish input, EOF and errors. The timeout
 applies only to the wait. Invalid ranges or timeouts return `err(22)`.
 Stale handles return `err(9)` even after reconnecting. The client supplies
 any protocol and authentication.
+
+[`local_try_connect`](tests/try-connect/) shares 16 stream slots with
+`local_try_accept` on the development Linux compiler. A full table gives
+`err(16)`. When the listener queue fills, the runtime closes the attempt
+and returns `err(11)`. Retry later with a fresh call. The
+[SQL pool](lib/web/async/) uses this operation.
 
 `local_connect` and `local_accept` share the blocking slot. Use
 `local_try_accept(listener: u64) -> result needs { local }` to accept clients

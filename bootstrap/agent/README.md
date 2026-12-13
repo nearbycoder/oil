@@ -1,8 +1,9 @@
 # Linux builtin lookup
 
-For Oil [v0.2.0](../../docs/releases/v0.2.0.md), use the inventory and
-profile from the same checkout as the compiler. The `v1` suffixes
-identify response schemas and stay unchanged across this release.
+Use the inventory and profile from the same checkout as the compiler.
+The [development Linux compiler](../../docs/releases/v0.3.1-dev.md)
+registers `local_try_connect`. The [v0.3.0 seeds](../../docs/releases/v0.3.0.md)
+predate that operation. The `v1` suffixes identify response schemas.
 
 [builtins.json](builtins.json) lists the signatures and effects registered
 by the [self-hosted compiler](../oil.oil) for `linux-x64` and `linux-arm64`.

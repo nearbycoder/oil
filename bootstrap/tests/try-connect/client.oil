@@ -1,0 +1,114 @@
+fn value(r: result) -> u64 needs { native } {
+    match r {
+        ok(n) { n }
+        err(e) { let ignored = fault("unexpected errno", e); 0 }
+    }
+}
+
+fn assert_equal(actual: u64, expected: u64) -> unit needs { native } {
+    if actual != expected { let ignored = fault("unexpected value", actual); }
+}
+
+fn failure(r: result, expected: u64) -> unit needs { native } {
+    match r {
+        ok(n) { let ignored = fault("unexpected success", n); }
+        err(e) { assert_equal(e, expected) }
+    }
+}
+
+fn stale(peer: u64) -> unit needs { native, local } {
+    failure(local_read(peer, 20, 1), 9);
+    failure(local_write(peer, 20, 1), 9);
+    failure(local_wait(peer, 0), 9);
+    failure(local_close(peer), 9);
+    let handle = put_cell(20, peer);
+    let mask = put_cell(21, 4);
+    failure(local_poll(20, 1, 0), 9)
+}
+
+// No Oil listener exists. All 16 outbound streams can coexist with the
+// blocking stream, and none can read until the test server supplies input.
+fn outbound(path: bytes) -> unit needs { native, local } {
+    let blocking = value(local_connect(path));
+    for i in range(16) {
+        let peer = value(local_try_connect(path));
+        let saved = put_cell(i, peer);
+        let marker = put_cell(20, i);
+        failure(local_read(peer, 20, 1), 11);
+        assert_equal(value(local_write(peer, 20, 1)), 1)
+    };
+    failure(local_try_connect(path), 16);
+    let marker = put_cell(20, 255);
+    assert_equal(value(local_write(blocking, 20, 1)), 1);
+    assert_equal(value(local_close(blocking)), 0);
+    for i in range(16) { assert_equal(value(local_close(cell(i))), 0) }
+}
+
+fn exchange(sender: u64, receiver: u64) -> unit needs { native, local } {
+    let handle = put_cell(20, sender);
+    let mask = put_cell(21, 4);
+    assert_equal(value(local_poll(20, 1, 0)), 1);
+    assert_equal(cell(22), 4);
+    assert_equal(value(local_wait(receiver, 0)), 0);
+    let marker = put_cell(23, 255);
+    assert_equal(value(local_write(sender, 23, 1)), 1);
+    assert_equal(value(local_wait(receiver, 1000)), 1);
+    assert_equal(value(local_read(receiver, 24, 1)), 1);
+    assert_equal(cell(24), 255)
+}
+
+// Reuse a slot in each direction. Both operations must draw generations
+// from the same counter and leave the other 14 streams intact.
+fn mixed(path: bytes) -> unit needs { native, local } {
+    let listener = value(local_listen(path));
+    for i in range(8) {
+        let client = put_cell(2 * i, value(local_try_connect(path)));
+        let server = put_cell(2 * i + 1, value(local_try_accept(listener)));
+    };
+    failure(local_try_connect(path), 16);
+    failure(local_try_accept(listener), 16);
+    assert_equal(value(local_close(cell(7))), 0);
+    let client = value(local_try_connect(path));
+    stale(cell(7));
+    assert_equal(value(local_close(cell(6))), 0);
+    let server = value(local_try_accept(listener));
+    stale(cell(6));
+    assert_equal(value(local_close(listener)), 0);
+    exchange(client, server);
+    exchange(server, client);
+    assert_equal(value(local_close(server)), 0);
+    assert_equal(value(local_wait(client, 1000)), 1);
+    assert_equal(value(local_read(client, 20, 1)), 0);
+    assert_equal(value(local_close(client)), 0);
+    for i in range(8) {
+        if i != 3 {
+            exchange(cell(2 * i), cell(2 * i + 1));
+            assert_equal(value(local_close(cell(2 * i))), 0);
+            assert_equal(value(local_close(cell(2 * i + 1))), 0)
+        }
+    }
+}
+
+fn main() -> unit needs { native, local, args, stdout } {
+    if argc() == 1 {
+        // There is room for exactly one socket. A failed socket syscall
+        // must leave its live neighbor usable and the next slot free.
+        let first = value(local_try_connect(arg(0)));
+        failure(local_try_connect(arg(0)), 24);
+        assert_equal(value(local_close(first)), 0);
+        let second = value(local_try_connect(arg(0)));
+        stale(first);
+        assert_equal(value(local_close(second)), 0)
+    } else {
+        failure(local_try_connect(""), 22);
+        failure(local_try_connect(arg(3)), 36);
+        for i in range(48) {
+            failure(local_try_connect(arg(2)), 2);
+            failure(local_try_connect(arg(4)), 111);
+            failure(local_try_connect(arg(1)), 11)
+        };
+        outbound(arg(0));
+        mixed(arg(2))
+    };
+    print("ok")
+}

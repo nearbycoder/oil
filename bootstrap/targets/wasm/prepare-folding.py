@@ -67,7 +67,9 @@ def prepare(folder):
     flat = {}
     for limit in (65536, 262144):
         count = (limit - len(cases.flat(0))) // 2
-        source = cases.flat(count)
+        # The native token budget may leave out the optional semicolon.
+        # Fill one odd byte with whitespace to test the exact Wasm limit.
+        source = cases.flat(count).ljust(limit)
         assert len(source) == limit
         flat[limit] = dict(source=source, output=f"{count + 1}\n")
     return dict(programs=programs, rejected=rejected, flat=flat)

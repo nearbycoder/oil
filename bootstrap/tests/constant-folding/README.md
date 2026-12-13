@@ -43,7 +43,7 @@ output lines per version, host and target.
 | Controls | A valid expression exercises the same six sites used for imported arithmetic failures. They cover an initializer and bounds on a constant, field, parameter, forward return and local. |
 | Runtime operands | Two calls with singleton return ranges print markers before returning full-width operands. The markers check evaluation order and count. A local and a parameter carry the proof through `%`, `&`, `^` and `\|`. |
 | Deep dependencies | Each of 2,047 steps reads its predecessor twice. Modular exponentiation predicts the last value, 57,671. Mixed nesting in an initializer and two endpoints reaches 512 pending entries. |
-| Flat expression | A left-associated sum with 524,226 additions returns 524,227. The 24 other source tokens, 99 builtin slots and EOF bring this program to exactly 1,048,576 token slots. |
+| Flat expression | A left-associated sum with 524,226 additions returns 524,227. The 23 other source tokens, 100 builtin slots and EOF bring this program to exactly 1,048,576 token slots. |
 
 Both seeds accept 2,048 constants and reject the next declaration.
 An operator or opening parenthesis at entry 513 fails. A division by

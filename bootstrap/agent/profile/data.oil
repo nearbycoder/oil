@@ -57,6 +57,7 @@ fn inventory(key: bytes, filter: Filter) -> unit needs { native, stdout } {
     row(key, filter, "local_poll", "result", 33, "{\"name\":\"local_poll\",\"args\":[\"u64\",\"u64\",\"u64\"],\"returns\":\"result\",\"needs\":[\"native\",\"local\"]}");
     row(key, filter, "local_read", "result", 33, "{\"name\":\"local_read\",\"args\":[\"u64\",\"u64\",\"u64\"],\"returns\":\"result\",\"needs\":[\"native\",\"local\"]}");
     row(key, filter, "local_try_accept", "result", 32, "{\"name\":\"local_try_accept\",\"args\":[\"u64\"],\"returns\":\"result\",\"needs\":[\"local\"]}");
+    row(key, filter, "local_try_connect", "result", 32, "{\"name\":\"local_try_connect\",\"args\":[\"bytes\"],\"returns\":\"result\",\"needs\":[\"local\"]}");
     row(key, filter, "local_wait", "result", 32, "{\"name\":\"local_wait\",\"args\":[\"u64\",\"u64\"],\"returns\":\"result\",\"needs\":[\"local\"]}");
     row(key, filter, "local_write", "result", 33, "{\"name\":\"local_write\",\"args\":[\"u64\",\"u64\",\"u64\"],\"returns\":\"result\",\"needs\":[\"native\",\"local\"]}");
     row(key, filter, "loopback_listen", "result", 544, "{\"name\":\"loopback_listen\",\"args\":[\"u64\"],\"returns\":\"result\",\"needs\":[\"local\",\"network\"]}");

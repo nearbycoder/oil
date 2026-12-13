@@ -804,18 +804,31 @@ class LayoutTests(unittest.TestCase):
             mutate(stream, "clear_slots(1718790, 4)", "clear_slots(1718790, 5)", "clear_request")
             mutate(stream, "set(117, 1)", "set(117, 1); set(1718784, 1)", "review strict scratch reuse")
             session = "tools/olsp/listener.oil"
+            mutate("tools/ocheck/single.oil", "--checked", "--must-use", "review strict session option")
+            mutate(stream, "label != option", "label == option", "main: expected")
+            mutate(stream, "if strict {", "if !strict {", "start_session: expected", fn="start_session")
+            mutate(stream, "set(NONSCALAR, 1)", "set(NONSCALAR, 0)", "start_session: expected")
+            mutate(reuse, "cell(NONSCALAR) != 0", "cell(NONSCALAR) == 0", "compile_body: expected")
+            mutate(stream, "request(strict)", "request(false)", "main: expected")
+            mutate(stream, "check_frame(size, strict)", "check_frame(size, false)", "request: expected")
+            mutate(stream, "check_frame(sub(pending, 1), strict)",
+                   "check_frame(sub(pending, 1), false)", "main: expected")
+            mutate(stream, "if !strict { remember_program() }", "remember_program()", "check_frame: expected")
+            mutate(stream, "if strict { restart_check() }", "if strict { clear_request() }", "check_frame: expected")
+            start = "start_session(option, strict)"
+            for adapter in (stream, session):
+                mutate(adapter, start, "start_session(option, false)", "main: expected")
             mutate(session, "--strict-borrows", "--must-use", "review strict session option")
-            mutate(session, "if strict && !driver_option", "if !strict && !driver_option", "main: expected")
+            mutate(session, "--checked", "--must-use", "review strict session option")
+            mutate(session, "check_frame(n, strict)", "check_frame(n, false)", "check_one: expected")
             mutate(session, "check_one(peer, size, strict)", "check_one(peer, size, false)", "main: expected")
             mutate(session, "check_one(peer, sub(pending, 1), strict)",
                    "check_one(peer, sub(pending, 1), false)", "main: expected")
             mutate(session, "let pending = cell(RETRY)", "let pending = 0", "main: expected")
             mutate(session, "finish_capture(peer, pending != 0)", "finish_capture(peer, false)", "main: expected")
             mutate(session, "if pending == 0 { 16384 }", "if pending == 0 { 16383 }", "main: expected")
-            mutate(session, "if strict { restart_check() }", "if strict { clear_request() }", "check_one: expected")
-            mutate(session, "remember_runtime();", "inc(1718784); remember_runtime();", "review strict scratch reuse")
-            mutate(session, "remember_runtime();", "set(1718788, 1); remember_runtime();", "review strict scratch reuse")
-            mutate(session, "remember_runtime();", "set(1718797, 1); remember_runtime();", "review strict scratch reuse")
+            for write in ("inc(1718784)", "set(1718788, 1)", "set(1718797, 1)"):
+                mutate(session, start, f"{write}; {start}", "review strict scratch reuse")
             mutate(stream, "set(117, 1)", "set(117, 1); set(1950196, 0)", "review strict scratch reuse")
             mutate(stream, "if cell(117) == 1", "if cell(117) == 2", "diagnostic_end: expected")
             mutate(stream, "if cell(RETRY) != 0", "if cell(RETRY) == 0", "diagnostic: expected")

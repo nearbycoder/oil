@@ -363,7 +363,7 @@ A request for ordering abandons active frames before graph traversal
 can overwrite the rows. The next body starts at the root again.
 
 The [ocheck reset](../../tools/ocheck/checker.oil) stops just before
-549536, 1718788, 1718794 and 1719744. The stream and ordinary editor sessions
+549536, 1718788, 1718794 and 1719744. Ordinary stream and editor sessions
 use this selective reset. Even a [reused body](../../tools/ocheck/reuse.oil)
 runs the header. Fresh bodies clear each slice slot on binding.
 With zero live loans the loan stack is unused. Cell 20006 (`OLD_FIRST`)
@@ -371,12 +371,13 @@ keeps the first function token after a generic record prefix. Reuse checks
 the rebuilt prefix against the saved boundary and source bytes before
 examining cached rows.
 
-The [editor listener](../../tools/olsp/listener.oil) can enable
-`--strict-borrows` for a whole session. In this mode both a successful
-check and a diagnostic trigger a full restart. The connection and reply
-survive. The restart discards helper summaries, field pairs, tags, exact
-spans, byte lengths and cached bodies. The layout tests cover the strict
-tables, option handling and restart order, including a pending retry.
+The stream and [editor listener](../../tools/olsp/listener.oil) both
+accept `--checked` for a whole session. The listener also supports
+`--strict-borrows`. In these modes the checker skips body reuse and
+restarts after each success or diagnostic. The editor connection and
+reply survive. The restart discards helper summaries, field pairs, tags,
+exact spans, byte lengths and cached bodies. The layout tests cover the
+strict tables, option handling and restart order, including a pending retry.
 
 ## Evidence and limits
 

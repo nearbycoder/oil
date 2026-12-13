@@ -3,6 +3,7 @@ import ast
 import itertools
 import operator
 import random
+from pathlib import Path
 from typing import NamedTuple
 
 MAX = (1 << 64) - 1
@@ -231,12 +232,14 @@ def deep():
     return Program("deep", {"main": chain() + uses(expr, "D2047")}, uses(n, last), [n, last])
 
 
-# 24 source tokens outside the additions, 99 builtins and EOF.
-ADDS = (1048576 - 24 - 100) // 2
+# Reserve 23 source tokens outside the additions and one EOF. A final
+# semicolon uses the last slot when an extra two-token addition won't fit.
+BUILTINS = (Path(__file__).resolve().parents[2] / "oil.oil").read_bytes().count(b'builtin("')
+ADDS, SEMICOLON = divmod(1048576 - BUILTINS - 23 - 1, 2)
 
 
 def flat(count):
-    return "const N:u64=1" + "+1" * count + ";fn main()->unit needs{stdout}{print(N);}"
+    return "const N:u64=1" + "+1" * count + ";fn main()->unit needs{stdout}{print(N)" + ";" * SEMICOLON + "}"
 
 
 class Failure(NamedTuple):

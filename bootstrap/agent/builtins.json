@@ -1,7 +1,7 @@
 {
   "schema": "oil.builtins.v1",
   "source": "bootstrap/oil.oil",
-  "sourceSha256": "89e1c593a5ca6f9087600ac772b3a771cb73e37760fffaf25b65860ad3511f07",
+  "sourceSha256": "0573674760ecd91bbbbd3999503fa0954d310500bad7d8fe81a3ec370cc3780d",
   "targets": ["linux-x64", "linux-arm64"],
   "capabilities": ["native", "stdin", "stdout", "args", "fs", "local", "clock", "stderr", "env", "network"],
   "builtins": [
@@ -43,6 +43,7 @@
     {"name":"local_poll","args":["u64","u64","u64"],"returns":"result","needs":["native","local"]},
     {"name":"local_read","args":["u64","u64","u64"],"returns":"result","needs":["native","local"]},
     {"name":"local_try_accept","args":["u64"],"returns":"result","needs":["local"]},
+    {"name":"local_try_connect","args":["bytes"],"returns":"result","needs":["local"]},
     {"name":"local_wait","args":["u64","u64"],"returns":"result","needs":["local"]},
     {"name":"local_write","args":["u64","u64","u64"],"returns":"result","needs":["native","local"]},
     {"name":"loopback_listen","args":["u64"],"returns":"result","needs":["local","network"]},

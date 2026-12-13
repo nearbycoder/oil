@@ -11,13 +11,13 @@ fn primitive_shape(i: u64) -> u64 needs { native } {
         is_name(i, "emit_byte") || is_name(i, "env") || is_name(i, "file_remove_at") ||
         is_name(i, "has_env") || is_name(i, "leading_zeros") || is_name(i, "len") ||
         is_name(i, "local_accept") || is_name(i, "local_close") || is_name(i, "local_connect") ||
-        is_name(i, "local_listen") || is_name(i, "local_try_accept") || is_name(i, "loopback_listen") ||
-        is_name(i, "loopback_port") || is_name(i, "packed_dir_select") || is_name(i, "packed_get") ||
-        is_name(i, "packed_word") || is_name(i, "pixel_load") || is_name(i, "print") ||
-        is_name(i, "print1") || is_name(i, "print3") || is_name(i, "process_exit") ||
-        is_name(i, "redirect_input") || is_name(i, "slice_len") || is_name(i, "slice_valid") ||
-        is_name(i, "trailing_zeros") || is_name(i, "write") || is_name(i, "write1") ||
-        is_name(i, "write3") || is_name(i, "write_error") { set(913, 1) };
+        is_name(i, "local_listen") || is_name(i, "local_try_accept") || is_name(i, "local_try_connect") ||
+        is_name(i, "loopback_listen") || is_name(i, "loopback_port") || is_name(i, "packed_dir_select") ||
+        is_name(i, "packed_get") || is_name(i, "packed_word") || is_name(i, "pixel_load") ||
+        is_name(i, "print") || is_name(i, "print1") || is_name(i, "print3") ||
+        is_name(i, "process_exit") || is_name(i, "redirect_input") || is_name(i, "slice_len") ||
+        is_name(i, "slice_valid") || is_name(i, "trailing_zeros") || is_name(i, "write") ||
+        is_name(i, "write1") || is_name(i, "write3") || is_name(i, "write_error") { set(913, 1) };
     if is_name(i, "bytes_from_cells") || is_name(i, "equal") || is_name(i, "fault") ||
         is_name(i, "packed_put_word") || is_name(i, "packed_set") || is_name(i, "packed_slice") ||
         is_name(i, "pixel_store") || is_name(i, "put_cell") || is_name(i, "redirect") ||
