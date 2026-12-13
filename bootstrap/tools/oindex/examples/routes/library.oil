@@ -1,0 +1,17 @@
+// Stop zero is an ordinary stop. An absent reading uses none.
+const STOPS: u64 = 1 + 2;
+
+record Route<T>(id: u64, stops: [option<T>; STOPS]);
+record Missing<T>(id: u64, details: [option<T>; 1]);
+
+fn lookup(id: u64) -> result<Route<u64>, Missing<bytes>> {
+    if id == 0 { err(Missing(id, [some("missing")])) } else {
+        ok(Route(stops: [none, some(0), some(42)], id: id))
+    }
+}
+
+fn revise(id: u64) -> result<Route<u64>, Missing<bytes>> {
+    let reply: result<Route<u64>, Missing<bytes>> = lookup(id);
+    let r = try reply;
+    ok(Route(stops: array_with(r.stops, 0, some(r.id)), ..r))
+}

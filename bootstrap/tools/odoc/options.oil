@@ -143,8 +143,8 @@ fn expose_constants(begin: u64, end: u64) -> unit needs { native } {
 }
 fn expose_type(t: u64) -> unit needs { native } {
     let end = after_type(t);
-    if unsigned_type_at(t) {
-        expose_constants(wrap_add(t, 1), end)
+    if unsigned_type_at(t) || first(t) == 91 {
+        expose_constants(if first(t) == 91 { array_width_start(t) } else { wrap_add(t, 1) }, end)
     } else {
         // Both result payloads can name public types. An option payload
         // has no nominal type link, even when reading a partial draft.
@@ -177,7 +177,7 @@ fn parse_surface() -> unit needs { native, stdout, args } {
         } else {
             for j in range(get(d, 4)) {
                 let t = wrap_add(parameter_token(d, j), 2);
-                if get(d, 10) == 3 || unsigned_type_at(t) { expose_type(t) }
+                if get(d, 10) == 3 || unsigned_type_at(t) || first(t) == 91 { expose_type(t) }
             }
         }
     }

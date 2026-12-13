@@ -1,0 +1,23 @@
+// Show an absent first stop, a zero stop and a failed checked read.
+fn show(reply: result<Route<u64>, Missing<bytes>>) -> unit needs { stdout } {
+    match reply {
+        ok(r) {
+            match r.stops[0] { some(n) { print(n) } none { print("absent") } };
+            for i in range(STOPS) {
+                match array_get(r.stops, wrap_add(i, 1)) {
+                    ok(item) { match item { some(n) { print(n) } none { print("absent") } } }
+                    err(index) { write("invalid "); print(index) }
+                }
+            }
+        }
+        err(problem) {
+            match problem.details[0] { some(text) { print(text) } none { print(problem.id) } }
+        }
+    }
+}
+
+fn main() -> unit needs { stdout } {
+    show(lookup(7));
+    show(revise(7));
+    show(revise(0))
+}

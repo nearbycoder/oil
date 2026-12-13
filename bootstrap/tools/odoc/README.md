@@ -40,7 +40,8 @@ out/odoc --require-docs < bootstrap/tools/odoc/examples/v1.oil
 ```
 
 By default, odoc lists `export fn` declarations, the records and enums
-named in their parameter or return types and constants used by public ranges.
+named in their parameter or return types and constants used by public ranges
+or array field lengths.
 It follows both result payloads and records carried by a public enum.
 References inside a function body stay private. Pass `--all` to include internal
 functions, effectful host APIs and every record, enum and constant. Models stay outside
@@ -356,6 +357,30 @@ leaving the field types untouched changes the meaning of
 (`type_parameter_count`). For generic functions, the comparison tracks
 which input and which record argument first supplies each inferred type.
 
+### Array fields and record results in Oil 0.3
+
+The [route example](../oindex/examples/routes/library.oil) declares a
+generic `Route<T>` with two fields, `id` and `stops`. Its contract
+keeps `[option<T>;STOPS]` as one field type. `STOPS` has a separate
+constant row. A change to its initializer gives `constant_value`.
+Changing the length expression in the field itself gives `field_type`.
+Use `--diff --impact` to trace either change to callers through the
+old signatures and projections.
+
+```bash
+routes=(bootstrap/tools/oindex/examples/routes/{library,main}.oil)
+out/odoc --all --search 'stops:[option<T>;STOPS]' "${routes[@]}"
+out/odoc --all --contract --signature 'u64 -> result<Route<u64>, Missing<bytes>>' "${routes[@]}"
+out/odoc --all --effect stdout --signature 'result<Route<u64>, Missing<bytes>> -> unit' "${routes[@]}"
+```
+
+The contract query matches `lookup` and `revise`. The last command
+matches `show`. The selector accepts one to four concrete arguments
+(`u64`, `bool` or `bytes`) on either record in a result. Commas inside
+an instance stay inside that payload. A change to an argument on either
+side changes the enclosing parameter or return type. The corresponding
+span covers the entire result, including comments between tokens.
+
 ### Checking coverage
 
 `--min-coverage 75` exits 1 if fewer than three quarters of the selected
@@ -651,10 +676,11 @@ for type, capability, binding and range checks.
 
 Both sides of a comparison share limits of 2 MiB of input, 16,384 files,
 524,288 tokens and 16,384 declarations. The indexer allows 8,192 nested
-delimiters, four type parameters, 16 value parameters or fields, eight
-variants per enum and 256 effects per declaration. A record containing
-options has an eight-word limit. Each option uses two words and other
-fields use one. Each variant carries a `u64`, `bool`, `bytes`, `slice` or an
+delimiters, four type parameters, 16 value parameters, eight fields per
+record, eight variants per enum and 256 effects per declaration. A record
+with an array field can occupy 16 words, or 15 in a result. Other records
+can occupy eight words, or seven in a result. Each optional value uses
+two words. Each variant carries a `u64`, `bool`, `bytes`, `slice` or an
 earlier concrete record with up to seven words.
 Identifiers used as CLI arguments and search text accept 1–256 bytes.
 

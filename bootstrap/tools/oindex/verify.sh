@@ -1,5 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
+lang2=0
+if [[ ${1:-} == --lang2 ]]; then lang2=1; shift; fi
 staged=${1:-}
 if [[ -n $staged ]]; then staged=$(cd -- "$staged" && pwd); fi
 cd -- "$(dirname -- "$0")/../.."
@@ -35,6 +37,10 @@ for target in "$host" "$other"; do
     python3 tools/oindex/tests/option_fields.py "$tmp/$target" "$tmp/context-$target" "$tmp/rewrite-$target" \
         "./seeds/oil-$target" "${runner[@]}"
     tools/osession/build.sh "$tmp/session-$target" "$target"
+    route_compiler=
+    if (( lang2 )); then route_compiler="$staged/oil-$target"; fi
+    python3 -IB tools/oindex/tests/record_arrays.py "$tmp/$target" "$tmp/session-$target" "$tmp/rewrite-$target" \
+        "$route_compiler" "${runner[@]}"
     python3 -IB tools/oindex/tests/native_arrays.py "$tmp/$target" "$tmp/session-$target" "$tmp/rewrite-$target" \
         "./seeds/oil-$target" "$tmp/lowered.oil" "$staged/oil-$target" "${runner[@]}"
     python3 -IB tools/oindex/tests/option_arrays.py "$tmp/$target" "$tmp/session-$target" "$tmp/rewrite-$target" \

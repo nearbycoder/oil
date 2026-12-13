@@ -374,6 +374,50 @@ For example, `Entry<B, A>` appears as `Entry<B,A>`. Constructors infer
 their arguments, so a call to `Pair` links to the record without any
 explicit argument types. Use `oil check` to verify substitutions.
 
+### Array fields and typed results in Oil 0.3
+
+The [route library](examples/routes/library.oil) uses both sides of a
+typed result. The [caller](examples/routes/main.oil) matches the result
+and indexes a different field in each arm.
+
+```oil
+const STOPS: u64 = 1 + 2;
+record Route<T>(id: u64, stops: [option<T>; STOPS]);
+record Missing<T>(id: u64, details: [option<T>; 1]);
+```
+
+```bash
+routes=(bootstrap/tools/oindex/examples/routes/{library,main}.oil)
+out/oindex --external --arguments --locals --name revise "${routes[@]}"
+out/oindex --impact STOPS "${routes[@]}"
+out/oindex --effect stdout "${routes[@]}"
+out/oindex --rename-position 1 5 21 stations "${routes[@]}"
+```
+
+The return type of `revise` is `result<Route<u64>,Missing<bytes>>`.
+Both names link to their declarations, including in a local annotation
+ending in `>>=`. Each instance in a result takes one to four arguments
+of type `u64`, `bool` or `bytes`. An ordinary named error or a plain
+`u64` error can also accompany a record. The `try` binding in `revise`
+retains the success record. In `show`, the `ok` and `err` bindings
+resolve to `Route` and `Missing` respectively.
+
+The last command starts at `r.stops[0]` and plans a rename of the
+field, its labels and projections across both files. The six words of
+`stops` occupy one field and one argument in
+`Route(stops: array_with(r.stops, 0, some(r.id)), ..r)`. The update
+base has its own argument span. The effect query lists `show` and
+`main`, which declare `stdout`.
+
+Use `[u64; N]` for one to eight words or `[option<T>; N]` for one to
+four two-word elements. The payload may also be a concrete option
+scalar. Field lengths must resolve from decimal literals, earlier
+`u64` constants and checked unsigned expressions. The reader keeps the
+expression in the field type and links each referenced constant.
+A zero, unknown, overflowing or out-of-range length gives
+`array_field_width`. A direct self-reference, including through an
+optional element, gives `recursive_record_layout` at the field name.
+
 ## Generic functions
 
 ```oil
@@ -694,14 +738,14 @@ checks. Hosted modules, macro expansion and runtime dispatch are
 outside the supported subset.
 
 Limits are 2 MiB of combined input, 524,288 source tokens, 16,384 files,
-16,384 declarations, 8,192 nested delimiters, 16 fields per record,
+16,384 declarations, 8,192 nested delimiters, 8 fields per record,
 8 variants per enum (up to 7 words in a payload record),
 4 type parameters, 16 value parameters and 256 effect names per function.
-Each option field adds one tag word. A record containing options must
-fit in 8 words (`record_word_limit`). For drafts without options the
-index permits all 16 fields. Use `oil check` to enforce the native record
-limit on those drafts, check result payload sizes and validate aggregate
-argument and local storage limits.
+A record with an array field can occupy 16 words, or 15 when used
+as a result payload. Other records can occupy 8 words, or 7 inside
+a result. Each option adds one tag word. The reader checks both result
+arms, including references to records in later files of the same bundle.
+Use `oil check` to validate aggregate argument and local storage limits.
 Identifier operands accept 1–256 ASCII bytes each.
 The `--at` decimal offset can be up to 2,097,152. Builtins and generated
 code consume part of the compiler's budgets, so an indexable program can still exceed
@@ -733,6 +777,14 @@ the original, a scoped rename and a version with compact bindings. All
 three images must match byte for byte on each target for each example.
 The readings program prints `missing`, `high`, `normal` and
 `18446744073709551615` on separate lines.
+
+The v0.2.0 seeds can build the tools and run the [route navigation
+checks](tests/record_arrays.py). With 0.3 Linux compilers in a separate
+directory, run `bootstrap/tools/oindex/verify.sh --lang2 "$staged"`.
+This also checks, builds and runs the route program before and after
+the field rename with `--must-use --strict-borrows` and compares the
+two executables.
+
 The [wildcard checks](tests/wildcards.py) exercise agent context selection,
 repair rejected bindings under `--strict-borrows` and verify the 2 MiB
 candidate limit in the agent's rewrite helper.

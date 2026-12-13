@@ -37,7 +37,7 @@ fn field_token(d: u64, i: u64) -> u64 needs { native } {
         set(794, parameters_start(d));
         while cell(794) < end && !same_name(cell(794), i) {
             let t = wrap_add(cell(794), 2);
-            let bracket = wrap_add(t, 1);
+            let bracket = if first(t) == 91 { t } else { wrap_add(t, 1) };
             let close = cell(link(bracket));
             let next = if first(bracket) == 91 && close > bracket && close < end && first(close) == 93 {
                 wrap_add(close, 1)

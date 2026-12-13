@@ -939,6 +939,61 @@ for invalid, error in [(b"option<bool,bytes>", "expected_option_type"),
     assert docs(broken, "--contract", status=2)["error"]["code"] == error
     assert diff(receiver, broken, "--all", status=2)["error"]["code"] == error
 
+# The route stays generic in the record table. Both result arms retain
+# their own instance, including a compact local annotation in the body.
+route_dir = Path("tools/oindex/examples/routes")
+routes = b"\n".join((route_dir / (name + ".oil")).read_bytes() for name in ("library", "main"))
+reply = "result<Route<u64>,Missing<bytes>>"
+pattern = "result < Route < u64 >, Missing < bytes > > -> unit"
+show, = docs(routes, "--all", "--effect", "stdout", "--signature", pattern, "--contract")["functions"]
+assert show == {"name": "show", "exported": False, "parameterTypes": [reply],
+                "returns": "unit", "effects": ["stdout"]}
+assert docs(routes, "--all", "--signature", "u64 -> " + reply)["matched"] == 2
+assert docs(routes, "--all", "--signature", pattern.replace("bytes", "bool"))["matched"] == 0
+assert docs(routes, "--all", "--search", reply)["matched"] == 3
+assert b"record Route<T>(id: u64, stops: [option<T>;STOPS]);" in run(routes, "--all", "--markdown")
+array = b"[ option < // stop type\n T > ; STOPS ]"
+result = b"result< Route < u64 >, // failure\n Missing < bytes > >"
+spaced = routes.replace(b"[option<T>; STOPS]", array).replace(b"result<Route<u64>, Missing<bytes>>", result)
+route, = docs(spaced, "--all", "--search", "stops:[option<T>;STOPS]")["records"]
+assert spaced[slice(*route["spans"]["fieldTypes"][1])] == array
+revise, = docs(spaced, "--all", "--name", "revise")["functions"]
+assert spaced[slice(*revise["spans"]["returns"])] == result
+assert run(spaced, "--all", "--contract") == run(routes, "--all", "--contract")
+assert not diff(spaced, routes, "--all")["changes"]
+for old, new, reason, callers in [
+    (b"option<T>; STOPS", b"option<T>; 3", "field_type", ["lookup", "revise", "show", "main"]),
+    (b"1 + 2", b"1 + 1", "constant_value", ["Route", "lookup", "revise", "show", "main"]),
+    (b"show(reply: result<Route<u64>", b"show(reply: result<Route<bool>", "parameter_type", ["main"]),
+    (b"-> result<Route<u64>, Missing<bytes>>", b"-> result<Route<u64>, Missing<bool>>", "return_type", ["revise", "main"]),
+    (b"needs { stdout }", b"needs { stdout, args }", "effect_added", ["main"]),
+]:
+    changed = routes.replace(old, new, 1)
+    report = diff(routes, changed, "--all", "--impact", status=1)
+    change, = report["changes"]
+    assert change["breaking"] and change["reasons"] == [reason]
+    assert [c["name"] for c in report["impact"]["callers"]] == callers
+renamed = routes.replace(b"<T>", b"<Stop>")
+changes = diff(routes, renamed, "--all")["changes"]
+assert len(changes) == 2 and all(c["reasons"] == ["type_parameter_name"] for c in changes)
+
+# Public reachability follows a named width and its initializer, skipping
+# unrelated constants. A contextual type spelling can also name a constant.
+public_route = (b"const BASE:u64=2;const STOPS:u64=BASE+1;const T:u64=7;"
+                b"record Route<T>(stops:[option<T>;STOPS]);record Missing<T>(key:T);"
+                b"export fn f()->result<Route<bool>,Missing<bytes>>{}")
+api = docs(public_route, "--contract")
+assert [c["name"] for c in api["constants"]] == ["BASE", "STOPS"]
+assert [r["name"] for r in api["records"]] == ["Missing", "Route"]
+assert api["functions"][0]["returns"] == "result<Route<bool>,Missing<bytes>>"
+quad = "result<Q<u64,bool,bytes,u64>,Q<bool,u64,bytes,bool>>"
+relay = ("fn relay(x:" + quad + ")->" + quad + "{x}").encode()
+assert docs(relay, "--all", "--signature", quad + " -> " + quad)["matched"] == 1
+for bad in ("R<>", "R<T>", "R<slice>", "R<u8>", "R<bool,>", "R<*>", "r<bool>",
+            "R<Other<bool>>", "R<bool,bool,bool,bool,bool>"):
+    for ty in ("result<" + bad + ",u64>", "result<u64," + bad + ">"):
+        assert docs(b"", "--signature", "->" + ty, status=2)["error"]["code"] == "invalid_signature"
+
 # Type arguments and borrow markers are part of a signature, even with
 # intervening comments. Plain "borrow" is still a legal parameter name.
 packet = (b"fn decode(borrow data:slice,n:result<Header,bytes>,borrow:u64,borrow rest:slice)"

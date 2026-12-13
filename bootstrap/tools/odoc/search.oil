@@ -135,16 +135,31 @@ fn sig_payload(text: bytes) -> unit needs { native, stdout } {
     let word = sig_word(text);
     if sig_signed(word) || equal(word, "option") { doc_error("invalid_signature") }
 }
-// Consume the inner close before the array separator or result comma.
-fn sig_concrete_option(text: bytes) -> unit needs { native, stdout } {
+// Inside a result a record instance takes one to four concrete scalar
+// arguments. An option (including an array element) takes exactly one.
+fn sig_concrete_arguments(text: bytes, limit: u64) -> unit needs { native, stdout } {
     sig_consume(text, 60);
-    sig_space(text);
-    let item = sig_word(text);
-    if !(equal(item, "u64") || equal(item, "bool") || equal(item, "bytes")) {
-        doc_error("invalid_signature")
+    for i in range(limit) {
+        if i != 0 {
+            if sig_char(text) != 44 { break };
+            sig_take(text)
+        };
+        sig_space(text);
+        let item = sig_word(text);
+        if !(equal(item, "u64") || equal(item, "bool") || equal(item, "bytes")) {
+            doc_error("invalid_signature")
+        }
     };
     sig_consume(text, 62);
     sig_space(text)
+}
+fn sig_result_name(text: bytes, word: bytes) -> unit needs { native, stdout } {
+    if sig_signed(word) || equal(word, "option") { doc_error("invalid_signature") };
+    if sig_char(text) == 60 {
+        let initial = byte_or(word, 0, 0);
+        if initial < 65 || initial > 90 { doc_error("invalid_signature") };
+        sig_concrete_arguments(text, 4)
+    }
 }
 fn sig_result_value(text: bytes) -> bool needs { native, stdout } {
     if sig_char(text) == 91 {
@@ -153,11 +168,13 @@ fn sig_result_value(text: bytes) -> bool needs { native, stdout } {
         true
     } else {
         let word = sig_word(text);
-        if sig_signed(word) { doc_error("invalid_signature") };
         if equal(word, "option") {
-            sig_concrete_option(text);
+            sig_concrete_arguments(text, 1);
             true
-        } else { false }
+        } else {
+            sig_result_name(text, word);
+            false
+        }
     }
 }
 // An option has one payload and a result has two. A record has one to four
@@ -175,7 +192,7 @@ fn sig_arguments(text: bytes, word: bytes) -> unit needs { native, stdout } {
         sig_space(text);
         if index_error {
             if !equal(sig_word(text), "u64") { doc_error("invalid_signature") }
-        } else { sig_payload(text) }
+        } else { sig_result_name(text, sig_word(text)) }
     } else {
         sig_payload(text);
         if !optional {
@@ -236,7 +253,7 @@ fn sig_array(text: bytes, paired: bool) -> u64 needs { native, stdout } {
     sig_space(text);
     let item = sig_word(text);
     let optional = equal(item, "option");
-    if optional { sig_concrete_option(text) } else {
+    if optional { sig_concrete_arguments(text, 1) } else {
         if !equal(item, "u64") { doc_error("invalid_signature") }
     };
     sig_consume(text, 59);
