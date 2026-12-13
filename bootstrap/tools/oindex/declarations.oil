@@ -725,7 +725,8 @@ fn body_colon(d: u64, i: u64) -> unit needs { native, stdout, args } {
             let end = typed_result_end(t);
             if end == 0 { syntax(t, "expected_result_type") };
             let value = wrap_add(t, 2);
-            if typed_option_at(value) || (first(value) == 91 && is_name(wrap_add(value, 1), "option")) {
+            if typed_option_at(value) || (first(value) == 91 && is_name(wrap_add(value, 1), "option")) ||
+                record_argument_count(value) != 0 || record_argument_count(annotation_argument(t, 1)) != 0 {
                 let compact = is_name(wrap_sub(end, 1), ">=");
                 if !compact && !is_name(end, "=") { syntax(end, "expected_assignment") };
                 let rhs = if compact { end } else { wrap_add(end, 1) };

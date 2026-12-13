@@ -270,6 +270,26 @@ for name in (b"result", b"option", b"bool", b"u64"):
     edits = query(const, "--rename", name.decode(), "WORD")["rename"]["edits"]
     assert [e["location"]["byte"] for e in edits] == [6, const.rindex(name)]
 
+# Record arguments on either side of the result comma are type names.
+# Only the actual arguments to use_values are value reads, including
+# when the success type shifts the start of a scalar error.
+for pair in (b"Route<bool>,u64", b"Route<bool>,Box<bytes>", b"u64,Box<bytes>",
+             b"Quad<u64,bool,bytes,u64>,Quad<bytes,u64,bool,bool>"):
+    source = (b"fn use_it(bool:bool,u64:u64,bytes:bytes)->unit{let x:result<" + pair +
+              b">=reply();use_values(bool,u64,bytes)}")
+    for name in (b"bool", b"u64", b"bytes"):
+        offset = source.index(name + b":")
+        plan = query(source, "--rename-at", str(offset), "changed")["rename"]
+        assert [e["location"]["byte"] for e in plan["edits"]] == [offset, source.rindex(name)]
+        if name in pair:
+            at = source.index(name, source.index(pair))
+            query(source, "--rename-at", str(at), "changed", error="rename_not_found")
+    const = b"const u64:u64=1;fn f()->unit{let x:result<" + pair + b">=reply(u64);}"
+    edits = query(const, "--rename", "u64", "WORD")["rename"]["edits"]
+    assert [e["location"]["byte"] for e in edits] == [6, const.rindex(b"u64")]
+query(b"fn f()->unit{let x:result<Route<u64>,u64>>=r;}", error="expected_assignment")
+query(b"fn f()->unit{let x:result<u64,Box<bytes>>=;}", error="expected_initializer")
+
 # The type list has its own limit. References to its names are scoped to
 # the function and contribute neither dependency edges nor unresolved sites.
 generic = b"""fn choose<T>(flag:bool,a:T,b:T)->T{if flag{a}else{b}}
