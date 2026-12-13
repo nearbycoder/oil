@@ -4075,12 +4075,6 @@ def run(folder, host, sources):
     for marked, expected, message in generic_rejections():
         program = marked.replace(b"@", b"")
         source.write_bytes(program)
-        # The 0.2 shared suite lists these concrete record results as failures.
-        if expected == b"invalid result payload type" and (
-                b"result<Box<u64>, bool>" in program or b"result<Box<bool>,u64>" in program):
-            for command in runners.values():
-                assert not check_source(command, 0)
-            continue
         native = check_source([seed], 2)
         rejected = reject_sources([source])
         assert expected in native and message in rejected, (marked, native, rejected)

@@ -47,7 +47,7 @@ def rejections():
         ("some-option", "fn f()->unit{let x=Box(some(@some(false)));}", PAYLOAD),
         ("some-borrow", "fn f(borrow s:slice)->unit{let x=Box(some(@s));}", PAYLOAD),
         ("unused", "record Unused<T,@U>(x:option<T>);", "unused type parameter"),
-        ("result", "fn f()->result<@Box<bool>,u64>{ok(Box(some(true)))}", "invalid result payload type"),
+        ("result", "fn f()->result<@Box,u64>{ok(Box(some(true)))}", "invalid result payload type"),
         ("variant", "enum Event{Value(@Box<bytes>)}", "invalid variant payload type"),
         ("projection-range", "fn f(x:Box<u64>)->u64{match x.item{some(n){1/n}none{0}}}",
          "possible division by zero"),

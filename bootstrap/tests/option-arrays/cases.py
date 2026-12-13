@@ -265,7 +265,7 @@ def invalid():
         ("fn f<T>(a:option<@T>)->unit{}", "invalid option payload type"),
         (f"fn f(a:option<@{ROW}>)->unit{{}}", "invalid option payload type"),
         (f"enum E{{A(@{ROW})}}", "invalid variant payload type"),
-        (f"record R(@x:{ROW});", "expected integer, bool, option or type parameter field"),
+        ("record R(@x:slice);", "expected integer, bool, option or type parameter field"),
         (f"export fn f(a:{ROW}@)->unit{{}}", "export requires scalar parameters"),
         (f"export fn f()->{ROW}@{{[none,none,none]}}", "export requires scalar return"),
         ("fn id<T>(a:T)->T{a}fn f()->unit{let v=id(@[some(false)]);}", "invalid type argument"),
