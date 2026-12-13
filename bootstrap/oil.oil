@@ -22,9 +22,10 @@
 // reachable build flag, retained count and forward edge flag 1719601..1719603,
 // boolean fold assumptions excluded by local outcomes 1719616..1719743,
 // local slice spans, byte lengths or positions + 1, field rows or tagged facts 1719744..1719807,
-// loan spans 1719808..1719871,
+// loan spans 1719808..1719871, symbolic locals 1719880..1719943,
+// current alias, committed and tentative alias cursors 1719944..1719946,
 // locals 1720000..1720447, pending enum guard branches 1720448..1720959,
-// frames 1721000..1729999, plans 1730000..1927199,
+// frames 1721000..1729207, alias expressions 1729220..1729999, plans 1730000..1927199,
 // call loans (root holds local capture) 1927200..1928735,
 // arm or argument paths 1928736..1929759,
 // code scratch 1930000..1999999. During strict body checking, reserve
@@ -1378,6 +1379,7 @@ fn bind(name: u64, t: u64, slot: u64) -> unit needs { native, args, stdout } {
     // Word 6 holds a forwarded parameter for an immutable local, or
     // back-edge constraints for a changing slice accumulator.
     if cell(1718784) != 0 && (t == 1 || t == 6) { put(q, 6, 0) };
+    if cell(1718784) != 0 { put(1719880, index, 0) };
     if t == 6 || t == 9 { put(1719744, index, 0) };
     if cell(1718784) != 0 && loan_product(t) { put(1719744, index, 0) };
     if cell(1718800) != 0 { put(1719528, index, 0) };
@@ -2827,6 +2829,7 @@ fn fill_binary(symbol: u64) -> u64 needs { native } {
 }
 
 fn unbounded_type(t: u64) -> unit needs { native } {
+    if cell(1718784) != 0 { set(1719944, 0) };
     if cell(1942006) != 0 { set(1942007, 0) };
     let ty = put_cell(9, t);
     let low = put_cell(17, 0);
@@ -2853,6 +2856,72 @@ fn arm_path() -> u64 needs { native } {
 // save eight field pairs. These continuations never share a frame.
 fn argument_origins() -> u64 needs { native } {
     add(1942000, sub(cell(8), 1721016))
+}
+
+// Keep destination expressions separate from integer bounds, origin
+// masks and concrete loan spans. A bare reference has the same high
+// word as a store parameter. Bits 61 and 31 mark a bounded expression
+// in the gap after the last frame, never a span or compact store lane.
+fn alias_formal(x: u64) -> bool {
+    x != 0 && x <= 68719476736 && (x & 4294967295) == 0
+}
+
+fn alias_pointer(x: u64) -> u64 {
+    let p = sub(x / 4294967296, 536870912);
+    if (x & 4294967295) == 2147483648 && p >= 1729220 && p <= 1729995 { p } else { 0 }
+}
+
+fn alias_reserve(n: u64) -> u64 needs { native } {
+    let p = cell(1719946);
+    if add(p, n) > 1730000 { 0 } else { set(1719946, add(p, n)); p }
+}
+
+// Kinds 1/2 select an address/view, 3/4 project a record field,
+// 5/6 project an enum payload in its own arm, 7 builds a packed slice.
+// The optional window uses the existing subslice extent proof. On
+// exhaustion, fall back to the operand's normal unknown representation.
+fn alias_node(op: u64, ref: u64, a: u64, b: u64, window: u64) -> u64 needs { native } {
+    let p = alias_reserve(5);
+    if p == 0 { 0 } else {
+        set(p, op);
+        put(p, 1, ref);
+        put(p, 2, a);
+        put(p, 3, b);
+        put(p, 4, window);
+        mul(add(p, 536870912), 4294967296) | 2147483648
+    }
+}
+
+fn alias_value(t: u64) -> u64 needs { native } {
+    let ref = cell(1719944);
+    let fact = cell(1718794);
+    if t == 1 {
+        let position = position_fact();
+        if position == 0 && ref != 0 { ref } else { sub(position, 1) }
+    } else { if t == 2 {
+        if fact == 0 { ref } else { loan_tag(fact) }
+    } else { if fact == 0 { ref } else { fact } } }
+}
+
+fn alias_choice(t: u64, test: u64, left: u64, right: u64) -> u64 needs { native } {
+    if test == 1 || left == right { left } else { if test == 2 { right } else {
+        // Only one outstanding selection. Nested unresolved choices
+        // lose precision rather than reinterpreting a caller's operands.
+        let node = if alias_formal(test) && alias_pointer(left) == 0 && alias_pointer(right) == 0 {
+            alias_node(if t == 1 { 1 } else { 2 }, test, left, right, 0)
+        } else { 0 };
+        if t == 1 && node == 0 { 18446744073709551615 } else { node }
+    } }
+}
+
+fn alias_result(t: u64, value: u64) -> unit needs { native } {
+    if t == 1 {
+        if value < 4294967296 { set(1718794, add(value, 1)) } else {
+            if value != 18446744073709551615 { set(1719944, value) }
+        }
+    } else {
+        if alias_formal(value) || alias_pointer(value) != 0 { set(1719944, value) } else { set(1718794, value) }
+    }
 }
 
 // A call and a branch never share a continuation. Save both masks of
@@ -3305,6 +3374,7 @@ fn save_bounds() -> unit needs { native } {
 fn merge_bounds() -> unit needs { native } {
     // Never fill the gap between two different descriptors.
     if cell(1718784) != 0 {
+        set(1719944, 0);
         if loan_record(cell(9)) {
             let saved = copy_field_loans(argument_origins(), 0, true);
             set(1718794, argument_origins())
@@ -3391,6 +3461,13 @@ fn variant_arm() -> unit needs { native, args, stdout } {
     if selected { put(1719744, slot, cell(subject) & 288230376151711743) };
     if cell(1718784) != 0 {
         let loans = call_loans();
+        // Only an unguarded first arm runs exactly when its tag is
+        // selected. Keep the subject in the match frame across arms.
+        let ref = getn(loans, 2);
+        let payload = if alias_formal(ref) && prior == 0 && !at_word("if") && (ty == 1 || ty == 6) {
+            alias_node(if ty == 1 { 5 } else { 6 }, ref, add(i, 1), 0, 0)
+        } else { 0 };
+        put(1719880, slot, payload);
         let fact = getn(loans, 1);
         if loan_tag(fact) == add(i, 1) {
             if ty == 6 { put(1719744, slot, payload_loan(fact, ty)) };
@@ -3490,7 +3567,8 @@ fn variant_match(s: u64) -> unit needs { native, args, stdout } {
         if cell(1718784) != 0 {
             set(call_loans(), 0);
             put(call_loans(), 1, cell(1718794));
-            put(call_loans(), 2, cell(1718794))
+            put(call_loans(), 2, cell(1718794));
+            if cell(1718794) == 0 { put(call_loans(), 2, cell(1719944)) }
         };
         if must_use() { save(9, cell(1718807)); set(arm_path(), 0); save(14, 0) };
         state(56);
@@ -3737,6 +3815,10 @@ fn header() -> unit needs { native, args, stdout } {
     if cell(1718784) != 0 {
         // Rewind tentative stores on a restart or failed body. Ordering
         // owns this scratch until the first summary is published.
+        if cell(1718788) == 0 { set(1719945, 1729220) };
+        set(1719946, cell(1719945));
+        set(1719944, 0);
+        for i in range(n) { put(1719880, i, mul(add(i, 1), 4294967296)) };
         if cell(1718788) == 0 { set(1950196, 1950200); set(1718798, 1950799) };
         set(1718799, cell(1718798));
         set(1950193, 0);
@@ -3908,7 +3990,11 @@ fn project_field() -> unit needs { native, args, stdout } {
     if cell(1718784) != 0 && (ty == 1 || slice_payload(ty)) {
         let roots = if ty == 1 { 0 } else { field_origins(i) };
         let fact = field_span(field_value(i));
+        let ref = cell(1719944);
         result_type(ty);
+        if alias_formal(ref) && (ty == 1 || ty == 6) {
+            set(1719944, alias_node(if ty == 1 { 3 } else { 4 }, ref, i, 0, 0))
+        };
         set(1718785, roots);
         set(1718794, fact)
     } else { result_type(ty) };
@@ -5030,7 +5116,7 @@ fn slice_argument(d: u64) -> unit needs { native } {
 // words cover all 120 pairs, independent of the number of calls or loans.
 // Row zero is always empty. A nonzero low byte instead marks a store
 // or, in the absence of pairs and stores, a returned enum slice (128)
-// or appended output (130). Capture events use store tag 10.
+// or appended output (130) or a returned slice (132). Capture events use store tag 10.
 fn loan_pairs(d: u64) -> u64 {
     add(1950800, mul(sub(d, fnbase(0)) / 7, 3))
 }
@@ -5152,12 +5238,14 @@ fn span_fits(start: u64, count: u64, limit: u64) -> bool {
     start <= limit && count <= sub(limit, start)
 }
 
-// Pure enum summaries can defer one narrowing. A native writer can
-// retain additional bounds in the extended store area.
+// Pure enum summaries can defer one narrowing. Native writers and
+// slice returns can retain additional bounds in the extended store area.
 fn narrow_span(parent: u64, start: u64, count: u64) -> u64 needs { native } {
     let length = parent & 67108863;
     let param = slice_parameter(parent);
-    if (cell(10) & 1) != 0 {
+    if alias_pointer(parent) != 0 {
+        alias_window(parent, start, count, add(start, count))
+    } else { if (cell(10) & 1) != 0 || cell(1721020) == 6 {
         store_window(parent, start, count, add(start, count))
     } else { if param != 0 {
         if length == 0 && count != 0 && span_fits(start, count, 33554432) {
@@ -5167,7 +5255,7 @@ fn narrow_span(parent: u64, start: u64, count: u64) -> u64 needs { native } {
         if count != 0 && span_fits(start, count, length) {
             mul(add(parent / 4294967296, start), 4294967296) | count
         } else { 0 }
-    } }
+    } } }
 }
 
 // A nested narrowing must still validate the *whole* earlier request.
@@ -5213,14 +5301,36 @@ fn store_window(parent: u64, start: u64, count: u64, minimum: u64) -> u64 needs 
     }
 }
 
+// Compose pending windows against a virtual parameter. On substitution
+// the complete required extent is checked against the selected parent.
+fn alias_window(parent: u64, start: u64, count: u64, minimum: u64) -> u64 needs { native } {
+    let p = alias_pointer(parent);
+    if p == 0 { store_window(parent, start, count, minimum) } else {
+        let prior = getn(p, 4);
+        let window = store_window(if prior == 0 { 4294967296 } else { prior }, start, count, minimum);
+        if window == 0 || window == 2147483648 { window } else {
+            alias_node(cell(p), getn(p, 1), getn(p, 2), getn(p, 3), window)
+        }
+    }
+}
+
+fn alias_packed(base: u64, length: u64) -> u64 needs { native } {
+    if length == 0 { 2147483648 } else {
+        if span_fits(base, length, 33554432) { mul(base, 4294967296) | length } else {
+            if length <= 33554432 && base / 4294967296 >= 1 && base / 4294967296 <= 16 &&
+                span_fits(base & 4294967295, length, 33554432) {
+                alias_node(7, base, length, 0, 0)
+            } else { 0 }
+        }
+    }
+}
+
 fn slice_span(name: u64) -> u64 needs { native } {
     let args = argument_origins();
     let a = cell(args);
     let b = getn(args, 1);
     if is_at(name, "packed_slice") {
-        if b == 0 { 2147483648 } else {
-            if span_fits(a, b, 33554432) { mul(a, 4294967296) | b } else { 0 }
-        }
+        alias_packed(a, b)
     } else {
         narrow_span(a, b, getn(args, 2))
     }
@@ -5447,6 +5557,27 @@ fn transfer_operand(t: u64) -> u64 needs { native } {
             }
         }
     }
+}
+
+// Freeze record fields before a later argument can reuse the constructor
+// frame. Other fixed-store arguments already have scalar or view operands.
+// Keep any stronger interval or exact proof supplied by the normal checker.
+fn alias_argument(n: u64, t: u64) -> unit needs { native } {
+    let dest = add(argument_origins(), n);
+    if t == 2 || is_enum(t) {
+        set(dest, alias_value(t))
+    } else { if loan_record(t) {
+        let count = getn(record_base(t), 1);
+        let row = if cell(1718794) == 0 { 0 } else { alias_reserve(count) };
+        if row != 0 {
+            for i in range(count) { put(row, i, field_span(field_value(i))) }
+        };
+        set(dest, if alias_formal(cell(1719944)) { cell(1719944) } else { row })
+    } else {
+        if (t == 1 && cell(dest) == 18446744073709551615) || (t == 6 && cell(dest) == 0) {
+            set(dest, alias_value(t))
+        }
+    } }
 }
 
 // Only eager paths (1) can begin or commit a capture. Local output can
@@ -5843,7 +5974,8 @@ fn store_slot() -> u64 needs { native } {
 fn stage_write(header: u64, dest: u64, tail: u64) -> unit needs { native } {
     let p = cell(1950197);
     let wide = (header & 255) == 10 || transfer_kind(header & 255) ||
-        ((header & 255) == 4 && slice_parameter(tail) != 0);
+        ((header & 255) == 4 && slice_parameter(tail) != 0) ||
+        alias_pointer(dest) != 0 || alias_pointer(tail) != 0;
     let flags = add(cell(1950198), 8) | if wide { 4 } else { 0 };
     let full = flags >= 24 || (flags >= 16 && (flags & 4) != 0);
     set(1950198, if full { flags | 1 } else { flags });
@@ -5866,6 +5998,21 @@ fn uncertain_write() -> unit needs { native } {
     }
 }
 
+// A direct match arm can forward a write through its own payload.
+// The node carries the arm's tag, so only that arm executes at a call.
+// Frame 1721048 holds the subject's first free local in slot 2, and
+// slot 8 is 9 on a wildcard. Frame 1721064 must be its arm block.
+// As with straight_store, allow eager argument evaluation only.
+fn payload_store(target: u64) -> bool needs { native } {
+    target != 0 && cell(8) >= 1721080 && cell(1721039) == 0 && cell(1721048) == 56 &&
+        cell(1721056) != 9 && getn(1719880, cell(1721050)) == target &&
+        (cell(1721064) == 11 || cell(1721064) == 12) &&
+        cell(1721071) == 0 && fold i in range(sub(cell(8), 1721080) / 16) with eager = true {
+            let s = cell(add(1721080, mul(i, 16)));
+            eager && (s == 6 || s == 50 || s == 51)
+        }
+}
+
 // Invalid byte, word and cell stores exit. A failed slice_put returns an
 // error and the next store can still execute. MAX means unknown.
 fn remember_store(kind: u64, dest: u64, view: u64, value: u64) -> bool needs { native } {
@@ -5880,17 +6027,19 @@ fn remember_store(kind: u64, dest: u64, view: u64, value: u64) -> bool needs { n
                 // A parameter can be resolved by a caller, but cannot
                 // establish disjointness from a loan live in this body.
                 if cell(1718797) != 0 && (dest >= 4294967296 ||
-                    (kind == 4 && ((view & 4294967295) == 0 || slice_parameter(view) != 0))) {
+                    (kind == 4 && ((view & 4294967295) == 0 || slice_parameter(view) != 0 || alias_pointer(view) != 0))) {
                     set(1950199, 1)
                 };
-                if straight_store() && (dest & 4294967295) < 33554432 && (kind != 4 || view != 0) &&
+                let target = if kind == 4 { view } else { dest };
+                let eager = straight_store() || (alias_pointer(target) != 0 && payload_store(target));
+                if eager && ((dest & 4294967295) < 33554432 || alias_pointer(dest) != 0) && (kind != 4 || view != 0) &&
                     (value <= 255 || (value & 4294967295) == 0) {
                     set(row, kind | mul(value / 4294967296, 256));
                     put(row, 1, dest);
                     put(row, 2, view);
                     stage_write(cell(row), dest, view);
                     if row == 1950193 { set(row, 0) }
-                } else { if straight_store() { uncertain_write() } else {
+                } else { if eager { uncertain_write() } else {
                     if cell(1718797) != 0 { set(1950198, cell(1950198) | 3) }
                 } }
             }
@@ -5972,6 +6121,61 @@ fn transfer_address(args: u64, dest: u64) -> u64 needs { native } {
                 }
             }
         }
+    }
+}
+
+// A relay can pass another symbolic expression as a bare argument.
+// Never substitute that expression again with the same argument row.
+fn alias_address(args: u64, value: u64) -> u64 needs { native } {
+    if value == 18446744073709551615 { value } else {
+        let base = if alias_formal(value) { getn(args, sub(value / 4294967296, 1)) } else { 0 };
+        if alias_pointer(base) != 0 { base } else { store_address(args, value) }
+    }
+}
+
+fn alias_view(args: u64, view: u64) -> u64 needs { native } {
+    let param = slice_parameter(view);
+    if alias_formal(view) { getn(args, sub(view / 4294967296, 1)) } else {
+        if param == 0 { view } else {
+            let span = window_span(view);
+            alias_window(getn(args, sub(param, 1)), span / 4294967296, span & 67108863, window_minimum(view))
+        }
+    }
+}
+
+// Substitute the operands of one destination expression. A record
+// argument is a snapshot in logical field order. MAX-1 denotes an
+// unselected enum arm, not a failed store that would stop the scan.
+fn resolve_alias(args: u64, p: u64) -> u64 needs { native } {
+    let op = cell(p);
+    let ref = getn(p, 1);
+    let input = getn(args, sub(ref / 4294967296, 1));
+    let a = getn(p, 2);
+    let b = getn(p, 3);
+    let window = getn(p, 4);
+    let unknown = if op == 3 || op == 5 { 18446744073709551615 } else { 0 };
+    let value = if op == 1 {
+        alias_choice(1, input, alias_address(args, a), alias_address(args, b))
+    } else { if op == 2 {
+        alias_choice(6, input, alias_view(args, a), alias_view(args, b))
+    } else { if op == 7 {
+        alias_packed(alias_address(args, ref), a)
+    } else { if alias_formal(input) {
+        let next = alias_node(op, input, a, b, 0);
+        if next == 0 { unknown } else { next }
+    } else { if op == 3 || op == 4 {
+        if input < 1729220 || input >= 1730000 { unknown } else {
+            let fact = getn(input, a);
+            if op == 3 { sub(fact, 1) } else { fact }
+        }
+    } else {
+        if loan_tag(input) == 0 { unknown } else { if loan_tag(input) != a { 18446744073709551614 } else {
+            if op == 5 { sub(input & 288230376151711743, 1) } else { payload_loan(input, 6) }
+        } }
+    } } } } };
+    if window == 0 || value == 18446744073709551614 { value } else {
+        let span = window_span(window);
+        alias_window(value, span / 4294967296, span & 67108863, window_minimum(window))
     }
 }
 
@@ -6126,26 +6330,29 @@ fn helper_transfer(d: u64, args: u64, header: u64, address: u64, tail: u64) -> b
 fn fixed_write(d: u64, args: u64, header: u64, address: u64, original: u64, roots: u64) -> u64 needs { native } {
     let kind = header & 7;
     let operand = (header / 256) & 31;
-    let dest = store_address(args, address);
+    let addr_node = alias_pointer(address);
+    let dest = if addr_node != 0 { resolve_alias(args, addr_node) } else { alias_address(args, address) };
     let value = if operand == 0 { 0 } else { getn(args, sub(operand, 1)) };
     let param = slice_parameter(original);
-    let saved = if param == 0 { original } else {
-        let span = window_span(original);
-        store_window(getn(args, sub(param, 1)), span / 4294967296, span & 67108863, window_minimum(original))
-    };
+    let saved = if param == 0 { original } else { alias_view(args, original) };
     let formal = saved != 0 && (saved & 4294967295) == 0;
-    let view = if formal { getn(args, sub(saved / 4294967296, 1)) } else { saved };
+    let view_node = alias_pointer(original);
+    let view = if view_node != 0 { resolve_alias(args, view_node) } else {
+        if formal { getn(args, sub(saved / 4294967296, 1)) } else { saved }
+    };
     if kind == 4 && formal && value <= 255 {
         remember_pair(cell(1718786), roots, dest)
     };
-    if remember_store(kind, dest, view, value) { 2 } else {
+    if dest == 18446744073709551614 || view == 18446744073709551614 {
+        0
+    } else { if remember_store(kind, dest, view, value) { 2 } else {
         if value <= 255 && dest < 33554432 && (if kind == 4 {
             slice_parameter(view) == 0 && dest < (view & 67108863) &&
                 store_overlap(d, args, add(view / 4294967296, dest), 1)
         } else {
             store_overlap(d, args, if kind == 3 { mul(dest, 8) } else { dest }, if kind == 1 { 1 } else { 8 })
         }) { 1 } else { 0 }
-    }
+    } }
 }
 
 // Tag 6 holds the start and end of a checked transcript. Only a proven
@@ -6263,6 +6470,7 @@ fn effects_step(s: u64) -> unit needs { native, args, stdout } {
         let expected = if services >= 10 { services / 10 } else { services };
         require(ty == expected, "wrong service type", sub(pos(f(6)), 10000));
         if cell(1718784) != 0 { put(argument_origins(), f(4), deferred_operand(getn(f(3), 3), ty)) };
+        if cell(1718784) != 0 && ty == 2 { alias_argument(f(4), ty) };
         save(4, add(f(4), 1));
         if services >= 10 {
             must(eat(",") && !at_word(")") && !at_word(","), "missing second service");
@@ -6461,7 +6669,14 @@ fn emit_known(d: u64, slots: u64, at: u64) -> unit needs { native, args, stdout 
     // carries a slice in a different field. Only a slice can retain roots.
     if cell(1718784) != 0 && carries_slice(cell(9)) {
         set(1718785, getn(call_loans(), 2));
-        if ret == 6 && d < fnbase(cell(29)) { set(1718794, slice_span(f(2))) };
+        if ret == 6 && d < fnbase(cell(29)) { alias_result(6, slice_span(f(2))) };
+        if ret == 6 && cell(1718788) != 0 && d >= cell(1718788) && cell(loan_pairs(d)) == 132 {
+            let view = getn(loan_pairs(d), 1);
+            let p = alias_pointer(view);
+            alias_result(6, if p == 0 { alias_view(argument_origins(), view) } else {
+                resolve_alias(argument_origins(), p)
+            })
+        };
         if is_enum(ret) && getn(d, 4) == 0 { set(1718794, wrapped_loan(d)) }
     };
     if cell(9) == 5 && d < fnbase(cell(29)) { unpack_host_result() };
@@ -6944,9 +7159,18 @@ fn argument(p: u64, record_type: u64) -> unit needs { native, args, stdout } {
                 } } }
             }
         };
-        if cell(1718784) != 0 && n == 0 && f(14) != 0 && f(14) < fnbase(cell(29)) {
-            if t == 6 && is_at(f(2), "subslice") { set(argument_origins(), store_operand(t)) };
-            if t == 1 && is_at(f(2), "wrap_sub") { set(argument_origins(), position_fact()) }
+        if cell(1718784) != 0 && f(14) != 0 && f(14) < fnbase(cell(29)) {
+            if n == 0 {
+                if (t == 6 && is_at(f(2), "subslice")) || (t == 1 && is_at(f(2), "packed_slice")) {
+                    set(argument_origins(), store_operand(t));
+                    alias_argument(n, t)
+                } else { if t == 1 && is_at(f(2), "wrap_sub") {
+                    set(argument_origins(), position_fact())
+                } else { if cell(1719944) != 0 {
+                    let kind = store_kind(f(2));
+                    if kind >= 1 && kind <= 4 { alias_argument(n, t) }
+                } } }
+            } else { if n == 1 && t == 1 && is_at(f(2), "slice_put") { alias_argument(n, t) } }
         };
         if cell(1718785) != 0 {
             let d = f(14);
@@ -6984,6 +7208,8 @@ fn argument(p: u64, record_type: u64) -> unit needs { native, args, stdout } {
         };
         if cell(1718788) != 0 && f(14) >= cell(1718788) {
             let row = loan_pairs(f(14));
+            let tag = cell(row) & 255;
+            if (tag >= 1 && tag <= 4) || tag == 6 || tag == 132 || double_store(row) { alias_argument(n, t) };
             if (cell(row) & 767) == 512 { pair_argument(row, n, t) } else {
                 let ref = mul(add(n, 1), 4294967296);
                 if double_store(row) {
@@ -7033,6 +7259,7 @@ fn variant_payload() -> unit needs { native, args, stdout } {
 // operand can only match its own entry, and a direct comparison can
 // reuse both entries in either order without resolving the names again.
 fn integer_literal(t: u64, value: u64, ty: u64) -> unit needs { native, args, stdout } {
+    if cell(1718784) != 0 { set(1719944, 0) };
     let token_id = put_cell(1718790, t);
     let number_value = put_cell(1718791, value);
     immediate(value);
@@ -7083,6 +7310,7 @@ fn read_name(t: u64) -> unit needs { native, args, stdout } {
             set(1942007, if v == variable(cell(1721051)) { 4294967296 } else { 0 })
         };
         let origins = put_cell(1718785, getn(v, 5));
+        if cell(1718784) != 0 { set(1719944, getn(1719880, sub(v, variable(0)) / 7)) };
         if ty == 6 || ty == 9 { set(1718794, getn(1719744, sub(v, variable(0)) / 7)) };
         if cell(1718784) != 0 && loan_product(ty) {
             set(1718794, getn(1719744, sub(v, variable(0)) / 7))
@@ -7604,7 +7832,10 @@ fn conditional(s: u64) -> unit needs { native, args, stdout } {
         must(cell(9) == 2, "expected bool");
         if cell(1718784) != 0 {
             set(call_loans(), loan_tag(cell(1718794)));
-            if s == 7 && f(14) == 0 { put(call_loans(), 1, cell(1927200)) };
+            if s == 7 && f(14) == 0 {
+                put(call_loans(), 1, cell(1927200));
+                put(argument_origins(), 1, alias_value(2))
+            };
             // A known successful guard rules out later arms for its tag.
             // A false or unknown guard leaves the immutable subject intact.
             if s == 57 && f(9) != 0 && cell(call_loans()) == 1 { set(f(9), 0) }
@@ -7662,6 +7893,9 @@ fn conditional(s: u64) -> unit needs { native, args, stdout } {
                     save(9, if cell(9) == 1 && kind(last) == 2 &&
                         (is_at(sub(last, 1), "{") || is_at(sub(last, 1), ";")) { last } else { 0 });
                     save(3, cell(9));
+                    if cell(1718784) != 0 && (cell(9) == 1 || cell(9) == 6) {
+                        put(argument_origins(), 2, alias_value(cell(9)))
+                    };
                     save_bounds();
                     save(4, branch(false));
                     resolve(f(2));
@@ -7688,7 +7922,13 @@ fn conditional(s: u64) -> unit needs { native, args, stdout } {
                 check_branch_type(f(3), "branches have different types");
                 if cell(1718784) != 0 { join_capture(getn(call_loans(), 2), cell(1927200)) };
                 if must_use() { join_arms() };
+                let choice = cell(1718784) != 0 && (cell(9) == 1 || cell(9) == 6);
+                let right = if choice { alias_value(cell(9)) } else { 0 };
                 merge_bounds();
+                if choice && cell(1718794) == 0 {
+                    let row = argument_origins();
+                    alias_result(cell(9), alias_choice(cell(9), getn(row, 1), getn(row, 2), right))
+                };
                 resolve(f(4));
                 state(2)
             }
@@ -7841,6 +8081,7 @@ fn statements(s: u64) -> unit needs { native, args, stdout } {
                         inc(1718795)
                     }
                 };
+                if cell(1718784) != 0 && f(6) == 0 { put(1719880, slot, cell(1719944)) };
                 if cell(1718784) != 0 && cell(1718794) != 0 && loan_product(cell(9)) {
                     if loan_record(cell(9)) { bind_fields(slot) } else {
                         put(1719744, slot, cell(1718794))
@@ -7924,6 +8165,10 @@ fn loop_start() -> unit needs { native, args, stdout } {
         put(call_loans(), 1, cell(1927200));
         put(call_loans(), 2, cell(1942015))
     };
+    if cell(1718784) != 0 && f(4) == 1 && cell(9) == 1 {
+        put(argument_origins(), 1, alias_value(1));
+        put(argument_origins(), 2, add(cursor(), 1))
+    };
     // The limit and any fold initializer always run. Include the empty
     // path unless a positive lower bound proves at least one iteration.
     if must_use() {
@@ -7983,6 +8228,25 @@ fn fold_conflict(index: u64) -> bool needs { native } {
     if (cell(1718787) & bit) == 0 { false } else {
         set(1718787, cell(1718787) ^ bit);
         loan_conflict(cell(1718785) & sub(bit, 1), getn(variable(slot), 6))
+    }
+}
+
+// A fixed trip count and a complete wrap_add(accumulator, constant)
+// body give a single displacement. Bound both factors before multiplying
+// and retain the caller's range check on the original base.
+fn fold_address(index: u64) -> u64 needs { native } {
+    let first = getn(argument_origins(), 2);
+    let base = getn(argument_origins(), 1);
+    let n = f(9);
+    let delta = cell(1718791);
+    if n == 0 { base } else {
+        if n == cell(call_loans()) && n <= 33554432 && (f(10) | f(11)) == 0 &&
+            cursor() == add(first, 7) && cell(48) == add(first, 2) &&
+            cell(49) == variable(add(index, 2)) && cell(1718790) == add(first, 4) &&
+            offset_call(first) && delta <= 33554432 &&
+            span_fits(base & 4294967295, mul(n, delta), 33554431) {
+            add(base, mul(n, delta))
+        } else { 18446744073709551615 }
     }
 }
 
@@ -8078,6 +8342,9 @@ fn loops(s: u64) -> unit needs { native, args, stdout } {
             // One visit suffices because an outer obligation can only be
             // removed. The fold state needs a fresh read on every visit.
             unbounded_type(cell(9));
+            if cell(1718784) != 0 && f(4) == 1 && cell(9) == 1 {
+                alias_result(1, fold_address(index))
+            };
             if must_use() {
                 set(1718807, 0);
                 if f(4) == 1 && f(9) == 0 {
@@ -8129,6 +8396,7 @@ fn other_step(s: u64) -> unit needs { native, args, stdout } {
     };
     if s == 4 {
         must(cell(9) == 2, "negation expects bool");
+        if cell(1718784) != 0 { set(1719944, 0) };
         if cell(1718784) != 0 && cell(1718794) != 0 {
             set(1718794, tagged_loan(sub(3, loan_tag(cell(1718794))), 0))
         };
@@ -8360,6 +8628,12 @@ fn finish_body() -> unit needs { native, args, stdout } {
             save(10, fact)
         }
     };
+    // A returned view can be substituted like a slice_put destination.
+    // Never displace a pair, writer or output summary for a return value.
+    if cell(1718784) != 0 && ret == 6 && cell(9) == ret && (f(9) | f(10) | f(11)) == 0 {
+        let view = alias_value(6);
+        if view != 0 { save(9, 132); save(10, view) }
+    };
     if cell(9) != ret { reject_body("return type mismatch", wrap_sub(pos(name), 10000)) } else {
         if integer_type(ret) && !fits_bounds(cell(wrap_add(root, 6)), cell(wrap_add(root, 7))) {
             reject_body("return outside declared range", wrap_sub(pos(name), 10000))
@@ -8388,7 +8662,14 @@ fn finish_body() -> unit needs { native, args, stdout } {
                 let pairs = loan_pairs(d);
                 for i in range(3) { put(pairs, i, f(add(9, i))) };
                 if (f(9) & 255) == 6 { set(1950196, f(11)) };
-                if (f(9) & 255) == 6 || (f(9) & 255) == 4 { set(1718798, cell(1718799)) }
+                // Only published rows can retain tentative window and
+                // expression nodes. A transcript may contain either.
+                let kind = f(9) & 255;
+                if kind == 6 || kind == 4 || kind == 132 { set(1718798, cell(1718799)) };
+                if kind == 6 || ((kind == 132 || (kind >= 1 && kind <= 4)) &&
+                    (alias_pointer(f(10)) != 0 || alias_pointer(f(11)) != 0)) {
+                    set(1719945, cell(1719946))
+                }
             };
             register(name, cell(wrap_add(root, 2)), params, ret, cell(10),
                 slots | cell(125) | wrap_mul(tag, 65536) | summary | returned);
