@@ -21,9 +21,8 @@ if [[ -n $emulator ]]; then
     done
 fi
 args=("$tmp" "$host" "$other" "$emulator")
+# Keep benchmark stdout machine-readable.
+python3 -IB tools/oprotocol/verify.py "${args[@]}" >&2
 if [[ ${1:-} == --bench ]]; then
-    python3 -IB tools/oprotocol/verify.py "${args[@]}" >&2
     python3 -IB tools/oprotocol/measure.py "${args[@]}"
-else
-    python3 -IB tools/oprotocol/verify.py "${args[@]}"
 fi

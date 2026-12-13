@@ -55,6 +55,9 @@ touch "$dir/.nojekyll"
 git rev-parse HEAD > "$dir/version.txt"
 node scripts/site.mjs "$dir"
 node tests/installs.mjs "$dir"
+if [[ ${OIL_VERIFY_RELEASE:-0} == 1 ]]; then
+    python3 -IB bootstrap/tests/install-03/verify.py "$dir" --full
+fi
 echo "Built $dir"
 if [[ ${1:-} == --publish ]]; then
     git fetch origin

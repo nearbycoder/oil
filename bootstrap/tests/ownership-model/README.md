@@ -1,11 +1,26 @@
 # SAFE-1 ownership model: writes, dynamic lengths, forwarded aliases and resets
 
 This directory implements **SAFE-1** from the [Oil 0.3 backlog](../../../docs/oil-0.3.json)
-and [proposal](../../../docs/oil-0.3.md). It replays all **277** legacy 0.2
+and [release ledger](../../../docs/oil-0.3.md). It replays all **277** legacy 0.2
 strict-borrow cases (`ownership-probes`, `helper-chains`, `capture-edge`) as
 an `--exact` regression floor and verifies **100** new executable Oil witnesses
 and **7** minimal standalone repros against an independent Python byte-level
 and region-directory operational model.
+
+## Experimental 0.3 results
+
+On Linux x64 and emulated ARM64, `--checked` rejects all 54 changed
+witnesses and all seven standalone reproductions. All 46 stable controls
+retain identical executable and map bytes. The same policy passes all 277
+legacy cases including 133 controls. The release gate uses `--checked --exact`.
+
+The compatibility flag `--strict-borrows` alone rejects 42 of the 54 changed
+witnesses and six of seven reproductions. It still accepts 12 dynamic
+cases and the variable-length copy reproduction. Checked mode rejects
+unresolved tracked writes conservatively and implies both strict borrows
+and mandatory result use. These finite probes exercise bounded summaries,
+including the [audited region implementation](../region-loans/). An
+untracked operation or changed implementation may lose its proof.
 
 ## Files
 
@@ -34,7 +49,7 @@ QEMU_AARCH64=/path/to/qemu-aarch64 "$suite" --both
 "$suite" bootstrap/seeds --both
 
 # Exact mode: fail if any SAFE-1 witness or repro still accepts a live-loan mutation:
-"$suite" bootstrap/seeds --exact
+"$suite" bootstrap/seeds --checked --exact
 
 # Inspect every case, print one standalone program, or emit JSON (oil.safe1.v1):
 "$suite" bootstrap/seeds --skip-legacy --verbose

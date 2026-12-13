@@ -86,7 +86,13 @@ bootstrap/tests/field-spans/verify.sh
 bootstrap/tests/helper-overlap/verify.sh --exact
 bootstrap/tests/helper-loans/verify.sh
 bootstrap/tests/helper-lifetimes/verify.sh
-bootstrap/tests/ownership-model/verify.sh
+bootstrap/tests/ownership-model/verify.sh --checked --exact
+bootstrap/tests/dynamic-writes/verify.sh
+bootstrap/tests/alias-flow/verify.sh
+bootstrap/tests/output-loans/verify.sh
+bootstrap/tests/region-loans/verify.sh
+bootstrap/tests/route-effects/verify.sh bootstrap/seeds
+bootstrap/tests/numeric-core/verify.sh
 bootstrap/tests/helper-copies/verify.sh
 bootstrap/tests/helper-alias/verify.sh
 bootstrap/tests/helper-stores/verify.sh
@@ -126,6 +132,8 @@ python3 -B -m unittest bench.agent.perf-baseline.test_verify bench.agent.command
 # Full historical audits require the local v0.2.0 Git objects and a Linux x64 host.
 if [[ ${OIL_VERIFY_HISTORY:-0} == 1 ]]; then
     bench/agent/edit-oracle/verify.sh
+    bench/agent/edit-latency/verify.sh
+    python3 -IB bootstrap/tests/portable-03/verify.py
     python3 -IB bootstrap/tests/install-deps/verify.py
 fi
 python3 -IB bench/agent/trials/test.py
@@ -142,6 +150,16 @@ bootstrap/examples/frame-router/verify.sh
 bootstrap/examples/framed-sensor/verify.sh
 bootstrap/examples/framed-recovery/verify.sh
 bootstrap/examples/reading-cache/verify.sh
+python3 -IB bootstrap/tests/crude-03/test_transit.py
+# The release replay needs Linux x64, the baseline tag, Crude, QEMU, Wine and a display.
+if [[ ${OIL_VERIFY_RELEASE:-0} == 1 ]]; then
+    work=$(mktemp -d)
+    trap 'rm -rf "$work"' EXIT
+    python3 -IB bootstrap/tests/crude-03/verify.py "$work/crude"
+    python3 -IB bootstrap/examples/transit/migration/verify.py "$work/migration" --require-all
+    rm -rf "$work"
+    trap - EXIT
+fi
 bootstrap/examples/transit/events/verify.sh
 bootstrap/examples/transit/server/verify.sh
 python3 -IB bootstrap/examples/transit/core/verify.py

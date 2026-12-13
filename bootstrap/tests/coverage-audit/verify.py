@@ -34,6 +34,10 @@ NATIVE = {
 }
 # These *must* still have a route through the driver under the named guard.
 CONDITIONAL = {
+    "bootstrap/tests/portable-03/verify.py": "[[ ${OIL_VERIFY_HISTORY:-0} == 1 ]]",
+    "bootstrap/tests/install-03/verify.py": "[[ ${OIL_VERIFY_RELEASE:-0} == 1 ]]",
+    "bootstrap/tests/crude-03/verify.py": "[[ ${OIL_VERIFY_RELEASE:-0} == 1 ]]",
+    "bootstrap/examples/transit/migration/verify.py": "[[ ${OIL_VERIFY_RELEASE:-0} == 1 ]]",
     "bootstrap/tests/install-deps/verify.py": "[[ ${OIL_VERIFY_HISTORY:-0} == 1 ]]",
     "bootstrap/examples/transit/editor/verify.sh": "[[ -n ${CRUDE_ROOT:-} ]]",
     "bootstrap/examples/transit/editor/verify.py": "[[ -n ${CRUDE_ROOT:-} ]]",
@@ -48,6 +52,8 @@ CONDITIONAL = {
     "bootstrap/lib/image/tests/interop.py": "[[ -n ${PNG_MAGICK:-} ]]",
 }
 FLAGS = {
+    "bootstrap/tests/ownership-model/verify.py": "--exact",
+    "bootstrap/tests/ownership-model/verify.sh": "--exact",
     "bootstrap/examples/streams/run.sh": "--check",
     "bootstrap/agent/generate.py": "--check",
     "bootstrap/agent/profile/generate.py": "--check",
@@ -93,7 +99,7 @@ HELPERS = {
     "bootstrap/tests/resource-exits/verify.py": {"oracle": "replay"},
     "bootstrap/examples/transit/core/verify.py": {},
     "bootstrap/tools/oaddr/verify.py": {
-        "verify_breaks": "verify_breaks", "verify_stack": "verify_frames",
+        "verify_wide": "verify_layouts", "verify_breaks": "verify_breaks", "verify_stack": "verify_frames",
     },
     "bootstrap/targets/macos/verify_shared.py": {
         "verify": "verify_sha", "verify_private": "verify",
@@ -118,6 +124,8 @@ def test_program(file, path):
 
 
 def inventory(root):
+    if (root / "scripts/pages.sh").is_file():
+        yield "scripts/pages.sh"
     for file in sorted((root / "bootstrap").rglob("*")):
         path = file.relative_to(root).as_posix()
         if path.startswith(SELF) or file.suffix not in (".py", ".mjs", ".sh") or not file.is_file():
@@ -236,6 +244,8 @@ class Plan:
         if any(a in args for a in ("-h", "--help", "--list", "--reference-only", "--no-wide", "--no-narrow")):
             return
         if path in FLAGS and FLAGS[path] not in args:
+            return
+        if path.startswith("bootstrap/tests/ownership-model/verify.") and "--checked" not in args:
             return
         if path in ("bootstrap/tools/oeffects/generate.py", "bootstrap/tools/olint/tests/catalogue.py") and "--write" in args:
             return
