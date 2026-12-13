@@ -1,16 +1,20 @@
-# Oil 0.2.0 language reference
+# Oil 0.3.0 language reference
 
 Oil is an experimental systems programming language designed for coding
-agents. This guide covers the Rust reference compiler and playground.
-For the self-hosted compiler, start with the [native guide](../bootstrap/)
-and [agent instructions](../llms.txt). The [platform matrix](platform-bootstrap.md)
-tracks the features verified on each target.
+agents. This guide covers the **Rust reference compiler** (`target/release/oil`)
+and the playground in [v0.3.0](releases/v0.3.0.md). The examples below
+use that profile. The [0.3 overview](oil-0.3.md) and
+[platform matrix](platform-bootstrap.md) describe the other compilers.
 
-In [v0.2.0](releases/v0.2.0.md), the Rust profile supports concrete
-option fields and immutable record updates. For fixed arrays, generic
-records or checked array operations, use the appropriate
-[bootstrap compiler](../bootstrap/README.md). The language version does
-not change the `oil.check.v1` protocol identifier.
+The reference profile supports concrete option fields and immutable
+record updates. Use the [self-hosted guide](../bootstrap/README.md)
+for signed arithmetic, fixed arrays, generic records and typed results.
+For example, its [route program](../bootstrap/README.md#arrays-in-records-and-results)
+returns a record containing four optional stops on either side of a
+result. The Rust grammar lacks these array and generic type forms.
+The [driver profiles](../bootstrap/agent/profile/) list the accepted
+flags and limits. Both CLIs report `oil.check.v1` but differ in argument
+order, diagnostic fields and exit status.
 
 A project has a UTF-8 entry file and optional sibling imports. Names are ASCII identifiers, line comments start with `//`, function order is immaterial and recursive cycles are rejected. Use `oil fmt FILE` to write a formatted copy to stdout. The formatter preserves comments and literal spelling.
 
@@ -33,16 +37,21 @@ The host can supply any 64-bit argument. The true branch narrows `units` to the 
 ## Grammar
 
 ```ebnf
-module   = { "use", name, ";" }, { record | enum }, function, { function } ;
+module   = { "use", name, ";" }, { constant | record | enum }, function, { function } ;
+constant = "const", name, ":", "u64", [ bounds ], "=", constExpr, ";" ;
+constExpr = number | name | "(", constExpr, ")"
+          | constExpr, ( "+" | "-" | "*" | "/" | "%" | "&" | "^" | "|" ), constExpr ;
+bounds   = "[", constExpr, "..=", constExpr, "]" ;
 record   = "record", name, "(", params, ")", ";" ;
 enum     = "enum", name, "{", variant, { ",", variant }, [ "," ], "}" ;
 variant  = name, "(", ( "u64" | "bool" ), ")" ;
-function = [ "export" | "extern" ], "fn", name, "(", [ params ], ")", "->", type,
+function = [ "export" | "extern" | "private" ], "fn", name, "(", [ params ], ")", "->", type,
            [ "needs", "{", [ effects ], "}" ], ( block | ";" ) ;
 params   = name, ":", type, { ",", name, ":", type }, [ "," ] ;
 effects  = effect, { ",", effect }, [ "," ] ;
 effect   = "args" | "stdin" | "stdout" | "fs" | "native" | "network" ;
-type     = "u64", [ "[", number, "..=", number, "]" ]
+type     = ( "u8" | "u16" | "u32" | "u64" ), [ bounds ]
+         | "option", "<", ( "u64" | "bool" | "bytes" ), ">"
          | "bool" | "bytes" | "unit" | "json" | "entry" | "result"
          | "request" | "response" | name ;
 block    = "{", { ( binding, expr | expr | jump ), ";" }, [ expr | jump ], "}" ;
@@ -55,14 +64,18 @@ atom     = number | string | "true" | "false" | name | "(", expr, ")"
          | name, "(", { name, ":", expr, "," }, ".", ".", expr, [ "," ], ")"
          | name, ".", name, "(", expr, ")"
          | "if", expr, block, [ "else", block ]
-         | "match", expr, "{", "ok", "(", name, ")", block,
-                            "err", "(", name, ")", block, "}"
+         | "match", expr, "{", ( okArm, errArm | errArm, okArm ), "}"
+         | "match", expr, "{", ( someArm, noneArm | noneArm, someArm ), "}"
          | "match", expr, "{", arm, { arm }, "}"
          | "with", name, "=", "read", "(", expr, ",", expr, ")", block
          | "while", expr, block
          | "for", name, [ ",", name ], "in", source, block
          | "fold", name, [ ",", name ], "in", source, "with", name, "=", expr, block ;
-arm      = name, ".", name, "(", name, ")", block ;
+okArm    = "ok", "(", name, ")", block ;
+errArm   = "err", "(", name, ")", block ;
+someArm  = "some", "(", name, ")", block ;
+noneArm  = "none", block ;
+arm      = name, ".", name, "(", name, ")", [ "if", expr ], block | "_", block ;
 source   = ( "lines" | "json_lines" | "walk" ), "(", ")"
          | ( "range" | "bytes" ), "(", expr, ")" ;
 ```
@@ -72,12 +85,13 @@ From lowest to highest precedence, binary operators group as `||`, `&&`, `== !=`
 ## Types and proof rules
 
 - `u64` covers 0 through 18,446,744,073,709,551,615. Integer literals are decimal singleton intervals. A parameter or result can narrow the inclusive range. Assignment to a signature requires inclusion. Numeric branches join at the smallest interval containing both. Ordinary `let` bindings keep their inferred range.
+- `u8`, `u16` and `u32` restrict the unsigned range to their width. Arithmetic still uses `u64`. For example, the sum of two `u8` arguments fits a `u16` return. Use `const LIMIT: u64 = 2 * 40;` before functions to name an endpoint such as `u8[1..=LIMIT]`. Initializers and endpoints can use earlier constants. Each intermediate must fit `u64`.
 - `+`, `-` and `*` require every result in the inferred interval to fit. `/` and `%` require a positive lower bound on the divisor. Division truncates. Bitwise operations operate on unsigned values. The explicit `wrap_*` functions reduce modulo 2⁶⁴ and `sat_add` and `sat_sub` clamp. Saturation is a semantic choice that can lose data.
 - Conditions require `bool`. Numeric and boolean equality are separate. Guards refine a variable compared with a literal. Negation, true conjunctions and false disjunctions propagate these facts. The checker can reject valid code when relationships between variables exceed its model.
 - `bytes` is an immutable view. A string uses JSON escapes and yields UTF-8 bytes. `len` counts bytes. `at(x, i)` requires a proven index, such as `i < len(x)`, an index from `range(len(x))`, or an in-bounds index interval on a literal. `byte_or` handles the other cases with an explicit fallback.
 - `unit` is the empty result. Nonfinal expressions must be bound or return unit. Function parameters, locals, iteration variables and state cannot shadow live bindings. An omitted `else` produces unit.
 - `while condition { body }` tests a boolean before each iteration, so the body can run zero times. The body and the loop both return `unit`. The checker applies the condition's true-branch facts inside the body and checks effects in both parts, even when the condition is `false`. Write a semicolon after the loop if another expression follows. Bindings are immutable, so a pure condition that returns `true` will stay true. The checker does not prove termination.
-- A `for` body returns unit. A `fold` body produces a new value of the accumulator type. A numerical accumulator widens to all of `u64` before the first iteration is checked, so facts about the initial value cannot leak into later iterations. Boolean, record and enum states also work. Ranges exclude the upper limit. Byte iteration yields 0 through 255.
+- A `for` body returns unit. A `fold` body produces a new value of the accumulator type. A numerical accumulator widens to all of `u64` before the first iteration is checked, so facts about the initial value cannot leak into later iterations. Boolean, record, option and enum states also work. Only `range` and `bytes` folds can carry `option<bytes>`, including inside a record. Ranges exclude the upper limit. Byte iteration yields 0 through 255.
 
 ## Loop control
 
@@ -101,9 +115,9 @@ The checker reports `E025` for a missing target, a jump across a `fold` or a jum
 
 ## Records, imports and results
 
-`use math;` loads the sibling file `math.oil` in CLI file mode. Put imports first, then record and enum declarations, then functions. All files share a single namespace. Cycles and symlink imports are rejected. Repeated imports contribute definitions once. Standard input, the playground and `serve` have no import resolver. `fmt` prints only the entry file. Use `fmt FILE --check` to verify its formatting without writing files.
+`use math;` loads the sibling file `math.oil` in CLI file mode. Put imports first, then constant, record and enum declarations, then functions. Ordinary names are shared. A `private fn` is visible only in its source file and can share a name with another file's private helper. Cycles and symlink imports are rejected. Repeated imports contribute definitions once. Standard input, the playground and `serve` have no import resolver. `fmt` prints only the entry file. Use `fmt FILE --check` to verify its formatting without writing files.
 
-`record Point(x: u64, y: u64);` declares a nominal, immutable type. Names begin with an uppercase letter. Specify at least one field, each a number or boolean. Construct with `Point(x: 3, y: 4)` or `Point(y: 4, x: 3)` and access a field with `p.x`. Arguments run once in written order. Without a base, name every field exactly once or use the positional form `Point(3, 4)`.
+`record Point(x: u64, y: u64);` declares a nominal, immutable type. Names begin with an uppercase letter. Specify at least one field, each an unsigned integer, boolean or scalar option. Construct with `Point(x: 3, y: 4)` or `Point(y: 4, x: 3)` and access a field with `p.x`. Arguments run once in written order. Without a base, name every field exactly once or use the positional form `Point(3, 4)`.
 
 Use `Point(y: 7, ..p)` to make a new point with `y` set to 7 and `x` copied from `p`. The original `p` stays unchanged. Only record constructors accept a base introduced by `..`. Whitespace and line comments may separate the two dots. The base must have exactly the declared record type and must come last, with an optional trailing comma. Each override needs a distinct field label and must satisfy the field's type and bounds.
 
@@ -111,7 +125,30 @@ Overrides run once each in written order, then the base expression runs once. Th
 
 The checker validates the field ranges at construction. An explicit `let n: u64[0..=9] = 3;` enforces a bound and keeps the more precise inferred value. Guards such as `if x >= y` can prove `x - y` safe.
 
-A `result` contains `ok(value)` or `err(code)`, both carrying one u64. Match both in order. The two branches must agree on the result type. The unannotated binding `let n = try operation();` binds the success value or returns the same error from the enclosing block, skipping the remainder of that block. The block must produce a result.
+Use `option<u64>`, `option<bool>` or `option<bytes>` for a value that
+may be absent. A constructor such as `some(false)` gives its payload
+type. Bare `none` takes its type from context, including a field
+declaration or a local annotation. Match `some(value)` and `none`
+once each in either order. A record with any option fields has an
+eight-word limit. Count two per option even when absent and one for
+each integer or boolean. The reference compiler allows wider records
+when all fields are integers or booleans.
+
+```oil
+record Reading(value: option<u64>);
+
+fn present(r: Reading) -> bool {
+    match r.value { some(n) { true } none { false } }
+}
+
+fn test_zero() -> bool {
+    let empty = Reading(none);
+    let zero = Reading(value: some(0), ..empty);
+    present(zero) && !present(empty)
+}
+```
+
+A `result` contains `ok(value)` or `err(code)`, both carrying one u64. Match both once in either order. The two branches must agree on the result type. The unannotated binding `let n = try operation();` binds the success value or returns the same error from the enclosing block, skipping the remainder of that block. The block must produce a result.
 
 ```oil
 fn total(s: bytes) -> result {
@@ -121,8 +158,8 @@ fn total(s: bytes) -> result {
 
 fn test_total() -> bool {
     match total("12") {
-        ok(value) { value == 1200 }
         err(code) { false }
+        ok(value) { value == 1200 }
     }
 }
 ```
@@ -170,11 +207,19 @@ fn test_readings() -> bool {
 
 Start type and variant names with an uppercase letter. Variant names must be unique within their enum. Two enums with identical variants are distinct types. Qualify constructors and patterns with the type name. The word `enum` remains available as an identifier outside declarations.
 
-The reference compiler accepts one `u64` or `bool` per variant. A `u64` payload preserves all 64 bits. The [self-hosted seeds](../bootstrap/tests/variants/) also accept `bytes`, an ordinary `slice`, or a previously declared record of up to seven fields. Put range annotations on the fields of a record.
+The reference compiler accepts one `u64` or `bool` per variant. A `u64` payload preserves all 64 bits. The [self-hosted Linux seeds](../bootstrap/tests/variants/) also accept `bytes`, an ordinary `slice`, or a previously declared nongeneric record of up to seven words.
 
-`match` evaluates the subject once and executes only the selected arm. List every variant exactly once, in any order. The payload binding has its declared type, is local to the arm and cannot shadow a live name. The checker verifies effects in every arm and joins arm values as for `if`. The built-in `ok` and `err` patterns and `try` binding apply only to `result`.
+`match` evaluates the subject once. For the active variant, it tests
+guards such as `Reading.Analog(n) if n >= 512` in source order and runs
+only the first matching body. The payload is local to the guard and body
+and cannot shadow a live name. Cover each variant with an unguarded
+arm after its guards or use a final `_ { ... }` for remaining cases.
+The wildcard takes no payload or guard. The checker verifies effects
+in every arm and joins arm values as for `if`. Only enums allow guards
+and a wildcard. The built-in `ok` and `err` patterns and `try` binding
+apply only to `result`.
 
-The reference compiler supports enum parameters and returns for internal functions in native and Wasm builds. The [self-hosted Linux seeds](../bootstrap/README.md#records-and-tagged-values) support up to eight variants. The standalone Wasm generator still uses a smaller subset. The signatures of `main`, `extern fn` and `export fn` cannot contain enums. The [complete example](../examples/variants.oil) passes numbers across the Wasm boundary and constructs a `Reading` in Oil. Run `oil eval examples/variants.oil decode 0 1` to see `Reading.Digital(true)`. The evaluator accepts only scalar and byte arguments on the command line.
+The reference compiler supports enum parameters and returns for internal functions in native and Wasm builds. The [self-hosted Linux seeds](../bootstrap/README.md#records-and-tagged-values) and the separate [Wasm generator](../bootstrap/targets/wasm/#enums) support up to eight variants. The signatures of `main`, `extern fn` and `export fn` cannot contain enums. The [complete example](../examples/variants.oil) passes numbers across the Wasm boundary and constructs a `Reading` in Oil. Run `oil eval examples/variants.oil decode 0 1` to see `Reading.Digital(true)`. The evaluator accepts only scalar and byte arguments on the command line.
 
 ## Effects and borrowed data
 
@@ -208,11 +253,11 @@ A line, entry, parsed value or derived view lives through its loop iteration. Re
 
 ## Agent protocol
 
-`oil test FILE --json` checks the project and runs pure zero-argument `test_*` functions returning bool in the evaluator, including imported tests. The `oil.test.v1` report includes the results and any diagnostics. An empty suite, false return, invalid test, evaluation failure or check error exits 1. No main or effectful test runs.
+`oil test FILE --json` checks the project and runs pure zero-argument `test_*` functions returning bool in the evaluator, including imported and private tests. The `oil.test.v1` report includes the results and any diagnostics. An empty suite, false return, invalid test, evaluation failure or check error exits 1. No main or effectful test runs. The native [oproject](../bootstrap/tools/oproject/) and [odriver](../bootstrap/tools/odriver/) project commands skip private tests.
 
 `oil check FILE --json` returns `oil.check.v1`. Success includes signatures, effects, referenced calls, zero-based UTF-8 byte offsets and definition hashes. The `enums` array lists each type's `name` and its `variants`, each with a `name` and payload `type`. Failure reports the first diagnostic with its code, message, optional help and one-based line and Unicode-scalar column. Failed checks exit 1. Use `-` as the source for stdin.
 
-`oil serve` accepts one JSON object per line with `source`, an optional `id` and an optional `summary` boolean. Summary mode omits the definitions. Every request reparses its input. Each function's BLAKE3 key combines all record and enum declarations, its token sequence and all callee keys in sorted callee-name order. Independent definitions can move. Identifier or literal spelling changes invalidate the key. The memory cache covers the last successful module only. Failed checks do not replace it.
+`oil serve` accepts one JSON object per line with `source`, an optional `id` and an optional `summary` boolean. Summary mode omits the definitions. Every request reparses its input. Each function's BLAKE3 key combines all constant, record and enum declarations, its token sequence and all callee keys in sorted callee-name order. Independent definitions can move. Identifier or literal spelling changes invalidate the key. The memory cache covers the last successful module only. Failed checks do not replace it.
 
 ## Native extensions
 

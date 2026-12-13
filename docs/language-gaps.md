@@ -1,40 +1,81 @@
 # What Oil needs for general-purpose development
 
-This is the gap list for [Oil v0.2.0](releases/v0.2.0.md). See the
-[release ledger](oil-0.2.md) for checked cases and the [agent review](agent-review.md)
-for measured source costs and failure cases. The release remains experimental.
-
-The [sensor frame router](../bootstrap/examples/frame-router/) combines
-generic records, named errors and guarded matches. The next milestone is
-to preserve those checks through reusable containers, private module
-names and incremental edits.
+This is the gap list for [experimental Oil v0.3.0](releases/v0.3.0.md).
+See the [0.3 overview](oil-0.3.md) for release coverage and the
+[platform matrix](platform-bootstrap.md) for the difference between
+native runs, emulated runs and cross-builds. The
+[0.2 ledger](oil-0.2.md), [agent review](agent-review.md) and
+[123-probe comparison](#two-compilers-different-contracts) below
+preserve earlier results at their original revisions.
 
 ## Progress across seven phases
 
-The [checker comparison](#two-compilers-different-contracts) exercises
-checked constants, field guards, final enum wildcards, scalar options,
-concrete option fields, loop exits, narrow unsigned integers and immutable
-record updates in the Rust reference compiler and both Linux seeds.
-The Linux seeds also accept checked `i64` arithmetic, an `i32` function
-signature, generic records, typed results and borrowed slices.
-Separate [fixed-array](../bootstrap/tests/native-arrays/) and
-[slice parameter](../bootstrap/tests/borrow-conflicts/) suites cover
-the native features added since the published `9ec3795f` snapshot.
-For execution on other targets, see the
-[portable fixtures](../bootstrap/tests/portable/)
-and the [platform matrix](platform-bootstrap.md).
+The [route suite](../bootstrap/tests/route-cross/) passes a generic
+record of optional stops through both arms of a typed result. It
+checks inference, field order, error propagation and size limits across
+Linux, Apple silicon, Windows x64 and both Wasm modes. This is a shared
+source contract for internal calls. The [Rust reference](language.md)
+has a separate grammar, and each host retains its own calling convention.
 
 | Phase | Working now | Next acceptance test |
 |---|---|---|
-| 1. Common language | [Records and multi-file tests](../bootstrap/tests/records/), [forward calls](../bootstrap/tests/forward/), ranges and loops on Linux and the reference compiler | Keep nominal types intact across modules with private names and aliases. |
-| 2. Types and failures | [Concrete](../bootstrap/tests/record-options/) and [generic option fields](../bootstrap/tests/generic-options/), [generic result payloads](../bootstrap/tests/parametric/), [record-carrying enums](../bootstrap/tests/variants/), exhaustive matches and [checked signed widths](../bootstrap/tests/signed-narrow/) | Pass a [generic record](../bootstrap/tests/generic-records/) with an optional field through a typed result. |
-| 3. Memory | [Read-only slice borrows](../bootstrap/tests/borrows/) reject writes and escapes through a loan. [`--strict-borrows`](../bootstrap/tests/exclusive/) tracks known aliases through direct calls and folds, and [exact local workspace spans](../bootstrap/tests/strict-spans/). [Generational ownership](../bootstrap/lib/owned/) checks shared and exclusive loans at runtime. | Reject overlapping writes across helper calls and access after an arena reset. |
-| 4. Effects | [Typed recovery](../bootstrap/tests/typed-effects/) and a [binary key/value server](../bootstrap/examples/kv/) with 16 concurrent local clients, deadlines and cancellation on Linux | Prove cleanup on cancellation and on error propagation. Support typed success values in plans. |
-| 5. Platforms | Linux x64, Linux ARM64 and [Apple silicon](../bootstrap/targets/macos/) self-host. The [Wasm compiler module](../bootstrap/examples/wasm-compiler/) rebuilds under Node and the [Windows PE generator](../bootstrap/targets/windows/) on native Windows x64. | Execute the [Intel Mac samples](../bootstrap/targets/macos-x64/) on Intel hardware. |
-| 6. Developer tools | [Locked projects and opt-in caching](../bootstrap/tools/oproject/), [scoped rename](../bootstrap/tools/oindex/), formatting, linting and API documentation for generic signatures | Compare incremental diagnostics with clean checks after editing a signature, a constant and an import. |
-| 7. Performance | The [callback follow-up](../bench/agent/guard-followup/) reduced steady build time for one callback and 768 forward calls. Direct calls, dependency-ordered source and the compiler build slowed slightly. | Repeat on current seeds and physical ARM64. Keep direct calls and dependency order as controls. |
+| 1. Common language | [Portable fixtures](../bootstrap/tests/portable/) cover unsigned and signed arithmetic, named errors, options and array operations. [ointerface](../bootstrap/tools/ointerface/) checks a provider pin and isolates private names before a source build. | Check a graph of independently compiled packages with private names and aliases. |
+| 2. Types and failures | [Records with arrays](../bootstrap/README.md#arrays-in-records-and-results) can occupy 16 words or 15 inside either result arm. | Carry a generic record inside a user-defined enum and retain the type arguments through matching. |
+| 3. Memory | [Strict and checked builds](#ownership-checks-in-03) track helper stores, captures and selected region operations. [Scoped regions](../bootstrap/lib/scoped-regions/) validate sibling ranges and generations at runtime. | Detect writes through later plan steps and arbitrary callbacks. Reject stale handles before execution. |
+| 4. Effects | [Linux plans](../bootstrap/tests/route-effects/) carry concrete record successes and named errors. [Task scopes](../bootstrap/lib/scope/) drain children on explicit exits. | Ensure cleanup when an early exit skips a required release. Reproduce the same typed plan on every backend. |
+| 5. Platforms | Linux x64, Linux ARM64 and [Apple silicon](../bootstrap/targets/macos/) have self-hosted compilers. The [Wasm compiler module](../bootstrap/examples/wasm-compiler/) rebuilds under Node. See the [PE generator](../bootstrap/targets/windows/) for Windows rebuilds by revision. | Execute the [Intel Mac samples](../bootstrap/targets/macos-x64/) on Intel hardware. |
+| 6. Developer tools | [odriver](../bootstrap/tools/odriver/) runs locked projects offline on Linux. [oprojls](../bootstrap/tools/oprojls/) checks unsaved project edits. [omigrate](../bootstrap/tools/omigrate/) can add an optional record field with an explicit migration policy. | Migrate a changed signature across packages and check all affected tests and effects before applying the edit. |
+| 7. Performance | [obuild](../bootstrap/tools/obuild/) reuses eligible numeric function bodies across Linux edits. The earlier [callback follow-up](../bench/agent/guard-followup/) reduced steady build time for one callback and 768 forward calls. Direct calls, dependency-ordered source and the compiler build slowed slightly. | Extend reuse to record layouts and typed results, comparing binaries, diagnostics and maps with clean builds. |
+
+## Ownership checks in 0.3
+
+The [ownership model](../bootstrap/tests/ownership-model/) compares
+borrowed bytes before and after a write with an independent Python model.
+The Linux x64 compiler built from `a418d007` (SHA-256
+`9d170bb3cf6ca7c0ce54491c93477d49f28b9bd3886fb7f5c93c371fd31a3362`)
+passed the 277 legacy cases under both policies on native Linux x64.
+Each policy rejected the same 144 conflicts and accepted all 133
+controls. The additional 100 cases include 54 programs that actually
+change borrowed bytes under ordinary execution.
+
+| Policy | Controls accepted | Mutations rejected | Mutations accepted |
+| --- | ---: | ---: | ---: |
+| `--strict-borrows` | 46 | 42 | 12 |
+| `--checked` | 46 | 54 | 0 |
+
+The runner compares `check --json` with and without an explicit
+`--must-use`. Builds use `--must-use`, the selected policy and a new
+`--map` path. Reproduce on Linux x64 with the matching seeds.
+
+```sh
+bootstrap/tests/ownership-model/verify.sh bootstrap/seeds --json
+bootstrap/tests/ownership-model/verify.sh bootstrap/seeds --checked --exact --json
+```
+
+The 12 misses involve [dynamic writes](../bootstrap/tests/dynamic-writes/).
+In the [copy example](../bootstrap/tests/ownership-model/repros/dynamic-copy-length.oil),
+input byte 3 makes a copy starting at 12 reach borrowed byte 14.
+The program prints 65 then 90 under `--strict-borrows`. The
+`--checked` policy includes `--must-use` and `--strict-borrows` and
+refuses the unresolved helper write. A guard limiting the copy to two
+bytes makes the ranges disjoint.
+
+The checker can follow [third and fourth stores](../bootstrap/tests/helper-lifetimes/),
+[forwarded views](../bootstrap/tests/alias-flow/) and
+[repeated capture commits](../bootstrap/tests/output-loans/). Longer
+summaries share at most 199 entries, fewer with nested bounds. Truncation
+can hide writes under strict checking and cause a conservative refusal
+under checked mode. The [region analysis](../bootstrap/tests/region-loans/)
+recognizes a specific implementation of the regions library. The library
+still checks key generations at runtime. These tests leave gaps for
+arbitrary native calls, callbacks and later deferred handlers.
+Neither policy proves general lifetime safety.
 
 ## Two compilers, different contracts
+
+This historical comparison predates the 0.3 layout and safety changes.
+Use the [current profile probes](../bootstrap/agent/profile/#developer-checks)
+for the release compilers.
 
 The [comparison runner](../scripts/compare-language.py) used a fresh
 [Rust reference compiler](language.md) build and the Linux seeds from
@@ -265,6 +306,10 @@ the 63-bit limit.
 
 ### Array and loan checks outside the 123 probes
 
+The following results give the pre-0.3 baseline. The
+[0.3 route layouts](../bootstrap/tests/route-cross/) extend the records
+that can hold arrays. The standalone array lengths are unchanged.
+
 [Fixed arrays](../bootstrap/tests/native-arrays/) of type `[u64; N]`
 hold one to eight words. Lengths and bracket indices accept unsigned
 constant expressions including module constants. For a runtime index,
@@ -317,7 +362,7 @@ also rejects 82 formerly accepted mutations and passes all 90 stable
 controls. This includes replacing a borrowed field with a disjoint slice.
 The compiler preserves [selected payloads](../bootstrap/tests/field-spans/)
 through `match` and `try`, and follows [literal lengths](../bootstrap/tests/loan-literals/)
-through copies and branches with equal lengths. The checker follows
+through copies and branches with equal lengths. The 0.2 checker followed
 [up to two straight-line stores](../bootstrap/tests/helper-stores/)
 or a [bounded copy](../bootstrap/tests/helper-copies/) through direct calls.
 
@@ -331,11 +376,12 @@ Linux ARM64 under QEMU and Apple silicon.
 At `08aa53d3` all three hosts also rejected the last two overlapping
 [helper chains](../bootstrap/tests/helper-chains/) and twelve more
 [capture cases](../bootstrap/tests/capture-edge/). All 41 helper controls
-and 55 capture controls still pass. The checker can lose information
+and 55 capture controls passed. That checker could lose information
 after a third store, a write through an unknown destination, a
 nonuniform loop or a later commit by the same helper. For example,
-the [literal suite](../bootstrap/tests/loan-literals/) still observes
+the [literal suite](../bootstrap/tests/loan-literals/) observed
 changed bytes with a destination or capacity supplied as a parameter.
+See the [0.3 checks](#ownership-checks-in-03) for current coverage.
 Run [oloan](../bootstrap/tools/oloan/) and review unknown destinations.
 A borrow cannot freeze bytes or keep an allocation alive through a reset.
 
@@ -362,15 +408,15 @@ release test. The examples name observable behavior, independent of syntax.
 
 | Area | What works now | Missing capability and a test for it |
 |---|---|---|
-| One language | Linux shares a parser and checker between CPUs. Wasm and Windows have separate subsets. | Define one grammar, typed representation and capability table. Run the same success and rejection corpus across targets, with an explicit diagnostic for unavailable OS features. |
-| Modules | [File-local functions](../bootstrap/tests/private-functions/) allow two modules to use the same private name. Ordinary functions remain shared. [ovis](../bootstrap/tools/ovis/) can require direct imports on locked projects. | Extend privacy to types and constants. Add module aliases and stable interfaces for independent compilation. |
-| Records and variants | Both checkers support [labeled constructors](../bootstrap/tests/labeled/), [immutable updates](../bootstrap/tests/updates/) and guarded enum arms. Linux also accepts [record payloads](../bootstrap/tests/variants/). | Add nested records, tuples and destructuring. Adding a variant should identify every incomplete handler. |
-| Generics and errors | The self-hosted [decoder](../bootstrap/tests/typed/pass/decoder.oil) returns a record or a named error with a byte offset. `try` propagates a matching error type. Linux infers up to four type parameters for generic records and functions, including through `result<T,E>`. Both checkers support concrete option fields. Linux also infers `option<T>` in generic records. | Carry generic records through results, allow `option<T>` in generic function signatures and define constraints on type parameters. |
-| Numbers and binary layout | Both checkers treat [`u8`, `u16` and `u32`](../bootstrap/tests/narrow/) as bounds on a machine word. Linux also checks [`i64` intervals](../bootstrap/tests/signed-native/) and [signed widths](../bootstrap/tests/signed-narrow/). Libraries provide [fixed point](../bootstrap/lib/fixed/), [signed conversions](../bootstrap/lib/decimal-signed/) and [software binary32](../bootstrap/lib/float32/). | Add native floats, checked casts and explicit storage layout. Decode a signed image offset and reject a narrowing conversion that loses data. Define NaN and rounding behavior separately. |
-| Arrays | [Native arrays](../bootstrap/tests/native-arrays/) cross internal calls, branches and folds. [Checked reads](../bootstrap/tests/array-get/) return the value or the missed index. [Checked updates](../bootstrap/tests/array-set/) return a copy or the missed index for up to seven unsigned words. [Optional elements](../bootstrap/tests/option-arrays/) distinguish a missing value from an invalid index. [oarray](../bootstrap/tools/oarray/) lowers nongeneric record elements. | Support array fields, nested arrays and generic elements. |
+| One language | Linux and Apple silicon share a frontend. The [driver profiles](../bootstrap/agent/profile/) describe separate Wasm, Windows and Rust capabilities. | Share a typed program representation across backends. Check the same failures and spans before emitting code. |
+| Modules | [File-local functions](../bootstrap/tests/private-functions/) can repeat private names. [ointerface](../bootstrap/tools/ointerface/) checks names, types, effects and layout for one provider and one consumer before lowering both sources. | Add module aliases, privacy for types and constants in the compiler and independent binary linking. |
+| Records and variants | The bootstrap compilers support [labeled constructors](../bootstrap/tests/labeled/), [immutable updates](../bootstrap/tests/updates/), guarded enum arms and [nongeneric record payloads](../bootstrap/tests/variants/) through seven words. | Add nested records, tuples and destructuring. Adding a variant should identify every incomplete handler. |
+| Generics and errors | [Concrete generic records](../bootstrap/tests/route-cross/types.oil) work in either result arm. Their arguments must be `u64`, `bool` or `bytes`. `try` propagates the exact error type. Linux, Apple silicon and Windows accept generic functions. [oprotocol](../bootstrap/tools/oprotocol/) specializes constrained functions in a separate pass. | Accept generic functions on Wasm, allow `option<T>` in function signatures and enforce constraints in the compiler. |
+| Numbers and binary layout | [Portable numeric checks](../bootstrap/tests/numeric-core/) cover signed widths and [binary32](../bootstrap/lib/float32/) operations on `u32` encodings with ties-to-even rounding and [lossless conversions](../bootstrap/lib/float32/exact.oil). Linux can emit scalar arithmetic for recognized [forwarders](../bootstrap/lib/float32/native.oil), with software fallback on NaN. | Add a floating-point type, literals and general checked casts. Check signed image offsets and reject narrowing conversions that lose data. |
+| Arrays | Records can hold [one to eight unsigned words](../bootstrap/tests/native-arrays/) or [one to four scalar options](../bootstrap/tests/option-arrays/) per array field. A record parameter can supply `T` in `[option<T>; N]`. [oarray](../bootstrap/tools/oarray/) lowers nongeneric record elements. | Support nested arrays, plain `[T; N]` and direct record elements. Preserve evaluation order and missed indices in checked updates. |
 | Functions and control flow | Direct calls, immutable bindings, [loop exits](../bootstrap/tests/loop-control/), folds and static effect handlers work. Linux also accepts named [pure callbacks](../bootstrap/tests/callbacks/) as parameters. Recursive cycles are rejected. | Allow stored and returned functions, safe captures, controlled local updates, early function return and an explicit recursion policy. Pass a callback through a widget without losing its effect requirements or capturing expired memory. |
-| Memory and lifetimes | [Scoped read-only views](../bootstrap/tests/borrows/), [bounded arenas](../bootstrap/lib/arena/), packed storage and [collections](../bootstrap/lib/collections/) work. Callers coordinate workspace offsets. | Introduce typed slices, unique mutable access, owned buffers, explicit allocators, safe arena reset and cleanup on every exit. Reject mutation through overlapping descriptors while a loan is live and reads after reset. Test allocation failure without aborting the caller. |
-| Effects and resources | [Deferred plans](../bootstrap/lib/effect/) resolve statically, run synchronously and use one or two positional services with [typed failures](../bootstrap/tests/typed-effects/) and a numeric success value. | Allow typed service sets, typed successes, scoped acquisition and release, cancellation and deadlines. Reject an omitted service at compile time and release a file exactly once on success, failure or cancellation. |
+| Memory and lifetimes | [Read-only borrows](../bootstrap/tests/borrows/), [bounded arenas](../bootstrap/lib/arena/) and [runtime ownership checks](../bootstrap/lib/owned/) cover selected access patterns. Callers coordinate workspace offsets and release handles. | Prove exclusive access and lifetime for typed views across calls and exits. Test allocation failure without aborting the caller. |
+| Effects and resources | [Linux and Apple silicon plans](../bootstrap/README.md#deferred-effects) accept `u64` or concrete record successes, typed errors and one or two positional services. [Wasm](../bootstrap/targets/wasm/#deferred-effects) requires numeric success. [Windows](../bootstrap/targets/windows/) lacks plans. [Task scopes](../bootstrap/lib/scope/) require explicit cleanup. | Add named service sets. Check that an early `try`, a cancellation or a failed acquisition releases all prior resources exactly once. |
 | Parallelism | Cooperative tasks and channels join local streams, clocks and [deterministic models](../bootstrap/models/). | Define a memory model and synchronization across OS threads. Prove exclusive writes or require synchronization. Replay a cancelled request and test backpressure without leaking tasks. |
 | Core library | [Oil libraries](../bootstrap/lib/) cover UTF-8, JSON, CSV, compression, paths, dates, graphics, games and HTTP. | Standardize text versus arbitrary bytes, generic lists and maps, iteration, sorting, formatting, math and allocation errors. Replace manual cell layouts in one real command while tracking memory and elapsed time. |
 | Network and OS | [Persistent Notes](../bootstrap/examples/notes/) stores data on disk and serves loopback HTTP. A [Linux client](../bootstrap/examples/http-client/) revalidates a binary download over a local connection. | Add outbound TCP, DNS, secure transport and portable process and file APIs. Test partial writes, disconnects and restart recovery. Treat production TLS as a separate security review. |
@@ -382,8 +428,8 @@ release test. The examples name observable behavior, independent of syntax.
 | Area | Baseline | Next acceptance test |
 |---|---|---|
 | Targets | [Shared tests](../bootstrap/tests/portable/) compare Linux, Apple silicon, Windows x64 on hardware and under Wine, and two Wasm modes. [Crude](../bootstrap/targets/wasm/) uses the runtime mode for interactive scenes. | Check installation and networking on each OS. Reproduce the Linux ARM64 compiler on native hardware. |
-| Project workflow | [oproject](../bootstrap/tools/oproject/) runs locked builds and pure tests on Linux and Apple silicon. It reuses verified helpers and eligible runners. Tests always execute. The [Linux replay](../bootstrap/tests/project-cache-replay/) covers interrupted writes, stricter policies and moved tests. | Reuse unchanged declarations across packages. [First cached builds](../bench/agent/project-edits-next/) after valid edits still cost 4.17–4.81 ms more than clean builds on two Linux x64 projects. Support one native entry point without a shell driver. |
-| Agent and editor support | [oagent](../bootstrap/tools/oagent/) provides locked impact queries and tested rename and record-label patches. [Detailed call errors](../bootstrap/tests/call-diagnostics/), [ofmt](../bootstrap/tools/ofmt/), [oindex](../bootstrap/tools/oindex/), [olint](../bootstrap/tools/olint/) and [odoc](../bootstrap/tools/odoc/) exist. The seeds offer [multiple diagnostics](../bootstrap/tests/multi/). Linux [olsp](../bootstrap/tools/olsp/) supports single-file hover, go-to-definition and optional diagnostics through [ocheck](../bootstrap/tools/ocheck/). The reference tool has incremental `serve`. | Add cross-file navigation, type queries, repairs, effect explanations, rename and completion to the language server. Recheck only affected declarations after an edit. |
+| Project workflow | [oproject](../bootstrap/tools/oproject/) reuses verified helpers and eligible runners. Tests still execute. In an [earlier study](../bench/agent/project-edits-next/), first cached builds after valid edits cost 4.17–4.81 ms more than clean builds on two Linux x64 projects. [odriver](../bootstrap/tools/odriver/) supplies an offline Linux entry point. | Extend the standalone driver to other hosts. Compare declaration reuse with clean builds across package boundaries. |
+| Agent and editor support | [oagent](../bootstrap/tools/oagent/) provides locked impact queries and tested rename and record-label patches. [oprojls](../bootstrap/tools/oprojls/) supports cross-file navigation and checks the whole project on accepted draft edits. [oinvalidate](../bootstrap/tools/oinvalidate/) compares declarations and tests across snapshots. | Add repairs, effect explanations, rename and completion to the project language server. Recheck only affected declarations after an edit. |
 | Testing and debugging | Reference tests, seed model replay, assertions, native comparisons and [Linux address maps](../bootstrap/tools/oaddr/) exist. | A single seed command should discover tests, reproduce a failure, print source locations and support coverage. Extend address maps to other targets and add debug symbols and useful stack traces. Test a release and a debug build from the same package. |
 | Optimization and scale | Fast direct emission, specialized vector routines and command benchmarks. The seed accepts 4 MiB of combined source, a 16 MiB image and 64 live slots per function. | Measure compile latency, memory, image size and steady-state throughput on large packages. Compare optimization passes against the checked baseline, including ARM64 hardware and Wasm. Verify that observable effects retain their order. |
 | Distribution and stability | Versioned source, seeds, checksums and reproducible self-builds. | Publish supported targets, versioned language and library contracts, signed releases, upgrade guidance, compatibility tests and a clear deprecation policy. Rebuild an old package using the next toolchain. |
@@ -395,8 +441,8 @@ release test. The examples name observable behavior, independent of syntax.
    in the shared execution corpus alongside negative tests for cycles,
    field types, arithmetic and effects. Preserve
    byte-identical self-rebuilds on both Linux targets.
-2. **Make invalid application states hard to express.** Carry a generic
-   container with an `option<T>` field through a typed result. Convert one
+2. **Make invalid application states hard to express.** Extend the route
+   case to a generic record inside a user-defined variant. Convert one
    Notes operation from numeric codes to a typed response.
 3. **Make storage and callbacks safe.** Extend arrays to typed event
    records and dynamic pixel access. Add exclusive borrowing and scoped cleanup.

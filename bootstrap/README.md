@@ -1,9 +1,16 @@
-# Freestanding Oil 0.2.0
+# Freestanding Oil 0.3.0
 
-The [v0.2.0 release notes](../docs/releases/v0.2.0.md) include compiler
-hashes and upgrade checks. The [platform matrix](../docs/platform-bootstrap.md)
-describes target differences. The strict checks are opt-in and cover
-only the cases the compiler can track.
+Use the [experimental v0.3.0 release notes](../docs/releases/v0.3.0.md)
+for compiler hashes and upgrade checks. The [0.3 overview](../docs/oil-0.3.md)
+and [platform matrix](../docs/platform-bootstrap.md) describe the evidence
+for each target. This guide uses the Linux driver. Check the
+[driver profile](agent/profile/) before reusing its flags elsewhere.
+
+The [route example](#arrays-in-records-and-results) passes a nine-word
+generic record through both arms of a result. For code that borrows
+workspace bytes, Linux and Apple silicon also offer
+[`--checked`](#checking-results-and-borrows). All three safety flags
+remain opt-in.
 
 On **Apple silicon**, use [the macOS seed and rebuild instructions](targets/macos/).
 The Mac compiler shares this frontend and emits signed ARM64 Mach-O files.
@@ -20,21 +27,24 @@ CPU, including when piping source to stdin. Use `--target linux-x64` or
 `--target linux-arm64` to cross-compile. For example, on Linux x64 run
 
 ```sh
+set -eu
 cd bootstrap
 sha256sum -c SHA256SUMS
-./seeds/oil-linux-x64 build oil.oil -o ./oil
-./oil build oil.oil -o ./second
-cmp ./oil ./second
-./second check smoke.oil
-./second build smoke.oil -o ./demo
-./demo test
+work=$(mktemp -d)
+./seeds/oil-linux-x64 build oil.oil -o "$work/oil"
+"$work/oil" build oil.oil -o "$work/second"
+cmp "$work/oil" "$work/second"
+"$work/second" check --json --all --checked smoke.oil
+"$work/second" build --checked smoke.oil -o "$work/demo"
+"$work/demo" test
 ```
 
-Pass one or more source files, for example
-`./oil build ui.oil counter.oil -o counter`. The compiler inserts a newline
-between inputs. Ordinary functions share a namespace. Declare a
-[`private fn`](tests/private-functions/) to keep a helper local to its
-file. Functions may call later declarations.
+The demo prints `42` and `Oil` on separate lines. In the examples below,
+replace `./oil` with the path to the verified compiler. Pass one or more
+source files, for example `./oil build ui.oil counter.oil -o counter`.
+The compiler inserts a newline between inputs. Ordinary functions
+share a namespace. Declare a [`private fn`](tests/private-functions/)
+to keep a helper local to its file. Functions may call later declarations.
 The checker rejects direct and indirect recursion. A leading
 [`use math;`](tests/imports/) resolves a sibling file named `math.oil` once
 in file mode. Imports require trusted directories, paths up to 4,095 bytes
@@ -75,8 +85,8 @@ The diagnostic includes the original `file`, zero-based file-local
 `byte`, zero-based `combinedByte`, and one-based `line` and `column`.
 Columns count UTF-8 bytes. A newline inserted between input files counts
 only in the combined offset. A diagnostic has a `message` and a `code`
-of `io`, `name`, `effect`, `range` or `check`. Input errors include a
-Linux `errno`. Non-UTF-8 bytes in a filename become replacement characters
+of `io`, `name`, `effect`, `range`, `discarded-result` or `check`. Input
+errors include a Linux `errno`. Non-UTF-8 bytes in a filename become replacement characters
 in JSON. See the [contract tests](tests/diagnostics.py).
 
 Use `./oil check --json --detail library.oil app.oil` for
@@ -97,7 +107,46 @@ Look up builtin signatures and effects with [profile](agent/profile/).
 effects, affected tests and the root declaration. The resulting snapshot
 can authorize a rename or a migration to labeled record constructors.
 For other edits, [compare test membership](tools/oproject/) with
-`oproject test PROJECT --baseline before.json`.
+`oproject test PROJECT --baseline before.json`. The standalone Linux
+[odriver](tools/odriver/) checks, builds, tests, formats and documents
+locked, vendored projects offline. It uses `--must-use --strict-borrows`.
+
+### Checking results and borrows
+
+Use the same safety flags for `check` and `build` on Linux and Apple
+silicon. The Windows and Wasm drivers lack these flags.
+
+| Flag | What the compiler checks |
+| --- | --- |
+| [`--must-use`](tests/must-use/) | Requires a read of a result on each modeled exit path. Match it, propagate it with `try` or return it. A local named `_discard_reason` records an intentional discard. |
+| [`--strict-borrows`](tests/borrow-conflicts/) | Rejects conflicting tracked origins at calls and overlapping writes it can establish. Unresolved writes can still pass. |
+| [`--checked`](tests/helper-lifetimes/) | Enables both flags above. Also refuses tracked writes when the compiler cannot establish that they are disjoint from the loan. A disjoint execution can be rejected. |
+
+For example, `borrow view = packed_slice(14, 4);` covers bytes 14–17.
+If `n` is in 0–7, `packed_copy(12, 32, n)` can reach byte 14. The
+[dynamic write checks](tests/dynamic-writes/) allow it with
+`--strict-borrows` and refuse it with `--checked`. A guard `if n <= 2`
+proves disjointness for that copy. Moving the write after the loan
+ends also removes the conflict.
+
+The checker follows [sequences of stores and copies](tests/helper-lifetimes/),
+[forwarded addresses and subslices](tests/alias-flow/) and
+[repeated stdout captures](tests/output-loans/). Each byte committed
+by `capture_end()` replaces one eight-byte cell. For deferred work,
+ordinary helper checks cover the first unconditional handler at `run`.
+The [region checks](tests/region-loans/) also follow keys through helpers
+to resets and writes in the recognized [regions library](lib/regions/).
+Changing the library implementation can disable this special handling.
+
+These checks have finite storage. For example, the shared pool for long
+helper summaries fits at most 199 entries, fewer with nested slice bounds.
+Checked mode can refuse a call with an incomplete summary. Later plan
+steps, indirect callbacks and arbitrary native operations can still
+escape analysis. A loan reads the current bytes. Use a
+[snapshot](lib/snapshot/) to keep a copy and [scoped regions](lib/scoped-regions/)
+for runtime generation and range checks. Review unresolved writes with
+[oloan](tools/oloan/) and see the [ownership cases](tests/ownership-model/)
+for the scope of the tests.
 
 ## Deterministic simulation and model-based testing
 
@@ -144,7 +193,7 @@ The self-build requires only a seed, Oil source and a Linux kernel.
 
 ## Implementation boundaries
 
-* Supports forward calls, immutable bindings, unsigned integers, booleans,
+* Supports forward calls, immutable bindings, signed and unsigned integers, booleans,
   NUL-free byte strings, checked binary slices, if/else, while and range loops, folds, capabilities and a
   parameterless unit main. Calls are checked for arity, types and effects.
   [`break` and `continue`](tests/loop-control/) target the nearest while
@@ -155,9 +204,11 @@ The self-build requires only a seed, Oil source and a Linux kernel.
   explicit wrap or saturating operations where range proofs are unavailable.
 * [Typed results](tests/typed/) such as `result<Point, ParseError>` let a
   parser return a record or a named error. A `try` binding propagates the
-  exact error type within its block. Each payload can hold up to seven
-  words. Wrap narrow integers in a nongeneric record to preserve their
-  bounds. Bare `result` means `result<u64, u64>`.
+  exact error type within its block. Either arm can hold a
+  [record with array fields](#arrays-in-records-and-results) of up to
+  15 words. Other payloads fit seven words. Wrap narrow or signed
+  integers in a record to preserve their bounds. Bare `result` means
+  `result<u64, u64>`.
 * [Options](tests/option/) carry a `u64`, `bool` or `bytes` value. Use
   `some(value)` or bare `none` and match both cases once. Give `none`
   an expected type, as in `let index: option<u64> = none;`. A
@@ -179,7 +230,11 @@ The self-build requires only a seed, Oil source and a Linux kernel.
   take up to four type parameters. Calls infer these from inputs, including
   record fields and the payloads of [`result<T, E>`](tests/parametric/).
   Each concrete type argument is `u64`, `bool`, `bytes` or an ordinary
-  `slice`. Annotate a local result if a constructor leaves one side unknown.
+  `slice`, subject to the option and result restrictions below.
+  Annotate a local result if a constructor leaves one side unknown.
+  For constrained functions, [oprotocol](tools/oprotocol/) can lower
+  explicitly typed calls to direct Oil calls with `--specialize`.
+  Check the generated Oil separately.
 * [Fixed arrays](tests/native-arrays/) hold one through eight `u64` words.
   For a zero-based constant `K` in bounds, `a[K]` reads a word and
   [`array_with(a, K, x)`](tests/array-with/) replaces it on a copy.
@@ -195,25 +250,13 @@ The self-build requires only a seed, Oil source and a Linux kernel.
   `ok(none)` from `ok(some(0))` and `err(i)`. A checked update returns a
   tagged array and fits up to three slots. For four slots with a known
   index use `array_with`. The [charge board](examples/charge-board/) shows
-  how to clear a reading. Use [oarray](tools/oarray/) for record elements.
+  how to clear a reading. Both kinds of fixed array can be record fields.
+  Use [oarray](tools/oarray/) for the reverse case, arrays of records.
 * [Read-only borrows](tests/borrows/) use `borrow data = buffer;` or
   `fn size(borrow data: slice) -> u64 { slice_len(data) }`. The checker
   follows aliases and subslices and rejects writes or escapes through
-  the loan. With `--strict-borrows`, [direct calls](tests/borrow-conflicts/)
-  cannot pass a common tracked origin to two parameters if the function
-  borrows one and might write through the other at the same time.
-  [Known byte ranges](tests/strict-spans/) also prevent direct writes
-  through independent descriptors or raw addresses during a local loan.
-  The [ownership probes](tests/ownership-probes/) show how the checker
-  follows positions carried by records and enum guards, a slice returned
-  in an enum and a writer passed in a result. A local stdout capture
-  writes cells at `capture_end()`. A deferred handler writes at `run`.
-  End the loan before either operation can change the borrowed bytes.
-  The checker also follows [known capture commits](tests/capture-relay/)
-  across calls and up to [two fixed stores](tests/helper-stores/) through
-  simple helpers, including [local aliases](tests/helper-alias/).
-  Use [oloan](tools/oloan/) to check for writes through helpers. Unknown
-  ranges and arena resets still require review.
+  the loan. For writes through other descriptors or addresses, see
+  [checking results and borrows](#checking-results-and-borrows).
 * Declare up to 2,048 [unsigned constants](tests/const/) after imports
   and before functions. They use `u64` with optional bounds. Initializers
   and range endpoints accept checked arithmetic on literals and earlier constants.
@@ -225,6 +268,22 @@ The self-build requires only a seed, Oil source and a Linux kernel.
 * [Signed widths](tests/signed-narrow/) `i8`, `i16` and `i32` use one
   word and the same checks as an explicit `i64` interval. For example,
   `fn delta(x:i8,y:i8)->i16{x-y}` proves the difference fits in `i16`.
+  Division truncates toward zero. Both division and remainder require
+  the checker to exclude zero divisors and the minimum `i64` paired
+  with `-1`. Signed and unsigned bindings never convert implicitly.
+* [Binary32](lib/float32/) uses IEEE 754 bit patterns in `u32` words.
+  Include `float32.oil`, then [native.oil](lib/float32/native.oil) for
+  `f32_native_add`, `f32_native_sub`, `f32_native_mul` and `f32_native_div`.
+  The Linux compiler recognizes the checked implementations and can
+  emit scalar x64 or ARM64 arithmetic. A NaN result goes through the
+  software operation to preserve the library's NaN rules. Native
+  arithmetic assumes the default rounding mode (nearest, ties to even),
+  gradual underflow and masked exceptions. Windows and Wasm execute
+  the integer implementation. Include [exact.oil](lib/float32/exact.oil)
+  for lossless integer conversions. For example,
+  `f32_exact_from_u64(16777217)` returns `err(F32_INEXACT)` (3).
+  There is no `f32` type or floating-point literal syntax.
+  See the [portable numeric tests](tests/numeric-core/).
 * [While loops](while.oil) re-evaluate a boolean before each iteration.
   `while cell(0) == 0 { handle_event() };` continues until the handler
   changes the flag. The condition and body both require their declared
@@ -247,13 +306,13 @@ The self-build requires only a seed, Oil source and a Linux kernel.
   **16 MiB** executable including ELF headers, runtime and literals. Generated
   model code shares the token, function and image budgets. Each limit is
   checked independently before creating the destination.
-* Functions accept up to 16 parameter words and 64 live slots. Count two
-  words per option field and one per other field, up to eight per record.
-  An enum reserves its widest payload plus a tag.
-  A standalone option or numeric result takes one parameter word plus a separate
-  tag and occupies two live slots. Typed results reserve the larger
-  payload width plus one tag slot. For example, 32 simultaneous numeric
-  results fill a function's local storage. A 33rd result
+* Functions accept up to 16 parameter words and 64 live slots. See
+  [record and result layouts](#arrays-in-records-and-results) for the
+  cost of each field. An enum reserves its widest payload plus a tag.
+  A top-level option or result parameter counts its widest payload
+  against the argument budget. Its separate tag adds one live slot.
+  For example, 32 simultaneous numeric results fill a function's
+  local storage. A 33rd result
   reports `too many local slots (limit 64)` at its name. Reusing a live
   name reports `shadowed binding` with JSON code `name`.
   The parser has 512 frames. The zeroed workspace remains 4,194,304 words. The compiler
@@ -276,10 +335,12 @@ The self-build requires only a seed, Oil source and a Linux kernel.
 
 ## Records and tagged values
 
-Declare records and enums before functions in each module. Fields hold
-unsigned integers, booleans or a record's type parameters. A [variant](tests/variants/)
-carries one `u64`, `bool`, `bytes`, ordinary `slice` or earlier nongeneric
-record of up to seven fields.
+Declare records and enums before functions in each module. A record has
+one to eight fields. Integers, booleans and plain type parameters take
+one word each. An option takes two words even when absent. An array
+counts as one field and takes the sum of its elements' widths. A
+[variant](tests/variants/) carries one `u64`, `bool`, `bytes`, ordinary
+`slice` or earlier nongeneric record of up to seven **words**.
 
 ```oil
 const WIDTH: u64 = 40 * 20;
@@ -307,15 +368,77 @@ written order and then the final base once. Here `visible` comes from
 `Point(36, true)` before reordering fields. Mixing forms fails.
 
 [Match guards](tests/match-guards/) run in order for the selected variant
-until one succeeds. Each variant needs exactly one unguarded arm after
-its guards. The payload is visible in both the guard and the body.
-Only enum arms accept guards.
+until one succeeds. Cover every remaining case with an unguarded arm
+for that variant or a final [wildcard](tests/wildcards/) `_ { ... }`.
+The payload is visible in both the guard and the body. The wildcard
+takes neither a payload nor a guard. Only enum arms accept guards.
+
+### Arrays in records and results
+
+Linux, Apple silicon, Windows x64 and both Wasm modes share these
+[layout limits](tests/route-cross/) for internal calls. Fields follow
+declaration order and elements follow index order. The table gives
+maximum sizes in words. These limits describe Oil values inside a
+program. Use an explicit encoding for files and host interfaces.
+
+| Value | On its own | As a result success | As a result error |
+| --- | ---: | ---: | ---: |
+| Record with at least one array field | 16 | 15 | 15 |
+| Record without array fields | 8 | 7 | 7 |
+| `[u64; N]` | 8 | 7 | Unsupported |
+| `[option<T>; N]` | 8 (4 elements) | 6 (3 elements) | Unsupported |
+
+A direct array or option success requires a plain `u64` error. A record
+can instead contain those fields on either side. Every type argument of
+a generic record inside a result must be a concrete `u64`, `bool` or
+`bytes`. At a call the checker compares the declaration and ordered
+type arguments of each arm with the expected pair, even for the
+inactive arm. With `try`, the enclosing result can have a different
+success type but must have the same error type.
+
+```oil
+record Route<T>(id: u64, stops: [option<T>; 4]);
+
+fn route(open: bool) -> result<Route<u64>, Route<bytes>> {
+    if open {
+        ok(Route(7, [none, some(42), none, some(0)]))
+    } else {
+        err(Route(7, [none, some("closed"), none, none]))
+    }
+}
+
+fn show(open: bool) -> unit needs { stdout } {
+    match route(open) {
+        ok(r) { match r.stops[1] { some(n) { print(n) } none { print("missing") } } }
+        err(e) { match e.stops[1] { some(s) { print(s) } none { print("unknown") } } }
+    }
+}
+
+fn main() -> unit needs { stdout } {
+    show(true);
+    show(false)
+}
+```
+
+This prints `42` and `closed`. The ID and four options use nine words in
+each arm. Passing that result on Linux costs nine argument words and
+ten live slots, including the result tag. The
+[Wasm capacity guide](targets/wasm/capacity.md) explains how Wasm
+counts slots and temporaries.
+
+In a generic record field a later `some` can supply the type of a leading
+`none`. If every element is absent, use an expected record type, another
+field sharing `T` or an update base. A standalone array literal starting
+with `none` still needs context. A field can use `[option<T>; N]` but
+cannot use `[T; N]`, nested arrays or nested records. See the
+[profile examples](agent/profile/#records-with-array-fields-and-typed-results).
 
 [Records](examples/records/) and [enums](../examples/variants.oil)
 can cross internal calls, return from a branch or accumulate in a fold.
-The Linux seeds support 256 nominal types combined, eight words per record,
-eight variants per enum and a shared limit of 8,192 function parameters that
-require a nominal type, specialized result, option or type variable.
+The Linux seeds support 256 nominal types combined, eight variants
+per enum and a shared limit of 8,192 indexed parameters. These include
+signed integers, nominal types, arrays, specialized results, options,
+callbacks and type variables.
 Names of types and variants start with an uppercase letter. Exported
 signatures cannot expose nominal types. A variant cannot directly contain
 another enum or a result. Whole-value equality remains unsupported.
@@ -330,34 +453,45 @@ No JavaScript runtime or Effect library is involved.
 * `defer(handler, input)` captures a u64 input. A handler accepts that input
   and [one or two services](tests/services/) (bool, bytes or u64), returns a result and declares its
   capabilities. Evaluating the input itself is eager.
-* `and_then(plan, next)` feeds successes to another handler.
-  `recover(plan, fallback)` handles errors. Other outcomes pass through.
-  Each step preserves the same [`result<u64, E>`](tests/typed-effects/).
-  Recovery takes the exact error type as its first argument.
-  Plans are immutable, local, statically resolved sequences of up to 32 steps.
-* `run(plan, service)` or `run(plan, first, second)` checks the service types
-  in order and requires the union of all
-  handler capabilities. It runs synchronously and returns a result.
+* `and_then(plan, next)` passes the exact success value to another handler.
+  `recover(plan, fallback)` passes the exact error to a recovery handler.
+  Other outcomes pass through. Every handler keeps the same
+  `result<S, E>` and service types. On Linux and Apple silicon, `S` can
+  be `u64` or a concrete record such as `Route<u64>`. Each continuation and its
+  services share the 16-word argument limit. A 15-word record leaves
+  room for one service. Plans are immutable, local, statically resolved
+  sequences of up to 32 steps.
+* `run(plan, service)` or `run(plan, first, second)` evaluates the services
+  once each, left to right. The caller needs the union of all handler
+  capabilities, including those on skipped paths. Execution is synchronous.
   Match both `ok(value)` and `err(code)` with equal branch types. Both
   arms preserve every payload word. The compiler places the tag in its
   own register or slot, including across calls, recovery and early exits.
 * A [fold](result-fold.oil) can accumulate a result, option, record, enum,
-  `u64`, `bool`, ordinary `slice` or generic value. For example,
+  fixed array, integer, `bool`, ordinary `slice` or generic value. For example,
   `fold i in range(2) with state = ok(0) { state }`
   returns `ok(0)`. A zero-length fold returns its initializer. The body
   must produce the same type on every iteration. To preserve the first
   error, handle the success path and return `err(code)` in the error arm.
-
 * [`let value = try operation();`](tests/try/) propagates the exact error
   type out of the innermost result-valued block. The [configuration example](examples/checked-config/)
   combines early returns with two services and checked port numbers.
 
-Use [task groups](lib/tasks/), [bounded channels](lib/channel/) and
-[races](lib/effect/) for cooperative scheduling. The [workers example](examples/workers/)
-shows backpressure and cancellation. Blocking I/O stops the whole group.
+The [Linux route plan](tests/route-effects/) selects a stop, handles a
+named error and checks cancellation before publishing. Cancellation is
+cooperative. Blocking I/O stops the whole group. Use
+[task groups](lib/tasks/), [bounded channels](lib/channel/) and
+[races](lib/effect/) for scheduling. [Nested task scopes](lib/scope/)
+release children first on explicit exits. Pass the entire body result
+to `scope_finish` so a failed `try` cannot bypass cleanup.
 
-Use the self-hosted compiler for these operators. The older playground
-does not implement them.
+The [15-word continuation](tests/route-effects/widths.oil) also builds
+for Apple silicon. The Linux cancellation example depends on
+`monotonic_ms()` in [scope.oil](lib/effect/scope.oil), which the
+[Darwin runtime](targets/macos/) lacks.
+Both [Wasm modes](targets/wasm/#deferred-effects) require a numeric
+success for deferred plans. The [Windows compiler](targets/windows/)
+and Rust playground lack deferred services.
 
 ## Byte I/O
 
@@ -791,6 +925,6 @@ cover that arithmetic on both CPU targets.
 |---|---|---|
 | Input events and time | Local streams, bounded waits, monotonic milliseconds and virtual time | Window protocol handling and cancellable waits |
 | Widget state and handlers | Typed records, immutable updates and statically bound effect handlers | First-class callback values |
-| Coordinates | Checked unsigned arithmetic, [signed](lib/int/) and [fixed-point](lib/fixed/) libraries | Built-in signed and fractional types |
+| Coordinates | Checked signed and unsigned arithmetic, [fixed point](lib/fixed/) and [binary32](lib/float32/) | Floating-point types and literals |
 | Rendering | Separate pixel array with 16,777,216 entries | Larger surfaces and independent array allocation |
 | Desktop targets | Linux ELF, [macOS Mach-O and Windows PE](../docs/platform-bootstrap.md) | Full Windows frontend and Intel Mac hardware verification |
