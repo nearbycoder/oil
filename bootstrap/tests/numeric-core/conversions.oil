@@ -1,0 +1,52 @@
+fn unsigned(r: result) -> unit needs { stdout } {
+    match r {
+        ok(n) { print(n) }
+        err(code) { write("e"); print(code) }
+    }
+}
+
+fn signed(r: result<F32Int, u64>) -> unit needs { stdout } {
+    match r {
+        ok(n) { print(n.value) }
+        err(code) { write("e"); print(code) }
+    }
+}
+
+fn main() -> unit needs { stdout } {
+    // Nearest integer, ties to even, and truncation toward zero.
+    let minus_half = F32_SIGN | 1056964608;
+    let minus_three_quarters = F32_SIGN | 1061158912;
+    unsigned(f32_to_u64(minus_three_quarters));
+    unsigned(f32_round_to_u64(minus_half));
+    unsigned(f32_round_to_u64(minus_three_quarters));
+    signed(f32_to_i64(F32_SIGN | 1069547520));
+    signed(f32_round_to_i64(F32_SIGN | 1069547520));
+    signed(f32_round_to_i64(1075838976));
+    print(f32_from_u64(16777217));
+    print(f32_from_i64(-16777219));
+    print(f32_from_i64(9223372036854775807));
+    print(f32_from_u64(18446744073709551615));
+
+    // Exact conversions distinguish nonfinite, range and precision errors.
+    unsigned(f32_exact_from_u64(16777216));
+    unsigned(f32_exact_from_u64(16777217));
+    unsigned(f32_exact_from_u64(18446744073709551615));
+    unsigned(f32_exact_from_i64(-9223372036854775808));
+    unsigned(f32_exact_from_i64(9223372036854775807));
+    signed(f32_exact_to_i64(0));
+    unsigned(f32_exact_to_u64(F32_SIGN));
+    signed(f32_exact_to_i64(1));
+    unsigned(f32_exact_to_u64(minus_half));
+    unsigned(f32_exact_to_u64(F32_SIGN | F32_ONE));
+    signed(f32_exact_to_i64(F32_INFINITY));
+    unsigned(f32_exact_to_u64(2139095041));
+    signed(f32_exact_to_i64(F32_SIGN | F32_NAN));
+
+    // Adjacent encodings at the signed and unsigned limits.
+    signed(f32_exact_to_i64(F32_SIGN | 1593835520));
+    signed(f32_exact_to_i64(F32_SIGN | 1593835521));
+    signed(f32_exact_to_i64(1593835519));
+    signed(f32_exact_to_i64(1593835520));
+    unsigned(f32_exact_to_u64(1602224127));
+    unsigned(f32_exact_to_u64(1602224128))
+}

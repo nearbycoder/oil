@@ -1,0 +1,50 @@
+// A guard must prove both the divisor and the quotient are valid before
+// either division or remainder. The checked result carries two i64 fields.
+record Division(quotient: i64, remainder: i64);
+
+fn divide(x: i64, d: i64) -> result<Division, u64> {
+    if d > 0 { ok(Division(quotient: x / d, remainder: x % d)) } else {
+        if d < -1 { ok(Division(quotient: x / d, remainder: x % d)) } else {
+            if d == 0 { err(1) } else {
+                if x == -9223372036854775808 { err(2) } else {
+                    ok(Division(quotient: x / -1, remainder: x % -1))
+                }
+            }
+        }
+    }
+}
+
+fn show(x: i64, d: i64) -> unit needs { stdout } {
+    match divide(x, d) {
+        ok(pair) { write(pair.quotient); write(" "); print(pair.remainder) }
+        err(code) { write("e"); print(code) }
+    }
+}
+
+fn step(x: i64) -> i64 {
+    if x == 9223372036854775807 { x } else { x + 1 }
+}
+
+fn main() -> unit needs { stdout } {
+    let low: i64 = -9223372036854775808;
+    let high: i64 = 9223372036854775807;
+    print(step(high - 1));
+    print(step(high));
+    print(step(low));
+    print(low + high);
+    let a: i8 = -128;
+    let b: i16 = 32767;
+    let c: i32 = -2147483648;
+    print(-a);
+    print(b - a);
+    print(c * c);
+    print(c * 4294967296);
+    show(low, -1);
+    show(low, 0);
+    show(low, 1);
+    show(low, -2);
+    show(low + 1, -1);
+    show(-17, 5);
+    show(17, -5);
+    show(-17, -5)
+}

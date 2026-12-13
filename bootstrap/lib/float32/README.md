@@ -1,14 +1,15 @@
-# Software binary32 in freestanding Oil
+# Binary32 in freestanding Oil
 
 Compile [float32.oil](float32.oil) with the caller. A value is the IEEE 754
 binary32 interchange encoding in a `u32`. For example, `F32_ONE` is
 1065353216 (`0x3f800000`), while the raw word `1` is the smallest positive
 subnormal. Use `f32_from_u64(1)` to convert the integer one.
 
-The library uses integer operations only. It needs no capabilities,
-workspace, allocation, native floating-point instructions or other source
-files. The compiler checks the 32-bit input and output bounds. All
-4,294,967,296 patterns are valid.
+The base file uses integer operations only. It needs no capabilities,
+workspace, allocation or other source files. The compiler checks the
+32-bit input and output bounds. All 4,294,967,296 patterns are valid.
+Add [native.oil](native.oil) for optional hardware arithmetic or
+[exact.oil](exact.oil) for conversions that reject loss of precision.
 
 ## Run the example
 
@@ -53,7 +54,30 @@ appropriately signed infinity.
 * An input NaN takes precedence over these cases. Arithmetic returns
   the first NaN in argument order with its quiet bit set. The sign and
   remaining payload bits survive, including for the second operand of
-  subtraction. There are no exception flags or traps.
+  subtraction. Oil exposes no floating-point exception flags or traps.
+
+## Native arithmetic
+
+Pass `float32.oil`, `native.oil` and the caller as separate inputs.
+`f32_native_add`, `f32_native_sub`, `f32_native_mul` and `f32_native_div`
+have the same signatures and bit-level results as the four operations
+above. For example, `f32_native_div(1, 3)` divides two subnormals and
+returns `0x3eaaaaab`, the nearest encoding of one third.
+
+The self-hosted [compiler](../../oil.oil) checks each forwarding call,
+then compares its declaration, the software functions it uses and their
+constants with the known implementation. A match allows a scalar SSE
+instruction on x64 or a scalar FP instruction on ARM64. An unordered
+result repeats the operation in software to select the specified NaN
+bits. This assumes the freestanding process starts in the default
+round-to-nearest, ties-to-even mode with gradual underflow and masked
+exceptions. Calling this code from a host that changes that environment
+is outside this contract.
+
+The forwarders themselves call the integer implementation. This is also
+what runs with older seeds, the Windows and Wasm generators, or a changed
+implementation that no longer matches. The four original entry points
+always use integer arithmetic. No new keyword, builtin or flag is needed.
 
 ## Classification, signs and order
 
@@ -85,6 +109,23 @@ Both signs of zero convert to 0. Converting −0.5 to unsigned succeeds in
 either mode, while −0.75 succeeds only with truncation. Errors are
 `F32_NONFINITE` (1) for infinity or NaN and `F32_RANGE` (2) for an integer
 outside the destination range.
+
+### Exact conversions
+
+Add `exact.oil` when rounding would lose data. The checked calls return
+`err(F32_INEXACT)` (3) if the value cannot be represented exactly.
+
+| Call | Success | Example |
+| --- | --- | --- |
+| `f32_exact_from_u64(n)`, `f32_exact_from_i64(n)` | `ok(bits)` in a plain `result` | 16,777,216 succeeds, 16,777,217 fails |
+| `f32_exact_to_u64(x)` | `ok(n)` in a plain `result` | Both zeros give 0, −1 gives `F32_RANGE` |
+| `f32_exact_to_i64(x)` | `ok(F32Int(n))` | −2⁶³ succeeds, +2⁶³ gives `F32_RANGE` |
+
+Going to an integer first applies the truncating conversion's nonfinite
+and range checks. A remaining fractional part gives `F32_INEXACT`,
+including −0.5 going to unsigned. In the other direction every integer
+fits the exponent range. An integer that rounds just beyond its own
+type's maximum therefore gives `F32_INEXACT`.
 
 ## How rounding works
 
@@ -124,3 +165,7 @@ No host floating-point rounding is involved. Cases include both signs,
 all 65,536 ordered exponent pairs, NaN payloads, cancellation, midpoint neighbors,
 integer extrema and deterministic random inputs. The suite samples operand
 pairs and does not exhaust the 2⁶⁴ possible pairs.
+
+Run [the numeric core suite](../../tests/numeric-core/) for the native
+instructions, edited implementations, exact conversions, signed boundaries
+and portable fallback. It builds temporary compilers from source by default.

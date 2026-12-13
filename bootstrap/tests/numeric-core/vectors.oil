@@ -1,0 +1,32 @@
+// Public entry points use identical interchange bits with and without
+// a native lowering. Include a payload-bearing signaling NaN and invalid
+// operations so the hardware's default NaN is never the contract.
+fn main() -> unit needs { stdout } {
+    print(f32_native_add(F32_ONE, 864026624));
+    print(f32_native_add(F32_ONE + 1, 864026624));
+    print(f32_native_add(8388607, 1));
+    print(f32_native_add(F32_SIGN, F32_SIGN));
+    print(f32_native_add(F32_SIGN, 0));
+    print(f32_native_sub(8388608, 8388607));
+    print(f32_native_sub(F32_ONE, F32_ONE));
+    print(f32_native_sub(F32_SIGN, 0));
+    print(f32_native_mul(F32_SIGN | 1, 1056964608));
+    print(f32_native_mul(8388609, 1056964612));
+    print(f32_native_mul(2139095039, 3221225472));
+    print(f32_native_div(1, 3));
+    print(f32_native_div(3, 1073741824));
+    print(f32_native_div(5, 1073741824));
+    print(f32_native_div(F32_ONE, F32_SIGN));
+    print(f32_native_div(F32_ONE, F32_SIGN | F32_INFINITY));
+    print(f32_native_add(F32_INFINITY, F32_SIGN | F32_INFINITY));
+    print(f32_native_sub(F32_INFINITY, F32_INFINITY));
+    print(f32_native_mul(0, F32_INFINITY));
+    print(f32_native_div(F32_SIGN, 0));
+    print(f32_native_div(F32_INFINITY, F32_INFINITY));
+    let first = F32_SIGN | 2139169605;
+    let second = F32_NAN | 7;
+    print(f32_native_add(first, second));
+    print(f32_native_sub(F32_ONE, first));
+    print(f32_native_mul(second, first));
+    print(f32_native_div(first, 0))
+}

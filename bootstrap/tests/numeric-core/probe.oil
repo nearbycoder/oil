@@ -1,0 +1,40 @@
+// Each input is a trusted decimal u32 from the integer oracle.
+fn bits(i: u64) -> u32 needs { args } {
+    let s = arg(i);
+    let value = fold j in range(len(s)) with n = 0 {
+        wrap_add(wrap_mul(n, 10), wrap_sub(byte_or(s, j, 0), 48))
+    };
+    value & 4294967295
+}
+
+// Compare software bits before sending the hardware result to the oracle.
+fn compare(op: bytes, x: u32, reference: u32) -> unit needs { native, stdout } {
+    if x != reference { let failed = fault(op, x); };
+    print(x)
+}
+
+fn pair(a: u32, b: u32) -> unit needs { native, stdout } {
+    compare("add", f32_native_add(a, b), f32_add(a, b));
+    compare("sub", f32_native_sub(a, b), f32_sub(a, b));
+    compare("mul", f32_native_mul(a, b), f32_mul(a, b));
+    compare("div", f32_native_div(a, b), f32_div(a, b))
+}
+
+fn main() -> unit needs { native, args, stdout } {
+    let count = sat_sub(argc(), 1);
+    if equal(arg(0), "pair") {
+        for i in range(count / 2) { pair(bits(2 * i + 1), bits(2 * i + 2)) }
+    } else {
+        for i in range(count) {
+            let x = bits(i + 1);
+            match f32_exact_to_u64(x) {
+                ok(n) { print(n) }
+                err(code) { write("e"); print(code) }
+            };
+            match f32_exact_to_i64(x) {
+                ok(n) { print(n.value) }
+                err(code) { write("e"); print(code) }
+            }
+        }
+    }
+}
