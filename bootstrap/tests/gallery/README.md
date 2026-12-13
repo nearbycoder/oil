@@ -43,8 +43,8 @@ For the candidate, the checked-in host seed first compiles this worktree's
 scene registry and Wasm generator using this worktree's sources. This
 comparison can catch an error shared by the candidate backends.
 
-The cases were verified with Crude `f006dbfc846469e72e34a35779f90e248fb783bd`
-and its Oil pin `07b14d6ead15143dac2b9739de4f89408eaf2653`. The test uses
+The scaled gallery was verified with Crude `ce506fc` and its Oil
+pin `701c1436`. The test uses
 the supplied Crude working files and their lock. Scene coordinates,
 tree fields, timing and web hooks depend on that checkout. Review the
 expected transitions when those interfaces change.
@@ -72,7 +72,7 @@ native result. A successful event can change the tree alone.
 
 At the revisions above, 77 scene replays, 200 walkthroughs, five focused
 cases and four edited replays cover 1,259 input events. Including setup,
-that gives 1,545 trees and 463,256,064 pixels per backend. The counts
+that gives 1,545 trees and 1,128,023,040 pixels per backend. The counts
 include extra timer and history events in the source edit checks.
 
 ## Source edits

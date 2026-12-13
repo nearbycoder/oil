@@ -2962,6 +2962,16 @@ def verify_rebuild(folder, runners, host, wine, env, sources):
         print("SKIP Windows self-rebuild (set WINE)")
         return damaged
 
+    # Each rejection starts a fresh process. Keep the private server alive
+    # across native and emulated checks so the next Wine command cannot
+    # race normal idle shutdown on a loaded host. The final -w still waits
+    # for this prefix alone, and every guest command runs exactly once.
+    server = Path(shutil.which(wine)).with_name("wineserver")
+    if server.is_file():
+        Path(env["WINEPREFIX"]).mkdir(mode=0o700)
+        subprocess.run([server, "-p10"], env=env, cwd=work, check=True,
+                       stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, timeout=30)
+
     # The first Wine invocation also initializes the temporary prefix.
     # Both rebuilds use only PE programs and the original source files.
     invoke([wine, "oil-pe.exe", "check", *sources])
