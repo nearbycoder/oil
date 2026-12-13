@@ -1,20 +1,20 @@
-# Working with Oil 0.3
+# Working with Oil 0.4
 
-The [development checkout](https://github.com/nearbycoder/oil/blob/2b93580d0860ad00021dc19d7db9ed1ffb36cae0/docs/releases/v0.3.1-dev.md) uses refreshed
-Linux compilers. Check them against [this revision's hashes](https://github.com/nearbycoder/oil/blob/2b93580d0860ad00021dc19d7db9ed1ffb36cae0/bootstrap/SHA256SUMS).
-For a new Linux app, use [odriver](https://github.com/nearbycoder/oil/blob/2b93580d0860ad00021dc19d7db9ed1ffb36cae0/bootstrap/tools/odriver/README.md)
+The [development checkout](https://github.com/nearbycoder/oil/blob/ef0ffef565c5caf1e4721be7c9e7a8ed456e52ea/docs/releases/v0.4.0-dev.md) uses refreshed
+Linux compilers. Check them against [this revision's hashes](https://github.com/nearbycoder/oil/blob/ef0ffef565c5caf1e4721be7c9e7a8ed456e52ea/bootstrap/SHA256SUMS).
+For a new Linux app, use [odriver](https://github.com/nearbycoder/oil/blob/ef0ffef565c5caf1e4721be7c9e7a8ed456e52ea/bootstrap/tools/odriver/README.md)
 with `new DIR --template cli`, `api` or `desktop`, then `dev DIR --checked`.
-The [browser lab](https://github.com/nearbycoder/oil/blob/2b93580d0860ad00021dc19d7db9ed1ffb36cae0/site/lab/README.md) runs the self-hosted Wasm compiler.
+The [browser lab](https://github.com/nearbycoder/oil/blob/ef0ffef565c5caf1e4721be7c9e7a8ed456e52ea/site/lab/README.md) runs the self-hosted Wasm compiler.
 The embedded homepage editor uses the Rust reference compiler.
 
 For the experimental release, pin `v0.3.0` and check the compiler against
-the [release hashes](https://github.com/nearbycoder/oil/blob/2b93580d0860ad00021dc19d7db9ed1ffb36cae0/docs/releases/v0.3.0.md). The download manifest
+the [release hashes](https://github.com/nearbycoder/oil/blob/ef0ffef565c5caf1e4721be7c9e7a8ed456e52ea/docs/releases/v0.3.0.md). The download manifest
 reports the package version and exact Git revision. Keep the compiler,
 target and flags with any diagnostic or benchmark you report.
 
 Start by identifying the compiler and target. Check with the compiler
 that will ship the program.
-For a locked source project, start with [ochange](https://github.com/nearbycoder/oil/blob/2b93580d0860ad00021dc19d7db9ed1ffb36cae0/bootstrap/tools/ochange/README.md)
+For a locked source project, start with [ochange](https://github.com/nearbycoder/oil/blob/ef0ffef565c5caf1e4721be7c9e7a8ed456e52ea/bootstrap/tools/ochange/README.md)
 to find callers, plan an edit and review its inverse.
 
 ## Choose a compiler
@@ -33,18 +33,18 @@ Stop on a failed check. Save the report with the compiler revision.
 
 | Target | Compiler in a checkout or download | Feedback |
 | --- | --- | --- |
-| Linux [x64](https://nearbycoder.github.io/oil/?platform=x64#start) or [ARM64](https://nearbycoder.github.io/oil/?platform=arm64#start) | `./oil-demo/oil` or the matching `bootstrap/seeds/oil-linux-*` | [Native syntax, effects and diagnostics](llms.txt), [builtin signatures](https://github.com/nearbycoder/oil/blob/2b93580d0860ad00021dc19d7db9ed1ffb36cae0/bootstrap/agent/builtins.json) |
-| [macOS on Apple silicon](https://nearbycoder.github.io/oil/?platform=macos#start) | `./oil-demo/oil` or `bootstrap/seeds/oil-macos-arm64` | Structured checks and native ARM64 Mach-O. Check the [Darwin runtime subset](https://github.com/nearbycoder/oil/blob/2b93580d0860ad00021dc19d7db9ed1ffb36cae0/bootstrap/targets/macos/README.md) before using an OS operation. |
-| Windows x64 | [PowerShell install](https://nearbycoder.github.io/oil/?platform=windows#start) gives `oil-demo\oil.exe` | The [PE console subset](https://github.com/nearbycoder/oil/blob/2b93580d0860ad00021dc19d7db9ed1ffb36cae0/bootstrap/targets/windows/README.md) accepts `check --json`. Read the first diagnostic and exit status. Omit `--all`, `--detail` and Linux safety flags. |
-| Browser | [Oil Wasm generator](https://github.com/nearbycoder/oil/blob/2b93580d0860ad00021dc19d7db9ed1ffb36cae0/bootstrap/targets/wasm/README.md) | Standalone and `--runtime` have different memory, input and host contracts. Validate the generated module with its intended imports. |
+| Linux [x64](https://nearbycoder.github.io/oil/?platform=x64#start) or [ARM64](https://nearbycoder.github.io/oil/?platform=arm64#start) | `./oil-demo/oil` or the matching `bootstrap/seeds/oil-linux-*` | [Native syntax, effects and diagnostics](llms.txt), [builtin signatures](https://github.com/nearbycoder/oil/blob/ef0ffef565c5caf1e4721be7c9e7a8ed456e52ea/bootstrap/agent/builtins.json) |
+| [macOS on Apple silicon](https://nearbycoder.github.io/oil/?platform=macos#start) | `./oil-demo/oil` or `bootstrap/seeds/oil-macos-arm64` | Structured checks and native ARM64 Mach-O. Check the [Darwin runtime subset](https://github.com/nearbycoder/oil/blob/ef0ffef565c5caf1e4721be7c9e7a8ed456e52ea/bootstrap/targets/macos/README.md) before using an OS operation. |
+| Windows x64 | [PowerShell install](https://nearbycoder.github.io/oil/?platform=windows#start) gives `oil-demo\oil.exe` | The [PE console subset](https://github.com/nearbycoder/oil/blob/ef0ffef565c5caf1e4721be7c9e7a8ed456e52ea/bootstrap/targets/windows/README.md) accepts `check --json`. Read the first diagnostic and exit status. Omit `--all`, `--detail` and Linux safety flags. |
+| Browser | [Oil Wasm generator](https://github.com/nearbycoder/oil/blob/ef0ffef565c5caf1e4721be7c9e7a8ed456e52ea/bootstrap/targets/wasm/README.md) | Standalone and `--runtime` have different memory, input and host contracts. Validate the generated module with its intended imports. |
 | Rust CLI or playground | `target/release/oil` or the web editor | [Reference guide](llms-reference.txt). Use this profile for `describe`, `run`, `eval` and the reference formatter. |
 
 The Linux driver emits Linux ELF for either CPU. Put `--target linux-arm64`
 or `--target linux-x64` **after** `-o NEW`. Use the separate drivers for
-other platforms. The [platform matrix](https://github.com/nearbycoder/oil/blob/2b93580d0860ad00021dc19d7db9ed1ffb36cae0/docs/platform-bootstrap.md) records
+other platforms. The [platform matrix](https://github.com/nearbycoder/oil/blob/ef0ffef565c5caf1e4721be7c9e7a8ed456e52ea/docs/platform-bootstrap.md) records
 hardware, emulation and cross-build coverage.
 
-For a machine-readable summary, use [`profile language`](https://github.com/nearbycoder/oil/blob/2b93580d0860ad00021dc19d7db9ed1ffb36cae0/bootstrap/agent/profile/README.md)
+For a machine-readable summary, use [`profile language`](https://github.com/nearbycoder/oil/blob/ef0ffef565c5caf1e4721be7c9e7a8ed456e52ea/bootstrap/agent/profile/README.md)
 in a Linux checkout. It lists driver arguments, generic records, array
 operations and limits for that revision. Select `drivers[driver].dialect`
 and read its `result.optionSuccess` and `result.genericRecord` entries
@@ -95,17 +95,17 @@ already created `hello.oil`. Use a fresh executable name.
 ```
 
 For offline Linux builds, the separate [driver manifest](https://nearbycoder.github.io/oil/drivers.json)
-lists [odriver](https://github.com/nearbycoder/oil/blob/2b93580d0860ad00021dc19d7db9ed1ffb36cae0/bootstrap/tools/odriver/README.md) for each CPU. Verify
+lists [odriver](https://github.com/nearbycoder/oil/blob/ef0ffef565c5caf1e4721be7c9e7a8ed456e52ea/bootstrap/tools/odriver/README.md) for each CPU. Verify
 its revision, target, size and hash too. Use `odriver test PROJECT` with
 a locked vendored project. The examples below use a matching checkout.
 
 ## Plan and reverse a locked edit
 
-Use [ochange](https://github.com/nearbycoder/oil/blob/2b93580d0860ad00021dc19d7db9ed1ffb36cae0/bootstrap/tools/ochange/README.md) with Python 3.8+ and
+Use [ochange](https://github.com/nearbycoder/oil/blob/ef0ffef565c5caf1e4721be7c9e7a8ed456e52ea/bootstrap/tools/ochange/README.md) with Python 3.8+ and
 Bash on Linux or Apple silicon. The app needs `main` and at most 2 MiB
 of combined source. Planning runs both full test suites on the host.
 Use trusted inputs and keep `OCHANGE_DIR` private and outside the project.
-This example tries a [speed limit](https://github.com/nearbycoder/oil/blob/2b93580d0860ad00021dc19d7db9ed1ffb36cae0/bootstrap/tools/omigrate/speed-limit.json)
+This example tries a [speed limit](https://github.com/nearbycoder/oil/blob/ef0ffef565c5caf1e4721be7c9e7a8ed456e52ea/bootstrap/tools/omigrate/speed-limit.json)
 on a disposable copy. A missing cap keeps the schedule and zero closes
 the route.
 
@@ -145,17 +145,17 @@ and tests. Repeat each
 plan digest identifies the saved evidence. The two snapshot hashes
 identify the required input for apply and rollback respectively.
 Reinspect and replan if the inputs change. After an interruption use
-[`omigrate recover PROJECT`](https://github.com/nearbycoder/oil/blob/2b93580d0860ad00021dc19d7db9ed1ffb36cae0/bootstrap/tools/omigrate/README.md).
+[`omigrate recover PROJECT`](https://github.com/nearbycoder/oil/blob/ef0ffef565c5caf1e4721be7c9e7a8ed456e52ea/bootstrap/tools/omigrate/README.md).
 Keep other writers away during publication.
 
-For the larger [Crossing migration](https://github.com/nearbycoder/oil/blob/2b93580d0860ad00021dc19d7db9ed1ffb36cae0/bootstrap/examples/transit/migration/README.md),
+For the larger [Crossing migration](https://github.com/nearbycoder/oil/blob/ef0ffef565c5caf1e4721be7c9e7a8ed456e52ea/bootstrap/examples/transit/migration/README.md),
 check the independent replay as well. A passing project suite can miss
 a wrong cap.
 
 ## Keep test coverage through a manual edit
 
 For a locked project on Linux or Apple silicon, start with a passing
-baseline. These commands use the [two-package counter](https://github.com/nearbycoder/oil/blob/2b93580d0860ad00021dc19d7db9ed1ffb36cae0/bootstrap/examples/project/README.md)
+baseline. These commands use the [two-package counter](https://github.com/nearbycoder/oil/blob/ef0ffef565c5caf1e4721be7c9e7a8ed456e52ea/bootstrap/examples/project/README.md)
 and need Bash.
 
 ```bash
@@ -169,7 +169,7 @@ work=$(mktemp -d)
 "$runner" test "$project" --baseline "$work/before.json" --timeout 5
 ```
 
-1. Keep the ordered files and snapshot from [oagent](https://github.com/nearbycoder/oil/blob/2b93580d0860ad00021dc19d7db9ed1ffb36cae0/bootstrap/tools/oagent/README.md).
+1. Keep the ordered files and snapshot from [oagent](https://github.com/nearbycoder/oil/blob/ef0ffef565c5caf1e4721be7c9e7a8ed456e52ea/bootstrap/tools/oagent/README.md).
    Use positions for repeated private names. File indexes and byte offsets
    start at zero. Lines and UTF-8 byte columns start at one. Spans exclude
    the end byte. An ID is valid only for its snapshot.
@@ -187,34 +187,36 @@ work=$(mktemp -d)
    actual target.
 
 For repeated builds of the same snapshot, pass `--cache-dir "$work/cache"`
-to [oproject](https://github.com/nearbycoder/oil/blob/2b93580d0860ad00021dc19d7db9ed1ffb36cae0/bootstrap/tools/oproject/README.md) and inspect `cache.hit`.
-Tests still execute on a hit. Across edits, [oinvalidate](https://github.com/nearbycoder/oil/blob/2b93580d0860ad00021dc19d7db9ed1ffb36cae0/bootstrap/tools/oinvalidate/README.md)
-compares affected declarations and tests. On Linux [obuild](https://github.com/nearbycoder/oil/blob/2b93580d0860ad00021dc19d7db9ed1ffb36cae0/bootstrap/tools/obuild/README.md)
+to [oproject](https://github.com/nearbycoder/oil/blob/ef0ffef565c5caf1e4721be7c9e7a8ed456e52ea/bootstrap/tools/oproject/README.md) and inspect `cache.hit`.
+Tests still execute on a hit. Across edits, [oinvalidate](https://github.com/nearbycoder/oil/blob/ef0ffef565c5caf1e4721be7c9e7a8ed456e52ea/bootstrap/tools/oinvalidate/README.md)
+compares affected declarations and tests. On Linux [obuild](https://github.com/nearbycoder/oil/blob/ef0ffef565c5caf1e4721be7c9e7a8ed456e52ea/bootstrap/tools/obuild/README.md)
 can reuse eligible compiled functions from the previous build.
 
 ## Pick a tool for the next edit
 
-Use the [tool index](https://github.com/nearbycoder/oil/blob/2b93580d0860ad00021dc19d7db9ed1ffb36cae0/bootstrap/tools/README.md) to choose a command and
-the [library index](https://github.com/nearbycoder/oil/blob/2b93580d0860ad00021dc19d7db9ed1ffb36cae0/bootstrap/lib/README.md) to find source dependencies.
+Use the [tool index](https://github.com/nearbycoder/oil/blob/ef0ffef565c5caf1e4721be7c9e7a8ed456e52ea/bootstrap/tools/README.md) to choose a command and
+the [library index](https://github.com/nearbycoder/oil/blob/ef0ffef565c5caf1e4721be7c9e7a8ed456e52ea/bootstrap/lib/README.md) to find source dependencies.
 Run `bootstrap/tools/oilbox/oilbox list` with Python 3.8+ to discover
-the [installable tools](https://github.com/nearbycoder/oil/blob/2b93580d0860ad00021dc19d7db9ed1ffb36cae0/bootstrap/tools/oilbox/README.md) for this host.
+the [installable tools](https://github.com/nearbycoder/oil/blob/ef0ffef565c5caf1e4721be7c9e7a8ed456e52ea/bootstrap/tools/oilbox/README.md) for this host.
 Read `tools` in the `oil.tools.catalog.v1` response before choosing a mode.
 The workflow below assumes the Linux checkout unless a tool lists another host.
 
 | Need | Use |
 | --- | --- |
-| Work with the development sources | [oextend](https://github.com/nearbycoder/oil/blob/2b93580d0860ad00021dc19d7db9ed1ffb36cae0/bootstrap/tools/oextend/README.md) lowers collection loops, interpolation, named workspace, generic enums and cleanup to ordinary Oil before checking it. |
-| Build an HTTP service | [oapi](https://github.com/nearbycoder/oil/blob/2b93580d0860ad00021dc19d7db9ed1ffb36cae0/bootstrap/tools/oapi/README.md) generates a client, routes, JSON codecs and OpenAPI from records. The [notebook](https://github.com/nearbycoder/oil/blob/2b93580d0860ad00021dc19d7db9ed1ffb36cae0/bootstrap/examples/notebook/README.md) includes a single-writer store. |
-| Change a public symbol | [ochange](https://github.com/nearbycoder/oil/blob/2b93580d0860ad00021dc19d7db9ed1ffb36cae0/bootstrap/tools/ochange/README.md) plans renames, signature edits and [variant changes](https://github.com/nearbycoder/oil/blob/2b93580d0860ad00021dc19d7db9ed1ffb36cae0/bootstrap/tools/ovariant/README.md). Use `--checked` on the plan and its replay. Review `show PLAN_SHA affected` and `show PLAN_SHA inverse`. |
-| Rerun affected tests | [otest](https://github.com/nearbycoder/oil/blob/2b93580d0860ad00021dc19d7db9ed1ffb36cae0/bootstrap/tools/otest/README.md) remembers a successful baseline in a private state directory. Run `--full` before shipping. |
-| Navigate a locked application | [ocontext03](https://github.com/nearbycoder/oil/blob/2b93580d0860ad00021dc19d7db9ed1ffb36cae0/bootstrap/tools/ocontext03/README.md) serves JSON pages for a checked snapshot. On Linux [oprojls](https://github.com/nearbycoder/oil/blob/2b93580d0860ad00021dc19d7db9ed1ffb36cae0/bootstrap/tools/oprojls/README.md) checks unsaved project drafts and serves the same index. LSP positions start at zero and default to UTF-16. |
-| Check a proposed API change | [otransaction](https://github.com/nearbycoder/oil/blob/2b93580d0860ad00021dc19d7db9ed1ffb36cae0/bootstrap/tools/otransaction/README.md) validates exact replacements and returns a reverse request. [ointerface](https://github.com/nearbycoder/oil/blob/2b93580d0860ad00021dc19d7db9ed1ffb36cae0/bootstrap/tools/ointerface/README.md) checks a provider against a consumer's saved contract on Linux. |
-| Recheck one buffer repeatedly | [ocheck](https://github.com/nearbycoder/oil/blob/2b93580d0860ad00021dc19d7db9ed1ffb36cae0/bootstrap/tools/ocheck/README.md) takes length-prefixed single-file requests up to 65,536 bytes. Inspect `--stats` for actual reuse. Use [olsp](https://github.com/nearbycoder/oil/blob/2b93580d0860ad00021dc19d7db9ed1ffb36cae0/bootstrap/tools/olsp/README.md) for editor integration. Append `--strict-borrows` to the `checked.sh` launcher for full borrow checks after each edit. |
-| Trace dependencies, effects or tests | [osession](https://github.com/nearbycoder/oil/blob/2b93580d0860ad00021dc19d7db9ed1ffb36cae0/bootstrap/tools/osession/README.md) serves JSON lines for one immutable snapshot. Follow `nextOffset` and restart after edits. Use [oeffects](https://github.com/nearbycoder/oil/blob/2b93580d0860ad00021dc19d7db9ed1ffb36cae0/bootstrap/tools/oeffects/README.md) for call paths. |
-| Find several errors or explain a call | Choose `check --json --all` for up to 32 diagnostics or `--detail` for the first. Use [ocycle](https://github.com/nearbycoder/oil/blob/2b93580d0860ad00021dc19d7db9ed1ffb36cae0/bootstrap/tools/ocycle/README.md) on a cycle trace. Recheck after each repair. |
-| Propose a guarded repair | Pass the same `--baseline "$work/before.json"` to [oheal](https://github.com/nearbycoder/oil/blob/2b93580d0860ad00021dc19d7db9ed1ffb36cae0/bootstrap/tools/oheal/README.md) for diagnosis and repair. This catches tests lost before relocking. [ofix](https://github.com/nearbycoder/oil/blob/2b93580d0860ad00021dc19d7db9ed1ffb36cae0/bootstrap/tools/ofix/README.md) works on explicit files. Review the proposed diff and rerun the full suite. |
-| Reduce context size | [ofmt](https://github.com/nearbycoder/oil/blob/2b93580d0860ad00021dc19d7db9ed1ffb36cae0/bootstrap/tools/ofmt/README.md) emits compact text and a token map. Keep original bytes and comments. [ounmap](https://github.com/nearbycoder/oil/blob/2b93580d0860ad00021dc19d7db9ed1ffb36cae0/bootstrap/tools/ounmap/README.md) maps a compact diagnostic back before editing. |
-| Investigate an executable | Build with a fresh `--map` path on Linux. [oaddr](https://github.com/nearbycoder/oil/blob/2b93580d0860ad00021dc19d7db9ed1ffb36cae0/bootstrap/tools/oaddr/README.md) resolves PCs, return addresses and instruction neighbors against the matching image. |
+| Package an app on Linux | [oil](https://github.com/nearbycoder/oil/blob/ef0ffef565c5caf1e4721be7c9e7a8ed456e52ea/bootstrap/tools/oil/README.md) runs checked tests, vendors pinned local libraries and creates a distributable archive. |
+| Run a shared local board | [Relay](https://github.com/nearbycoder/oil/blob/ef0ffef565c5caf1e4721be7c9e7a8ed456e52ea/bootstrap/examples/relay/README.md) connects a browser and a Crude desktop app to one Oil store. |
+| Work with the development sources | [oextend](https://github.com/nearbycoder/oil/blob/ef0ffef565c5caf1e4721be7c9e7a8ed456e52ea/bootstrap/tools/oextend/README.md) lowers collection loops, interpolation, named workspace, generic enums and cleanup to ordinary Oil before checking it. |
+| Build an HTTP service | [oapi](https://github.com/nearbycoder/oil/blob/ef0ffef565c5caf1e4721be7c9e7a8ed456e52ea/bootstrap/tools/oapi/README.md) generates a client, routes, JSON codecs and OpenAPI from records. The [notebook](https://github.com/nearbycoder/oil/blob/ef0ffef565c5caf1e4721be7c9e7a8ed456e52ea/bootstrap/examples/notebook/README.md) includes a single-writer store. |
+| Change a public symbol | [ochange](https://github.com/nearbycoder/oil/blob/ef0ffef565c5caf1e4721be7c9e7a8ed456e52ea/bootstrap/tools/ochange/README.md) plans renames, signature edits and [variant changes](https://github.com/nearbycoder/oil/blob/ef0ffef565c5caf1e4721be7c9e7a8ed456e52ea/bootstrap/tools/ovariant/README.md). Use `--checked` on the plan and its replay. Review `show PLAN_SHA affected` and `show PLAN_SHA inverse`. |
+| Rerun affected tests | [otest](https://github.com/nearbycoder/oil/blob/ef0ffef565c5caf1e4721be7c9e7a8ed456e52ea/bootstrap/tools/otest/README.md) remembers a successful baseline in a private state directory. Run `--full` before shipping. |
+| Navigate a locked application | [ocontext03](https://github.com/nearbycoder/oil/blob/ef0ffef565c5caf1e4721be7c9e7a8ed456e52ea/bootstrap/tools/ocontext03/README.md) serves JSON pages for a checked snapshot. On Linux [oprojls](https://github.com/nearbycoder/oil/blob/ef0ffef565c5caf1e4721be7c9e7a8ed456e52ea/bootstrap/tools/oprojls/README.md) checks unsaved project drafts and serves the same index. LSP positions start at zero and default to UTF-16. |
+| Check a proposed API change | [otransaction](https://github.com/nearbycoder/oil/blob/ef0ffef565c5caf1e4721be7c9e7a8ed456e52ea/bootstrap/tools/otransaction/README.md) validates exact replacements and returns a reverse request. [ointerface](https://github.com/nearbycoder/oil/blob/ef0ffef565c5caf1e4721be7c9e7a8ed456e52ea/bootstrap/tools/ointerface/README.md) checks a provider against a consumer's saved contract on Linux. |
+| Recheck one buffer repeatedly | [ocheck](https://github.com/nearbycoder/oil/blob/ef0ffef565c5caf1e4721be7c9e7a8ed456e52ea/bootstrap/tools/ocheck/README.md) takes length-prefixed single-file requests up to 65,536 bytes. Inspect `--stats` for actual reuse. Use [olsp](https://github.com/nearbycoder/oil/blob/ef0ffef565c5caf1e4721be7c9e7a8ed456e52ea/bootstrap/tools/olsp/README.md) for editor integration. Append `--strict-borrows` to the `checked.sh` launcher for full borrow checks after each edit. |
+| Trace dependencies, effects or tests | [osession](https://github.com/nearbycoder/oil/blob/ef0ffef565c5caf1e4721be7c9e7a8ed456e52ea/bootstrap/tools/osession/README.md) serves JSON lines for one immutable snapshot. Follow `nextOffset` and restart after edits. Use [oeffects](https://github.com/nearbycoder/oil/blob/ef0ffef565c5caf1e4721be7c9e7a8ed456e52ea/bootstrap/tools/oeffects/README.md) for call paths. |
+| Find several errors or explain a call | Choose `check --json --all` for up to 32 diagnostics or `--detail` for the first. Use [ocycle](https://github.com/nearbycoder/oil/blob/ef0ffef565c5caf1e4721be7c9e7a8ed456e52ea/bootstrap/tools/ocycle/README.md) on a cycle trace. Recheck after each repair. |
+| Propose a guarded repair | Pass the same `--baseline "$work/before.json"` to [oheal](https://github.com/nearbycoder/oil/blob/ef0ffef565c5caf1e4721be7c9e7a8ed456e52ea/bootstrap/tools/oheal/README.md) for diagnosis and repair. This catches tests lost before relocking. [ofix](https://github.com/nearbycoder/oil/blob/ef0ffef565c5caf1e4721be7c9e7a8ed456e52ea/bootstrap/tools/ofix/README.md) works on explicit files. Review the proposed diff and rerun the full suite. |
+| Reduce context size | [ofmt](https://github.com/nearbycoder/oil/blob/ef0ffef565c5caf1e4721be7c9e7a8ed456e52ea/bootstrap/tools/ofmt/README.md) emits compact text and a token map. Keep original bytes and comments. [ounmap](https://github.com/nearbycoder/oil/blob/ef0ffef565c5caf1e4721be7c9e7a8ed456e52ea/bootstrap/tools/ounmap/README.md) maps a compact diagnostic back before editing. |
+| Investigate an executable | Build with a fresh `--map` path on Linux. [oaddr](https://github.com/nearbycoder/oil/blob/ef0ffef565c5caf1e4721be7c9e7a8ed456e52ea/bootstrap/tools/oaddr/README.md) resolves PCs, return addresses and instruction neighbors against the matching image. |
 
 ## Write code the checker can verify
 
@@ -224,88 +226,93 @@ The workflow below assumes the Linux checkout unless a tool lists another host.
 - Declare transitive effects. Match both result arms or propagate the same
   error type with `try`. Account for early exits before cleanup. On Linux
   and Apple silicon, use `--must-use --strict-borrows` on check and build.
-  For a stronger check, replace those flags with [`--checked`](https://github.com/nearbycoder/oil/blob/2b93580d0860ad00021dc19d7db9ed1ffb36cae0/bootstrap/tests/helper-lifetimes/README.md).
+  For a stronger check, replace those flags with [`--checked`](https://github.com/nearbycoder/oil/blob/ef0ffef565c5caf1e4721be7c9e7a8ed456e52ea/bootstrap/tests/helper-lifetimes/README.md).
   It enables both and rejects tracked writes when it cannot prove they
   miss the borrowed bytes. This can reject code that would write to a
   disjoint range at runtime.
 - Keep a borrowed range disjoint from writes, including through helpers.
   After `borrow v = packed_slice(14, 4);`, `put_cell(2, 66)` would write
   bytes 16 through 23 and overlap the loan. On Linux, guard [transfer
-  lengths](https://github.com/nearbycoder/oil/blob/2b93580d0860ad00021dc19d7db9ed1ffb36cae0/bootstrap/tests/dynamic-writes/README.md) and check [forwarded
-  destinations](https://github.com/nearbycoder/oil/blob/2b93580d0860ad00021dc19d7db9ed1ffb36cae0/bootstrap/tests/alias-flow/README.md) at the call site.
-  End loans before [`capture_end()`](https://github.com/nearbycoder/oil/blob/2b93580d0860ad00021dc19d7db9ed1ffb36cae0/bootstrap/tests/output-loans/README.md)
-  commits captured bytes, [`run`](https://github.com/nearbycoder/oil/blob/2b93580d0860ad00021dc19d7db9ed1ffb36cae0/bootstrap/tests/deferred-loans/README.md)
-  invokes a writer or [`region_reset`](https://github.com/nearbycoder/oil/blob/2b93580d0860ad00021dc19d7db9ed1ffb36cae0/bootstrap/tests/region-loans/README.md)
+  lengths](https://github.com/nearbycoder/oil/blob/ef0ffef565c5caf1e4721be7c9e7a8ed456e52ea/bootstrap/tests/dynamic-writes/README.md) and check [forwarded
+  destinations](https://github.com/nearbycoder/oil/blob/ef0ffef565c5caf1e4721be7c9e7a8ed456e52ea/bootstrap/tests/alias-flow/README.md) at the call site.
+  End loans before [`capture_end()`](https://github.com/nearbycoder/oil/blob/ef0ffef565c5caf1e4721be7c9e7a8ed456e52ea/bootstrap/tests/output-loans/README.md)
+  commits captured bytes, [`run`](https://github.com/nearbycoder/oil/blob/ef0ffef565c5caf1e4721be7c9e7a8ed456e52ea/bootstrap/tests/deferred-loans/README.md)
+  invokes a writer or [`region_reset`](https://github.com/nearbycoder/oil/blob/ef0ffef565c5caf1e4721be7c9e7a8ed456e52ea/bootstrap/tests/region-loans/README.md)
   clears the owner. The analysis has bounded storage. Review indirect
   callbacks, later deferred steps and changes to the regions library separately.
 - A borrow reads the current bytes. End it before reusing the buffer.
-  For an immutable copy, include [snapshot.oil](https://github.com/nearbycoder/oil/blob/2b93580d0860ad00021dc19d7db9ed1ffb36cae0/bootstrap/lib/snapshot/snapshot.oil)
+  For an immutable copy, include [snapshot.oil](https://github.com/nearbycoder/oil/blob/ef0ffef565c5caf1e4721be7c9e7a8ed456e52ea/bootstrap/lib/snapshot/snapshot.oil)
   and call `snapshot_take_packed(start, size, scratch, capacity)`.
   The first two arguments are bytes. The last two are cells. Reserve at
   least two scratch cells per source byte in a disjoint range, handle
-  the result and [budget the arena](https://github.com/nearbycoder/oil/blob/2b93580d0860ad00021dc19d7db9ed1ffb36cae0/bootstrap/lib/snapshot/README.md).
-  Run [oloan](https://github.com/nearbycoder/oil/blob/2b93580d0860ad00021dc19d7db9ed1ffb36cae0/bootstrap/tools/oloan/README.md) after the compiler to check
+  the result and [budget the arena](https://github.com/nearbycoder/oil/blob/ef0ffef565c5caf1e4721be7c9e7a8ed456e52ea/bootstrap/lib/snapshot/README.md).
+  Run [oloan](https://github.com/nearbycoder/oil/blob/ef0ffef565c5caf1e4721be7c9e7a8ed456e52ea/bootstrap/tools/oloan/README.md) after the compiler to check
   for overlapping writes through helpers. Use `--deny-unknown` to stop
   when it cannot establish the destination. Review those cases separately.
 - When a lookup can fail or return no value, use
-  [`result<option<u64>, u64>`](https://github.com/nearbycoder/oil/blob/2b93580d0860ad00021dc19d7db9ed1ffb36cae0/bootstrap/tests/result-options/README.md).
+  [`result<option<u64>, u64>`](https://github.com/nearbycoder/oil/blob/ef0ffef565c5caf1e4721be7c9e7a8ed456e52ea/bootstrap/tests/result-options/README.md).
   `ok(some(0))` returns zero, `ok(none)` reports absence and `err(i)`
   reports an error. After `let item = try lookup(i);`, match `some` and
   `none` on `item`. The success can hold `u64`, `bool` or `bytes`. The error
-  must be `u64`. Try the [portable lookup](https://github.com/nearbycoder/oil/blob/2b93580d0860ad00021dc19d7db9ed1ffb36cae0/bootstrap/tests/result-options/lookup.oil)
+  must be `u64`. Try the [portable lookup](https://github.com/nearbycoder/oil/blob/ef0ffef565c5caf1e4721be7c9e7a8ed456e52ea/bootstrap/tests/result-options/lookup.oil)
   on Linux, Apple silicon, Windows x64 or Wasm. On Linux, the
-  [frame reader](https://github.com/nearbycoder/oil/blob/2b93580d0860ad00021dc19d7db9ed1ffb36cae0/bootstrap/lib/frames/examples/lengths.oil) uses this
+  [frame reader](https://github.com/nearbycoder/oil/blob/ef0ffef565c5caf1e4721be7c9e7a8ed456e52ea/bootstrap/lib/frames/examples/lengths.oil) uses this
   distinction for an empty message, end of input and a truncated message.
-- For an optional field in a [generic record](https://github.com/nearbycoder/oil/blob/2b93580d0860ad00021dc19d7db9ed1ffb36cae0/bootstrap/tests/generic-options/README.md),
+- For an optional field in a [generic record](https://github.com/nearbycoder/oil/blob/ef0ffef565c5caf1e4721be7c9e7a8ed456e52ea/bootstrap/tests/generic-options/README.md),
   declare `record Box<T>(item: option<T>);`. Use `Box(some(false))`
   or supply a type for absence with `let b: Box<bool> = Box(none);`.
   Only `u64`, `bool` and `bytes` can fill that parameter.
-- For [array fields](https://github.com/nearbycoder/oil/blob/2b93580d0860ad00021dc19d7db9ed1ffb36cae0/bootstrap/tests/route-cross/README.md), use
+- For [array fields](https://github.com/nearbycoder/oil/blob/ef0ffef565c5caf1e4721be7c9e7a8ed456e52ea/bootstrap/tests/route-cross/README.md), use
   `record Stops<T>(values: [option<T>; 2]);`. In a constructor,
   `Stops([none, some(42)])` infers `Stops<u64>`. Annotate an empty
   value with `let s: Stops<bool> = Stops([none, none]);`. Internal calls
   can use `result<Stops<u64>, Stops<bytes>>`. Each record has up to
   eight fields. With an array field it fits 16 words, or 15 in a result
   arm. Without arrays those limits are eight and seven. The [Linux
-  service plan](https://github.com/nearbycoder/oil/blob/2b93580d0860ad00021dc19d7db9ed1ffb36cae0/bootstrap/tests/route-effects/README.md) passes a concrete
+  service plan](https://github.com/nearbycoder/oil/blob/ef0ffef565c5caf1e4721be7c9e7a8ed456e52ea/bootstrap/tests/route-effects/README.md) passes a concrete
   route through deferred handlers.
 - On Linux, use `if end > start { 42 / (end - start) } else { 0 }` with
   the same unsigned locals. A weak `>=` guard admits zero. Choose signed
-  types explicitly and handle out-of-range input. For [binary32](https://github.com/nearbycoder/oil/blob/2b93580d0860ad00021dc19d7db9ed1ffb36cae0/bootstrap/lib/float32/README.md),
+  types explicitly and handle out-of-range input. For [binary32](https://github.com/nearbycoder/oil/blob/ef0ffef565c5caf1e4721be7c9e7a8ed456e52ea/bootstrap/lib/float32/README.md),
   use `u32` bit patterns and include `exact.oil` alongside `float32.oil`
   when integer conversions must reject precision loss.
+- On the development Linux and Apple silicon compilers,
+  [collection loops](https://github.com/nearbycoder/oil/blob/ef0ffef565c5caf1e4721be7c9e7a8ed456e52ea/bootstrap/tests/native-iteration/README.md) visit
+  fixed arrays, arrays of options, strings and slices. Use
+  `for i, value in items` or `for value in items`. A slice stays borrowed
+  throughout the body. Byte strings yield individual bytes.
 - On Linux, Apple silicon, Windows x64 and Wasm, use
-  [native fixed arrays](https://github.com/nearbycoder/oil/blob/2b93580d0860ad00021dc19d7db9ed1ffb36cae0/bootstrap/tests/native-arrays/README.md)
+  [native fixed arrays](https://github.com/nearbycoder/oil/blob/ef0ffef565c5caf1e4721be7c9e7a8ed456e52ea/bootstrap/tests/native-arrays/README.md)
   for one to eight unsigned words. `let a: [u64; 2] = [10, 32];` allows
-  `a[1]`. To [update a copy](https://github.com/nearbycoder/oil/blob/2b93580d0860ad00021dc19d7db9ed1ffb36cae0/bootstrap/tests/array-with/README.md), write
+  `a[1]`. To [update a copy](https://github.com/nearbycoder/oil/blob/ef0ffef565c5caf1e4721be7c9e7a8ed456e52ea/bootstrap/tests/array-with/README.md), write
   `let b = array_with(a, 1, 42);`. Now `b[1]` is 42 and `a[1]` is still 32.
   Brackets and `array_with` take constant indices.
-- For an index known only at runtime, [`array_get(b, i)`](https://github.com/nearbycoder/oil/blob/2b93580d0860ad00021dc19d7db9ed1ffb36cae0/bootstrap/tests/array-get/README.md)
+- For an index known only at runtime, [`array_get(b, i)`](https://github.com/nearbycoder/oil/blob/ef0ffef565c5caf1e4721be7c9e7a8ed456e52ea/bootstrap/tests/array-get/README.md)
   returns `ok(value)` or `err(i)`. To update one through seven words,
-  [`array_set(b, i, x)`](https://github.com/nearbycoder/oil/blob/2b93580d0860ad00021dc19d7db9ed1ffb36cae0/bootstrap/tests/array-set/README.md) returns
+  [`array_set(b, i, x)`](https://github.com/nearbycoder/oil/blob/ef0ffef565c5caf1e4721be7c9e7a8ed456e52ea/bootstrap/tests/array-set/README.md) returns
   `ok(copy)` or `err(i)`. The replacement runs even on a miss. Handle
   both cases with `match` or propagate the full index with `try`.
-  See the [seat reservations](https://github.com/nearbycoder/oil/blob/2b93580d0860ad00021dc19d7db9ed1ffb36cae0/bootstrap/examples/seat-map/README.md)
+  See the [seat reservations](https://github.com/nearbycoder/oil/blob/ef0ffef565c5caf1e4721be7c9e7a8ed456e52ea/bootstrap/examples/seat-map/README.md)
   for handling a failed update without losing prior state.
-- For [optional elements](https://github.com/nearbycoder/oil/blob/2b93580d0860ad00021dc19d7db9ed1ffb36cae0/bootstrap/tests/option-arrays/README.md), use
+- For [optional elements](https://github.com/nearbycoder/oil/blob/ef0ffef565c5caf1e4721be7c9e7a8ed456e52ea/bootstrap/tests/option-arrays/README.md), use
   `let a: [option<u64>; 2] = [none, some(0)];`. Reading with `array_get`
   gives `ok(none)`, `ok(some(0))` or `err(i)` for a missing reading, zero
   or an invalid index. Each element takes two words. Up to four fit in
   an array and up to three in the result of `array_set`. The payload
-  can also be `bool` or `bytes`. See the [charge board](https://github.com/nearbycoder/oil/blob/2b93580d0860ad00021dc19d7db9ed1ffb36cae0/bootstrap/examples/charge-board/README.md).
-  Use [oarray](https://github.com/nearbycoder/oil/blob/2b93580d0860ad00021dc19d7db9ed1ffb36cae0/bootstrap/tools/oarray/README.md) for arrays of records or local
+  can also be `bool` or `bytes`. See the [charge board](https://github.com/nearbycoder/oil/blob/ef0ffef565c5caf1e4721be7c9e7a8ed456e52ea/bootstrap/examples/charge-board/README.md).
+  Use [oarray](https://github.com/nearbycoder/oil/blob/ef0ffef565c5caf1e4721be7c9e7a8ed456e52ea/bootstrap/tools/oarray/README.md) for arrays of records or local
   constant aliases in fixed indices.
-  For [protocols](https://github.com/nearbycoder/oil/blob/2b93580d0860ad00021dc19d7db9ed1ffb36cae0/bootstrap/tools/oprotocol/README.md), lower with
+  For [protocols](https://github.com/nearbycoder/oil/blob/ef0ffef565c5caf1e4721be7c9e7a8ed456e52ea/bootstrap/tools/oprotocol/README.md), lower with
   `oprotocol --specialize` to select instances at typed calls, then
   check the emitted Oil.
-- Keep the [model replay](https://github.com/nearbycoder/oil/blob/2b93580d0860ad00021dc19d7db9ed1ffb36cae0/bootstrap/models/README.md) name and revision
+- Keep the [model replay](https://github.com/nearbycoder/oil/blob/ef0ffef565c5caf1e4721be7c9e7a8ed456e52ea/bootstrap/models/README.md) name and revision
   stable across fixes. `oagent` refuses model renames because saved replays
   contain the name. Bump the revision when the meaning of events changes.
-- Start from a working [HTTP service with persistent storage](https://github.com/nearbycoder/oil/blob/2b93580d0860ad00021dc19d7db9ed1ffb36cae0/bootstrap/examples/notes/README.md),
-  [binary event counter](https://github.com/nearbycoder/oil/blob/2b93580d0860ad00021dc19d7db9ed1ffb36cae0/bootstrap/examples/event-counts/README.md),
-  [recoverable frame reader](https://github.com/nearbycoder/oil/blob/2b93580d0860ad00021dc19d7db9ed1ffb36cae0/bootstrap/examples/framed-recovery/README.md),
-  [framed sensor](https://github.com/nearbycoder/oil/blob/2b93580d0860ad00021dc19d7db9ed1ffb36cae0/bootstrap/examples/framed-sensor/README.md), [signed PCM mixer](https://github.com/nearbycoder/oil/blob/2b93580d0860ad00021dc19d7db9ed1ffb36cae0/bootstrap/examples/pcm/README.md)
-  or [locked tile project](https://github.com/nearbycoder/oil/blob/2b93580d0860ad00021dc19d7db9ed1ffb36cae0/bootstrap/examples/tiles/README.md). Check the
+- Start from a working [HTTP service with persistent storage](https://github.com/nearbycoder/oil/blob/ef0ffef565c5caf1e4721be7c9e7a8ed456e52ea/bootstrap/examples/notes/README.md),
+  [binary event counter](https://github.com/nearbycoder/oil/blob/ef0ffef565c5caf1e4721be7c9e7a8ed456e52ea/bootstrap/examples/event-counts/README.md),
+  [recoverable frame reader](https://github.com/nearbycoder/oil/blob/ef0ffef565c5caf1e4721be7c9e7a8ed456e52ea/bootstrap/examples/framed-recovery/README.md),
+  [framed sensor](https://github.com/nearbycoder/oil/blob/ef0ffef565c5caf1e4721be7c9e7a8ed456e52ea/bootstrap/examples/framed-sensor/README.md), [signed PCM mixer](https://github.com/nearbycoder/oil/blob/ef0ffef565c5caf1e4721be7c9e7a8ed456e52ea/bootstrap/examples/pcm/README.md)
+  or [locked tile project](https://github.com/nearbycoder/oil/blob/ef0ffef565c5caf1e4721be7c9e7a8ed456e52ea/bootstrap/examples/tiles/README.md). Check the
   example's target before reusing its I/O code.
 
 ## Changing this repository
@@ -313,9 +320,9 @@ The workflow below assumes the Linux checkout unless a tool lists another host.
 Run the affected component's verifier first. Use `scripts/verify.sh` for
 the integrated Linux run and `scripts/pages.sh` for the published assets.
 After changing the compiler, check self-rebuilds, refresh the
-[builtin inventory](https://github.com/nearbycoder/oil/blob/2b93580d0860ad00021dc19d7db9ed1ffb36cae0/bootstrap/agent/README.md) and test successes and
+[builtin inventory](https://github.com/nearbycoder/oil/blob/ef0ffef565c5caf1e4721be7c9e7a8ed456e52ea/bootstrap/agent/README.md) and test successes and
 rejections. Identify which target programs actually ran. Keep benchmark
 inputs, checked outputs, repetitions and regressions with each comparison.
-See the [0.3 release notes](https://github.com/nearbycoder/oil/blob/2b93580d0860ad00021dc19d7db9ed1ffb36cae0/docs/releases/v0.3.0.md) for verified cases
-and open limits. The [blind agent study](https://github.com/nearbycoder/oil/blob/2b93580d0860ad00021dc19d7db9ed1ffb36cae0/bench/agent/external/README.md)
+See the [0.3 release notes](https://github.com/nearbycoder/oil/blob/ef0ffef565c5caf1e4721be7c9e7a8ed456e52ea/docs/releases/v0.3.0.md) for verified cases
+and open limits. The [blind agent study](https://github.com/nearbycoder/oil/blob/ef0ffef565c5caf1e4721be7c9e7a8ed456e52ea/bench/agent/external/README.md)
 is deferred. Replay results alone cannot establish agent efficiency.

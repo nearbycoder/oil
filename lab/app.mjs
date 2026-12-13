@@ -1,6 +1,6 @@
-import { gutter, highlight } from "../view.mjs?v=2b93580d0860";
-import { examples } from "./examples.mjs?v=2b93580d0860";
-import { explain, locate, prefixFor, search, stage } from "./lab.mjs?v=2b93580d0860";
+import { gutter, highlight } from "../view.mjs?v=ef0ffef565c5";
+import { examples } from "./examples.mjs?v=ef0ffef565c5";
+import { explain, locate, prefixFor, search, stage } from "./lab.mjs?v=ef0ffef565c5";
 
 const $ = selector => document.querySelector(selector);
 const editor = $("#source");
@@ -11,7 +11,7 @@ const frame = $("#frame");
 const stdout = $("#stdout");
 const message = $("#message");
 const runButton = $("#run");
-const repo = "https://github.com/nearbycoder/oil/blob/2b93580d0860ad00021dc19d7db9ed1ffb36cae0/bootstrap/";
+const repo = "https://github.com/nearbycoder/oil/blob/ef0ffef565c5caf1e4721be7c9e7a8ed456e52ea/bootstrap/";
 const drafts = new Map();
 const maxBytes = 32768;
 let example, modules, compiler, controller, delay, position, image;
@@ -241,8 +241,8 @@ async function start() {
     picker.append(options);
   }
   [compiler, modules] = await Promise.all([
-    fetchAsset("./compiler.wasm?v=2b93580d0860").then(response => response.arrayBuffer()).then(bytes => WebAssembly.compile(bytes)),
-    fetchAsset("./modules.json?v=2b93580d0860").then(response => response.json()),
+    fetchAsset("./compiler.wasm?v=ef0ffef565c5").then(response => response.arrayBuffer()).then(bytes => WebAssembly.compile(bytes)),
+    fetchAsset("./modules.json?v=ef0ffef565c5").then(response => response.json()),
   ]);
   for (const control of [picker, editor, runButton, $("#reset"), $("#save"), ...document.querySelectorAll("#results button")])
     control.disabled = false;
@@ -286,7 +286,7 @@ function resultRow(item) {
 }
 
 async function library() {
-  const items = await (await fetchAsset("./library.json?v=2b93580d0860")).json();
+  const items = await (await fetchAsset("./library.json?v=ef0ffef565c5")).json();
   const query = $("#search"), group = $("#group"), available = $("#available");
   for (const name of [...new Set(items.map(item => item.group))].sort())
     group.append(new Option(name, name));

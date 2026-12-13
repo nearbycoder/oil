@@ -1,5 +1,5 @@
 // One worker per stage, terminated by the page even on a trap or timeout.
-import { compile } from "./host.mjs?v=2b93580d0860";
+import { compile } from "./host.mjs?v=ef0ffef565c5";
 
 function execute(bytes, input) {
   const program = new WebAssembly.Module(bytes);
