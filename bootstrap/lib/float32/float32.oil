@@ -4,6 +4,8 @@ const F32_SIGN: u64 = 2147483648;
 const F32_ONE: u64 = 1065353216;
 const F32_INFINITY: u64 = 2139095040;
 const F32_NAN: u64 = 2143289344;
+// Wasm tracks a mask after OR and XOR only when it is explicit.
+const _F32_WORD: u64 = 4294967295;
 const _F32_HIDDEN: u64 = 8388608;
 const _F32_QUIET: u64 = _F32_HIDDEN / 2;
 const _F32_FRACTION: u64 = _F32_HIDDEN - 1;
@@ -31,8 +33,8 @@ record F32Digits(signed: i64, magnitude: u64);
 
 fn f32_sign_bit(x: u32) -> bool { x >= F32_SIGN }
 fn f32_abs(x: u32) -> u32 { x & (F32_SIGN - 1) }
-fn f32_neg(x: u32) -> u32 { x ^ F32_SIGN }
-fn f32_copy_sign(x: u32, y: u32) -> u32 { f32_abs(x) | (y & F32_SIGN) }
+fn f32_neg(x: u32) -> u32 { (x ^ F32_SIGN) & _F32_WORD }
+fn f32_copy_sign(x: u32, y: u32) -> u32 { (f32_abs(x) | (y & F32_SIGN)) & _F32_WORD }
 fn f32_is_zero(x: u32) -> bool { f32_abs(x) == 0 }
 fn f32_is_finite(x: u32) -> bool { f32_abs(x) < F32_INFINITY }
 fn f32_is_infinite(x: u32) -> bool { f32_abs(x) == F32_INFINITY }
@@ -66,7 +68,7 @@ fn f32_cmp(a: u32, b: u32) -> u8 {
 // Arithmetic quiets the first NaN in argument order, preserving sign and
 // payload. Invalid operations without a NaN operand use F32_NAN.
 fn _f32_nan(a: u32, b: u32) -> u32 {
-    (if f32_is_nan(a) { a } else { b }) | _F32_QUIET
+    ((if f32_is_nan(a) { a } else { b }) | _F32_QUIET) & _F32_WORD
 }
 
 // Finite magnitude = significand * 2^(exponent - 150). Subnormals share
@@ -113,11 +115,11 @@ fn _f32_pack(sign: u32, n: u64, scale: u16[0..=1023]) -> u32 {
     if n == 0 { sign } else {
         let top = scale + 63 - (leading_zeros(n) & 63);
         if top < _F32_MIN_SUB - 1 { sign } else {
-            if top > _F32_BIAS + 127 { sign | F32_INFINITY } else {
+            if top > _F32_BIAS + 127 { (sign | F32_INFINITY) & _F32_WORD } else {
                 let exponent = if top < _F32_MIN_NORMAL { 0 } else { top - _F32_MIN_NORMAL };
                 let sig = _f32_round(n, scale, _F32_MIN_SUB + exponent);
                 let bits = wrap_add(exponent * _F32_HIDDEN, sig);
-                if bits >= F32_INFINITY { sign | F32_INFINITY } else { sign | bits }
+                if bits >= F32_INFINITY { (sign | F32_INFINITY) & _F32_WORD } else { (sign | bits) & _F32_WORD }
             }
         }
     }
@@ -160,7 +162,7 @@ fn f32_mul(a: u32, b: u32) -> u32 {
     let sign = (a ^ b) & F32_SIGN;
     if f32_is_nan(a) || f32_is_nan(b) { _f32_nan(a, b) } else {
         if f32_is_infinite(a) || f32_is_infinite(b) {
-            if f32_is_zero(a) || f32_is_zero(b) { F32_NAN } else { sign | F32_INFINITY }
+            if f32_is_zero(a) || f32_is_zero(b) { F32_NAN } else { (sign | F32_INFINITY) & _F32_WORD }
         } else {
             let product = _f32_significand(a) * _f32_significand(b);
             _f32_pack(sign, product, _F32_BIAS - 300 + _f32_exponent(a) + _f32_exponent(b))
@@ -189,9 +191,9 @@ fn f32_div(a: u32, b: u32) -> u32 {
         } else {
             let divisor = _f32_significand(b);
             if divisor == 0 {
-                if f32_is_zero(a) { F32_NAN } else { sign | F32_INFINITY }
+                if f32_is_zero(a) { F32_NAN } else { (sign | F32_INFINITY) & _F32_WORD }
             } else {
-                if f32_is_infinite(a) { sign | F32_INFINITY } else {
+                if f32_is_infinite(a) { (sign | F32_INFINITY) & _F32_WORD } else {
                     if f32_is_zero(a) { sign } else { _f32_quotient(a, b, sign, divisor) }
                 }
             }

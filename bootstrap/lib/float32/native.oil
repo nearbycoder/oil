@@ -1,0 +1,7 @@
+// These checked forwarders are also the portable implementation. The native
+// compiler may substitute scalar arithmetic only for the known implementation
+// in float32.oil. A NaN result always goes through the software call.
+fn f32_native_add(a: u32, b: u32) -> u32 { f32_add(a, b) }
+fn f32_native_sub(a: u32, b: u32) -> u32 { f32_sub(a, b) }
+fn f32_native_mul(a: u32, b: u32) -> u32 { f32_mul(a, b) }
+fn f32_native_div(a: u32, b: u32) -> u32 { f32_div(a, b) }

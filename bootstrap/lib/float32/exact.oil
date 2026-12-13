@@ -1,0 +1,33 @@
+// Lossless numeric conversions. Both signs of zero represent integer 0.
+// An input integer always fits in the exponent range of binary32. If its
+// rounded value no longer fits the integer type, it too lost precision.
+const F32_INEXACT: u64 = 3;
+
+fn f32_exact_from_u64(n: u64) -> result {
+    let bits = f32_from_u64(n);
+    match f32_to_u64(bits) {
+        ok(back) { if back == n { ok(bits) } else { err(F32_INEXACT) } }
+        err(code) { err(F32_INEXACT) }
+    }
+}
+
+fn f32_exact_from_i64(n: i64) -> result {
+    let bits = f32_from_i64(n);
+    match f32_to_i64(bits) {
+        ok(back) { if back.value == n { ok(bits) } else { err(F32_INEXACT) } }
+        err(code) { err(F32_INEXACT) }
+    }
+}
+
+// Test the checked destination first. For an integral binary32 value the
+// reverse conversion is exact. A fractional input cannot round back to
+// the original bits because it has magnitude below 2^23.
+fn f32_exact_to_u64(x: u32) -> result {
+    let n = try f32_to_u64(x);
+    if f32_is_zero(x) || f32_from_u64(n) == x { ok(n) } else { err(F32_INEXACT) }
+}
+
+fn f32_exact_to_i64(x: u32) -> result<F32Int, u64> {
+    let n = try f32_to_i64(x);
+    if f32_is_zero(x) || f32_from_i64(n.value) == x { ok(n) } else { err(F32_INEXACT) }
+}
