@@ -1,0 +1,8 @@
+root transit
+package transit
+  dep routes
+  source src/editor.oil
+  source src/main.oil
+
+package routes
+  source vendor/routes/model.oil

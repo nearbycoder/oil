@@ -1,0 +1,20 @@
+// Shared by the editor and the replay command.
+record Route(id: u64, speed: u64);
+enum RouteError { InvalidSpeed(u64) }
+
+fn legacy_route(id: u64) -> Route {
+    Route(id, 12)
+}
+
+fn renumber(r: Route, id: u64) -> Route {
+    Route(id: id, ..r)
+}
+
+fn velocity(r: Route) -> u64 {
+    r.speed
+}
+
+fn test_legacy_route() -> bool {
+    let r = renumber(legacy_route(2), 3);
+    r.id == 3 && velocity(r) == 12
+}

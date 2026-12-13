@@ -1,0 +1,79 @@
+// Audit the context call list on the same osession snapshot. Inspect actual
+// Oil tokens, including unlinked calls through a callback named like the type.
+fn migration_byte(t: u64) -> u64 needs { native } {
+    wrap_sub(start(t), cell(file(get(token(t), 4))))
+}
+
+fn binds_none(d: u64) -> bool needs { native } {
+    let parameter = fold j in range(get(d, 4)) with found = false {
+        found || is_name(parameter_token(d, j), "none")
+    };
+    parameter || fold j in range(body_length(d)) with found = false {
+        let t = wrap_add(body_start(d), j);
+        found || (is_name(t, "none") && len(binding(t)) != 0)
+    }
+}
+
+// A top-level argument starting with two dots inherits omitted fields.
+// Jump over nested expressions so a nested update cannot hide a constructor.
+fn inherits(i: u64) -> bool needs { native } {
+    let end = cell(link(wrap_add(i, 1)));
+    set(42, wrap_add(i, 2));
+    while cell(42) < end {
+        let t = cell(42);
+        if first(t) == 46 && first(wrap_add(t, 1)) == 46 { break };
+        if opening_delimiter(first(t)) { set(42, cell(link(t))) };
+        inc(42)
+    };
+    cell(42) < end
+}
+
+fn audit_caller(owner: u64, d: u64) -> unit needs { native, stdout, args } {
+    let shadow = binds_none(owner);
+    for j in range(body_length(owner)) {
+        let t = wrap_add(body_start(owner), j);
+        if same_name(t, cell(d)) && first(wrap_add(t, 1)) == 40 && !projection_member(t) {
+            if constructor_target(t) != d { syntax(t, "ambiguous_caller") };
+            let update = inherits(t);
+            if !update && shadow { syntax(t, "ambiguous_none") };
+            comma(cell(40));
+            inc(40);
+            out("{\"owner\":");
+            number(symbol_id(owner));
+            out(",\"start\":");
+            number(migration_byte(t));
+            out(",\"form\":\"");
+            out(if update { "update" } else {
+                if label_callee(wrap_add(t, 2)) == t { "labeled" } else { "positional" }
+            });
+            out("\"}")
+        }
+    }
+}
+
+fn main() -> unit needs { native, fs, args, stdout } {
+    if argc() < 2 { process_exit(2) };
+    set(6, 1);
+    let digest = load_sources();
+    let d = fold n in range(cell(8)) with found = 0 {
+        let row = decl(n);
+        if get(row, 10) == 2 && is_name(cell(row), arg(0)) { row } else { found }
+    };
+    if d == 0 { process_exit(2) };
+    argument_pairs();
+    // Insert after the final type token, before any trailing comma/comment.
+    let tail = wrap_sub(get(d, 3), 2);
+    let last = if first(tail) == 44 { wrap_sub(tail, 1) } else { tail };
+    out("{\"sessionSnapshot\":\"");
+    out(digest);
+    out("\",\"record\":");
+    number(symbol_id(d));
+    out(",\"insert\":");
+    number(wrap_add(migration_byte(last), size(last)));
+    out(",\"calls\":[");
+    for n in range(cell(8)) {
+        if get(decl(n), 10) == 0 { audit_caller(decl(n), d) }
+    };
+    out("]}\n");
+    flush()
+}

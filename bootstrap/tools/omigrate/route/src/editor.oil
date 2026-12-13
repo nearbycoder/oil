@@ -1,0 +1,37 @@
+// An absent request leaves the current state untouched.
+fn edit_route(old: Route, requested: option<u64>) -> result<Route, RouteError> {
+    match requested {
+        none { ok(old) }
+        some(value) {
+            if value > 16 {
+                err(RouteError.InvalidSpeed(value))
+            } else {
+                ok(Route(speed: value, ..old))
+            }
+        }
+    }
+}
+
+private fn selected() -> Route {
+    let r: Route = Route(speed: 10, id: 4,);
+    r
+}
+
+fn test_closed() -> bool {
+    match edit_route(selected(), some(0)) {
+        ok(r) { velocity(renumber(r, 7)) == 0 }
+        err(problem) { false }
+    }
+}
+
+fn test_invalid() -> bool {
+    let prior = selected();
+    match edit_route(prior, some(17)) {
+        ok(changed) { false }
+        err(problem) {
+            match problem {
+                RouteError.InvalidSpeed(n) { n == 17 && velocity(prior) == 10 }
+            }
+        }
+    }
+}

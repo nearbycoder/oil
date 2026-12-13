@@ -1,0 +1,20 @@
+// π — Route(0, 0) in a comment is not a constructor.
+private fn selected() -> Route {
+    Route(id: 8, ..Route(1, 12))
+}
+
+fn test_missing() -> bool {
+    match edit_route(selected(), none) {
+        ok(r) { r.id == 8 && velocity(r) == 12 }
+        err(problem) { false }
+    }
+}
+
+fn main() -> unit needs { stdout } {
+    let old = selected();
+    print(velocity(old));
+    match edit_route(old, some(16)) {
+        ok(r) { print(velocity(r)) }
+        err(problem) { print("unexpected error") }
+    }
+}

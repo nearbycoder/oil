@@ -1,0 +1,39 @@
+// Out-of-project observer. Link against the migrated model and editor,
+// keeping test expectations outside the set of editable declarations.
+fn show(r: Route) -> unit needs { stdout } {
+    print(r.id);
+    print(r.speed);
+    match r.speed_limit {
+        none { print("absent") }
+        some(n) { print(n) }
+    };
+    print(velocity(r))
+}
+
+fn step(old: Route, requested: option<u64>) -> Route needs { stdout } {
+    let state = match edit_route(old, requested) {
+        ok(next) { print("ok"); next }
+        err(problem) {
+            match problem {
+                RouteError.InvalidSpeed(n) { print("InvalidSpeed"); print(n) }
+            };
+            old
+        }
+    };
+    show(state);
+    state
+}
+
+fn main() -> unit needs { stdout } {
+    let original = legacy_route(5);
+    show(original);
+    let unchanged = step(original, none);
+    let closed = step(unchanged, some(0));
+    let moved = renumber(closed, 8);
+    let still_closed = step(moved, none);
+    let rejected = step(still_closed, some(17));
+    let slow = step(rejected, some(7));
+    let same = step(slow, some(18446744073709551615));
+    let capped = step(same, some(16));
+    show(original)
+}

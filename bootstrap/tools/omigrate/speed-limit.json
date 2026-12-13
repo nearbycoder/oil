@@ -1,0 +1,25 @@
+{
+  "schema": "oil.migrate.field.v1",
+  "record": "routes::Route",
+  "field": "speed_limit",
+  "type": "option<u64>",
+  "missing": "none",
+  "updates": "preserve",
+  "reason": "Retain scheduled speeds and cap travel on routes with an explicit limit.",
+  "allowApiChange": true,
+  "effectChanges": [],
+  "changes": [
+    {
+      "file": "vendor/routes/model.oil",
+      "name": "velocity",
+      "old": "r.speed",
+      "new": "match r.speed_limit {\n        none { r.speed }\n        some(limit) { if limit < r.speed { limit } else { r.speed } }\n    }"
+    },
+    {
+      "file": "src/editor.oil",
+      "name": "edit_route",
+      "old": "speed: value",
+      "new": "speed_limit: some(value)"
+    }
+  ]
+}

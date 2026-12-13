@@ -1,0 +1,276 @@
+{
+  "apply": {
+    "after": "d896f4901d0ebb6d576730c1a9bdd2274f98523a76de86d91466a01604800029",
+    "before": "8d9f523a0094fda9e81c7c36aa984c98009d622ea72f61e7423d1101a3a8340a",
+    "changed": [
+      "vendor/routes/model.oil",
+      "src/editor.oil",
+      "src/main.oil",
+      "Oil.lock"
+    ],
+    "command": "apply",
+    "images": {
+      "after": "ba0d752d38e41aeed7fe175d56eeaa33eb599de03c06e86b8ebb29f9daee2ebf",
+      "before": "d987712076056378d95f73cd810a94d5db884acfc823dd08ab8e62ca6a9c57f3"
+    },
+    "ok": true,
+    "planSha256": "90c95a1a61f0efacd8f8dff44a017cc8100dd7f92022cd09eba6563ddb331aac",
+    "schema": "oil.migrate.report.v1",
+    "target": "linux-x64",
+    "tests": [
+      {
+        "file": "vendor/routes/model.oil",
+        "name": "test_legacy_route"
+      },
+      {
+        "file": "src/editor.oil",
+        "name": "test_closed"
+      },
+      {
+        "file": "src/editor.oil",
+        "name": "test_invalid"
+      },
+      {
+        "file": "src/main.oil",
+        "name": "test_missing"
+      }
+    ]
+  },
+  "checks": {
+    "compiler": "oil-linux-x64",
+    "compilerSha256": "fd403784d217ab00fcf4ed60a5c6856694eb61b95d876a1178a4286945b2bc0e",
+    "flags": [
+      "--must-use",
+      "--strict-borrows"
+    ],
+    "suites": [
+      "before",
+      "after"
+    ],
+    "target": "linux-x64",
+    "timeoutSeconds": 5
+  },
+  "exactRestoration": true,
+  "field": {
+    "allowApiChange": true,
+    "changes": [
+      {
+        "file": "vendor/routes/model.oil",
+        "name": "velocity",
+        "new": "match r.speed_limit {\n        none { r.speed }\n        some(limit) { if limit < r.speed { limit } else { r.speed } }\n    }",
+        "old": "r.speed"
+      },
+      {
+        "file": "src/editor.oil",
+        "name": "edit_route",
+        "new": "speed_limit: some(value)",
+        "old": "speed: value"
+      }
+    ],
+    "effectChanges": [],
+    "field": "speed_limit",
+    "missing": "none",
+    "reason": "Retain scheduled speeds and cap travel on routes with an explicit limit.",
+    "record": "routes::Route",
+    "schema": "oil.migrate.field.v1",
+    "type": "option<u64>",
+    "updates": "preserve"
+  },
+  "incorrectCapDetected": true,
+  "interruptedApply": [
+    {
+      "interruptedAfter": 0,
+      "recoveryInterrupted": false,
+      "restored": []
+    },
+    {
+      "interruptedAfter": 1,
+      "recoveryInterrupted": false,
+      "restored": [
+        "vendor/routes/model.oil"
+      ]
+    },
+    {
+      "interruptedAfter": 2,
+      "recoveryInterrupted": false,
+      "restored": [
+        "src/editor.oil",
+        "vendor/routes/model.oil"
+      ]
+    },
+    {
+      "interruptedAfter": 3,
+      "recoveryInterrupted": true,
+      "restored": [
+        "src/main.oil",
+        "vendor/routes/model.oil"
+      ]
+    },
+    {
+      "interruptedAfter": 4,
+      "recoveryInterrupted": false,
+      "restored": [
+        "src/editor.oil",
+        "src/main.oil",
+        "vendor/routes/model.oil",
+        "Oil.lock"
+      ]
+    }
+  ],
+  "interruptedRollback": {
+    "command": "recover",
+    "ok": true,
+    "restored": [
+      "src/editor.oil",
+      "vendor/routes/model.oil"
+    ],
+    "schema": "oil.migrate.report.v1"
+  },
+  "invalidation": false,
+  "lockSha256": {
+    "after": "ab696486960da68a9955d5e24c3a6710aef26ee00c92f8da14e0aa1dee6f5cfa",
+    "before": "d9bbd53af3f2437ecb8002375fb2a803d9a906af89cdd49bb629c94dbc960932"
+  },
+  "ok": true,
+  "rollback": {
+    "after": "8d9f523a0094fda9e81c7c36aa984c98009d622ea72f61e7423d1101a3a8340a",
+    "before": "d896f4901d0ebb6d576730c1a9bdd2274f98523a76de86d91466a01604800029",
+    "changed": [
+      "vendor/routes/model.oil",
+      "src/editor.oil",
+      "src/main.oil",
+      "Oil.lock"
+    ],
+    "command": "rollback",
+    "images": {
+      "after": "d987712076056378d95f73cd810a94d5db884acfc823dd08ab8e62ca6a9c57f3",
+      "before": "ba0d752d38e41aeed7fe175d56eeaa33eb599de03c06e86b8ebb29f9daee2ebf"
+    },
+    "ok": true,
+    "planSha256": "90c95a1a61f0efacd8f8dff44a017cc8100dd7f92022cd09eba6563ddb331aac",
+    "schema": "oil.migrate.report.v1",
+    "target": "linux-x64",
+    "tests": [
+      {
+        "file": "vendor/routes/model.oil",
+        "name": "test_legacy_route"
+      },
+      {
+        "file": "src/editor.oil",
+        "name": "test_closed"
+      },
+      {
+        "file": "src/editor.oil",
+        "name": "test_invalid"
+      },
+      {
+        "file": "src/main.oil",
+        "name": "test_missing"
+      }
+    ]
+  },
+  "schema": "oil.migrate.verification.v1",
+  "sites": [
+    {
+      "form": "positional",
+      "owner": 2,
+      "start": 162
+    },
+    {
+      "form": "update",
+      "owner": 3,
+      "start": 225
+    },
+    {
+      "form": "update",
+      "owner": 6,
+      "start": 327
+    },
+    {
+      "form": "labeled",
+      "owner": 7,
+      "start": 440
+    },
+    {
+      "form": "update",
+      "owner": 10,
+      "start": 94
+    },
+    {
+      "form": "positional",
+      "owner": 10,
+      "start": 109
+    }
+  ],
+  "targets": {
+    "linux-arm64": {
+      "after": {
+        "sha256": "81323d390fb968f020654f90f3269c513f536c00a24a99b4e0bae97fa6fb1cf8",
+        "stdout": "12\n12\n"
+      },
+      "before": {
+        "sha256": "709b45b2fff3add94899ee7c956acf5422d607b7065aa44ad63895d32149957e",
+        "stdout": "12\n16\n"
+      },
+      "execution": "emulated",
+      "observer": {
+        "sha256": "59ba5e9a9c4fc1a9b69f0c31b5f696d8e0d5d10adc2ca2d4f7e8b2fcc574acad",
+        "stdout": "5\n12\nabsent\n12\nok\n5\n12\nabsent\n12\nok\n5\n12\n0\n0\nok\n8\n12\n0\n0\nInvalidSpeed\n17\n8\n12\n0\n0\nok\n8\n12\n7\n7\nInvalidSpeed\n18446744073709551615\n8\n12\n7\n7\nok\n8\n12\n16\n12\n5\n12\nabsent\n12\n"
+      },
+      "sitesSha256": "de48d8c4e98c70bb3b6a2bae94ca59fe12a820a912139832604fefad01d644f5"
+    },
+    "linux-x64": {
+      "after": {
+        "sha256": "ba0d752d38e41aeed7fe175d56eeaa33eb599de03c06e86b8ebb29f9daee2ebf",
+        "stdout": "12\n12\n"
+      },
+      "before": {
+        "sha256": "d987712076056378d95f73cd810a94d5db884acfc823dd08ab8e62ca6a9c57f3",
+        "stdout": "12\n16\n"
+      },
+      "execution": "native",
+      "observer": {
+        "sha256": "a8f35031a177d1f1685311d46311bcf6a01f9b7ad749e1aa90acede099acea4e",
+        "stdout": "5\n12\nabsent\n12\nok\n5\n12\nabsent\n12\nok\n5\n12\n0\n0\nok\n8\n12\n0\n0\nInvalidSpeed\n17\n8\n12\n0\n0\nok\n8\n12\n7\n7\nInvalidSpeed\n18446744073709551615\n8\n12\n7\n7\nok\n8\n12\n16\n12\n5\n12\nabsent\n12\n"
+      },
+      "sitesSha256": "7287bda5f7a32ffa87710be985853f9c7112f6448bdc6b26b2921f956b4514a9"
+    }
+  },
+  "validation": {
+    "after": "d896f4901d0ebb6d576730c1a9bdd2274f98523a76de86d91466a01604800029",
+    "before": "8d9f523a0094fda9e81c7c36aa984c98009d622ea72f61e7423d1101a3a8340a",
+    "changed": [
+      "vendor/routes/model.oil",
+      "src/editor.oil",
+      "src/main.oil",
+      "Oil.lock"
+    ],
+    "command": "validate",
+    "images": {
+      "after": "ba0d752d38e41aeed7fe175d56eeaa33eb599de03c06e86b8ebb29f9daee2ebf",
+      "before": "d987712076056378d95f73cd810a94d5db884acfc823dd08ab8e62ca6a9c57f3"
+    },
+    "ok": true,
+    "planSha256": "90c95a1a61f0efacd8f8dff44a017cc8100dd7f92022cd09eba6563ddb331aac",
+    "schema": "oil.migrate.report.v1",
+    "target": "linux-x64",
+    "tests": [
+      {
+        "file": "vendor/routes/model.oil",
+        "name": "test_legacy_route"
+      },
+      {
+        "file": "src/editor.oil",
+        "name": "test_closed"
+      },
+      {
+        "file": "src/editor.oil",
+        "name": "test_invalid"
+      },
+      {
+        "file": "src/main.oil",
+        "name": "test_missing"
+      }
+    ]
+  }
+}

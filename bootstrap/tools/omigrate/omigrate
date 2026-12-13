@@ -1,0 +1,299 @@
+#!/usr/bin/env python3
+"""Propose, check and publish an optional Oil record field on a locked project."""
+from difflib import unified_diff
+import json
+import os
+from pathlib import Path
+import re
+import subprocess
+import sys
+import tempfile
+
+sys.dont_write_bytecode = True
+HERE = Path(__file__).resolve().parent
+TOOLS = HERE.parent
+sys.path.insert(0, str(TOOLS / "ocontext03"))
+from context03 import Context, ContextError
+from journal import Refusal, digest, inspect, locked, publish, recover, require, wire
+
+
+FIELD = "oil.migrate.field.v1"
+PLAN = "oil.migrate.plan.v1"
+REPORT = "oil.migrate.report.v1"
+LIMIT = 64 * 1024 * 1024
+FLAGS = ["--must-use", "--strict-borrows"]
+USAGE = """Usage: omigrate plan PROJECT < FIELD.json > PLAN.json
+       omigrate validate PROJECT < PLAN.json
+       omigrate apply PROJECT < PLAN.json
+       omigrate rollback PROJECT < PLAN.json
+       omigrate recover PROJECT
+Plan and validate run both full test suites without publishing. See README.md."""
+
+
+def fields(obj, names):
+    require(isinstance(obj, dict) and obj.keys() == set(names.split()),
+            "invalid_request", "expected " + names)
+
+
+def unique(pairs):
+    obj = dict(pairs)
+    require(len(obj) == len(pairs), "invalid_json", "duplicate key")
+    return obj
+
+
+def invalid_number(value):
+    raise Refusal("invalid_json", "use integer coordinates")
+
+
+def read_input():
+    data = sys.stdin.buffer.read(LIMIT + 1)
+    require(len(data) <= LIMIT, "request_limit", "input exceeds 64 MiB")
+    try:
+        obj = json.loads(data.decode(), object_pairs_hook=unique,
+                         parse_float=invalid_number, parse_constant=invalid_number)
+        wire(obj)
+        return obj
+    except (ValueError, RecursionError) as exc:
+        raise Refusal("invalid_json", "expected one UTF-8 JSON object") from exc
+
+
+def policy(spec):
+    fields(spec, "schema record field type missing updates reason allowApiChange effectChanges changes")
+    require(spec["schema"] == FIELD, "unsupported_version", "expected " + FIELD)
+    require(all(isinstance(spec[k], str) for k in ("record", "field", "reason"))
+            and re.fullmatch(r"[a-zA-Z0-9_-]+::[a-zA-Z_]\w*", spec["record"], re.ASCII)
+            and re.fullmatch(r"[a-zA-Z_]\w*", spec["field"], re.ASCII),
+            "invalid_request", "expected package::Record and a field identifier")
+    require(spec["type"] in ("option<u64>", "option<bool>", "option<bytes>")
+            and spec["missing"] == "none" and spec["updates"] == "preserve",
+            "policy", "optional fields require missing=none and updates=preserve")
+    require(spec["allowApiChange"] is True and spec["reason"].strip(),
+            "api", "authorize the field addition and explain why")
+    require(isinstance(spec["effectChanges"], list) and isinstance(spec["changes"], list),
+            "invalid_request", "expected effectChanges and changes arrays")
+    for change in spec["changes"]:
+        fields(change, "file name old new")
+        require(all(isinstance(v, str) and "\0" not in v for v in change.values()) and change["old"],
+                "invalid_request", "expected nonempty original text and string fields")
+
+
+def run(*cmd, cwd=None, data=b""):
+    result = subprocess.run(cmd, cwd=cwd, input=data, capture_output=True)
+    if result.returncode:
+        if result.stdout:
+            try:
+                error = json.loads(result.stdout)["error"]
+                raise Refusal(error["code"], error.get("message", str(error)))
+            except (ValueError, TypeError, KeyError):
+                pass
+        raise Refusal("driver", (result.stderr or result.stdout).decode(errors="replace")[:1024])
+    return result.stdout
+
+
+def audit(sites, project, state, record):
+    paths = [row["path"] for row in state["files"]]
+    facts = json.loads(run(sites, record["name"], *paths, cwd=project))
+    require(facts["sessionSnapshot"] == state["sessionSnapshot"] and facts["record"] == record["id"],
+            "stale_snapshot", "site scan differs from indexed project")
+    return facts
+
+
+def changes(spec, state, sources):
+    """Scope manual semantic choices to one original function and one exact span."""
+    tests = {(row["file"], row["name"]) for row in state["tests"]}
+    for change in spec["changes"]:
+        file, name = change["file"], change["name"]
+        matches = [row for row in state["declarations"] if row["kind"] == "function"
+                   and row["name"] == name and state["files"][row["file"]]["path"] == file]
+        require(len(matches) == 1, "ambiguous_caller", f"expected one {name} in {file}")
+        require((file, name) not in tests, "test_edit", "only automatic constructor edits may touch tests")
+        row, old = matches[0], change["old"].encode()
+        source = sources[row["file"]]
+        start = source.find(old, row["start"], row["end"])
+        require(start >= 0, "old_text", f"stale text in {file} {name}")
+        require(source.find(old, start + 1, row["end"]) < 0, "ambiguous_caller",
+                f"multiple matches in {file} {name}")
+        yield dict(id=row["id"], file=row["file"], start=start, end=start + len(old),
+                   old=change["old"], new=change["new"])
+
+
+def proposal(spec, ctx, impact, record, facts):
+    before = ctx.before
+    require(record["fields"] and all(f["name"] != spec["field"] for f in record["fields"]),
+            "field", "expected a nonempty record without this field")
+    edits = list(changes(spec, before, ctx.sources))
+
+    def insert(owner, at, text):
+        edits.append(dict(id=owner, file=before["declarations"][owner]["file"],
+                          start=at, end=at, old="", new=text))
+
+    insert(record["id"], facts["insert"], ", " + spec["field"] + ": " + spec["type"])
+    calls = [r for r in impact["references"] if r["target"] == record["id"] and r["kind"] == "call"]
+    require(len(calls) == len(facts["calls"]), "ambiguous_caller", "incomplete constructor list")
+    for ref, site in zip(calls, facts["calls"]):
+        args = ref["arguments"]
+        require(ref["owner"] == site["owner"] and ref["start"] == site["start"] and args and all(args),
+                "ambiguous_caller", "unresolved constructor arguments")
+        if site["form"] == "update":
+            continue
+        require(len(args) == len(record["fields"]), "ambiguous_caller", "incomplete constructor")
+        label = spec["field"] + ": " if site["form"] == "labeled" else ""
+        insert(ref["owner"], args[-1][1], ", " + label + spec["missing"])
+    edits.sort(key=lambda edit: (edit["file"], edit["start"]))
+    intent = dict(kind="migration", reason=spec["reason"], allowApiChange=True,
+                  effectChanges=spec["effectChanges"])
+    return dict(schema="oil.transaction.request.v1", before=before, intent=intent, edits=edits)
+
+
+def validate(project, request):
+    reply = json.loads(run(TOOLS / "otransaction/otransaction", "validate", project, data=wire(request)))
+    require(reply["ok"] and reply["schema"] == "oil.transaction.reply.v1", "transaction", "invalid reply")
+    before, after = reply["before"], reply["after"]
+    require(before["tests"] == after["tests"], "test_membership", "ordered tests changed")
+
+    def identities(state):
+        return [(row["file"], row["kind"], row["name"]) for row in state["declarations"]]
+
+    require(identities(before) == identities(after), "declarations", "declarations changed or moved")
+    return reply
+
+
+def replay(project, tx):
+    """Materialize only a fresh validator reply. Never follow paths from the input plan."""
+    before, after = tx["before"], tx["after"]
+    manifest, _ = inspect(project, "Oil.pack")
+    require(digest(manifest) == before["manifestSha256"], "conflict", "manifest changed")
+    original = {"Oil.pack": manifest}
+    for row in before["files"]:
+        data, _ = inspect(project, row["path"])
+        require(digest(data) == row["sha256"], "conflict", row["path"] + " changed")
+        original[row["path"]] = data
+    original["Oil.lock"] = tx["lock"]["before"].encode()
+    candidate = original.copy()
+    # Spans refer to the original UTF-8 bytes. Splice in one pass per file.
+    parts, cursors = {}, {}
+    for edit in tx["edits"]:
+        path = before["files"][edit["file"]]["path"]
+        start, end = edit["start"], edit["end"]
+        require(original[path][start:end] == edit["old"].encode(), "conflict", "stale bytes in " + path)
+        parts.setdefault(path, []).extend([original[path][cursors.get(path, 0):start], edit["new"].encode()])
+        cursors[path] = end
+    for path, chunks in parts.items():
+        candidate[path] = b"".join(chunks) + original[path][cursors[path]:]
+    candidate["Oil.lock"] = tx["lock"]["after"].encode()
+    for row in after["files"]:
+        require(digest(candidate[row["path"]]) == row["sha256"], "conflict", "candidate digest differs")
+    require(inspect(project, "Oil.lock")[0] == original["Oil.lock"], "conflict", "lock changed")
+    return original, candidate
+
+
+def write_tree(directory, files):
+    for path, data in files.items():
+        dest = directory / path
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        with dest.open("xb") as stream:
+            stream.write(data)
+
+
+def diff(before, after):
+    lines = []
+    for path, original in before.items():
+        if original != after[path]:
+            for line in unified_diff(original.decode().splitlines(True), after[path].decode().splitlines(True),
+                                     "a/" + path, "b/" + path):
+                lines.append(line if line.endswith("\n") else line + "\n\\ No newline at end of file\n")
+    return "".join(lines)
+
+
+def plan(project, spec, work, expected=None):
+    policy(spec)
+    ctx = Context(project, expected)
+    impact = ctx.query(dict(mode="impact", name=spec["record"], sampleBytes=0))
+    record, = [d for d in impact["declarations"] if d["id"] == impact["root"]]
+    require(record["kind"] == "record", "field", "expected a record declaration")
+    sites = work / "sites"
+    run(HERE / "build.sh", sites)
+    facts = audit(sites, project, ctx.before, record)
+    tx = validate(project, proposal(spec, ctx, impact, record, facts))
+    original, candidate = replay(project, tx)
+    write_tree(work / "after", candidate)
+    # Explicit function edits may introduce a binding that captures bare none.
+    audit(sites, work / "after", tx["after"], record)
+    invalidation = None
+    tool = TOOLS / "oinvalidate/oinvalidate"
+    if tool.is_file():
+        write_tree(work / "before", original)
+        invalidation = json.loads(run(tool, "project", "before", "after", cwd=work))
+        require(isinstance(invalidation, dict) and invalidation.get("ok", True) is True,
+                "invalidation", "expected a successful project invalidation report")
+    target = tx["before"]["target"]
+    seed = TOOLS.parent / "seeds" / ("oil-" + target)
+    checks = dict(target=target, compiler=seed.name, compilerSha256=digest(seed.read_bytes()),
+                  flags=FLAGS, timeoutSeconds=5, suites=["before", "after"])
+    result = dict(schema=PLAN, ok=True, policy=spec, impact=impact, sites=facts["calls"],
+                  transaction=tx, diff=diff(original, candidate), checks=checks, invalidation=invalidation)
+    require(len(wire(result)) < LIMIT, "request_limit", "plan exceeds 64 MiB")
+    return result, original, candidate
+
+
+def execute(command, project, request, work):
+    if command == "plan":
+        return plan(project, request, work)[0]
+    report = dict(schema=REPORT, ok=True, command=command)
+    fields(request, "schema ok policy impact sites transaction diff checks invalidation")
+    require(request["schema"] == PLAN and request["ok"] is True, "unsupported_version", "expected " + PLAN)
+    tx = request["transaction"]
+    fields(tx, "schema ok before after intent edits inverse lock images")
+    reverse = command == "rollback"
+    source = project
+    if reverse:
+        # Validate the inverse against the live candidate, then regenerate the
+        # entire reviewed proposal on the privately restored original.
+        undo = validate(project, tx["inverse"])
+        current, restored = replay(project, undo)
+        source = work / "restored"
+        write_tree(source, restored)
+    verified, original, candidate = plan(source, request["policy"], work, tx["before"])
+    require(wire(request) == wire(verified), "plan_changed", "review a fresh plan before writing")
+    if reverse:
+        require(current == candidate and restored == original and undo["after"] == tx["before"]
+                and undo["images"] == dict(before=tx["images"]["after"], after=tx["images"]["before"]),
+                "inverse", "inverse did not reproduce the original")
+        original, candidate, tx = current, restored, undo
+    if command != "validate":
+        publish(project, original, candidate)
+    return dict(report, planSha256=digest(wire(verified)), target=tx["after"]["target"],
+                before=tx["before"]["snapshot"], after=tx["after"]["snapshot"],
+                images=tx["images"], tests=tx["after"]["tests"],
+                changed=[name for name in original if original[name] != candidate[name]])
+
+
+def main():
+    if sys.argv[1:] == ["--help"]:
+        print(USAGE)
+        return
+    require(len(sys.argv) == 3 and sys.argv[1] in ("plan", "validate", "apply", "rollback", "recover")
+            and sys.argv[2], "usage", USAGE)
+    command, project = sys.argv[1], Path(sys.argv[2]).resolve(strict=True)
+    if command == "recover":
+        with locked(project, command):
+            result = dict(schema=REPORT, ok=True, command=command, restored=recover(project))
+    else:
+        request = read_input()
+        scratch = Path(os.environ.get("TMPDIR") or "/tmp").resolve()
+        require(project != scratch and project not in scratch.parents,
+                "usage", "choose a temporary directory outside the project")
+        with locked(project, command), tempfile.TemporaryDirectory(dir=scratch) as tmp:
+            os.environ["TMPDIR"] = tmp
+            result = execute(command, project, request, Path(tmp))
+    sys.stdout.buffer.write(wire(result) + b"\n")
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except (Refusal, ContextError, OSError, ValueError, RecursionError) as exc:
+        error = dict(code=getattr(exc, "code", "driver"), message=str(exc))
+        schema = PLAN if sys.argv[1:2] == ["plan"] else REPORT
+        sys.stdout.buffer.write(wire(dict(schema=schema, ok=False, error=error)) + b"\n")
+        sys.exit(2)
