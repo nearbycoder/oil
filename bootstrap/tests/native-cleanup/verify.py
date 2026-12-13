@@ -1,4 +1,4 @@
-"""Compile on_exit directly and exercise both Linux code generators."""
+"""Compile on_exit directly and exercise Linux and adapted Apple silicon binaries."""
 import argparse
 import hashlib
 import json
@@ -131,17 +131,23 @@ def refusals():
     yield REGION_CASE.replace("packed_slice(20", "packed_slice(14"), OVERLAP
 
 
-def reject(compiler, targets, folder, i, marked, message):
+def rejection(folder, i, marked, message, check_source):
     before, after = ("// π\r\n" + marked).encode().split(b"@")
     path = folder / f"reject-{i}.oil"
     path.write_bytes(before + after)
     sources = [REGIONS, path] if "region_open" in marked else [path]
-    check = run([*compiler, *CHECK, *sources], 2)
+    check = check_source(sources)
+    assert check.returncode == 2, (marked, check)
     issue, = json.loads(check.stdout)["diagnostics"]
     offset = len(before) + sum(p.stat().st_size + 1 for p in sources[:-1])
     assert not check.stderr and issue["file"] == str(path), check
     assert (issue["message"], issue["byte"], issue["combinedByte"]) == (message, len(before), offset), (marked, issue)
     assert (issue["line"], issue["column"]) == (before.count(b"\n") + 1, len(before) - before.rfind(b"\n"))
+    return sources, offset
+
+
+def reject(compiler, targets, folder, i, marked, message):
+    sources, offset = rejection(folder, i, marked, message, lambda paths: run([*compiler, *CHECK, *paths], 2))
     for target in targets:
         exe = folder / f"reject-{i}-{target}"
         side = exe.with_suffix(".map")
@@ -197,6 +203,35 @@ def verify(tmp, seeds, both):
         recovery(compiler, folder)
         print(f"{host} ran {len(programs)} native cleanup programs in three modes, "
               f"checked {len(bad)} refusals and diagnostic recovery")
+
+    mac = seeds / "oil-macos-arm64"
+    if "linux-arm64" in runners and mac.is_file():
+        sys.path.insert(0, str(BOOT / "targets/macos"))
+        from verify_shared import execute
+        folder = tmp / "macos-arm64"
+        folder.mkdir()
+        compiler = mac.read_bytes()
+        runner = runners["linux-arm64"]
+
+        def check_source(paths):
+            return execute(folder, runner, compiler, [*CHECK, *paths])
+
+        for paths, expected, args in programs:
+            checked = check_source(paths)
+            assert checked.returncode == 0 and json.loads(checked.stdout)["ok"], (paths, checked)
+            image = folder / paths[-1].stem
+            built = execute(folder, runner, compiler, ["build", "--checked", *paths, "-o", image])
+            assert built.returncode == 0 and not built.stderr, built
+            result = execute(folder, runner, image.read_bytes(), args, data=b"B")
+            assert (result.returncode, result.stdout, result.stderr) == (0, expected, b""), (paths, result)
+        for i, (marked, message) in enumerate(bad):
+            sources, offset = rejection(folder, i, marked, message, check_source)
+            image = folder / f"reject-{i}"
+            built = execute(folder, runner, compiler, ["build", "--checked", *sources, "-o", image])
+            assert (built.returncode, built.stdout, built.stderr) == (2, b"", f"{message} {offset}\n".encode()), built
+            assert not image.exists()
+        print(f"macos-arm64 {hashlib.sha256(compiler).hexdigest()} --checked ran {len(programs)} "
+              f"programs and checked {len(bad)} refusals through the Linux ARM64 adapter")
 
 
 if __name__ == "__main__":

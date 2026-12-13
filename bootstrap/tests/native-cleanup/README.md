@@ -1,7 +1,7 @@
-# Native block cleanup on Linux
+# Native block cleanup on Linux and Apple silicon
 
 Register a named function returning `unit` with `on_exit name(arguments);`.
-Linux x64 and ARM64 accept the statement directly. An ordinary call to
+Linux x64, Linux ARM64 and Apple silicon accept the statement directly. An ordinary call to
 a function named `on_exit` keeps its existing meaning.
 
 ```oil
@@ -100,3 +100,8 @@ The [value tests](values.oil) exercise wide returns, errors, callbacks
 and signed output. The [lifetime tests](lifetimes.oil) distinguish a
 copied value from a shared view. The verifier also covers late loans,
 region reset, conditional capture, capacity and `--all` recovery.
+
+With `oil-macos-arm64` in the seed directory and ARM64 execution available,
+the suite also exercises the same programs and rejection sites with
+`--checked` through the [Darwin adapter](../../targets/macos/verify_shared.py).
+It translates system calls to Linux and leaves native macOS launch untested.
