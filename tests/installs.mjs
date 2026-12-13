@@ -36,6 +36,8 @@ const notes = `docs/releases/v${manifest.version}.md`;
 const pinnedNotes = `https://github.com/nearbycoder/oil/blob/${manifest.revision}/${notes}`;
 assert.ok(site.includes(pinnedNotes));
 assert.ok(read("AGENTS.md").includes(pinnedNotes));
+assert.ok(read("AGENTS.md").includes(
+  `/blob/${manifest.revision}/bootstrap/targets/windows/README.md#locked-projects)`));
 assert.ok(existsSync(new URL("../" + notes, import.meta.url)));
 assert.doesNotMatch(site, /github\.com\/nearbycoder\/oil\/(?:blob|tree)\/main\//);
 for (const profile of ["llms.txt", "llms-reference.txt"])

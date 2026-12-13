@@ -47,9 +47,9 @@ const read = (name) => readFileSync(resolve(dir, name), "utf8");
 const revision = read("version.txt").trim();
 const version = revision.slice(0, 12);
 // Relative repository links in the agent guide must also work from Pages.
-const guide = read("AGENTS.md").replace(/\]\(((?:bench|bootstrap|docs|site)\/[\w./-]+)\)/g, (_, path) => {
+const guide = read("AGENTS.md").replace(/\]\(((?:bench|bootstrap|docs|site)\/[\w./-]+)(#[\w-]+)?\)/g, (_, path, anchor = "") => {
   readFileSync(resolve(path));
-  return `](https://github.com/nearbycoder/oil/blob/${revision}/${path})`;
+  return `](https://github.com/nearbycoder/oil/blob/${revision}/${path}${anchor})`;
 });
 writeFileSync(resolve(dir, "AGENTS.md"), guide);
 const inputs = commandInputs();
