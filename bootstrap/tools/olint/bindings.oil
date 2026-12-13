@@ -175,9 +175,9 @@ fn ignores_error(success: u64, failure: u64) -> bool needs { native } {
 fn join_match_arms(close: u64, a: u64, b: u64) -> u64 needs { native } {
     let first_kind = block_result(a);
     let second_kind = block_result(b);
-    let summary = type_summary(a);
-    if (first_kind == 0) == (second_kind == 0) && summary == type_summary(b) {
-        save_type_summary(close, summary)
+    let summary = block_type(a);
+    if (first_kind == 0) == (second_kind == 0) && summary == block_type(b) {
+        save_block_type(close, summary)
     };
     join_results(first_kind, second_kind)
 }
@@ -273,6 +273,16 @@ fn option_constructor(i: u64, end: u64) -> u64 needs { native } {
     option_with_payload(kind)
 }
 
+// An optional field and an optional array element resolve their parameter
+// against the same record receiver.
+fn projected_option(i: u64, end: u64, item: u64) -> u64 needs { native } {
+    let d = target(before(end));
+    let bit = if d != 0 { parameter_bit(d, wrap_add(item, 2)) } else { 0 };
+    if bit == 0 { declared_option(item) } else {
+        option_with_payload(infer_type(i, wrap_sub(end, 2), d, bit))
+    }
+}
+
 fn expression_result(value: u64, stop: u64) -> u64 needs { native } {
     inner_expression(value, stop);
     let i = cell(66);
@@ -284,13 +294,7 @@ fn expression_result(value: u64, stop: u64) -> u64 needs { native } {
         projection_annotation(i, end)
     } else { 0 };
     if indexed { type_summary(last) } else { if field != 0 || i >= end || !alpha(first(i)) {
-        if field != 0 && typed_option_at(field) {
-            let d = target(before(end));
-            let bit = if d != 0 { parameter_bit(d, wrap_add(field, 2)) } else { 0 };
-            if bit == 0 { declared_option(field) } else {
-                option_with_payload(infer_type(i, wrap_sub(end, 2), d, bit))
-            }
-        } else { 0 }
+        if field != 0 && typed_option_at(field) { projected_option(i, end, field) } else { 0 }
     } else {
         if after(i) == end {
             let p = lookup(i);
@@ -355,15 +359,18 @@ fn payload_type(pair: u64, success: bool) -> u64 {
     if success { pair & 4294967295 } else { pair / 4294967296 }
 }
 
-// Keep the option tag in a result pair. A plain binding_type must not
-// expose the contained scalar to service checks before a some pattern.
+// Each half of the pair holds the type code and up to four record
+// arguments. Keep an option intact until a some pattern binds its scalar.
 fn result_component(t: u64) -> u64 needs { native } {
-    if typed_option_at(t) { declared_option(t) } else { binding_type(t) }
+    if typed_option_at(t) { declared_option(t) } else {
+        let value = binding_type(t);
+        arm_type_code(value, declared_slots(value, t))
+    }
 }
 
 fn declared_result(t: u64) -> u64 needs { native } {
     if typed_result_at(t) {
-        result_pair(result_component(annotation_argument(t, 0)), binding_type(annotation_argument(t, 1)))
+        result_pair(result_component(annotation_argument(t, 0)), result_component(annotation_argument(t, 1)))
     } else { result_pair(1, 1) }
 }
 
@@ -401,13 +408,13 @@ fn known_result(i: u64, stop: u64, t: u64) -> u64 needs { native } {
     let close = before(stop);
     if stop > after(i) && block_result(close) != 0 {
         let open = mate(close);
-        let pair = type_summary(close);
+        let pair = block_type(close);
         // A match already joined its arms. For an if or fold compare
         // the other branch or the initial accumulator, respectively.
         let agreed = if is_name(i, "if") && open > wrap_add(i, 2) && is_name(before(open), "else") {
-            pair == type_summary(wrap_sub(open, 2))
-        } else { if is_name(i, "fold") { pair == type_summary(open) } else { whole_match(i, stop) } };
-        if agreed { result_pair(arm_value_type(pair & 32767), arm_value_type(pair / 32768)) } else { 0 }
+            pair == block_type(wrap_sub(open, 2))
+        } else { if is_name(i, "fold") { pair == block_type(open) } else { whole_match(i, stop) } };
+        if agreed { pair } else { 0 }
     } else { if after(i) == stop {
         let p = lookup(i);
         if p == 0 { 0 } else { get(p, 9) }
@@ -456,15 +463,22 @@ fn projection_type(i: u64, stop: u64) -> u64 needs { native } {
     if t != 0 { binding_type(t) } else { 0 }
 }
 
-// Keep an array across a branch only if both live scopes agreed. A fold
-// can run zero times, so its seed must agree with the body as well.
-fn branch_array(i: u64, close: u64) -> u64 needs { native } {
-    let open = mate(close);
+// A match has already joined its arms. For an array or record keep the
+// whole specialization only when both branches (or seed and body) agree.
+fn branch_value(i: u64, stop: u64) -> u64 needs { native } {
+    let close = before(stop);
     let t = type_summary(close);
-    let other = if is_name(i, "fold") { open } else {
-        if open > wrap_add(i, 2) && is_name(before(open), "else") { wrap_sub(open, 2) } else { 0 }
-    };
-    if other != 0 && array_item(t) != 0 && type_summary(other) == t { t } else { 0 }
+    if whole_match(i, stop) { t } else {
+        let open = mate(close);
+        let other = if is_name(i, "fold") { open } else {
+            if is_name(i, "if") && open > wrap_add(i, 2) && is_name(before(open), "else") {
+                wrap_sub(open, 2)
+            } else { 0 }
+        };
+        if other != 0 && type_summary(other) == t && (array_item(t) != 0 || record_type(arm_value_type(t))) {
+            t
+        } else { 0 }
+    }
 }
 
 fn simple_type(i: u64, stop: u64) -> u64 needs { native } {
@@ -474,9 +488,7 @@ fn simple_type(i: u64, stop: u64) -> u64 needs { native } {
         (is_name(i, "array_with") && native_array_arity(i) != 0 && after(mate(after(i))) == stop) {
         type_summary(last)
     } else { if i < last && first(last) == 125 && block_result(last) == 0 {
-        if whole_match(i, stop) { arm_value_type(type_summary(last) & 32767) } else {
-            if is_name(i, "if") || is_name(i, "fold") { branch_array(i, last) } else { 0 }
-        }
+        arm_value_type(branch_value(i, stop))
     } else { if after(i) == stop {
         if first(i) == 34 { 3 } else {
             if digit(first(i)) || constant_read_target(i) != 0 { 1 } else {
@@ -522,6 +534,11 @@ fn parameter_bit(d: u64, t: u64) -> u64 needs { native } {
     }
 }
 
+fn option_field_bit(d: u64, t: u64) -> u64 needs { native } {
+    let item = if first(t) == 91 { after(t) } else { t };
+    if typed_option_at(item) { parameter_bit(d, wrap_add(item, 2)) } else { 0 }
+}
+
 // A temporary worklist uses the spare bits above the two delimiter mates.
 // One link holds the previous call, the other a mask of up to four keys.
 fn queue_inference(i: u64, mask: u64) -> unit needs { native } {
@@ -545,12 +562,17 @@ fn record_evidence(begin: u64, end: u64, d: u64, mask: u64) -> unit needs { nati
     let i = cell(66);
     let stop = cell(67);
     let count = type_parameter_count(d);
-    if after(i) == stop && alpha(first(i)) {
-        let p = lookup(i);
-        if p == 0 || get(p, 5) != wrap_mul(d, 4) { evidence(0) } else {
-            for j in range(count) {
-                if (mask & argument_bit(j)) != 0 { evidence((get(p, 10) / argument_scale(j)) & 15) }
-            }
+    let branch = i < stop && first(before(stop)) == 125 && block_result(before(stop)) == 0;
+    if branch || (after(i) == stop && alpha(first(i))) {
+        let slots = if branch {
+            let code = branch_value(i, stop);
+            if arm_value_type(code) == wrap_mul(d, 4) { code / 65536 } else { 0 }
+        } else {
+            let p = lookup(i);
+            if p != 0 && get(p, 5) == wrap_mul(d, 4) { get(p, 10) } else { 0 }
+        };
+        for j in range(count) {
+            if (mask & argument_bit(j)) != 0 { evidence((slots / argument_scale(j)) & 15) }
         }
     } else {
         let callee = target(i);
@@ -583,7 +605,8 @@ fn projection_bit(i: u64, stop: u64) -> u64 needs { native } {
     let key = before(stop);
     let d = target(key);
     if wrap_add(i, 3) <= stop && role(key) == 7 && get(d, 10) == 2 && type_parameter_count(d) != 0 {
-        parameter_bit(d, wrap_add(field_token(d, key), 2))
+        let field = projection_annotation(i, stop);
+        if field == 0 { 0 } else { parameter_bit(d, field) }
     } else { 0 }
 }
 
@@ -663,7 +686,7 @@ fn constructor_evidence(call: u64, d: u64, mask: u64) -> unit needs { native } {
                     set(127, cell(127) | bit);
                     let t = wrap_add(parameter_token(d, index), 2);
                     if (parameter_bit(d, t) & mask) != 0 { scalar_evidence(value, end) };
-                    if typed_option_at(t) && (parameter_bit(d, wrap_add(t, 2)) & mask) != 0 {
+                    if (option_field_bit(d, t) & mask) != 0 {
                         // call_bounds saved the payload at the argument boundary.
                         // A literal none imposes no constraint on later fields
                         // or the update base. Unknown expressions do.
@@ -730,23 +753,34 @@ fn result_types(i: u64, stop: u64) -> u64 needs { native } {
 
 fn value_service(i: u64, stop: u64) -> u64 needs { native } {
     if generic_return(i, stop) { call_type(i, get(target(i), 5)) } else {
-        let bit = projection_bit(i, stop);
-        if bit != 0 { infer_type(i, wrap_sub(stop, 2), target(before(stop)), bit) } else { simple_type(i, stop) }
+        let field = if wrap_add(i, 3) <= stop && role(before(stop)) == 7 { projection_annotation(i, stop) } else { 0 };
+        if field != 0 && first(field) == 91 && typed_option_at(after(field)) {
+            option_array(projected_option(i, stop, after(field)), type_summary(field))
+        } else {
+            let bit = projection_bit(i, stop);
+            if bit != 0 { infer_type(i, wrap_sub(stop, 2), target(before(stop)), bit) } else { simple_type(i, stop) }
+        }
+    }
+}
+
+fn declared_slots(value: u64, annotation: u64) -> u64 needs { native } {
+    if !record_type(value) || record_argument_count(annotation) != type_parameter_count(value / 4) { 0 } else {
+        fold j in range(type_parameter_count(value / 4)) with slots = 0 {
+            let t = binding_type(annotation_argument(annotation, j));
+            if !invalid_option_argument(annotation, j) && ((t >= 1 && t <= 3) || t == 8) {
+                slots | wrap_mul(t, argument_scale(j))
+            } else { slots }
+        }
     }
 }
 
 // Capture type arguments while the initializer's bindings are still live.
-fn record_slots(value: u64, annotation: u64, i: u64, stop: u64) -> u64 needs { native } {
+fn inferred_slots(value: u64, i: u64, stop: u64) -> u64 needs { native } {
     if !record_type(value) { 0 } else {
         let d = value / 4;
         let count = type_parameter_count(d);
         fold j in range(count) with slots = 0 {
-            let t = if annotation == 0 { infer_type(i, stop, d, argument_bit(j)) } else {
-                if record_argument_count(annotation) == count && !invalid_option_argument(annotation, j) {
-                    binding_type(annotation_argument(annotation, j))
-                } else { 0 }
-            };
-            if (t >= 1 && t <= 3) || t == 8 { slots | wrap_mul(t, argument_scale(j)) } else { slots }
+            slots | wrap_mul(infer_type(i, stop, d, argument_bit(j)), argument_scale(j))
         }
     }
 }
@@ -947,9 +981,14 @@ fn let_equal(key: u64) -> u64 needs { native } {
 
 // Both try and an ok arm remove just the result tag. Store an extracted
 // option in the same slot as an option parameter, including for discards.
-fn bind_payload(key: u64, disposition: u64, t: u64) -> unit needs { native } {
+fn bind_payload(key: u64, disposition: u64, code: u64) -> unit needs { native } {
     bind(key, disposition);
-    if cell(63) == 0 { put(local_slot(before(cell(61))), if option_kind(t) { 8 } else { 5 }, t) }
+    if cell(63) == 0 {
+        let p = local_slot(before(cell(61)));
+        let t = arm_value_type(code);
+        put(p, if option_kind(t) { 8 } else { 5 }, t);
+        put(p, 10, code / 65536)
+    }
 }
 
 fn bind_try(key: u64, keyword: u64, semi: u64) -> unit needs { native } {
@@ -987,7 +1026,9 @@ fn bind_value(key: u64, value: u64, semi: u64) -> unit needs { native } {
     let value_type = if borrowed { 8 } else {
         if annotation != 0 { binding_type(annotation) } else { value_service(rhs, stop) }
     };
-    let slots = record_slots(value_type, annotation, rhs, stop);
+    let slots = if annotation == 0 { inferred_slots(value_type, rhs, stop) } else {
+        declared_slots(value_type, annotation)
+    };
     set(77, 0);
     let plan = if alias != 0 { get(alias, 3) } else {
         if call && plan_call(rhs) { plan_caps(rhs, stop) } else { unknown_flag() }
@@ -1271,14 +1312,14 @@ fn local_token(i: u64, end: u64) -> unit needs { native } {
         let state_type = if b == 0 || (digit(first(cell(66))) && after(cell(66)) == cell(67)) {
             0
         } else { value_service(cell(66), cell(67)) };
-        let slots = record_slots(state_type, 0, cell(66), cell(67));
+        let slots = inferred_slots(state_type, cell(66), cell(67));
         let origin = if initial != 0 && !option_kind(initial) && !is_name(cell(66), "ok") && !is_name(cell(66), "err") {
             result_types(cell(66), cell(67))
         } else { 0 };
         if a != 0 && !guarded {
             let key = wrap_sub(a, 2);
             let t = if variant_binding(a) {
-                if role(key) == 7 { variant_type(key) } else { 0 }
+                if role(key) == 7 { arm_type_code(variant_type(key), 0) } else { 0 }
             } else {
                 if is_name(key, "ok") || is_name(key, "err") || is_name(key, "some") { arm_type(a) } else { 0 }
             };
@@ -1287,8 +1328,10 @@ fn local_token(i: u64, end: u64) -> unit needs { native } {
         if b != 0 {
             bind(b, 0);
             if cell(63) == 0 {
-                if origin != 0 { save_type_summary(i, result_summary(origin)) };
-                if array_item(state_type) != 0 { save_type_summary(i, state_type) };
+                if origin != 0 { save_block_type(i, origin) };
+                if array_item(state_type) != 0 || record_type(state_type) {
+                    save_type_summary(i, arm_type_code(state_type, slots))
+                };
                 set(link(b), 524288 | initial);
                 put(local_slot(before(cell(61))), 5, state_type);
                 put(local_slot(before(cell(61))), 8, initial);
@@ -1439,7 +1482,7 @@ fn scopes(d: u64) -> unit needs { native } {
         let annotation = wrap_add(key, 2);
         let kind = binding_type(annotation);
         put(local_slot(p), 5, kind);
-        put(local_slot(p), 10, record_slots(kind, annotation, 0, 0));
+        put(local_slot(p), 10, declared_slots(kind, annotation));
         if is_name(wrap_add(key, 2), "result") {
             put(local_slot(p), 8, 64);
             put(local_slot(p), 9, declared_result(wrap_add(key, 2)))

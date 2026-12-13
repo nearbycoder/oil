@@ -290,6 +290,30 @@ pure caller without granting it filesystem access.
   `record Box<T>(item:option<T>);`, the payload must resolve to `u64`,
   `bool` or `bytes`. In `Box(item:produce(),..base())`, both calls
   contribute effects even if `produce()` returns `none`.
+* A record field can hold `[u64; N]` or `[option<T>; N]`. The latter
+  accepts a record parameter or a concrete `u64`, `bool` or `bytes`.
+  A fixed array counts as one field. Its elements occupy one word
+  each for `u64` and two for options. Records with an array can use up
+  to 16 words, or 15 as a result payload. Other records retain the
+  limits of eight and seven words respectively. Both layouts allow
+  up to eight fields.
+* Either side of a result can carry a record specialized with
+  `u64`, `bool` or `bytes` arguments. Each arm gets its own field types.
+  In this example `try` propagates a `u64` error and binds a route on
+  success. The only permission comes from the call to `argc()`.
+
+  ```oil
+  record Route<T>(id: u64, stops: [option<T>; 3]);
+
+  fn stop(reply: result<Route<bool>, u64>) -> result<option<bool>, u64> needs { args } {
+      let r = try reply;
+      array_get(r.stops, argc())
+  }
+  ```
+
+  A fixed read such as `r.stops[0]` returns the option directly. In
+  `Route(stops:array_with(r.stops,0,some(flag())),..base())`, the
+  proposal includes effects from both `flag` and `base`.
 * [Callback parameters](../../tests/callbacks/) are pure. A receiver
   such as `fn apply(f:fn(u64)->u64)->u64{f(argc())}` still needs `args`,
   and callers inherit it through `apply`. The tool follows bare function
@@ -340,8 +364,10 @@ generic record example checks that the override runs before the base
 and that clearing the copy preserves the original option. A two-file
 example passes `ok(some(text))`, `ok(none)` and a full-width `u64` error
 through `try`, with two private producers and a same-named callback.
-The suite checks
-every [published signature](../../agent/),
+A second two-file program returns a 15-word route or a record carrying
+an optional error message. It checks the repaired program's update,
+zero, absent stop, invalid index and error output.
+The suite checks every [published signature](../../agent/),
 single-permission omissions, shared call graphs, malformed inputs and
 the maximum declaration depth. It also checks edits inside nested guards
 and option arms, generic record updates and forwarded callbacks, including

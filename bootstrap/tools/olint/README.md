@@ -138,7 +138,7 @@ default status. The default checks favor local evidence.
 | `mixed-record-arguments` | A positional field appears alongside a labeled field or an update base |
 | `record-update` | A base is empty, precedes another argument or appears in an ordinary call, or an override lacks a distinct, known field label or a value |
 | `record-update-base` | The inferred base type differs from the record being updated |
-| `record-field-type` | A field needs `bool`, a signed or unsigned integer with optional bounds, a record type parameter or an option carrying a supported scalar or record type parameter |
+| `record-field-type` | A field needs `bool`, a signed or unsigned integer with optional bounds, a record type parameter, an option or a fixed array of `u64` or options |
 | `unknown-variant` | A resolved enum has no variant with this name |
 | `unqualified-variant` | A bare call uses the name of an enum |
 | `variant-arity` | A variant constructor has zero or multiple payload arguments |
@@ -402,8 +402,8 @@ The linter follows matching declared result types through aliases,
 branches, matches and folds. Use the compiler when a constructor takes
 its type from an enclosing expression or the branch types are uncertain.
 
-An option field takes one constructor argument and two of the record's
-eight words. Positional and labeled constructors and updates check known
+An option field takes one constructor argument and two words.
+Positional and labeled constructors and updates check known
 payloads. For example, `Item(label: none, ..item)` clears the field.
 Omitting the label preserves it. The following command reports
 `option-payload` because the new label carries a number.
@@ -413,8 +413,8 @@ printf '%s\n' 'record Item(id:u64,label:option<bytes>);' \
     'fn rename(item:Item)->Item{Item(label:some(7),..item)}' | out/olint
 ```
 
-Use `oil check` for result payload widths, parameter and local slot
-limits, and bounds on the value inside `some`.
+Use `oil check` for parameter and local slot limits and bounds on the
+value inside `some`.
 
 In a [generic record](../../tests/generic-options/), a field such as
 `record Box<T>(item:option<T>);` requires a concrete `u64`, `bool` or
@@ -429,6 +429,41 @@ of an `if` or `match`. If the evidence conflicts or a producer is
 unresolved, the linter still checks option handling but leaves the
 payload unknown. Use `oil check` for complete constructor inference
 and agreement with the surrounding record type.
+
+A fixed array also takes one field and one constructor argument.
+`[u64; N]` uses N words and `[option<T>; N]` uses twice that many.
+An option element can use the record's type parameter or a concrete
+`u64`, `bool` or `bytes`. The array length limits above still apply.
+The reader counts at most eight fields and checks the physical size
+of each known record, including records in either position of a result.
+
+| Record layout | Maximum words | Maximum words per result payload |
+| --- | --- | --- |
+| No array fields | 8 | 7 |
+| One or more array fields | 16 | 15 |
+
+Each type argument of a record inside a result must be a concrete
+`u64`, `bool` or `bytes`. The linter tracks the two specializations
+independently through aliases, `match` and `try`. For the route below,
+`r.stops[0]` is an `option<u64>`. The checked read wraps that same
+element type in a result so the caller can distinguish an empty stop
+from an invalid index.
+
+```oil
+record Route<T>(id: u64, stops: [option<T>; 3]);
+
+fn read_stop(reply: result<Route<u64>, u64>, i: u64) -> result<option<u64>, u64> {
+    let r = try reply;
+    array_get(r.stops, i)
+}
+```
+
+With `--must-use`, an unread `let first = r.stops[0];` gives
+`discarded-option`. An unread `let read = array_get(r.stops, i);` gives
+`discarded-result`. A known out-of-bounds `r.stops[3]` gives `constant-range`.
+In `Route(stops: [none, none, none], ..r)`, the base supplies the
+element type. A sibling field using the same parameter can also supply
+it. An unresolved producer leaves the payload unknown.
 
 Pass the receiver and target declarations together for
 [pure callbacks](../../tests/callbacks/). A named target counts as a

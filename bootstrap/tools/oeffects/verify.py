@@ -675,6 +675,77 @@ fn keep(n:u64)->u64{n}'''
     print("Checked option array reads and updates, alias preservation, operand order and full-width misses")
 
 
+def record_arrays():
+    # Fifteen payload words plus the tag. Both records in the result
+    # supply concrete types for their own fields, in either arm order.
+    records = b'''const STOPS:u64=1+2;
+record Route<T>(id:u64,stops:[option<T>;STOPS],times:[u64;8]);
+record Missing<T>(message:[option<T>;1]);
+fn load(good:bool)->result<Route<u64>,Missing<bytes>>{
+    if good{
+        ok(Route(times:[0,1,2,3,4,5,6,7],stops:[none,some(argc()),some(2)],id:42))
+    }else{err(Missing(message:[some("missing")]))}
+}
+fn mark(n:u64)->u64{print(n);n}
+fn edit(good:bool)->result<Route<u64>,Missing<bytes>>{
+    let reply:result<Route<u64>,Missing<bytes>>=load(good);
+    let r=try reply;
+    ok(Route(stops:array_with(r.stops,2,some(mark(r.id))),..r))
+}'''
+    app = b'''fn show(good:bool)->unit{
+    match edit(good){
+        err(e){match e.message[0]{some(s){print(s)}none{print("empty")}}}
+        ok(r){
+            print(r.times[7]);
+            for i in range(4){
+                match array_get(r.stops,i){
+                    ok(item){match item{some(n){print(n)}none{print("absent")}}}
+                    err(index){print(index)}
+                }
+            }
+        }
+    }
+}
+fn main()->unit{show(true);show(false)}'''
+    rows = roundtrip([records, app], "--explain", "main", expected_stdout=b"42\n7\nabsent\n0\n42\n3\nmissing\n")
+    assert rows["main"]["chains"] == {
+        "stdout": ["main", "show", "edit", "mark", "print"],
+        "args": ["main", "show", "edit", "load", "argc"]}
+    assert rows["edit"]["fix"]["byte"] == records.index(b"{", records.index(b"fn edit"))
+    assert rows["edit"]["via"] == [
+        {"effects": ["args"], "byte": records.index(b"load(good);"), "call": "load"},
+        {"effects": ["stdout"], "byte": records.index(b"mark(r.id)"), "call": "mark"}]
+
+    box = b"record Box<T>(v:T);"
+    src = (box + b"fn get()->result<Box<u64>,Box<bool>>{ok(Box(argc()))}"
+           b"fn main()->unit{match get(){ok(b){print(b.v)}err(e){if e.v{print(1)}}}}")
+    rows = roundtrip([src], "--all", expected_stdout=b"0\n")
+    assert rows["get"]["inferred"] == ["args"]
+    route = b"record Route<T>(stops:[option<T>;3]);"
+    for body, error in [
+        (b"fn f(r:Route<slice>)->unit{}", "unknown_type"),
+        (b"fn f(r:result<Route<u64>,Missing<bytes>>)->unit{}", "unknown_type"),
+        (b"fn f(r:result<Route<bool>,Route<u64>>)->unit{match r{ok(x){}err(y){"
+         b"let z:option<bool>=y.stops[0];}}}", "invalid_option"),
+        (b"fn f(r:result<Route<bytes>,u64>)->result{let a=try r;let x=try array_get(a.stops,0);"
+         b"let z:option<bool>=x;ok(0)}", "invalid_option"),
+        (b"fn f(r:Route<bool>)->option<bool>{r.stops[3]}", "invalid_bound"),
+        (b"fn f(r:Route<bool>,i:u64)->option<bool>{r.stops[i]}", "invalid_bound"),
+        (b"fn f(r:Route<bool>)->unit{let x=array_with(r.stops,0,some(0));}", "invalid_option"),
+        (b"fn f(r:Route<bool>)->option<bytes>{Route(stops:[none,none,none],..r).stops[0]}", "invalid_option"),
+        (b"fn f(r:Route<bool>)->unit{match r.stops[0]{some(v){}none{print(v)}}}", "unknown_binding"),
+        (b"fn f(r:Route<bool>)->result{let x=try r.stops[0];ok(0)}", "invalid_binding"),
+        (b"fn f(r:Route<bool>)->Route<bool>{Route(stops:[some(missing()),none,none],..r)}", "unknown_call"),
+    ]:
+        analyze(data=route + body, error=error)
+    old = (b"// ovis export lookup\nfn lookup(r:result<Route<u64>,u64>)->result<option<u64>,u64> needs{args}{"
+           b"let a=try r;array_get(a.stops,0)}fn main()->unit{}")
+    new = old.replace(b"stops,0", b"stops,argc()")
+    changes, _, _ = compare([route, old], [route, new], 1, compiles=(None, None))
+    assert changes["lookup"]["added"] == ["args"]
+    print("Checked record array projections, both generic result arms, wide edits and payload scopes")
+
+
 def plans():
     rows = roundtrip([b'''fn main()->unit {
     let idle=defer(unused, argc());
@@ -1085,6 +1156,13 @@ def diff_errors():
         bad.write_bytes(src)
         assert analyze("--diff", "--before-files", "1", valid, valid, bad, error=code)["file"] == str(bad)
     analyze("--diff", valid, WORK / "not-here.oil", error="open")
+    # Per-file parsing cannot decide the width until the last file.
+    later = WORK / "later.oil"
+    later.write_bytes(b"record Full<T>(a:[u64;8],b:[option<T>;4]);")
+    for pair in (b"Full<bool>,u64", b"u64,Full<bytes>"):
+        bad.write_bytes(b"fn f(r:result<" + pair + b">)->unit{}")
+        error = analyze("--diff", "--before-files", "1", valid, bad, later, error="result_payload_limit")
+        assert error["side"] == "after" and error["name"] == "Full"
     print("Checked diff usage, per-file headers, independent resolution and refusal on either side")
 
 
@@ -1283,6 +1361,7 @@ if __name__ == "__main__":
     native_arrays()
     checked_updates()
     option_arrays()
+    record_arrays()
     plans()
     primitives()
     graph()

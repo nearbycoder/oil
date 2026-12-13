@@ -21,6 +21,10 @@ def verify(temp, command, emulator, other):
 
     wide = b"record Wide(a:option<bool>,b:option<u64>,c:option<bytes>,d:option<bool>);"
     assert not invoke(wide, 0)["diagnostics"]
+    full = b"record Full<T>(a:[u64;8],b:[option<T>;4]);"
+    payload = b"record Payload<T>(a:[u64;7],b:[option<T>;4]);"
+    assert not invoke(full + b"fn pass(x:Full<bool>)->Full<bool>{x}", 0)["diagnostics"]
+    assert not invoke(b"fn pass(x:result<Payload<u64>,Payload<bytes>>)->unit{}" + payload, 0)["diagnostics"]
     for src, code in [
         (b"const N:bool=1;", "expected_constant_type"),
         (b"const N:u64=(1+);", "expected_constant_expression"),
@@ -51,6 +55,15 @@ def verify(temp, command, emulator, other):
         (b"fn f(a:[option<slice>;1])->unit{}", "expected_array_type"),
         (b"fn f()->result<[option<bytes>;1],option<u64>>{ok([none])}", "unsupported_array_payload"),
         (wide.replace(b");", b",n:u64);"), "record_word_limit"),
+        (full.replace(b");", b",n:u64);"), "record_word_limit"),
+        (wide + b"fn f()->result<Wide,u64>{err(0)}", "result_payload_limit"),
+        (full + b"fn f()->result<Full<bool>,u64>{err(0)}", "result_payload_limit"),
+        (b"fn f()->result<u64,Full<bytes>>{ok(0)}" + full, "result_payload_limit"),
+        (payload + b"fn f()->result<Payload<slice>,u64>{err(0)}", "invalid_type_argument"),
+        (payload + b"fn f()->result<u64,Payload<bool,u64>>{ok(0)}", "type_argument_count"),
+        (b"record Bad<T>(a:[option<T>;5]);", "array_field_width"),
+        (b"record Bad(a:[u64;9]);", "array_field_width"),
+        (b"record Bad(a:[option<Bad>;1]);", "recursive_record_layout"),
         (wide + b"enum Entry{Item(Wide)}", "expected_variant_type"),
         (b"fn f()->bool{x==x}enum E{}", "expected_variant"),
         (b"enum E{A(u64),A(bool)}", "duplicate_variant"),

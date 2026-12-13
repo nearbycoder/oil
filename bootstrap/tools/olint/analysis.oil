@@ -54,15 +54,20 @@ fn cycles() -> unit needs { native } {
     }
 }
 
+// The shared reader has already validated each array element and width.
+fn valid_record_field(t: u64) -> bool needs { native } {
+    first(t) == 91 || is_name(t, "bool") || unsigned_type_at(t) || signed_type_at(t) ||
+        typed_option_at(t) || type_parameter_ref(t) != 0
+}
+
 fn inspect_fields(d: u64) -> unit needs { native } {
     // Field 13 is a parent link on functions. On records it marks the
     // type parameters used by at least one optional field.
     for p in range(get(d, 4)) {
         let t = wrap_add(parameter_token(d, p), 2);
         signature_bounds(t);
-        if typed_option_at(t) { put(d, 13, get(d, 13) | parameter_bit(d, wrap_add(t, 2))) };
-        if !is_name(t, "bool") && !unsigned_type_at(t) && !signed_type_at(t) && !typed_option_at(t) &&
-            type_parameter_ref(t) == 0 { note(t, 4194304) }
+        put(d, 13, get(d, 13) | option_field_bit(d, t));
+        if !valid_record_field(t) { note(t, 4194304) }
     }
 }
 
@@ -245,7 +250,9 @@ fn wrong_option_array(a: u64, b: u64) -> bool {
 // Return the start of a simple subscript receiver, or zero for a literal.
 // In particular, match (a)[K] and match make()[K] have different starts.
 fn array_base(open: u64) -> u64 needs { native } {
-    let last = before(open);
+    let member = before(open);
+    // Include the complete receiver in r.stops[K] and make().stops[K].
+    let last = if alpha(first(member)) && projection_member(member) { wrap_sub(member, 2) } else { member };
     if first(last) == 93 { mate(last) } else {
         if first(last) == 41 {
             let paren = mate(last);
@@ -396,6 +403,25 @@ fn check_option_constructor(i: u64) -> unit needs { native } {
     }
 }
 
+// An all-none literal has a known length but leaves the scalar for a
+// sibling field or update base. An unresolved producer cannot do that.
+fn array_field_item(begin: u64, end: u64) -> u64 needs { native } {
+    let t = value_service(begin, end);
+    let item = array_item(t);
+    let close = before(end);
+    if item != 128 || first(begin) != 91 || mate(begin) != close { item } else {
+        let next = fold j in range(option_array_length(t)) with start_at = after(begin) {
+            if start_at == 0 || start_at >= close { start_at } else {
+                let stop = argument_end(start_at, close);
+                if expression_result(start_at, stop) == absent_option_kind() { after(stop) } else { 0 }
+            }
+        };
+        set(66, begin);
+        set(67, end);
+        if next >= close { absent_option_kind() } else { item }
+    }
+}
+
 fn call_bounds(i: u64) -> unit needs { native } {
     let d = target(i);
     let close = mate(after(i));
@@ -410,10 +436,13 @@ fn call_bounds(i: u64) -> unit needs { native } {
                 exact_use(t, value, value, end);
                 let kind = expression_result(value, end);
                 let checked = check_option_value(t, value, kind);
-                if typed_option_at(t) && type_parameter_ref(wrap_add(t, 2)) != 0 && option_kind(kind) {
-                    // Cache the actual option above the comma or ')' column.
-                    // A nested projection may itself need the inference worklist.
-                    put(token(end), 3, get(token(end), 3) | wrap_mul(kind, 4194304))
+                if get(d, 10) == 2 && option_field_bit(d, t) != 0 {
+                    // Cache the option or array element before the inference
+                    // worklist needs it. The argument may itself be a projection.
+                    let item = if first(t) == 91 { array_field_item(cell(66), cell(67)) } else { kind };
+                    if option_kind(item) {
+                        put(token(end), 3, get(token(end), 3) | wrap_mul(item, 4194304))
+                    }
                 };
                 // A plain field sharing the payload parameter cannot
                 // supply a slice, even if the optional field is absent.
@@ -489,11 +518,14 @@ fn wildcard_start(i: u64) -> bool needs { native } {
 }
 
 // Keep scalar, array and option codes intact. A nominal declaration's
-// 14-bit index still fits above those codes in each 15-bit payload.
-fn arm_type_code(t: u64) -> u64 {
-    if t <= absent_option_kind() { t } else { wrap_add(symbol_id(t / 4), after(absent_option_kind())) }
+// 14-bit index fits above those codes in the low half of each payload.
+fn arm_type_code(t: u64, slots: u64) -> u64 {
+    if t <= absent_option_kind() { t } else {
+        wrap_add(symbol_id(t / 4), after(absent_option_kind())) | wrap_mul(slots, 65536)
+    }
 }
-fn arm_value_type(code: u64) -> u64 {
+fn arm_value_type(summary: u64) -> u64 {
+    let code = summary & 65535;
     if code <= absent_option_kind() { code } else { wrap_mul(decl(wrap_sub(code, after(absent_option_kind()))), 4) }
 }
 fn type_summary(close: u64) -> u64 needs { native } {
@@ -503,10 +535,16 @@ fn save_type_summary(close: u64, summary: u64) -> unit needs { native } {
     put(token(close), 2, (get(token(close), 2) & 4194303) | wrap_mul(summary, 4194304))
 }
 
-fn result_summary(pair: u64) -> u64 {
-    let good = arm_type_code(payload_type(pair, true));
-    let bad = arm_type_code(payload_type(pair, false));
-    good | wrap_mul(bad, 32768)
+// A block can return two specialized records. Use the high bits of the
+// line and column on its brace for the two halves of the result pair.
+// Incomplete enum matches use the column for their missing variant
+// instead, and never publish a block type.
+fn block_type(brace: u64) -> u64 needs { native } {
+    result_pair(type_summary(brace), get(token(brace), 3) / 4194304)
+}
+fn save_block_type(brace: u64, summary: u64) -> unit needs { native } {
+    save_type_summary(brace, payload_type(summary, true));
+    put(token(brace), 3, (get(token(brace), 3) & 4194303) | wrap_mul(payload_type(summary, false), 4194304))
 }
 
 // Capture the type while payload and local bindings are still visible.
@@ -517,12 +555,13 @@ fn summarize_arm(close: u64, kind: u64) -> unit needs { native } {
     let end = cell(67);
     if begin < end && !option_kind(kind) {
         if kind == 0 {
-            save_type_summary(close, arm_type_code(value_service(begin, end)))
+            let t = value_service(begin, end);
+            save_type_summary(close, arm_type_code(t, inferred_slots(t, begin, end)))
         } else {
             // A constructor in an arm can take its type from the outer
             // result context. It does not prove a pair of u64 payloads.
             if !is_name(begin, "ok") && !is_name(begin, "err") {
-                save_type_summary(close, result_summary(result_types(begin, end)))
+                save_block_type(close, result_types(begin, end))
             }
         }
     }
@@ -617,7 +656,7 @@ fn enum_match(open: u64, close: u64, end: u64) -> u64 needs { native } {
             };
             if fallback { set(136, arm) } else { variant_coverage(d, arm, binding) };
             let last = mate(body);
-            let summary = type_summary(last);
+            let summary = block_type(last);
             if arm == first_arm {
                 set(99, block_result(last));
                 set(137, summary)
@@ -625,7 +664,8 @@ fn enum_match(open: u64, close: u64, end: u64) -> u64 needs { native } {
                 if cell(137) != summary {
                     // A bare nonnegative decimal may acquire signed
                     // context from the surrounding expression.
-                    let contextual = (summary == 1 && cell(137) == 4) || (summary == 4 && cell(137) == 1) ||
+                    let contextual = (summary & 65535) == (cell(137) & 65535) ||
+                        (summary == 1 && cell(137) == 4) || (summary == 4 && cell(137) == 1) ||
                         (option_kind(array_item(summary)) && !wrong_option_array(summary, cell(137)));
                     if !contextual && fallback && cell(98) != 0 && cell(137) != 0 && summary != 0 &&
                         cell(99) == 0 && block_result(last) == 0 { note(arm, match_arm_type()) };
@@ -653,7 +693,7 @@ fn enum_match(open: u64, close: u64, end: u64) -> u64 needs { native } {
             if cell(136) != 0 && (cell(53) & redundant_enum_arm()) != 0 && cell(104) == 0 {
                 redundant_arms(d, cell(136))
             };
-            save_type_summary(close, cell(137));
+            save_block_type(close, cell(137));
             if cell(100) == 1 && subject != 0 && statement_start(before(subject)) { following(close, end) };
             cell(99)
         }

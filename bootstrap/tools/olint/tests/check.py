@@ -1706,6 +1706,108 @@ fn f()->Tag{{let a=from();{match}}}""".encode()
         check(src, [(code, word)])
 
 
+def record_arrays():
+    route = b"const STOPS:u64=1+2;record Route<T>(id:u64,stops:[option<T>;STOPS]);"
+    box = b"record Box<T>(item:T);"
+    main = b"fn main()->unit{}"
+    flags = ("--must-use", "--strict-borrows")
+    strict = ("--strict", "--must-use", "--require-labels")
+    for scalar, literal in (("u64", "0"), ("bool", "false"), ("bytes", '""')):
+        src = route + f"""
+fn load()->result<Route<{scalar}>,u64>{{
+    ok(Route(stops:[some({literal}),none,none],id:1))
+}}
+fn lookup(i:u64)->result<option<{scalar}>,u64>{{
+    let reply:result<Route<{scalar}>,u64>=load();
+    let r=try reply;
+    let next=try array_set(r.stops,i,r.stops[0]);
+    let copy=Route(stops:next,..r);
+    array_get(copy.stops,i)
+}}""".encode()
+        compiler_check(src + main, args=flags)
+        check(src, [], strict)
+
+        # Prove the scalar actually reaches the some arm, including
+        # when the receiver or the checked read comes from a call.
+        tag = b"B" if scalar == "u64" else b"N"
+        types = src.replace(b"fn load", b"enum Tag{N(u64),B(bool)}fn load")
+        for expr in (b"r.stops[0]", b"(r).stops[0]", b"Route(id:2,..r).stops[0]",
+                     b"Route(stops:r.stops,id:0).stops[0]", b"array_with(r.stops,1,none)[0]",
+                     b"Route(stops:[none,none,none],..r).stops[0]",
+                     f"Route(1,[none,some({literal}),none]).stops[0]".encode()):
+            body = (b"fn f()->Tag{match load(){err(e){Tag.N(e)}ok(r){match " + expr +
+                    b"{some(v){Tag." + tag + b"(v)}none{Tag.N(0)}}}}}")
+            compiler_check(types + body + main, "variant payload type mismatch", flags)
+            row, = check(types + body, [("variant-payload", tag)])["diagnostics"]
+            assert row["actual"] == scalar
+
+    # A joined result retains both specializations, even when the same
+    # declaration appears on both sides and the error arm comes first.
+    pair = b"result<Route<bool>,Route<bytes>>"
+    head = route + b"enum Tag{N(u64)}fn f(input:" + pair + b")->Tag{"
+    for expr in (b"input", b"if true{input}else{input}",
+                 b"match ok(0){ok(n){input}err(e){input}}",
+                 b"fold i in range(1) with a=input{a}"):
+        src = (head + b"let reply=" + expr + b";let alias=reply;match alias{"
+               b"err(b){match b.stops[0]{some(v){Tag.N(v)}none{Tag.N(0)}}}"
+               b"ok(a){match array_get(a.stops,1){err(i){Tag.N(i)}"
+               b"ok(x){match x{none{Tag.N(0)}some(v){Tag.N(v)}}}}}}}")
+        rows = check(src, [("variant-payload", b"N")] * 2, ("--context",))["diagnostics"]
+        assert [r["actual"] for r in rows] == ["bytes", "bool"]
+
+    # The returned record outlives its pattern binding. Exercise the
+    # highest slot of the error type and a second join after extraction.
+    src = b"""record Quad<A,B,C,D>(a:A,b:B,c:C,items:[option<D>;1]);
+enum Tag{N(u64)}
+fn f(input:result<Quad<u64,bool,bytes,bytes>,Quad<u64,bool,bytes,bytes>>)->Tag{
+    let p=if true{input}else{input};
+    let r=match p{err(b){b}ok(a){a}};
+    let copy=fold i in range(1) with q=r{Quad(a:q.a,..q)};
+    match copy.items[0]{some(v){Tag.N(v)}none{Tag.N(0)}}
+}"""
+    compiler_check(src + main, "variant payload type mismatch", flags)
+    row, = check(src, [("variant-payload", b"N")])["diagnostics"]
+    assert row["actual"] == "bytes"
+
+    sibling = (b"record Row<T>(items:[option<T>;2],value:T);"
+               b"fn f()->option<u64>{Row([none,none],false).items[0]}")
+    compiler_check(sibling + main, "return type mismatch", flags)
+    check(sibling, [("option-payload", b"f")])
+    # An unresolved producer or conflicting base leaves the scalar unknown.
+    check(sibling.replace(b"[none,none]", b"[some(missing()),none]"), [])
+    check(route + b"fn f(r:Route<bool>)->option<bytes>{Route(stops:[some(1),none,none],..r).stops[0]}", [])
+
+    # Names inside either nested argument list are types, even when the
+    # enclosing result ends in a compact assignment.
+    src = (route + box + b"fn f(bool:u64,bytes:u64,u64:u64)->unit{"
+           b"let _discard_probe:result<Route<bool>,Box<bytes>>=missing();"
+           b"let _discard_other:result<Route<bool>,u64>=missing();}")
+    check(src, [("unused-parameter", name) for name in (b"bool", b"bytes", b"u64")], strict)
+    fields = b"record Plain(times:[u64;8],flags:[option<bool>;4]);"
+    full = fields + b"fn first(r:Plain)->u64{r.times[0]}fn last(r:Plain)->option<bool>{r.flags[3]}"
+    compiler_check(full + main, args=flags)
+    check(full, [], strict)
+    check(fields + b"fn f(r:Plain)->option<bytes>{r.flags[2]}", [("option-payload", b"f")])
+    for body, code, at in [
+        (b"fn f(r:Route<slice>)->unit{}", "option-payload", b"slice"),
+        (b"fn f(r:Route<bool>)->option<u64>{r.stops[0]}", "option-payload", b"f"),
+        (b"fn f(r:Route<bool>)->option<bool>{r.stops[3]}", "constant-range", b"["),
+        (b"fn f(r:Route<u64>)->unit{let lost=r.stops[0];}", "discarded-option", b"lost"),
+        (b"fn f(r:Route<u64>)->unit{let lost=array_get(r.stops,0);}", "discarded-result", b"lost"),
+        (b"fn f(r:Route<u64>)->result{let x=try r.stops[0];ok(0)}", "invalid-try", b"try"),
+        (b"fn f(r:Route<u64>)->unit{match r.stops[0]{ok(v){}err(i){}}}", "option-arms", b"ok"),
+        (b"fn f(r:Route<bool>)->result<option<u64>,u64>{array_get(r.stops,0)}", "option-payload", b"f"),
+        (b"fn f(r:Route<bool>)->Route<bool>{Route(stops:[none],..r)}", "option-payload", b"["),
+        (b"fn f(r:result<Route<bytes>,u64>)->result{let a=try r;let x=try array_get(a.stops,0);"
+         b"let y:option<bool>=x;match y{some(v){ok(0)}none{ok(1)}}}", "option-payload", b"y"),
+    ]:
+        check(route + body, [(code, at)], ("--must-use",))
+    src = (box + b"enum Tag{N(u64)}fn f(r:result<Box<bool>,Box<bytes>>)->Tag{"
+           b"match r{ok(v){Tag.N(v.item)}err(e){Tag.N(e.item)}}}")
+    rows = check(src, [("variant-payload", b"N")] * 2)["diagnostics"]
+    assert [r["actual"] for r in rows] == ["bool", "bytes"]
+
+
 def records():
     # The reference compiler can also check snippets with no native main.
     def reference(source, error=None):
@@ -2546,6 +2648,7 @@ if __name__ == "__main__":
     native_arrays()
     checked_updates()
     option_arrays()
+    record_arrays()
     records()
     record_updates()
     enums()

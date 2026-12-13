@@ -21,6 +21,17 @@ fn nominal_annotation(i: u64) -> bool needs { native } {
     role(i) == 6 && target(i) != 0 && nominal_declaration(target(i))
 }
 
+fn check_type_arguments(i: u64) -> unit needs { native, stdout } {
+    let count = record_argument_count(i);
+    if count != type_parameter_count(target(i)) { reject(i, "invalid_record_type") };
+    for j in range(count) {
+        let t = annotation_argument(i, j);
+        if invalid_option_argument(i, j) || (type_parameter_ref(t) == 0 && !callback_scalar_at(t, false)) {
+            reject(t, "unknown_type")
+        }
+    }
+}
+
 fn check_type(i: u64) -> unit needs { native, stdout } {
     let array = first(i) == 91;
     if !array && !nominal_annotation(i) && type_parameter_ref(i) == 0 && !unsigned_type_at(i) && !signed_type_at(i) &&
@@ -33,26 +44,28 @@ fn check_type(i: u64) -> unit needs { native, stdout } {
         let payload = wrap_add(i, 2);
         if service_type(payload) == 0 && type_parameter_ref(payload) == 0 { reject(payload, "unknown_type") }
     };
-    if role(i) == 6 {
-        let count = record_argument_count(i);
-        if count != type_parameter_count(target(i)) { reject(i, "invalid_record_type") };
-        for j in range(count) {
-            let t = annotation_argument(i, j);
-            if invalid_option_argument(i, j) || (type_parameter_ref(t) == 0 && !callback_scalar_at(t, false)) {
-                reject(t, "unknown_type")
-            }
-        }
-    };
+    if nominal_annotation(i) { check_type_arguments(i) };
     if typed_result_at(i) {
         for j in range(2) {
             let t = annotation_argument(i, j);
             if j == 0 && first(t) == 91 {
                 if !checked_array_width(t, 7) { reject(t, "invalid_bound") }
             } else {
-                // The reader restricts an option success to a concrete
-                // scalar paired with a u64 error.
-                if !(j == 0 && typed_option_at(t)) && type_parameter_ref(t) == 0 && !callback_scalar_at(t, false) &&
-                    !(nominal_annotation(t) && type_parameter_count(target(t)) == 0) { reject(t, "unknown_type") }
+                if nominal_annotation(t) {
+                    check_type_arguments(t);
+                    // Diff headers require per-file parsing. A later file
+                    // can supply a record missing at the reader's width check.
+                    let d = target(t);
+                    if cell(920) != 0 && get(d, 10) == 2 {
+                        let words = record_words(d);
+                        if words > 15 || (words > 7 && !record_has_array(d)) { reject(t, "result_payload_limit") }
+                    }
+                } else {
+                    // The reader already checked the concrete option success.
+                    if !(j == 0 && typed_option_at(t)) && type_parameter_ref(t) == 0 && !callback_scalar_at(t, false) {
+                        reject(t, "unknown_type")
+                    }
+                }
             }
         }
     }
@@ -203,10 +216,7 @@ fn validate() -> unit needs { native, stdout } {
             if get(d, 10) == 2 {
                 for j in range(get(d, 4)) {
                     let t = wrap_add(parameter_token(d, j), 2);
-                    if !unsigned_type_at(t) && !signed_type_at(t) && !is_name(t, "bool") &&
-                        !typed_option_at(t) && type_parameter_ref(t) == 0 {
-                        reject(t, "unknown_type")
-                    };
+                    if !valid_record_field(t) { reject(t, "unknown_type") };
                     check_type(t)
                 }
             };
