@@ -39,7 +39,7 @@ function routes(compile, compiler, tmp) {
       let s=Route(stops:a,..r);
       match r.stops[0]{
         some(x){err(99)}
-        none{match s.stops[0]{some(x){ok(x)}none{ok(s.id)}}}
+        none{match s.stops[0]{some(x){ok(x)}none{err(100)}}}
       }
     }`;
   const files = [library, consumer].map((source, i) => {
@@ -97,11 +97,11 @@ function layouts(compile, compiler, generic) {
       const items = [];
       for (let j = 0; j < count; j++) {
         const value = kind === "bool" ? (j ? "true" : "false") :
-          kind === "bytes" ? `"v${j}"` : (j ? "18446744073709551615" : "0");
+          kind === "bytes" ? (j ? `"v${j}"` : '""') : (j ? "18446744073709551615" : "0");
         items.push(j === 1 ? "none" : `some(${value})`);
         const show = kind === "bool" ? "if v{1}else{0}" : "v";
         checks.push(`match x.items[${j}]{some(v){print(${show})}none{print("-")}};`);
-        expected.push(j === 1 ? "-" : kind === "bool" ? Number(j > 0) : kind === "bytes" ? "v" + j : value);
+        expected.push(j === 1 ? "-" : kind === "bool" ? Number(j > 0) : kind === "bytes" ? value.slice(1, -1) : value);
       }
       args.push(`items:[${items}]`);
     }
@@ -118,7 +118,8 @@ function layouts(compile, compiler, generic) {
     functions.push(`fn show${n}(x:${type})->unit needs{stdout}{${checks.join("")}}`);
     const row = `${name}(${args})`;
     const copy = tail ? `${name}(tail:x.tail,..x)` : `${name}(items:x.items,..x)`;
-    functions.push(`fn copy${n}(x:${type})->${type}{if true{${copy}}else{x}}`);
+    const full = n === 16 ? "let a=x;let b=a;let c=b;" : "";
+    functions.push(`fn copy${n}(x:${type})->${type}{${full}if true{${copy}}else{x}}`);
     calls.push(`show${n}(copy${n}(${row}));`);
     output.push(...expected);
     if (n === 16) continue;

@@ -308,9 +308,10 @@ A local binding remains readable in `array_get(array_get, i)`.
 Arrays can pass through local bindings, internal calls, branches, matches
 and folds. Each unsigned element uses one i64. Each option uses an i32
 tag and an i64 payload. The array itself needs no linear memory.
-Functions taking arrays directly or in results have a
-[16-word argument limit](capacity.md). Exported array signatures, array
-fields, nested arrays, arrays in options, enums or error payloads,
+Functions taking arrays directly, in records or in results have a
+[16-word argument limit](capacity.md). A [record field](#immutable-records)
+can hold any supported fixed array. Exported array signatures, nested
+arrays, direct array payloads of options, enum variants or result errors,
 in-place assignment and whole-array comparisons are unsupported.
 
 ### Immutable records
@@ -318,9 +319,13 @@ in-place assignment and whole-array comparisons are unsupported.
 Declare records before functions in each file. A caller can precede the
 file that defines the record or a shared helper. Both modes support up
 to 256 records and enums combined. Record names start with an uppercase
-ASCII letter. A record needs at least one field, unique field names and
-at most eight words. An integer or `bool` uses one word. An `option<u64>`,
-`option<bool>` or `option<bytes>` uses two, including when absent.
+ASCII letter. A record needs one to eight fields with unique names.
+An integer or `bool` uses one word. An `option<u64>`, `option<bool>` or
+`option<bytes>` uses two, including when absent. A fixed array occupies
+the sum of its element widths in index order. A record containing at
+least one array can use up to sixteen words. Other records have an
+eight-word limit. A self-reference such as `record Loop(next: Loop);`
+reports `recursive record layout` at the field name.
 
 ```oil
 record Header(channel: u8[1..=15], size: u8);
@@ -394,7 +399,8 @@ handlers are unsupported.
 
 Both modes accept one to four distinct type parameters. Their names
 start with an uppercase ASCII letter and belong to the declaration.
-Each must appear in a field, either directly or as the payload of an option.
+Each must appear in a field, either directly or as the payload of an option,
+including an option inside a fixed array.
 Type arguments are concrete `u64`, `bool`, `bytes` or `slice`. A parameter
 used in any option cannot be a slice, even in a plain field. An unsigned
 parameter field has the full `u64` range. Concrete integer fields can
@@ -424,14 +430,21 @@ another arm's `none`. A fold needs its accumulator type before its body.
 An isolated `let x = Entry(42, none);` fails with
 `cannot infer option payload`.
 
+In a field of type `[option<T>; N]`, a later `some` can resolve a leading
+`none`. An all-absent array can take its type from a matching annotation,
+another field, an update base or a typed branch of the same length.
+Outside a generic field, the usual [array inference rules](#fixed-arrays)
+apply.
+
 The declaration and ordered arguments determine equality. Every override
 must agree with the base, even when all fields are supplied. All instances
 share one declaration slot. Functions taking instantiated records use the
 [16-word argument limit](capacity.md). A declaration such as `fn copy<T>`
 fails with `generic functions are unsupported`. Use concrete substitutions
-in function signatures. Signed, narrow and ranged type arguments, nested
-options, records as type arguments and generic records in result or enum
-payloads are unsupported.
+in function signatures. Both arms of a [typed result](#typed-results)
+accept records instantiated with `u64`, `bool` or `bytes`. Signed, narrow
+and ranged type arguments, nested options, records as type arguments and
+generic records in enum variants are unsupported.
 
 ### Enums
 
@@ -540,8 +553,9 @@ Exported signatures exclude options even with `--wide-results`.
 ### Typed results
 
 In both modes, each side of `result<Success, Error>` can be `u64`, `bool`,
-`bytes`, `slice`, a non-generic record or an enum. Each side can use up to
-seven words, including an enum's tag. This leaves room for six record words inside
+`bytes`, `slice`, a record or an enum. A record containing an array can
+occupy up to fifteen payload words. Other payloads can use up to seven
+words, including an enum's tag. This leaves room for six record words inside
 an enum carried by a result. The [nested example](../../tests/record-options/pass/nested.oil)
 uses all six for three options and forwards both result arms through `try`.
 An [array](#fixed-arrays) or a [scalar option](#scalar-options) can also
@@ -558,6 +572,32 @@ supplies the pair for `ok` and `err`. This context flows through parentheses,
 context from its accumulator. Without a pair, constructors expect a u64.
 For example, write `let flag: result<bool, bytes> = ok(true);`. An inferred
 local initialized by a call keeps the helper's full return type.
+
+The result type below supplies the element type inside `ok`. The record
+uses seven words and the result uses eight. A lookup can then fail
+independently of loading the route.
+
+```oil
+record Route<T>(id: u64, stops: [option<T>; 3]);
+
+fn load(id: u64) -> result<Route<u64>, u64> {
+    if id == 0 { err(40) } else {
+        ok(Route(stops: [none, some(0), some(id)], id: id))
+    }
+}
+
+export fn stop(id: u64, i: u64) -> result {
+    let r = try load(id);
+    let item = try array_get(r.stops, i);
+    match item { some(n) { ok(n) } none { err(41) } }
+}
+```
+
+`stop(7, 0)` returns `err(41)` for an empty slot. `stop(7, 1)` returns
+`ok(0)`. An invalid index such as 3 returns `err(3)`, while a missing
+route returns `err(40)` before any lookup. Read a fixed position with
+`r.stops[0]` or update a copy with
+`Route(stops: array_with(r.stops, 0, some(9)), ..r)`.
 
 Use `result<option<u64>, u64>`, `result<option<bool>, u64>` or
 `result<option<bytes>, u64>` to distinguish a missing value from a failure.
@@ -613,7 +653,9 @@ in exported signatures, including with `--wide-results`. An exported function
 can still use every supported pair internally.
 
 Both modes represent enums and results with an i32 tag followed by one
-to seven i64 words, padding shorter payloads with zeros. Enum tags start
+i64 per word of the widest payload, padding shorter payloads with zeros.
+Enums use up to seven payload words. Results can reach fifteen when an
+arm carries a record containing an array. Enum tags start
 at zero in declaration order. Result tag 0 means `ok` and 1 means `err`.
 Calls between Oil functions, including calls to exports, preserve all 64
 bits of each word. Booleans and inner tags widen to i64 in the payload.
@@ -1179,6 +1221,7 @@ It also covers [both result ABIs](verify-wide.mjs),
 [fixed array calls, projections, checked reads, updates and limits](verify-arrays.mjs),
 [option arrays, contextual absence and helper visibility](verify-option-arrays.mjs),
 [all 79 layouts with option fields, projection slots and tagged payloads](verify-record-options.mjs),
+[array fields, cross-file results and copies of one to sixteen words](verify-record-arrays.mjs),
 [generic record substitutions, inference and layout](verify-generics.mjs),
 [enum matches, nominal results and typed recovery](verify-enums.mjs),
 [guard order, fallbacks and payload bindings](verify-guards.mjs),
@@ -1203,11 +1246,18 @@ concrete records. The original native generic option matrix uses 66,401
 source bytes and runs only in runtime mode. Its module matches the
 81 concrete declarations byte for byte, including updates with 64 live slots.
 
-Of the 93 native [record](../../tests/generic-records/) and
-[option field](../../tests/generic-options/) rejection cases, 70 match
-both message and byte offset. Three projections have different offsets.
-Wasm rejects 15 generic functions and four uses of borrow syntax earlier.
-One unused result parameter is accepted because Wasm has no `--must-use`.
+The shared [record](../../tests/generic-records/) and
+[option field](../../tests/generic-options/) cases compare messages and
+byte offsets. Three projections have different offsets. Wasm rejects
+generic functions and borrow syntax earlier. One unused result parameter
+is accepted because Wasm has no `--must-use`.
+
+The [record array tests](verify-record-arrays.mjs) compare generic and
+concrete layouts byte for byte. They check every element after a copy
+and both result arms through fifteen words, including full-width errors
+across separate source files. The [encoding tests](verify-encoding.mjs)
+read the actual Wasm parameter and return types on both sides of the
+eight-word boundary.
 
 The [array tests](verify-arrays.mjs) share the [native fixtures](../../tests/native-arrays/).
 They compare all 36 positions with known values and equivalent positional

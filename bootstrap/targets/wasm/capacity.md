@@ -13,11 +13,14 @@ with runtime checks, so the caller must handle traps.
 | Type parameters per generic record | 1–4 | 1–4 |
 | Unsigned constants | 2,048 | 2,048 |
 | Pending operators and opening parentheses per constant expression | 512 | 512 |
-| Words per record | 1–8 | 1–8 |
+| Fields per record | 1–8 | 1–8 |
+| Words per record with an array field | 1–16 | 1–16 |
+| Words per other record | 1–8 | 1–8 |
 | `u64` elements per fixed array | 1–8 | 1–8 |
 | Scalar options per fixed array | 1–4 | 1–4 |
 | Variants per enum | 1–8 | 1–8 |
-| Words per variant or result payload | 1–7 | 1–7 |
+| Words per result arm carrying a record with an array field | 1–15 | 1–15 |
+| Words per enum variant or other result arm | 1–7 | 1–7 |
 | Decoded literal bytes | 65,536 | 65,536 |
 | Function body buffer, bytes | 524,288 | 524,288 |
 
@@ -67,22 +70,32 @@ error exit. A deferred `run` saves one slot per service and temporarily
 saves the payload between steps.
 
 A [record](README.md#immutable-records) uses one slot per integer or
-`bool` and two per option, including in a local or fold accumulator.
-Four options fill a record. Wasm counts each record as one of the 16
-Oil parameters and charges all its words against the 64-slot budget.
-Eight concrete records of eight words each fill those slots. A function
-with a [generic record](README.md#generic-records) parameter enforces the
-native 16-word limit across all arguments, excluding only top-level
-result and option tags. All substitutions of a record share one nominal
-descriptor. A plain parameter uses one slot and an optional one uses two.
+`bool` and two per option. Array fields use the same slots as a standalone
+array. Wasm counts each record as one of the 16 Oil parameters and charges
+all its words against the 64-slot budget. Eight concrete records of eight
+words each can fill those slots when none has an array field. A parameter
+containing a [generic record](README.md#generic-records) or a record with
+an array field, including in either result arm, enforces a 16-word limit
+across all arguments. Only top-level result and option tags are free.
+All substitutions of a record share one nominal descriptor.
+
+The layout is a sequence of Wasm values. Fields follow declaration order
+and each array follows index order. There is no linear-memory address,
+alignment gap or extra indirection at the eight-word boundary. For a
+record with `id: u64` and `stops: [option<u64>; 3]`, the sequence is one
+i64 followed by three (i32, i64) pairs. Adding a fourth stop makes nine
+slots. In a result with a `u64` error, the two sizes become eight and ten
+slots respectively. The result starts with an i32 tag and widens all
+inner tags to i64. A sixteen-word record fits by itself. Putting it
+inside a result would require a seventeenth slot.
 
 A [fixed array](README.md#fixed-arrays) uses one i64 slot per `u64` or
 an i32 tag and an i64 payload per option. It needs no record or enum
 descriptors. Functions with an array parameter,
 including an array inside a result, enforce the native limit of 16
 argument words across all parameters, excluding only top-level result
-and option tags. With `a[K]`, a binding read loads just the selected
-element. A computed read drops the suffix and needs no temporary
+and option tags. With `a[K]` or `r.items[K]`, a binding read loads just
+the selected element. A computed array read drops the suffix and needs no temporary
 locals. For an option after the first, a private helper keeps the last
 tag and payload of the remaining prefix. Three helpers cover all positions.
 

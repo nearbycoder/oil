@@ -24,7 +24,44 @@ function section(bytes, id) {
   assert.fail("Missing section " + id);
 }
 
+// Read the physical types independently of the source-level round trips.
+// A record keeps its option tags as i32. In a result every inner tag is
+// widened to i64 and only the outer tag is i32, even above eight slots.
+function recordSignatures(compile) {
+  const records = [], functions = [], layouts = new Set();
+  for (let n = 1; n <= 16; n++) {
+    const count = Math.min(4, Math.floor(n / 2));
+    const tail = n - 2 * count;
+    const fields = [];
+    if (count) fields.push(`items:[option<bool>;${count}]`);
+    if (tail) fields.push(`tail:[u64;${tail}]`);
+    records.push(`record R${n}(${fields});`);
+    functions.push(`fn copy${n}(x:R${n})->R${n}{x}`);
+    layouts.add([...Array(count).fill([127, 126]).flat(), ...Array(tail).fill(126)].join());
+    if (n < 16) {
+      const type = `result<R${n},u64>`;
+      functions.push(`fn pass${n}(x:${type})->${type}{x}`);
+      layouts.add([127, ...Array(n).fill(126)].join());
+    }
+  }
+  layouts.add(""); // main
+  const source = [...records, ...functions, "fn main()->unit{}"].join("\n");
+  for (const args of [[], ["--runtime"]]) {
+    const { bytes, api } = compile(source, undefined, args);
+    assert.deepEqual(Object.keys(api), ["main"]);
+    const uint = section(bytes, 1);
+    assert.equal(uint(), layouts.size);
+    for (const layout of layouts) {
+      assert.equal(uint(), 96);
+      for (const side of ["parameters", "results"]) {
+        assert.equal(Array.from({ length: uint() }, uint).join(), layout, side);
+      }
+    }
+  }
+}
+
 export function encodingTests(compile) {
+  recordSignatures(compile);
   const { api, bytes } = compile(`
 export fn identity(x:u64)->u64 {x}
 export fn pass(data:bytes)->bytes{data}
@@ -131,8 +168,8 @@ export fn probe(b:bool, r:result)->result {
   }
 
   // Substitutions can produce every 2..8-word block signature using just
-  // 33 declarations. Fill the table, then look up a shape again while a
-  // labeled constructor has live field-order scratch.
+  // 33 declarations. Follow them with wider shapes, then look up a shape
+  // again while a labeled constructor has live field-order scratch.
   const generic = [], blocks = [];
   for (let size = 2; size <= 8; size++) {
     const vars = [..."ABCD"].slice(0, size);
@@ -150,13 +187,18 @@ export fn probe(b:bool, r:result)->result {
       }
     }
   }
+  for (let n = 1; n <= 8; n++) {
+    generic.push(`record W${n}(left:[u64;8],right:[u64;${n}]);`);
+    const row = `W${n}([0,1,2,3,4,5,6,7],[${"42,".repeat(n)}])`;
+    blocks.push(`if b{let x=if b{${row}}else{${row}};};`);
+  }
   const all = generic.join("") + `export fn last(b:bool)->u64{
     ${blocks.join("")}
     G2_0(x1:b,x0:(if b{G2_0(42,b)}else{G2_0(23,b)}).x0).x0
   }`;
   for (const mode of [[], ["--runtime"]]) {
     const { bytes, api } = compile(all, undefined, mode);
-    assert.equal(section(bytes, 1)(), 509);
+    assert.equal(section(bytes, 1)(), 517);
     assert.equal(api.last(1), 42n);
     assert.equal(api.last(0), 23n);
   }
