@@ -1,0 +1,58 @@
+#!/usr/bin/env python3
+"""Run a read-only JSON-lines session on a locked Oil application."""
+import json
+import sys
+
+sys.dont_write_bytecode = True
+from context03 import Context, ContextError, PAGE, encode
+
+
+def unique(pairs):
+    result = dict(pairs)
+    if len(pairs) != len(result):
+        raise ContextError("invalid_request")
+    return result
+
+
+def reply(value):
+    sys.stdout.buffer.write((encode(value) + "\n").encode())
+    sys.stdout.buffer.flush()
+
+
+def problem(code):
+    reply(dict(schema=PAGE, ok=False, error=dict(code=code)))
+
+
+def main():
+    if sys.argv[1:] == ["--help"]:
+        print("Usage: ocontext03 PROJECT\nRead one JSON query per line. See README.md for modes and pagination.")
+        return 0
+    if len(sys.argv) != 2 or not sys.argv[1]:
+        problem("usage")
+        return 2
+    try:
+        context = Context(sys.argv[1])
+    except ContextError as error:
+        problem(error.code)
+        return 2
+    stream = sys.stdin.buffer
+    while True:
+        line = stream.readline(4098)
+        if not line:
+            return 0
+        if len(line.rstrip(b"\n")) > 4096:
+            while line and not line.endswith(b"\n"):
+                line = stream.readline(4098)
+            problem("request_limit")
+            continue
+        try:
+            request = json.loads(line.decode(), object_pairs_hook=unique)
+            reply(context.page(request))
+        except ContextError as error:
+            problem(error.code)
+        except (ValueError, RecursionError):
+            problem("invalid_json")
+
+
+if __name__ == "__main__":
+    sys.exit(main())

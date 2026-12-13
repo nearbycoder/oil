@@ -1,0 +1,30 @@
+// Read the ordered snapshot once. Session rows provide the transaction
+// facts. Index rows add typed members, exact name sites and call spans.
+// This stream is internal to the driver, before client-side pagination.
+fn main() -> unit needs { args, fs, native, stdout } {
+    if argc() == 0 { process_exit(2) };
+    let digest = load_sources();
+    for i in range(cell(8)) {
+        let d = decl(i);
+        if !same_input(get(d, 1), get(d, 3)) { syntax(cell(d), "cross_file_declaration") }
+    };
+    set(19, 2);   // --external also distinguishes unresolved calls at a cursor.
+    set(776, 1);  // --arguments
+    argument_pairs();
+    out("{\"sessionSnapshot\":\"");
+    out(digest);
+    out("\"");
+    files();
+    out(",\"rows\":[");
+    for i in range(cell(8)) {
+        let d = decl(i);
+        comma(i);
+        out("[");
+        session_row(d);
+        out(",");
+        signature(d);
+        out(if project_test(d) { ",true]" } else { ",false]" })
+    };
+    out("]}\n");
+    flush()
+}
