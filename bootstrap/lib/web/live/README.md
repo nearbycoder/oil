@@ -14,7 +14,7 @@ server, HTTP runtime or helper process.
 
 ## Run the example
 
-Use Bash from the repository root with the [v0.3.0 Linux seed](../../../../docs/releases/v0.3.0.md).
+Use Bash from the repository root with the [matching Linux seed](../../../SHA256SUMS).
 
 ```bash
 case "$(uname -m)" in
@@ -88,6 +88,32 @@ the event and its spans only for the current handler. The poll loop
 uses `local`, `native` and `clock`. Creating the loopback listener and
 reading its port also require `network`.
 
+## Push a snapshot after a save
+
+The [Relay server](../../../examples/relay/main.oil) accepts ordinary
+HTTP edits and pushes updated boards on the same listener. Use
+`live_start_sized(listener, limit, timeout, interval, body, capacity)`
+to reserve room for request bodies and larger replies. Both byte counts
+must be multiples of eight. Allow 0–65536 for the body and 8192–262144
+for each output buffer. Reserve cells
+`[160000, 189000 + body + capacity - 8192)` for the pool. The default
+`live_start` uses 0 and 8192 respectively.
+
+- Before upgrading, use `live_socket_count()` to limit subscriptions
+  and leave slots available for HTTP requests. A queued 101 counts.
+- On a `LIVE_WS` event, authenticate the application message before
+  sending any private state. `live_tag(e, tag)` stores a number in
+  the connection. Future events carry it in `e.id`. A new connection
+  starts with tag zero. To refuse a message, use `live_close(e, 1008)`.
+- After dispatching **all** events in one batch, call `live_writable(i)`
+  for each slot in `range(LIVE_PEERS)`. It returns a `LIVE_WS` event
+  for an available socket, otherwise kind zero. Check its tag before
+  sending. Relay records the account and last queued revision there.
+  Once a slow socket drains, it gets the newest committed snapshot.
+- `live_send` accepts up to 65536 payload bytes with at least ten
+  bytes left in the output capacity for framing. The queue holds one
+  frame per connection.
+
 ## Protocols and limits
 
 - [upgrade.oil](upgrade.oil) provides `live_feed(req, start, size)` for
@@ -96,7 +122,8 @@ reading its port also require `network`.
   `http_ready(req)` to detect completion. This adapter shares the HTTP
   parser's metadata and framing helpers. Only the live parser accepts
   Upgrade. The pool allows 32 fields and 4096 header bytes, including
-  the request line, with no body or transfer coding.
+  the request line. Use `live_http_feed(req, start, size, true)` for a
+  mixed listener with ordinary HTTP bodies. Upgrades remain bodyless.
 - `live_upgrade(req, dst, cap)` returns the packed 101 response span.
   Use only a complete live request. The handshake requires GET, a
   valid Host, one Upgrade field containing `websocket`, one Connection
@@ -108,7 +135,7 @@ reading its port also require `network`.
   inside the pool reservation.
 - The server accepts masked frames and reassembles fragmented messages
   up to 4096 bytes in total. It checks UTF-8 across fragment boundaries,
-  answers Ping with Pong, ignores Pong and answers Close before dropping
+  answers Ping with Pong, handles Pong and answers Close before dropping
   the peer. A protocol error, invalid text or excessive size requests a
   close with status 1002, 1007 or 1009 respectively.
 - [events.oil](events.oil) provides `sse_begin(dst, cap)` and
@@ -132,9 +159,12 @@ one pending reply and waits for it to drain before reading again.
 Application handlers share the poll thread, so blocking calls delay
 every peer.
 
-The timeout covers the entire initial header, each WebSocket frame
+The timeout covers the entire initial request, each WebSocket frame
 and each queued write separately. Partial progress leaves the current
-deadline unchanged. An idle WebSocket gets a best-effort 1001 Close.
+deadline unchanged. A nonzero tag enables idle Ping. The socket becomes
+writable for pushes again after Pong. An untagged idle socket, an
+incomplete frame or a silent peer awaiting Pong gets a best-effort
+1001 Close on timeout.
 A stalled header or write, EOF or socket failure releases only that
 peer. A server-initiated Close drains before disconnecting, without
 waiting for a reply. An SSE peer receives a tick one interval after

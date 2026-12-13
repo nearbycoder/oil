@@ -1,10 +1,11 @@
-# Loopback HTTP client
+# Loopback HTTP and WebSocket clients
 
 Use [client.oil](client.oil) from a development Linux x64 or ARM64
 checkout. Each call opens one nonblocking TCP stream to 127.0.0.1,
 sends an HTTP/1.1 request and closes the stream. The caller waits
 synchronously. A single monotonic deadline covers the connection, writes
 and reads. The v0.3.0 compilers lack `loopback_try_connect`.
+For server push, add the [WebSocket subscription client](#subscribe-to-a-live-service).
 
 ## Try a GET
 
@@ -91,6 +92,41 @@ malformed or truncated replies, 90 for a response exceeding parser limits,
 or 110 for timeout. A failed POST may already have taken effect on the
 server. The client never automatically resends the request.
 
+## Subscribe to a live service
+
+[socket.oil](socket.oil) supports one subscription to an Oil
+[live server](../live/) on Linux loopback. The [Relay build](../../../examples/relay/desktop/build.sh)
+shows the source order. The [window loop](../../../examples/relay/desktop/sync.oil)
+waits for display and socket input together. An app without a display
+can use `local_poll` with input mask 1.
+
+1. Call `web_subscribe(port, path, token, timeout_ms)` with a packed
+   span of 32 lowercase hex digits. This opens a fresh stream and checks
+   the exact 101 response produced by `live_upgrade`, including the
+   digest for this request. It then sends a masked `Bearer <key>` text
+   message. Success returns the stream handle. Wait for the first data
+   frame to confirm application acceptance.
+2. On each readable event, call `web_socket_read(stream)`. It reads up
+   to 4096 bytes and stops at the next frame boundary. `ok(0)` means a
+   partial frame or handled control message. Any other success is the
+   packed span of one complete UTF-8 text frame, valid until the next
+   read. Parse or copy it before reading again.
+3. On error, call `local_close(stream)`. Close code 1008 maps to
+   error 13. The caller owns the silence deadline and any retry policy.
+   A failed opening closes its own stream.
+
+Reserve packed bytes `[9200000, 9400000)` in addition to the HTTP
+workspace. Keep the key outside both. HTTP requests can run between
+reads without overwriting partial frames. The client answers Ping and
+Close with a 750 ms write deadline. It uses Linux
+`/proc/sys/kernel/random/uuid` for fresh nonce and mask bytes, so
+subscription and read both require `fs`. Opening also requires
+`network`. Both calls use `native`, `local` and `clock`.
+
+This client expects the canonical Oil response, an unfragmented text
+frame of at most 65536 bytes per update and no negotiated extensions.
+It provides no TLS or remote access. Use HTTP to submit edits.
+
 ## Verify
 
 From the repository root run `python3 -IB bootstrap/lib/web/client/verify.py`.
@@ -99,3 +135,4 @@ targets with `--checked`, and exercises actual socket pairs and HTTP
 exchanges on the host. Set `QEMU_AARCH64` on x64 or `QEMU_X86_64` on
 ARM64 to run the other compiler and program and compare both compilers'
 output images. Set `OIL_SEED_DIR` to test a pair of staged seeds.
+For the native WebSocket client, run the [Relay desktop checks](../../../examples/relay/desktop/#verification).

@@ -18,21 +18,19 @@ private fn display_path(display: bytes) -> bytes needs { native } {
     bytes_from_cells(400, plus(start, n))
 }
 
-private fn window(cookie: bool) -> unit needs { native, local, clock, network, stdin, env } {
+private fn window(cookie: bool) -> unit needs { native, local, clock, network, fs, stdin, env } {
     x_connect(display_path(env("DISPLAY")), cookie);
     x_window_limits("Relay", width(), height(), width(), height());
     x_present();
     while true {
-        let delay = minimum(1000, minus(cell(POLL), must(monotonic_ms())));
-        let ready = x_result(local_wait(cell(40), delay));
-        let event = if ready == 1 { x_packet() } else { 0 };
+        let event = if wait_for_input() { x_packet() } else { 0 };
         if x_closed(event) || (event == 2 && cell(plus(63000, x_byte(1))) == 113 &&
             (cell(MODE) == 0 || (x_short(28) & 4) != 0)) { break };
         if event == 12 && x_short(16) == 0 { x_expose() };
         handle_input(event);
-        if must(monotonic_ms()) >= cell(POLL) { refresh() };
         if cell(REPAINT) != 0 { paint(); x_present() }
     };
+    if cell(STREAM) != 0 { let _discard_close = local_close(cell(STREAM)); };
     x_close()
 }
 
@@ -43,7 +41,7 @@ fn main() -> unit needs { native, args, env, fs, network, local, clock, stdin, s
     ensure(preview || cookie || argc() == 2, "usage: desktop PORT TOKEN_FILE [--preview|--cookie] or desktop --preview");
     if demo { example() } else {
         configure(arg(0), arg(1));
-        refresh();
+        if preview { refresh() };
         if preview && cell(ONLINE) != 1 { let failed = fault_status("Could not load Relay board", cell(ONLINE), 2); }
     };
     paint();

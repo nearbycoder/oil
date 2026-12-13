@@ -41,7 +41,12 @@ fn web_key_add(keys: WebKeys, path: bytes, scratch: u64) -> result<WebKeys, u64>
 // after a match. The returned ID is meaningful only for this key table.
 fn web_identity(keys: WebKeys, req: u64) -> result needs { native } {
     let auth = try http_header(req, "Authorization");
-    if keys.count > 64 || !http_fits(keys.base, 2048) ||
+    web_bearer(keys, auth)
+}
+
+// The same account check for the first message on a live connection.
+fn web_bearer(keys: WebKeys, auth: u64) -> result needs { native } {
+    if keys.count > 64 || !http_fits(keys.base, 2048) || !http_valid_span(auth) ||
         http_size(auth) != 39 || !http_matches(http_start(auth), 7, "Bearer ", true) {
         err(401)
     } else {

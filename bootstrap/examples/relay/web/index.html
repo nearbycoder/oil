@@ -597,10 +597,11 @@ const detail = $("detail");
 const encoder = new TextEncoder();
 let key, board, base, dragging, toastTimer;
 let writing = false;
-let reading = false;
-let generation = 0;
+let stream, pending, openTimer, retryTimer;
+let retryDelay = 500;
 
-// The key goes only in a same-origin header. A fragment supersedes any
+// Only send the key in a same-origin HTTP header or the first socket
+// message. A fragment supersedes any
 // saved session, even when malformed. Don't leave it in browser history.
 const storageKey = "relay.access";
 function remember(value) {
@@ -685,8 +686,7 @@ async function login(value) {
   $("gate").hidden = true;
   $("workspace").hidden = false;
   render();
-  setInterval(poll, 1200);
-  document.addEventListener("visibilitychange", () => { if (!document.hidden) poll(); });
+  subscribe();
 }
 
 $("login").onsubmit = event => {
@@ -700,43 +700,84 @@ $("reveal").onclick = () => {
   $("slash").setAttribute("visibility", reveal ? "visible" : "hidden");
 };
 $("signout").onclick = () => {
+  stopStream();
   remember(null);
   location.reload();
 };
 
-// Ignore a GET started before a local write, including a late failure.
-// Never submit a mutation a second time after losing the acknowledgement.
-async function poll() {
-  if (writing || reading || dragging) return;
-  const start = generation;
-  reading = true;
-  try {
-    const next = await request("board");
-    if (start !== generation || dragging) return;
-    connection(false);
-    if (board.revision !== next.revision) {
-      board = next;
-      render();
-      if (detail.open) reconcile();
-    }
-  } catch {
-    if (start === generation) connection(true);
-  } finally {
-    reading = false;
-  }
+// While the server commits a write or the user drags a card, retain only
+// the latest pushed board. A late frame cannot undo the HTTP response.
+function applyPush() {
+  if (!pending || writing || dragging) return;
+  const next = pending;
+  pending = null;
+  if (next.revision <= board.revision) return;
+  board = next;
+  render();
+  if (detail.open) reconcile();
 }
+
+function stopStream() {
+  clearTimeout(retryTimer);
+  clearTimeout(openTimer);
+  const old = stream;
+  stream = null;
+  if (old) old.close();
+}
+
+function subscribe() {
+  stopStream();
+  connection(true);
+  const ws = new WebSocket("ws://" + location.host + "/api/live");
+  stream = ws;
+  openTimer = setTimeout(() => ws.close(), 7000);
+  ws.onopen = () => {
+    if (stream === ws) ws.send("Bearer " + key);
+  };
+  ws.onmessage = event => {
+    if (stream !== ws) return;
+    let next;
+    try { next = JSON.parse(event.data); } catch { ws.close(); return; }
+    if (next?.me !== board.me || next.team !== board.team || !Number.isSafeInteger(next.revision) ||
+        !Array.isArray(next.cards) || !Array.isArray(next.comments)) {
+      ws.close();
+      return;
+    }
+    clearTimeout(openTimer);
+    retryDelay = 500;
+    connection(false);
+    pending = next;
+    applyPush();
+  };
+  ws.onclose = event => {
+    if (stream !== ws) return;
+    stream = null;
+    clearTimeout(openTimer);
+    connection(true);
+    if (event.code === 1008) {
+      remember(null);
+      $("connection").textContent = "Access key rejected";
+      return;
+    }
+    retryTimer = setTimeout(subscribe, retryDelay);
+    retryDelay = Math.min(8000, retryDelay * 2);
+  };
+}
+
+window.addEventListener("pagehide", stopStream);
+window.addEventListener("pageshow", event => {
+  if (event.persisted && board) subscribe();
+});
 
 async function write(path, method, fields) {
   if (writing) return false;
   writing = true;
-  ++generation;
   const errorId = detail.open ? "editError" : "boardError";
   show(errorId, "");
   $("fields").disabled = $("dismiss").disabled = true;
   $("workspace").inert = true;
   try {
     board = await request(path, method, { revision: board.revision, ...fields });
-    connection(false);
     render();
     return true;
   } catch (error) {
@@ -749,19 +790,20 @@ async function write(path, method, fields) {
           show(errorId, "The board changed. Review the latest version and try again.");
         }
       } catch {
-        connection(true);
+        subscribe();
         show(errorId, "The board changed. Wait for Relay to reconnect, then try again.");
       }
     } else if (error.status) {
       show(errorId, error.message);
     } else {
-      connection(true);
+      subscribe();
       show(errorId, "No confirmation from Relay. Check the board before retrying.");
     }
     if (detail.open) detail.scrollTop = 0;
     return false;
   } finally {
     writing = false;
+    if (pending) setTimeout(applyPush, 0);
     $("fields").disabled = $("dismiss").disabled = false;
     $("workspace").inert = false;
     $("ask").hidden = true;
@@ -814,6 +856,7 @@ const lanes = names.map((name, index) => {
 });
 function endDrag() {
   dragging = null;
+  if (pending) setTimeout(applyPush, 0);
   for (const lane of lanes) lane.classList.remove("over");
 }
 
@@ -886,7 +929,7 @@ $("reset").onclick = () => {
 $("create").onclick = () => openCard(null, 0);
 
 // base is the card used to fill the controls. Keep it separate from
-// board so a poll can refresh comments without writing into the draft.
+// board so a push can refresh comments without writing into the draft.
 function draft() {
   return { title: $("title").value, lane: Number($("lane").value), assignee: Number($("assignee").value) };
 }

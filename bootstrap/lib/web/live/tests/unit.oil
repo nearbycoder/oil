@@ -18,6 +18,29 @@ private fn upgrade_tests() -> unit needs { native } {
     require_true(http_is(reply, "HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: s3pPLMBiTxaQ9kYGzzhZRbK+xOo=\r\n\r\n"))
 }
 
+private fn mixed_tests() -> unit needs { native } {
+    reject(live_start_sized(1, 0, 500, 500, 65544, 8192), 22);
+    reject(live_start_sized(1, 0, 500, 500, 1, 8192), 22);
+    reject(live_start_sized(1, 0, 500, 500, 8, 8193), 22);
+    reject(live_start_sized(1, 0, 500, 500, 8, 262152), 22);
+    let req = 2048;
+    let allocated = value(http_request_init(req, 32, 4096, 8));
+    let page = fixture(0, "POST /edit HTTP/1.1\r\nHost: localhost\r\nContent-Length: 4\r\n\r\nabcd");
+    for split in range(http_size(page)) {
+        let reset = value(http_reset(req));
+        expect(value(live_http_feed(req, 0, split, true)), split);
+        require_true(!http_ready(req));
+        let rest = wrap_sub(http_size(page), split);
+        expect(value(live_http_feed(req, split, rest, true)), rest);
+        require_true(http_is(value(http_body(req)), "abcd"))
+    };
+    let reset = value(http_reset(req));
+    reject(live_feed(req, 0, http_size(page)), 10);
+    let other = value(http_reset(req));
+    let bad = fixture(0, "GET /ws HTTP/1.1\r\nHost: localhost\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nContent-Length: 1\r\n\r\nx");
+    reject(live_http_feed(req, 0, http_size(bad), true), 10)
+}
+
 private fn event_tests() -> unit needs { native } {
     let data = fixture(0, " a\r\ndata: not a field\rb\n");
     let expected = "id: 42\nevent: tick\ndata:  a\ndata: data: not a field\ndata: b\ndata: \n\n";
@@ -35,5 +58,6 @@ private fn event_tests() -> unit needs { native } {
 
 fn main() -> unit needs { native } {
     upgrade_tests();
+    mixed_tests();
     event_tests()
 }

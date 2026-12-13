@@ -22,7 +22,9 @@ mkdir -p "$project"/{src,vendor}
     echo "package support"
     for file in "$lib"/http/{core,request,headers,trailers,framing,chunks,parser,query,response,emit}.oil \
                 "$lib"/json/{strings,parse,navigation,values,quote,builder}.oil \
-                "$lib"/web/{router,pool,identity}.oil "$lib/store/store.oil"; do
+                "$lib"/codec/{common,wire,base64}.oil "$lib"/utf8/{codec,validate,packed,packed_scan}.oil \
+                "$lib"/websocket/frame.oil "$lib"/web/live/{upgrade,events,server}.oil \
+                "$lib"/web/{router,identity}.oil "$lib/store/store.oil"; do
         test ! -e "$project/vendor/${file##*/}"
         cp -- "$file" "$project/vendor/"
         echo "  source vendor/${file##*/}"
@@ -35,7 +37,7 @@ mkdir -p "$project"/{src,vendor}
 cp -- "$app"/{web/index.html,init.sh} "$out/"
 if [[ -n ${CRUDE_ROOT:-} ]]; then
     "$app/desktop/build.sh" "$out/desktop"
-    crude=54969a1628cbc73e96f888a239db661247fd7273
+    crude=$(<"$app/desktop/crude.rev")
     git -C "$CRUDE_ROOT" show "$crude:LICENSE" > "$out/crude-LICENSE.txt"
     git -C "$CRUDE_ROOT" show "$crude:docs/hd-LICENSE.txt" > "$out/hd-LICENSE.txt"
 fi

@@ -1,7 +1,9 @@
 """Exercise independent clients against a fresh Oil service and private store."""
 
+import base64
 import concurrent.futures
 import contextlib
+import hashlib
 import http.client
 import json
 import os
@@ -172,6 +174,128 @@ def exercise(command, data, page):
     assert db.read_bytes() == image
 
 
+@contextlib.contextmanager
+def subscribe(port, key=None, *, origin=None, target="/api/live", status=101):
+    host = f"127.0.0.1:{port}"
+    nonce = base64.b64encode(os.urandom(16))
+    upgrade = (f"GET {target} HTTP/1.1\r\nHost: {host}\r\n"
+               "Connection: Upgrade\r\nUpgrade: websocket\r\nSec-WebSocket-Version: 13\r\n"
+               f"Sec-WebSocket-Key: {nonce.decode()}\r\n")
+    if origin is not None:
+        upgrade += f"Origin: {origin}\r\n"
+    with socket.create_connection(("127.0.0.1", port), timeout=5) as sock:
+        sock.sendall(upgrade.encode() + b"\r")
+        suffix = frame(1, b"Bearer " + key.encode()) if key else b""
+        sock.sendall(b"\n" + suffix)
+        response = b""
+        while not response.endswith(b"\r\n\r\n"):
+            response += read_exact(sock, 1)
+            assert len(response) < 4096
+        assert response.startswith(f"HTTP/1.1 {status} ".encode())
+        if status == 101:
+            accept = hashlib.sha1(nonce + b"258EAFA5-E914-47DA-95CA-C5AB0DC85B11").digest()
+            assert b"Sec-WebSocket-Accept: " + base64.b64encode(accept) + b"\r\n" in response
+        yield sock
+
+
+def read_exact(sock, n):
+    data = bytearray()
+    while len(data) < n:
+        piece = sock.recv(n - len(data))
+        assert piece, "Unexpected EOF in WebSocket frame"
+        data.extend(piece)
+    return bytes(data)
+
+
+def frame(op, data, final=True):
+    mask = os.urandom(4)
+    assert len(data) < 126
+    return bytes([op | (128 if final else 0), 128 | len(data)]) + mask + bytes(
+        b ^ mask[i % 4] for i, b in enumerate(data))
+
+
+def message(sock, op=1):
+    kind, n = read_exact(sock, 2)
+    assert kind == 128 | op and n < 128, (kind, n)
+    if n >= 126:
+        n = int.from_bytes(read_exact(sock, 2 if n == 126 else 8), "big")
+    assert n <= 65536
+    payload = read_exact(sock, n)
+    return json.loads(payload) if op == 1 else payload
+
+
+def quiet(*sockets):
+    assert not select.select(sockets, [], [], 0.08)[0], "Unexpected WebSocket update"
+
+
+def subscriptions(command, data):
+    subprocess.run([HERE / "init.sh", data], check=True)
+    a, b, c = [(data / (name + ".key")).read_text().strip() for name in USERS]
+    with serving(command, data) as port:
+        for rejected in ({"origin": "http://example.org"}, {"origin": "null"},
+                         {"target": "/api/live?query=1"}, {"target": "/api/board"}):
+            with subscribe(port, status=400, **rejected):
+                pass
+        with subscribe(port, "0" * 32) as invalid:
+            assert message(invalid, 8) == (1008).to_bytes(2, "big")
+        with subscribe(port, a, origin=f"http://127.0.0.1:{port}") as first, \
+             subscribe(port) as second, subscribe(port, c) as other:
+            before = api(port, a)
+            assert message(first) == before
+            assert message(other) == api(port, c)
+            quiet(second)
+            second.sendall(frame(1, b"Bearer ", False) + frame(9, b"test") + frame(0, b.encode()))
+            assert message(second, 10) == b"test"
+            assert message(second) == dict(before, me=2)
+            with contextlib.ExitStack() as stack:
+                more = [stack.enter_context(subscribe(port, c)) for _ in range(3)]
+                for peer in more:
+                    assert message(peer)["me"] == 3
+                with subscribe(port, status=503):
+                    pass
+                # A full set of live clients still leaves room for HTTP.
+                note = {"revision": 1, "card": 3, "text": "Updated ✨"}
+                changed = api(port, a, "POST", "/api/comments", note)
+                assert message(first) == changed
+                assert message(second) == dict(changed, me=2)
+                api(port, b, "POST", "/api/comments", note, status=409)
+                (data / ".oil.tmp").mkdir()
+                api(port, b, "POST", "/api/comments", dict(note, revision=2), status=503)
+                (data / ".oil.tmp").rmdir()
+                quiet(first, second, other, *more)
+                for peer in more:
+                    peer.sendall(frame(8, b""))
+                    assert message(peer, 8) == b""
+            second.sendall(frame(1, b"Bearer " + c.encode()))
+            assert message(second, 8) == (1008).to_bytes(2, "big")
+            # Read every update across several pages, including UTF-8 and
+            # quotes. A later subscriber needs just the current snapshot.
+            for i in range(12):
+                changed = api(port, a, "POST", "/api/comments",
+                              dict(note, revision=changed["revision"], text='"' * 240))
+                assert message(first) == changed
+            assert len(json.dumps(changed)) > 4096
+            with subscribe(port, b) as resumed:
+                assert message(resumed) == dict(changed, me=2)
+            quiet(other)
+    with serving(command, data) as port, subscribe(port, a) as resumed:
+        assert message(resumed) == changed
+        if os.environ.get("RELAY_TEST_HEARTBEAT"):
+            # Use real idle deadlines. A silent client must not hold its
+            # slot forever, and a responsive client must keep getting edits.
+            with subscribe(port, b) as silent:
+                assert message(silent) == dict(changed, me=2)
+                for peer in (resumed, silent):
+                    peer.settimeout(15)
+                    assert message(peer, 9) == b""
+                resumed.sendall(frame(10, b""))
+                assert message(silent, 8) == (1001).to_bytes(2, "big")
+                assert message(resumed, 9) == b""
+                resumed.sendall(frame(10, b""))
+                saved = api(port, b, "POST", "/api/comments", dict(note, revision=changed["revision"]))
+                assert message(resumed) == dict(saved, me=1)
+
+
 def main(build):
     host = {"x86_64": "x64", "aarch64": "arm64"}[platform.machine()]
     other = "arm64" if host == "x64" else "x64"
@@ -187,8 +311,10 @@ def main(build):
                 if not emulator:
                     print(f"Skipped execution of linux-{other} without QEMU")
                     continue
-            exercise(([emulator] if target == other else []) + [exe, page],
-                     work / target, page.read_bytes())
+            command = ([emulator] if target == other else []) + [exe, page]
+            exercise(command, work / target, page.read_bytes())
+            subscriptions(command, work / ("live-" + target))
+            print(f"Relay linux-{target} --checked passed WebSocket pushes, isolation and reconnects")
             print(f"Relay linux-{target} --checked passed access, edits, races, limits and restart")
 
 

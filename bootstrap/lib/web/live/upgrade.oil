@@ -4,11 +4,10 @@
 record LiveHash(a: u64, b: u64, c: u64, d: u64, e: u64);
 record LiveTokens(begin: u64, flags: u64);
 const LIVE_BLOCKS: u64 = 1280000;
-const LIVE_WORDS: u64 = 160016;
 
 // HTTP's normal policy rejects Upgrade. This adapter reuses its request
 // line, fields and framing rules, replacing only the policy at the empty
-// line. A request here always has an empty body.
+// line. WebSocket upgrades always have an empty body.
 private fn live_connection(value: u64) -> result needs { native } {
     let start = http_start(value);
     let n = http_size(value);
@@ -24,7 +23,7 @@ private fn live_connection(value: u64) -> result needs { native } {
     if end.flags == 3 { err(10) } else { ok(end.flags) }
 }
 
-private fn live_policy(req: u64) -> unit needs { native } {
+private fn live_policy(req: u64, bodies: bool) -> unit needs { native } {
     let fields = http_get(req, 11);
     // Bit 0 records Connection, bit 1 its Upgrade token and bit 2 the
     // Upgrade field. Require the last two together, in either order.
@@ -54,7 +53,8 @@ private fn live_policy(req: u64) -> unit needs { native } {
         }
     };
     if http_get(req, 6) != 9 {
-        if ((seen & 2) != 0) != ((seen & 4) != 0) || http_get(req, 17) == 2 || http_get(req, 18) != 0 {
+        let has_body = http_get(req, 17) == 2 || http_get(req, 18) != 0;
+        if ((seen & 2) != 0) != ((seen & 4) != 0) || (has_body && (!bodies || (seen & 4) != 0)) {
             http_fail(req, 10)
         } else { http_check_framing(req) }
     }
@@ -63,37 +63,50 @@ private fn live_policy(req: u64) -> unit needs { native } {
 // Same initialization, byte counts and accessors as http_feed. Stop
 // exactly at the first CRLF CRLF. Bytes after it may already be frames.
 fn live_feed(req: u64, start: u64, size: u64) -> result needs { native } {
+    live_http_feed(req, start, size, false)
+}
+
+// A mixed listener can accept ordinary requests with bodies while still
+// stopping at the empty line of a bodyless WebSocket upgrade.
+fn live_http_feed(req: u64, start: u64, size: u64, bodies: bool) -> result needs { native } {
     if !http_request_valid(req) || !http_request_separate(req, start, size) ||
-       http_get(req, 26) != 0 || http_get(req, 6) > 1 { err(1) } else {
-        http_put(req, 10, 0);
-        while http_get(req, 6) < 8 && http_get(req, 10) < size {
-            let i = http_get(req, 10);
-            let c = http_byte(start, i);
-            let used = http_get(req, 8);
-            if http_get(req, 6) == 1 && c == 10 && http_get(req, 25) == 1 &&
-               used == wrap_add(http_get(req, 9), 1) && used < http_get(req, 2) {
-                let saved = packed_set(wrap_add(http_get(req, 4), used), c);
-                http_put(req, 8, wrap_add(used, 1));
-                http_put(req, 25, 0);
-                live_policy(req)
-            } else { http_metadata_byte(req, c) };
-            http_put(req, 10, wrap_add(i, 1));
-            http_put(req, 7, wrap_add(http_get(req, 7), 1))
-        };
-        if http_get(req, 6) == 9 { err(http_get(req, 22) & 255) } else {
-            ok(http_get(req, 10) & 67108863)
+       http_get(req, 26) != 0 || (!bodies && http_get(req, 6) > 1) { err(1) } else {
+        if http_get(req, 6) > 1 { http_feed(req, start, size, false) } else {
+            http_put(req, 10, 0);
+            while http_get(req, 6) < 2 && http_get(req, 10) < size {
+                let i = http_get(req, 10);
+                let c = http_byte(start, i);
+                let used = http_get(req, 8);
+                if http_get(req, 6) == 1 && c == 10 && http_get(req, 25) == 1 &&
+                   used == wrap_add(http_get(req, 9), 1) && used < http_get(req, 2) {
+                    let saved = packed_set(wrap_add(http_get(req, 4), used), c);
+                    http_put(req, 8, wrap_add(used, 1));
+                    http_put(req, 25, 0);
+                    live_policy(req, bodies)
+                } else { http_metadata_byte(req, c) };
+                http_put(req, 10, wrap_add(i, 1));
+                http_put(req, 7, wrap_add(http_get(req, 7), 1))
+            };
+            let used = http_get(req, 10);
+            let mode = http_get(req, 6);
+            if mode == 9 { err(http_get(req, 22) & 255) } else {
+                if mode >= 2 && mode < 8 && used < size {
+                    let rest = try http_feed(req, wrap_add(start, used), wrap_sub(size, used), false);
+                    ok(wrap_add(used, rest) & 67108863)
+                } else { ok(used & 67108863) }
+            }
         }
     }
 }
 
-private fn live_sha_block(h: LiveHash, src: u64) -> LiveHash needs { native } {
+private fn live_sha_block(h: LiveHash, src: u64, words: u64) -> LiveHash needs { native } {
     for i in range(16) {
-        http_put(LIVE_WORDS, i, codec_int_bits(wrap_add(src, wrap_mul(i, 4)), 4, true, false))
+        http_put(words, i, codec_int_bits(wrap_add(src, wrap_mul(i, 4)), 4, true, false))
     };
     for i in range(64) {
-        let x = http_get(LIVE_WORDS, i) ^ http_get(LIVE_WORDS, wrap_add(i, 2)) ^
-                http_get(LIVE_WORDS, wrap_add(i, 8)) ^ http_get(LIVE_WORDS, wrap_add(i, 13));
-        http_put(LIVE_WORDS, wrap_add(i, 16), (wrap_mul(x, 2) | (x / 2147483648)) & 4294967295)
+        let x = http_get(words, i) ^ http_get(words, wrap_add(i, 2)) ^
+                http_get(words, wrap_add(i, 8)) ^ http_get(words, wrap_add(i, 13));
+        http_put(words, wrap_add(i, 16), (wrap_mul(x, 2) | (x / 2147483648)) & 4294967295)
     };
     let v = fold i in range(80) with p = h {
         let f = if i < 20 { (p.b & p.c) | ((p.b ^ 4294967295) & p.d) } else {
@@ -104,7 +117,7 @@ private fn live_sha_block(h: LiveHash, src: u64) -> LiveHash needs { native } {
                 else { if i < 60 { 2400959708 } else { 3395469782 } };
         let a = wrap_mul(p.a, 32) | (p.a / 134217728);
         let b = wrap_mul(p.b, 1073741824) | (p.b / 4);
-        let word = wrap_add(wrap_add(a, f), wrap_add(wrap_add(p.e, k), http_get(LIVE_WORDS, i)));
+        let word = wrap_add(wrap_add(a, f), wrap_add(wrap_add(p.e, k), http_get(words, i)));
         LiveHash(word & 4294967295, p.a, b & 4294967295, p.c, p.d)
     };
     LiveHash(wrap_add(h.a, v.a) & 4294967295, wrap_add(h.b, v.b) & 4294967295,
@@ -128,31 +141,43 @@ fn live_upgrade(req: u64, dst: u64, cap: u64) -> result needs { native } {
     let upgrade = try http_header(req, "Upgrade");
     let version = try http_header(req, "Sec-WebSocket-Version");
     let key = try http_header(req, "Sec-WebSocket-Key");
-    let prefix = "HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: ";
-    let n = wrap_add(len(prefix), 32);
     if !http_request_separate(req, dst, cap) || !http_request_separate(req, LIVE_BLOCKS, 768) ||
        http_overlaps(dst, cap, LIVE_BLOCKS, 768) { err(1) } else {
         if !http_is(method, "GET") || !http_ci(upgrade, "websocket") ||
            !http_is(version, "13") || !live_nonce(key) { err(10) } else {
-            if cap < n { err(19) } else {
-                let copied = packed_copy(LIVE_BLOCKS, http_start(key), 24);
-                let guid = try http_text(1280024, 36, "258EAFA5-E914-47DA-95CA-C5AB0DC85B11");
-                let pad = packed_set(1280060, 128);
-                for i in range(65) { let zero = packed_set(wrap_add(1280061, i), 0); };
-                let bits = try codec_u32_write(480, 1280126, 2, true);
-                let initial = LiveHash(1732584193, 4023233417, 2562383102, 271733878, 3285377520);
-                let h = live_sha_block(live_sha_block(initial, LIVE_BLOCKS), 1280064);
-                let a = try codec_u32_write(h.a, LIVE_BLOCKS, 4, true);
-                let b = try codec_u32_write(h.b, 1280004, 4, true);
-                let c = try codec_u32_write(h.c, 1280008, 4, true);
-                let d = try codec_u32_write(h.d, 1280012, 4, true);
-                let e = try codec_u32_write(h.e, 1280016, 4, true);
-                let head = try http_text(dst, cap, prefix);
-                let at = wrap_add(dst, len(prefix));
-                let encoded = try codec_base64_encode(LIVE_BLOCKS, 20, at, 28, false, true);
-                let tail = try http_text(wrap_add(at, 28), 4, "\r\n\r\n");
-                http_span(dst, n)
-            }
+            live_opening(key, dst, cap, LIVE_BLOCKS)
+        }
+    }
+}
+
+// Compute the canonical Oil 101 response in a disjoint output span.
+// Scratch is 768 bytes at a cell-aligned byte offset.
+fn live_opening(key: u64, dst: u64, cap: u64, scratch: u64) -> result needs { native } {
+    if !http_valid_span(key) || !live_nonce(key) || scratch % 8 != 0 ||
+       !http_fits(scratch, 768) || !http_fits(dst, cap) ||
+       http_overlaps(scratch, 768, dst, cap) || http_overlaps(scratch, 768, http_start(key), 24) ||
+       http_overlaps(dst, cap, http_start(key), 24) { err(1) } else {
+        let words = wrap_add(scratch / 8, 16);
+        let prefix = "HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: ";
+        let n = wrap_add(len(prefix), 32);
+        if cap < n { err(19) } else {
+            let copied = packed_copy(scratch, http_start(key), 24);
+            let guid = try http_text(wrap_add(scratch, 24), 36, "258EAFA5-E914-47DA-95CA-C5AB0DC85B11");
+            let pad = packed_set(wrap_add(scratch, 60), 128);
+            for i in range(65) { let zero = packed_set(wrap_add(scratch, wrap_add(61, i)), 0); };
+            let bits = try codec_u32_write(480, wrap_add(scratch, 126), 2, true);
+            let initial = LiveHash(1732584193, 4023233417, 2562383102, 271733878, 3285377520);
+            let h = live_sha_block(live_sha_block(initial, scratch, words), wrap_add(scratch, 64), words);
+            let a = try codec_u32_write(h.a, scratch, 4, true);
+            let b = try codec_u32_write(h.b, wrap_add(scratch, 4), 4, true);
+            let c = try codec_u32_write(h.c, wrap_add(scratch, 8), 4, true);
+            let d = try codec_u32_write(h.d, wrap_add(scratch, 12), 4, true);
+            let e = try codec_u32_write(h.e, wrap_add(scratch, 16), 4, true);
+            let head = try http_text(dst, cap, prefix);
+            let at = wrap_add(dst, len(prefix));
+            let encoded = try codec_base64_encode(scratch, 20, at, 28, false, true);
+            let tail = try http_text(wrap_add(at, 28), 4, "\r\n\r\n");
+            http_span(dst, n)
         }
     }
 }

@@ -1,5 +1,6 @@
 """Run from the Oil root with the path to a built Relay server."""
 import argparse
+import base64
 import contextlib
 import hashlib
 import http.client
@@ -9,6 +10,7 @@ from pathlib import Path
 import secrets
 import select
 import shutil
+import socket
 import struct
 import subprocess
 import tempfile
@@ -67,6 +69,80 @@ def until(proc, check, message):
     raise RuntimeError(message)
 
 
+def masked(wire, opcode, expected):
+    require(wire.read(2) == bytes([128 | opcode, 128 | len(expected)]), "Expected a masked client frame")
+    mask = wire.read(4)
+    payload = wire.read(len(expected))
+    require(len(mask) == 4 and bytes(c ^ mask[i % 4] for i, c in enumerate(payload)) == expected,
+            "Wrong client frame")
+
+
+@contextlib.contextmanager
+def opening(listener, token, invalid=False):
+    stream, _ = listener.accept()
+    stream.settimeout(5)
+    with stream, stream.makefile("rb") as wire:
+        require(wire.readline() == b"GET /api/live HTTP/1.1\r\n", "Expected a subscription")
+        headers = {}
+        while True:
+            line = wire.readline()
+            if line == b"\r\n":
+                break
+            name, value = line.rstrip(b"\r\n").split(b": ", 1)
+            headers[name.lower()] = value
+        require(b"authorization" not in headers, "Unexpected key in opening request")
+        nonce = headers[b"sec-websocket-key"]
+        require(len(base64.b64decode(nonce, validate=True)) == 16, "Bad opening nonce")
+        digest = hashlib.sha1(nonce + b"258EAFA5-E914-47DA-95CA-C5AB0DC85B11").digest()
+        accept = base64.b64encode(bytes(20) if invalid else digest)
+        stream.sendall(b"HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\n"
+                       b"Connection: Upgrade\r\nSec-WebSocket-Accept: " + accept + b"\r\n\r\n")
+        if invalid:
+            require(wire.read(1) == b"", "Client sent data after a bad handshake")
+        else:
+            masked(wire, 1, b"Bearer " + token)
+        yield stream, wire
+
+
+def interrupted_window(work, args, env, key, peer, board, preview):
+    # A controlled peer can pause in the middle of a snapshot, independently
+    # of the real Oil server. Use a disposable test credential throughout.
+    token = b"1" * 32
+    path = work / "fixture.key"
+    path.write_bytes(token + b"\n")
+    data = json.dumps(dict(board, me=1)).encode().ljust(65536)
+    frame = b"\x81\x7f" + struct.pack(">Q", len(data)) + data
+    with socket.socket() as listener:
+        listener.bind(("127.0.0.1", 0))
+        listener.listen(2)
+        listener.settimeout(5)
+        cmd = [*args[:-2], str(listener.getsockname()[1]), path, "--cookie"]
+        with running(cmd, env=env, stdin=subprocess.PIPE) as app:
+            app.stdin.write(key)
+            app.stdin.close()
+            with opening(listener, token, invalid=True):
+                pass
+            with opening(listener, token) as (stream, wire):
+                stream.sendall(frame + b"\x89\x04ping")
+                masked(wire, 10, b"ping")
+                until(app, lambda: peer("pixels") == preview, "Large pushed frame did not render")
+                stream.sendall(frame[:5000])
+                peer("draft")
+                offset = (406 * 1200 + 920) * 3
+                until(app, lambda: peer("pixels")[offset:offset + 3] == b"\x58\x3e\xe0",
+                      "Partial frame blocked the editor")
+                draft = peer("pixels")
+            with opening(listener, token) as (stream, wire):
+                stream.sendall(frame)
+                until(app, lambda: peer("pixels") == draft, "Draft lost on reconnect")
+                require(not select.select([listener], [], [], 1.3)[0], "Unexpected background HTTP request")
+                stream.sendall(b"\x88\x02\x03\xf0")
+                masked(wire, 8, b"\x03\xf0")
+                require(not select.select([listener], [], [], 1.3)[0], "Retried a rejected key")
+                peer("quit")
+                require(app.wait(timeout=5) == 0, "Window could not exit after reconnect")
+
+
 def interactive(xvfb, work, port, preview, args, prefix):
     # Never touch the user's existing display. This one has a single window.
     cookie = secrets.token_bytes(16)
@@ -100,6 +176,7 @@ def interactive(xvfb, work, port, preview, args, prefix):
                 require(reply.status == 200, "Second client failed")
                 return json.load(reply)
 
+        interrupted_window(work, args, env, key, peer, state(), preview)
         with running([*args, "--cookie"], env=env, stdin=subprocess.PIPE) as app:
             app.stdin.write(key)
             app.stdin.close()
@@ -108,7 +185,7 @@ def interactive(xvfb, work, port, preview, args, prefix):
             state({"revision": rev, "card": 3, "text": "New draft from Sam"})
             updated = rgb(command([*args, "--preview"]))
             require(preview != updated, "New comment missing in preview")
-            until(app, lambda: peer("pixels") == updated, "Polling missed the second client")
+            until(app, lambda: peer("pixels") == updated, "Missed the second client's live update")
             peer("drag")
             until(app, lambda: state()["cards"][0]["lane"] == 2, "Drag to Done")
             peer("new")

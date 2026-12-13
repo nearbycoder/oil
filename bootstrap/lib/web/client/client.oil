@@ -12,7 +12,7 @@ private fn external(span: u64) -> bool {
     http_valid_span(span) && !http_overlaps(http_start(span), http_size(span), 9000000, 200000)
 }
 
-private fn valid_token(token: u64) -> bool needs { native } {
+fn web_valid_token(token: u64) -> bool needs { native } {
     if token == 0 { true } else {
         external(token) && http_size(token) == 32 &&
             (fold i in range(32) with valid = true {
@@ -153,7 +153,7 @@ fn web_json(port: u64, path: bytes, body: option<u64>, token: u64, timeout_ms: u
     let post = match body { some(span) { true } none { false } };
     let data = match body { some(span) { span } none { 0 } };
     if port == 0 || port > 65535 || timeout_ms == 0 || timeout_ms > 60000 ||
-        len(path) > 1024 || !external(data) || http_size(data) > 65536 || !valid_token(token) {
+        len(path) > 1024 || !external(data) || http_size(data) > 65536 || !web_valid_token(token) {
         err(22)
     } else {
         let head = try request_head(port, path, post, http_size(data), token);
@@ -176,4 +176,41 @@ fn web_get(port: u64, path: bytes, timeout_ms: u64) -> result<WebReply, u64> nee
 
 fn web_post(port: u64, path: bytes, body: u64, timeout_ms: u64) -> result<WebReply, u64> needs { native, local, network, clock } {
     web_json(port, path, some(body), 0, timeout_ms)
+}
+
+// Short, synchronous exchanges on an existing nonblocking stream. Used
+// by the live client to share HTTP's bounded writes and monotonic deadline.
+fn web_write_span(call: WebCall, data: u64) -> result needs { native, local, clock } {
+    if !external(data) || http_size(data) > 4096 { err(22) } else {
+        http_put(CLIENT_POLL, 4, 0);
+        let sent = send_span(call, data);
+        for i in range(http_size(data)) { http_put(CLIENT_PAGE, i, 0) };
+        sent
+    }
+}
+
+// Read exactly the expected prefix, leaving any following frames in TCP.
+fn web_expect_span(call: WebCall, expected: u64) -> result needs { native, local, clock } {
+    if !external(expected) || http_size(expected) > 4096 { err(22) } else {
+        http_put(CLIENT_POLL, 3, 0);
+        http_put(CLIENT_POLL, 4, 0);
+        while http_get(CLIENT_POLL, 3) < http_size(expected) && http_get(CLIENT_POLL, 4) == 0 {
+            let pos = http_get(CLIENT_POLL, 3);
+            let piece = match wait_ready(call, 1) {
+                err(code) { err(code) }
+                ok(ready) { local_read(call.stream, CLIENT_PAGE, wrap_sub(http_size(expected), pos)) }
+            };
+            match piece {
+                err(code) { failed(code) }
+                ok(n) {
+                    let same = fold i in range(n) with good = true {
+                        good && http_get(CLIENT_PAGE, i) == http_byte(http_start(expected), wrap_add(pos, i))
+                    };
+                    if !same || n == 0 { failed(71) } else { http_put(CLIENT_POLL, 3, wrap_add(pos, n)) }
+                }
+            }
+        };
+        let code = http_get(CLIENT_POLL, 4);
+        if code != 0 { err(code) } else { ok(http_size(expected)) }
+    }
 }

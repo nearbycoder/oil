@@ -8,7 +8,8 @@ downloads do not include these sources.
 
 To call a local service from Oil, use the [HTTP client](client/). It sends
 GET and POST requests over nonblocking TCP to 127.0.0.1 with one deadline
-per exchange and a 65536-byte limit in each direction.
+per exchange and a 65536-byte limit in each direction. For pushed
+updates, add the [WebSocket client](client/#subscribe-to-a-live-service).
 
 For a complete service, try the [typed notebook](../../examples/notebook/).
 It combines [generated contracts](../../tools/oapi/) with a
@@ -110,7 +111,9 @@ Pass the table, a key file path and a disjoint scratch area of 33 cells to
 `web_key_add` and keep the returned table. It accepts up to 64 distinct
 keys, each 32 lowercase hex digits followed by LF. Load once at startup.
 Call `web_identity(keys, request)` to require a single bearer header and
-obtain the one-based account ID in load order. Apply team and object
+obtain the one-based account ID in load order. For a WebSocket,
+`web_bearer(keys, span)` checks the same bearer value in the first
+message. Apply team and object
 permissions in the handler. Keep keys private and use only on trusted
 local hosts. This helper provides no encryption or session expiry.
 

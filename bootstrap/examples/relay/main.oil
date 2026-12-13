@@ -1,5 +1,5 @@
 // The browser page is read once. Large and slow replies occupy separate
-// buffers in the HTTP pool. No request path is ever used as a filename.
+// buffers in the mixed HTTP and WebSocket pool. No request path is ever used as a filename.
 private fn prepare(path: bytes) -> result needs { native, fs } {
     let page = try file_read(path, 500000, 204800);
     if page == 0 { err(22) } else {
@@ -15,16 +15,20 @@ private fn prepare(path: bytes) -> result needs { native, fs } {
 }
 
 private fn poll_clients() -> result needs { native, local, clock, fs } {
-    let count = try web_poll();
-    let events = fold i in range(count) with state = ok(0) {
+    let count = try live_poll();
+    let served = try fold i in range(count) with state = ok(0) {
         let previous = try state;
-        let event = try web_event(i);
-        if event.slot == 0 { ok(0) } else {
-            let response = try handle_request(event.request, event.error);
-            web_respond(event, response)
+        let event = try live_next(i);
+        if event.kind == LIVE_HTTP { relay_http(event) } else {
+            if event.kind == LIVE_WS { relay_subscribe(event) } else { ok(0) }
         }
     };
-    let done = try events;
+    // Finish the whole batch before queuing broadcasts. Each socket gets
+    // the latest committed state once its previous frame has drained.
+    let sent = try fold i in range(LIVE_PEERS) with state = ok(0) {
+        let previous = try state;
+        relay_push(live_writable(i))
+    };
     ok(count)
 }
 
@@ -32,7 +36,8 @@ private fn serve_board(port: u64) -> result needs { native, local, network, cloc
     let listener = try loopback_listen(port);
     let bound = try loopback_port(listener);
     http_put(BOUND_PORT, 0, bound);
-    let pool = try web_pool_sized(listener, 0, 10000, REPLY_CAP);
+    // Pool cells [160000, 447048) include eight independent output queues.
+    let pool = try live_start_sized(listener, 0, 10000, 10000, 4096, REPLY_CAP);
     print(bound);
     while cell(3) == 0 {
         match poll_clients() {
@@ -40,7 +45,7 @@ private fn serve_board(port: u64) -> result needs { native, local, network, cloc
             err(code) { http_put(3, 0, code) }
         }
     };
-    let stopped = try web_stop();
+    let stopped = try live_stop();
     err(cell(3) & 65535)
 }
 

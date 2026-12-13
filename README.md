@@ -20,7 +20,7 @@ cover [native collection loops](bootstrap/tests/native-iteration/),
 [project packaging](bootstrap/tools/oil/), the
 [VS Code extension](editors/vscode/) and [browser compiler](site/lab/).
 Try [Relay](bootstrap/examples/relay/) to move cards and share comments
-between a browser and a Crude desktop window on Linux.
+between a browser and a Crude desktop window over a local WebSocket on Linux.
 The last experimental release remains
 [v0.3.0](docs/releases/v0.3.0.md). Its Linux seeds have different hashes.
 

@@ -9,6 +9,9 @@ const BODY_LIMIT: u64 = 65536;
 const PAGE: u64 = 200000;
 const PAGE_SIZE: u64 = 1;
 const BOUND_PORT: u64 = 2;
+// Cells 5 and 6 cache the last committed revision per team. Zero until
+// the first subscriber loads the team, or the first successful edit.
+const PUBLISHED: u64 = 4;
 const KEY_BASE: u64 = 4096;
 const RESPONSE: u64 = 60000;
 const REPLY_CAP: u64 = 262144;
@@ -129,7 +132,7 @@ private fn dispatch(req: u64, user: u64, op: u64) -> result needs { native, fs }
                     http_put(REV, 0, wrap_add(cell(REV), 1));
                     let reply = try snapshot(user);
                     match board_commit(team_of(user)) {
-                        ok(done) { ok(reply) }
+                        ok(done) { http_put(PUBLISHED, team_of(user), cell(REV)); ok(reply) }
                         err(code) { err(503) }
                     }
                 }
@@ -191,8 +194,8 @@ private fn problem(status: u64, head: bool, allow: u64) -> result needs { native
     reply(status, head, false, body, allow)
 }
 
-fn handle_request(req: u64, error: u64) -> result needs { native, fs } {
-    if error != 0 || !host_matches(req) { problem(if error == 9 { 413 } else { 400 }, false, 0) } else {
+private fn handle_request(req: u64) -> result needs { native, fs } {
+    if !host_matches(req) { problem(400, false, 0) } else {
         let route = try route_for(req);
         let head = route.method == 2;
         if route.id == 0 {
@@ -214,5 +217,76 @@ fn handle_request(req: u64, error: u64) -> result needs { native, fs } {
                 }
             }
         }
+    }
+}
+
+// Browsers supply Origin. Accept only the exact page serving this socket.
+// A native client can omit it. Never put account keys in the URL.
+private fn relay_origin(req: u64) -> bool needs { native } {
+    match http_header(req, "Origin") {
+        err(code) { code == 12 }
+        ok(origin) {
+            match http_header(req, "Host") {
+                err(code) { false }
+                ok(host) {
+                    let start = http_start(origin);
+                    http_size(origin) == wrap_add(7, http_size(host)) &&
+                    http_matches(start, 7, "http://", false) &&
+                    (fold i in range(http_size(host)) with same = true {
+                        same && http_byte(start, wrap_add(7, i)) == http_byte(http_start(host), i)
+                    })
+                }
+            }
+        }
+    }
+}
+
+fn relay_http(e: LiveEvent) -> result needs { native, fs } {
+    let req = e.request;
+    let upgrade = match http_header(req, "Upgrade") { ok(v) { true } err(code) { false } };
+    if !upgrade {
+        let response = try handle_request(req);
+        live_reply(e, response)
+    } else {
+        let target = try http_target(req);
+        let valid = host_matches(req) && relay_origin(req) && http_is(target, "/api/live");
+        let opened = if !valid { err(400) } else {
+            if live_socket_count() >= 6 { err(503) } else { live_websocket(e) }
+        };
+        match opened {
+            ok(n) { ok(n) }
+            err(code) {
+                let response = try problem(if code == 503 { 503 } else { 400 }, false, 0);
+                live_reply(e, response)
+            }
+        }
+    }
+}
+
+// Only the first text message may subscribe. All edits use HTTP with a
+// revision guard. The low two bits of the socket tag hold the account.
+fn relay_subscribe(e: LiveEvent) -> result needs { native } {
+    if e.id != 0 || e.opcode != 1 { live_close(e, 1008) } else {
+        let identity = web_bearer(WebKeys(KEY_BASE, 3), e.data);
+        for i in range(http_size(e.data)) {
+            let erased = packed_set(wrap_add(http_start(e.data), i), 0);
+        };
+        match identity {
+            ok(user) { live_tag(e, user) }
+            err(code) { live_close(e, 1008) }
+        }
+    }
+}
+
+fn relay_push(e: LiveEvent) -> result needs { native } {
+    let user = e.id & 3;
+    let team = team_of(user);
+    let last = e.id / 4;
+    if user == 0 || (last != 0 && last == http_get(PUBLISHED, team)) { ok(0) } else {
+        let loaded = try board_load(team);
+        let data = try snapshot(user);
+        http_put(PUBLISHED, team, cell(REV));
+        let marked = try live_tag(e, wrap_add(wrap_mul(cell(REV), 4), user));
+        live_send(e, 1, data)
     }
 }

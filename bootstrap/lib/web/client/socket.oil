@@ -1,0 +1,144 @@
+// A single subscription to the canonical Oil loopback WebSocket server.
+// Reserve packed bytes [9200000,9400000), separate from web_json's area.
+// One partial frame stays intact while the application uses HTTP.
+const SOCK_STATE: u64 = 1150000;
+const SOCK_RANDOM: u64 = 1150010;
+const SOCK_NONCE: u64 = 9200500;
+const SOCK_HEAD: u64 = 9200600;
+const SOCK_REPLY: u64 = 9202000;
+const SOCK_HASH: u64 = 9202400;
+const SOCK_SEND: u64 = 9203200;
+const SOCK_AUTH: u64 = 9203400;
+const SOCK_PAGE: u64 = 1150500;
+const SOCK_WIRE: u64 = 9240000;
+const SOCK_DATA: u64 = 9310000;
+
+// Oil reads whole files. Linux supplies a fresh finite UUID on each open.
+// Take the first and last 8 hex digits, skipping version and variant bits.
+private fn socket_random(dst: u64) -> result needs { native, fs } {
+    let n = try file_read("/proc/sys/kernel/random/uuid", SOCK_RANDOM, 37);
+    if n != 37 || http_get(SOCK_RANDOM, 36) != 10 { err(5) } else {
+        fold i in range(8) with state = ok(0) {
+            let previous = try state;
+            let at = wrap_add(wrap_mul(i, 2), if i < 4 { 0 } else { 20 });
+            let a = http_hex(http_get(SOCK_RANDOM, at));
+            let b = http_hex(http_get(SOCK_RANDOM, wrap_add(at, 1)));
+            if a >= 16 || b >= 16 { err(5) } else {
+                let stored = packed_set(wrap_add(dst, i), wrap_mul(a, 16) | b);
+                ok(0)
+            }
+        }
+    }
+}
+
+private fn socket_write(call: WebCall, op: u64, span: u64) -> result needs { native, local, clock, fs } {
+    let fresh = try socket_random(SOCK_NONCE);
+    let mask = codec_int_bits(SOCK_NONCE, 4, true, false);
+    let n = try ws_encode(op, true, true, mask, http_start(span), http_size(span), SOCK_SEND, 136);
+    let written = web_write_span(call, http_pack(SOCK_SEND, n));
+    for i in range(n) { let erased = packed_set(wrap_add(SOCK_SEND, i), 0); };
+    written
+}
+
+private fn socket_handshake(call: WebCall, port: u64, path: bytes, token: u64) -> result needs { native, local, clock, fs } {
+    let first = try socket_random(SOCK_NONCE);
+    let second = try socket_random(SOCK_NONCE + 8);
+    let start = try http_text(SOCK_HEAD, 4, "GET ");
+    let target = try http_text(SOCK_HEAD + 4, 1024, path);
+    if !http_origin(SOCK_HEAD + 4, len(path)) { err(22) } else {
+        let host = try http_text(wrap_add(SOCK_HEAD + 4, len(path)), 64, " HTTP/1.1\r\nHost: 127.0.0.1:");
+        let width = http_digits(port, false);
+        let end = wrap_add(wrap_add(http_start(host), http_size(host)), width);
+        let digits = fold i in range(width) with left = port {
+            let stored = packed_set(wrap_sub(end, wrap_add(i, 1)), wrap_add(48, left % 10));
+            left / 10
+        };
+        let headers = try http_text(end, 128, "\r\nConnection: Upgrade\r\nUpgrade: websocket\r\nSec-WebSocket-Version: 13\r\nSec-WebSocket-Key: ");
+        let key = wrap_add(end, http_size(headers));
+        let encoded = try codec_base64_encode(SOCK_NONCE, 16, key, 24, false, true);
+        let tail = try http_text(wrap_add(key, 24), 4, "\r\n\r\n");
+        let reply = try live_opening(http_pack(key, 24), SOCK_REPLY, 256, SOCK_HASH);
+        let sent = try web_write_span(call, http_pack(SOCK_HEAD, wrap_sub(wrap_add(key, 28), SOCK_HEAD)));
+        let accepted = try web_expect_span(call, reply);
+        let prefix = try http_text(SOCK_AUTH, 7, "Bearer ");
+        let copied = packed_copy(SOCK_AUTH + 7, http_start(token), 32);
+        let auth = socket_write(call, 1, http_pack(SOCK_AUTH, 39));
+        for i in range(39) { let wiped = packed_set(wrap_add(SOCK_AUTH, i), 0); };
+        auth
+    }
+}
+
+fn web_subscribe(port: u64, path: bytes, token: u64, timeout: u64) -> result needs { native, local, network, clock, fs } {
+    if port == 0 || port > 65535 || len(path) > 1024 || timeout == 0 || timeout > 60000 ||
+        token == 0 || !web_valid_token(token) ||
+        http_overlaps(http_start(token), 32, 9200000, 200000) { err(22) } else {
+        let now = try monotonic_ms();
+        let stream = try loopback_try_connect(port);
+        let call = WebCall(stream, wrap_add(now, timeout));
+        match socket_handshake(call, port, path, token) {
+            ok(sent) {
+                http_put(SOCK_STATE, 0, 0);
+                ok(stream)
+            }
+            err(code) { let _discard_close = local_close(stream); err(code) }
+        }
+    }
+}
+
+// Read at most one page. Stop exactly at a frame boundary, even if
+// several updates were coalesced. Never wait for an incomplete payload.
+private fn socket_piece(stream: u64, used: u64, total: u64) -> result needs { native, local } {
+    let left = wrap_sub(total, used);
+    let n = try local_read(stream, SOCK_PAGE, if left < 4096 { left } else { 4096 });
+    if n == 0 { err(32) } else {
+        let at = wrap_add(SOCK_WIRE, used);
+        for i in range(n) {
+            let stored = packed_set(wrap_add(at, i), http_get(SOCK_PAGE, i));
+        };
+        http_put(SOCK_STATE, 0, wrap_add(used, n));
+        ok(wrap_add(used, n) & 131071)
+    }
+}
+
+private fn socket_frame(stream: u64, n: u64) -> result needs { native, local, clock, fs } {
+    let frame = try ws_decode(SOCK_WIRE, n, false, SOCK_DATA, 65536);
+    let data = http_pack(SOCK_DATA, frame.payload_size);
+    http_put(SOCK_STATE, 0, 0);
+    if frame.opcode == 1 && frame.fin { ok(data) } else {
+        if frame.opcode == 10 { ok(0) } else {
+            let now = try monotonic_ms();
+            let call = WebCall(stream, wrap_add(now, 750));
+            if frame.opcode == 9 {
+                let pong = try socket_write(call, 10, data);
+                ok(0)
+            } else {
+                if frame.opcode != 8 { err(71) } else {
+                    let _discard_reply = socket_write(call, 8, data);
+                    if frame.payload_size >= 2 && codec_int_bits(SOCK_DATA, 2, true, false) == 1008 {
+                        err(13)
+                    } else { err(32) }
+                }
+            }
+        }
+    }
+}
+
+// Call on readability. Zero means a partial frame or a control message.
+// Errors end the subscription. Close its stream before opening another.
+fn web_socket_read(stream: u64) -> result needs { native, local, clock, fs } {
+    let used = cell(SOCK_STATE);
+    let prefix = if used < 2 { 2 } else { wrap_add(2, _ws_extra(packed_get(SOCK_WIRE + 1) & 127)) };
+    let total = try if used < prefix { ok(prefix) } else {
+        let frame = try ws_header(SOCK_WIRE, used, false, 65536);
+        ok(frame.frame_size)
+    };
+    match socket_piece(stream, used, total) {
+        err(code) { if code == 4 || code == 11 { ok(0) } else { err(code) } }
+        ok(n) {
+            match ws_header(SOCK_WIRE, n, false, 65536) {
+                err(code) { if code == 4 { ok(0) } else { err(71) } }
+                ok(frame) { if frame.frame_size > n { ok(0) } else { socket_frame(stream, n) } }
+            }
+        }
+    }
+}

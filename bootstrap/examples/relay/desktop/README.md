@@ -2,15 +2,16 @@
 
 Open the same team board in a native Linux window and in the [web client](../web/index.html).
 The desktop client uses Crude's HD painter and X11 driver, Oil's
-[JSON library](../../../lib/json/README.md), and the [loopback HTTP client](../../../lib/web/client/README.md).
-It polls once per second. Drag a card to another column or change its status in
+[JSON library](../../../lib/json/README.md) and the [loopback WebSocket
+and HTTP clients](../../../lib/web/client/README.md). The window receives
+board changes as the server saves them. Drag a card to another column or change its status in
 the inspector. The server checks the revision of every edit.
 
 ## Build and run
 
 Start in the Oil repository root on Linux x64 or ARM64. Use Bash, Git, tar,
 sha256sum, Python 3 and a local [Crude checkout](https://github.com/nearbycoder/crude)
-containing commit `54969a1628cbc73e96f888a239db661247fd7273`.
+containing the commit in [crude.rev](crude.rev).
 The build extracts that commit into a temporary directory and verifies the
 host seed before checking and building with `--checked`.
 
@@ -68,6 +69,17 @@ per title and 240 per comment. Crude's font displays a question mark for
 each unsupported Unicode character. Moving a card preserves its original
 UTF-8 text. Use the browser to rename, reassign or delete an existing card.
 
+## Live connection
+
+The window subscribes to [the board stream](../#live-updates) on startup.
+Crude's `x_wait_input` waits for X11 and WebSocket input together. Each
+turn reads at most 4096 bytes of a frame, so even a partial snapshot
+leaves the window responsive. The client needs Linux's
+`/proc/sys/kernel/random/uuid` for fresh handshake and frame randomness.
+The opening handshake, control replies and user-requested HTTP calls
+can each wait up to 750 ms. A silent connection is dropped after
+25 seconds. Press R for a one-time HTTP refresh.
+
 The last complete board stays visible during an outage. A conflicting edit
 reloads the board and keeps the draft. If another user deletes the card,
 the draft cannot be submitted to a different one. A failed write is never
@@ -88,6 +100,9 @@ credential rejection. A second Crude client on a private authenticated Xvfb
 reads the actual window pixels before and after a change by Sam, compares
 them with live PNG output, then exercises dragging, creation, keyboard
 movement, comments and draft handling during updates and deletion.
+A controlled WebSocket peer also checks a bad opening response, Ping
+and Pong, a 64 KiB frame, typing during an interrupted transfer and
+draft preservation after reconnection.
 Without `--require-x11`, missing Xvfb skips these window checks and the
 report records `"x11": false`.
 
@@ -99,6 +114,5 @@ variable at the user-mode emulator and keep the server native.
 The renderer uses cells 65536–977535 for the frame and Crude's HD scratch
 space starting at 983000. Desktop state and staging stay below cell 20000,
 with 1536 JSON tokens at 2000 and alternating board snapshots at 12000
-and 16000. The HTTP client owns packed bytes 9000000–9199999. Repainting
-text reads the packed strings directly to avoid consuming the string arena
-on each poll.
+and 16000. The HTTP client owns packed bytes 9000000–9199999, the live
+client owns 9200000–9399999 and Crude's wait table uses cells 63512–63517.

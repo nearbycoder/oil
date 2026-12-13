@@ -3,6 +3,11 @@ const TOKEN: u64 = 6000; // packed byte offset
 const WRITER: u64 = 1100;
 const BODY: u64 = 9000; // packed byte offset
 
+// WAKE is the retry time when disconnected and the silence deadline
+// otherwise. The server sends Ping on idle connections every ten seconds.
+const WAKE: u64 = 216;
+const BACKOFF: u64 = 217;
+
 fn must(r: result) -> u64 needs { native } {
     match r {
         ok(v) { v }
@@ -64,15 +69,20 @@ private fn status(value: u64) -> unit needs { native } {
 // automatically, as the server could have committed before a timeout.
 private fn sync_call(path: bytes, body: option<u64>) -> u64 needs { native, network, local, clock } {
     match web_json(cell(PORT), path, body, must(http_span(TOKEN, 32)), 750) {
-        err(code) { status(0); 0 }
+        err(code) { disconnect(code); 0 }
         ok(reply) {
             if reply.status != 200 {
-                if reply.status == 401 || reply.status == 403 { status(2) };
+                if reply.status == 401 || reply.status == 403 { disconnect(13) };
                 reply.status
             } else {
                 match read_board(reply.body) {
                     err(code) { status(3); 0 }
-                    ok(base) { accept_board(base); status(1); 200 }
+                    ok(base) {
+                        accept_board(base);
+                        if cell(ONLINE) == 2 { set_cell(WAKE, 0) };
+                        if cell(STREAM) != 0 || cell(WAKE) == 0 { status(1) };
+                        200
+                    }
                 }
             }
         }
@@ -81,8 +91,7 @@ private fn sync_call(path: bytes, body: option<u64>) -> u64 needs { native, netw
 
 fn refresh() -> unit needs { native, network, local, clock } {
     let code = sync_call("/api/board", none);
-    if code >= 400 && cell(ONLINE) != 2 { status(3) };
-    set_cell(POLL, plus(must(monotonic_ms()), 1000))
+    if code >= 400 && cell(ONLINE) != 2 { status(3) }
 }
 
 fn cancel_draft() -> unit needs { native } {
@@ -111,6 +120,66 @@ fn submit(action: u64, lane: u64) -> unit needs { native, network, local, clock 
                 set_cell(NOTICE, if code == 409 { 1 } else { if code == 0 { 5 } else { 2 } });
                 if code == 409 { refresh() }
             }
+        }
+    }
+}
+
+fn disconnect(code: u64) -> unit needs { native, local, clock } {
+    if cell(STREAM) != 0 { let _discard_close = local_close(cell(STREAM)); };
+    set_cell(STREAM, 0);
+    status(if code == 13 { 2 } else { 0 });
+    let delay = if cell(BACKOFF) == 0 { 500 } else { cell(BACKOFF) };
+    set_cell(BACKOFF, minimum(8000, times(delay, 2)));
+    set_cell(WAKE, plus(must(monotonic_ms()), delay))
+}
+
+private fn subscribe() -> unit needs { native, local, network, fs, clock } {
+    match web_subscribe(cell(PORT), "/api/live", must(http_span(TOKEN, 32)), 750) {
+        err(code) { disconnect(code) }
+        ok(stream) {
+            set_cell(STREAM, stream);
+            set_cell(WAKE, plus(must(monotonic_ms()), 25000))
+        }
+    }
+}
+
+private fn receive_board() -> unit needs { native, local, fs, clock } {
+    match web_socket_read(cell(STREAM)) {
+        err(code) { disconnect(code) }
+        ok(span) {
+            set_cell(WAKE, plus(must(monotonic_ms()), 25000));
+            if span != 0 {
+                match read_board(span) {
+                    err(code) { disconnect(71); status(3) }
+                    ok(base) {
+                        // An edit's HTTP response can beat a queued WebSocket
+                        // frame. Never let that older frame undo a newer edit.
+                        if cell(base) > revision() { accept_board(base) };
+                        set_cell(BACKOFF, 0);
+                        status(1)
+                    }
+                }
+            }
+        }
+    }
+}
+
+// Sleep until the X server or the subscription is readable. Neither a
+// paint nor an idle timeout issues a GET for the board.
+fn wait_for_input() -> bool needs { native, local, network, fs, clock } {
+    // A rejected key will not change on its own. R can explicitly
+    // recheck it, or the user can restart with a different key file.
+    if cell(ONLINE) != 2 && must(monotonic_ms()) >= cell(WAKE) {
+        if cell(STREAM) == 0 { subscribe() } else { disconnect(110) }
+    };
+    let delay = if cell(REPAINT) != 0 { 0 } else {
+        if cell(ONLINE) == 2 { 60000 } else { minus(cell(WAKE), must(monotonic_ms())) }
+    };
+    match x_wait_input(cell(STREAM), delay) {
+        err(code) { if code != 4 { let failed = fault_status("Relay input failed", code, 2); }; false }
+        ok(ready) {
+            if (ready & 2) != 0 { receive_board() };
+            (ready & 1) != 0
         }
     }
 }

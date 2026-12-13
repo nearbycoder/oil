@@ -2,7 +2,8 @@
 
 Relay is a shared project board for one Linux machine. Move a card in
 the [Crude desktop app](desktop/), then leave a comment in the
-[browser](web/index.html). Both clients use the same Oil HTTP service.
+[browser](web/index.html). Both clients receive live board changes over
+WebSockets and submit edits to the same Oil HTTP service.
 The service owns the team assignments, board rules and persistent data.
 The desktop client is Oil. The browser uses HTML, CSS and JavaScript with
 an embedded font and no external requests.
@@ -11,8 +12,8 @@ an embedded font and no external requests.
 
 Use a Linux x64 or ARM64 development checkout, Bash, Python 3 and GNU
 coreutils. The optional desktop build also needs Git, tar and a local
-[Crude checkout](https://github.com/nearbycoder/crude) containing
-`54969a1628cbc73e96f888a239db661247fd7273`. Set `CRUDE_ROOT` to its
+[Crude checkout](https://github.com/nearbycoder/crude) containing the
+[pinned revision](desktop/crude.rev). Set `CRUDE_ROOT` to its
 absolute path before building to include the desktop binary and licenses.
 
 ```bash
@@ -35,7 +36,7 @@ Omit `8787` to let Linux choose one. Use the printed directory as
    cards. Open a card to read its comments or change its assignee.
 2. Start `"$work/app/desktop" 8787 "$work/data/sam.key"` or use the Sam
    key in another browser session. Move a card. Avery sees the change
-   on the next poll. For displays requiring X authentication, see the
+   as soon as the server saves it. For displays requiring X authentication, see the
    [desktop instructions](desktop/#build-and-run).
 3. Sign in with `ellis.key` to see the separate, initially empty
    Fieldwork board. Stop the server with Ctrl+C and repeat only the
@@ -70,13 +71,35 @@ progress and Done. Assignee 0 means unassigned. Titles and comments
 allow up to 80 and 240 UTF-8 bytes. Use the browser for Unicode entry,
 renaming, reassignment and deletion. The desktop editor accepts ASCII.
 
-The desktop polls every second and the browser every 1.2 seconds.
 If two people edit the same revision, one write succeeds and the other
 gets HTTP 409. Review the new board before resubmitting a draft. After
 a lost reply, reload before retrying. A request may already have
 committed. Other errors include invalid input (400), invalid key (401),
 missing card (404), wrong method (405), capacity exceeded (413) and
 failed storage commit (503).
+
+## Live updates
+
+Connect to `ws://127.0.0.1:8787/api/live` on the same port as the board.
+Send one text message containing `Bearer ` followed by the account key.
+Keep the key out of the URL. A browser must supply the page's exact
+origin. Native clients can omit Origin. An invalid key or a second
+application message closes the socket with code 1008.
+
+The first text frame contains the same JSON as an authenticated
+`GET /api/board`. Each successful save makes the new board available
+to every subscriber on that team. A slow client can skip intermediate
+revisions. Each snapshot is complete, so the client only needs to keep
+the newest one. Rejected edits and failed saves produce no update.
+
+The browser and desktop reconnect with delays from 0.5 to 8 seconds
+and receive a fresh snapshot. Edits in progress stay local. Neither
+client periodically fetches the board. HTTP still handles sign-in in
+the browser, manual refresh in the desktop, edits and conflict recovery.
+If the server rejects a key, automatic reconnect stops. Sign out in the
+browser or restart the desktop with the correct key file.
+To see recovery, stop the service with a draft open, then restart it
+on the same port with the same data directory.
 
 ## Storage and checks
 
@@ -90,12 +113,16 @@ excludes cooperating writers. Back up the directory with the server
 stopped. Atomic replacement protects against process interruption.
 There is no power-loss guarantee.
 
-The [server](main.oil) accepts eight simultaneous clients with ten seconds
-for one request and reply. Synchronous disk writes can delay all clients.
+The [server](main.oil) has eight slots. At most six may be WebSockets,
+leaving two available for HTTP. Further upgrades get HTTP 503.
+After ten idle seconds the server sends Ping. A silent client gets
+another ten seconds to respond. Synchronous disk writes can delay all clients.
 Run `bootstrap/examples/relay/verify.sh` from the repository root for
 the HTTP, isolation, capacity, conflicting edit, failed save, corruption
 and restart checks. Set `QEMU_AARCH64` on x64 or `QEMU_X86_64` on ARM64
 for the other CPU. Set `CRUDE_ROOT` for desktop checks and `XVFB` for
 window readback. Set `PLAYWRIGHT_MODULE` to Playwright's module path
 and `CHROMIUM` to a browser executable for two-client tests at desktop
-and phone widths.
+and phone widths. Set `RELAY_TEST_HEARTBEAT=1` to wait for real idle
+deadlines and verify that active clients stay connected while silent
+ones are released.

@@ -14,7 +14,7 @@ const ONLINE: u64 = 209;
 const NOTICE: u64 = 210;
 const DRAG: u64 = 211;
 const PORT: u64 = 212;
-const POLL: u64 = 213;
+const STREAM: u64 = 213;
 const REPAINT: u64 = 214;
 const DROP_LANE: u64 = 215;
 

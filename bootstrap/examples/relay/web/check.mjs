@@ -28,6 +28,27 @@ async function client(width) {
     hasTouch: width < 760, isMobile: width < 760, serviceWorkers: "block",
   });
   page.setDefaultTimeout(8000);
+  await page.addInitScript(() => {
+    window.socketCount = 0;
+    window.WebSocket = class extends WebSocket {
+      constructor(...args) {
+        super(...args);
+        window.relaySocket = this;
+        window.socketCount++;
+      }
+      send(data) {
+        if (!window.pauseSubscription) return super.send(data);
+        window.resumeSubscription = () => {
+          window.pauseSubscription = false;
+          delete window.resumeSubscription;
+          super.send(data);
+        };
+      }
+    };
+  });
+  page.on("websocket", ws => {
+    if (ws.url() !== origin.replace("http:", "ws:") + "/api/live") errors.push("Unexpected socket URL");
+  });
   page.on("pageerror", error => errors.push(error.message));
   await page.route("**/*", route => {
     if (new URL(route.request().url()).origin !== origin) {
@@ -141,14 +162,28 @@ try {
   await card(b, title).tap();
   await b.fill("#title", "Draft on mobile");
   await b.fill("#comment", "My reply");
-  await b.route("**/api/board", route => route.abort("internetdisconnected"), { times: 1 });
+  await b.waitForSelector("#connection:not(.offline)");
+  const requests = [];
+  for (const page of [a,b,c]) page.on("request", r => {
+    if (r.url() === origin + "/api/board") requests.push(r.url());
+  });
+  await b.evaluate(() => {
+    window.pauseSubscription = true;
+    window.relaySocket.close();
+  });
   await b.waitForSelector("#connection.offline");
   await a.fill("#comment", "🟢".repeat(61));
   assert(await a.isDisabled("#post"));
   await a.fill("#comment", "Ready for review?");
   await a.click("#post");
+  await a.getByText("Ready for review?", { exact: true }).waitFor();
+  await b.waitForFunction(() => !!window.resumeSubscription);
+  assert.equal(await b.getByText("Ready for review?", { exact: true }).count(), 0);
+  await b.evaluate(() => window.resumeSubscription());
   await b.getByText("Ready for review?", { exact: true }).waitFor();
   assert.equal(await b.textContent("#connection"), "Live");
+  assert.equal(await b.evaluate(() => window.socketCount), 2);
+  assert.deepEqual(requests, [], "Reconnection must use the initial pushed snapshot");
   assert.equal(await b.inputValue("#title"), "Draft on mobile");
   assert.equal(await b.inputValue("#comment"), "My reply");
   await b.tap("#post");
@@ -185,7 +220,7 @@ try {
   assert.equal(await a.inputValue("#comment"), "Still writing");
   await a.fill("#comment", "");
 
-  // A poll detects a conflicting change even before the next save.
+  // A push detects a conflicting change even before the next save.
   await a.fill("#title", "Keep this draft");
   await card(b, "Draft on mobile").tap();
   await b.fill("#title", "Remote change");
@@ -216,10 +251,12 @@ try {
   await card(a, "Rescued draft").waitFor({ state: "detached" });
   assert.equal(await a.locator(".card").count(), 6);
 
-  // A separate team has continued polling through the Studio edits.
+  // The other team's subscription received no Studio changes.
   assert.equal(await c.locator(".card").count(), 1);
   await card(c, "Field notes").tap();
   await remove(c);
+  await c.waitForTimeout(1500);
+  assert.equal(requests.length, 1, "Only the explicit 409 recovery should request the board");
   await c.tap("#signout");
   await c.waitForSelector("#gate");
   assert(await c.evaluate(() => sessionStorage.length === 0));
