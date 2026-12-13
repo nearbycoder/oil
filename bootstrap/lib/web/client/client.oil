@@ -223,3 +223,42 @@ fn web_expect_span(call: WebCall, expected: u64) -> result needs { native, local
         if code != 0 { err(code) } else { ok(http_size(expected)) }
     }
 }
+
+// A protocol switch ends at the first CRLF CRLF. Stop there even when
+// the peer has sent part of its first frame in the same packet. All
+// reads share the call's original deadline and the 4096-byte cap.
+fn web_read_head(call: WebCall, dst: u64, cap: u64) -> result needs { native, local, clock } {
+    if cap < 4 || cap > 4096 || !http_fits(dst, cap) || !external(http_pack(dst, cap)) {
+        err(22)
+    } else {
+        http_put(CLIENT_POLL, 3, 0);
+        http_put(CLIENT_POLL, 4, 0);
+        http_put(CLIENT_POLL, 5, 0);
+        while http_get(CLIENT_POLL, 3) < cap && http_get(CLIENT_POLL, 4) == 0 &&
+              http_get(CLIENT_POLL, 5) == 0 {
+            let piece = match wait_ready(call, 1) {
+                err(code) { err(code) }
+                ok(ready) { local_read(call.stream, CLIENT_PAGE, 1) }
+            };
+            match piece {
+                err(code) { failed(code) }
+                ok(n) {
+                    if n == 0 { failed(71) } else {
+                        let pos = http_get(CLIENT_POLL, 3);
+                        let saved = packed_set(wrap_add(dst, pos), cell(CLIENT_PAGE));
+                        http_put(CLIENT_POLL, 3, wrap_add(pos, 1));
+                        if pos >= 3 && http_matches(wrap_add(dst, wrap_sub(pos, 3)), 4, "\r\n\r\n", false) {
+                            http_put(CLIENT_POLL, 5, 1)
+                        }
+                    }
+                }
+            }
+        };
+        let code = http_get(CLIENT_POLL, 4);
+        if code != 0 { err(code) } else {
+            if http_get(CLIENT_POLL, 5) == 0 { err(71) } else {
+                http_span(dst, http_get(CLIENT_POLL, 3))
+            }
+        }
+    }
+}

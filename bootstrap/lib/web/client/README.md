@@ -105,8 +105,8 @@ can use `local_poll` with input mask 1.
 
 1. Call `web_subscribe(port, path, token, timeout_ms)` with a packed
    span of 32 lowercase hex digits. This opens a fresh stream and checks
-   the exact 101 response produced by `live_upgrade`, including the
-   digest for this request. It then sends a masked `Bearer <key>` text
+   the HTTP/1.1 101 status, Upgrade and Connection values and the
+   exact accept digest for this request. It then sends a masked `Bearer <key>` text
    message. Success returns the stream handle. Wait for the first data
    frame to confirm application acceptance.
 2. On each readable event, call `web_socket_read(stream)`. It reads up
@@ -126,9 +126,15 @@ Close with a 750 ms write deadline. It uses Linux
 subscription and read both require `fs`. Opening also requires
 `network`. Both calls use `native`, `local` and `clock`.
 
-This client expects the canonical Oil response, an unfragmented text
-frame of at most 65536 bytes per update and no negotiated extensions.
-It provides no TLS or remote access. Use HTTP to submit edits.
+The opening can contain up to 32 fields and 4096 bytes in total.
+Field order, field name case and surrounding whitespace can vary.
+The response must include a single `Connection: Upgrade`, a single
+`Upgrade: websocket` and a single matching `Sec-WebSocket-Accept`.
+The client refuses negotiated extensions, subprotocols and body framing.
+It reads up to the empty line so a following frame stays in the stream.
+Updates use one unfragmented text frame of at most 65536 bytes. Use
+HTTP to submit edits. Both transports use loopback. The [Relay proxy
+example](../../../examples/relay/deploy/) adds an external TLS hop.
 
 ## Verify
 

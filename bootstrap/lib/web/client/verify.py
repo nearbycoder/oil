@@ -1,4 +1,6 @@
 """Run the bounded Oil HTTP client against a loopback HTTP/1.1 fixture."""
+import base64
+import hashlib
 import json
 import os
 import platform
@@ -11,9 +13,13 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 SEEDS = Path(os.getenv("OIL_SEED_DIR", HERE.parents[2] / "seeds")).resolve()
-PARSER = ("core", "request", "headers", "trailers", "framing", "chunks", "parser")
+PARSER = ("core", "request", "headers", "trailers", "framing", "chunks", "parser", "response")
 FILES = [HERE.parents[1] / "http" / (name + ".oil") for name in PARSER]
-FILES += [HERE / "client.oil", HERE / "tests.oil"]
+LIB = HERE.parents[1]
+FILES += [LIB / "codec" / (n + ".oil") for n in ("common", "wire", "base64")]
+FILES += [LIB / "utf8" / (n + ".oil") for n in ("codec", "validate", "packed", "packed_scan")]
+FILES += [LIB / "websocket/frame.oil", HERE.parent / "live/upgrade.oil",
+          HERE / "client.oil", HERE / "socket.oil", HERE / "tests.oil"]
 TOKEN = b"0123456789abcdef0123456789abcdef"
 BODY = b'{"id":42}'
 
@@ -83,6 +89,48 @@ def serve(server, port):
                 peer.sendall(b"1 " + response)
 
 
+def upgrades(server):
+    """Exercise actual subscriptions, with a frame coalesced after the opening."""
+    for i in range(14):
+        with server.accept()[0] as peer, peer.makefile("rb") as wire:
+            peer.settimeout(5)
+            assert wire.readline() == b"GET /live HTTP/1.1\r\n"
+            headers = {}
+            for line in wire:
+                if line == b"\r\n":
+                    break
+                k, v = line.split(b": ", 1)
+                headers[k.lower()] = v.strip()
+            assert b"authorization" not in headers
+            key = headers[b"sec-websocket-key"]
+            digest = hashlib.sha1(key + b"258EAFA5-E914-47DA-95CA-C5AB0DC85B11").digest()
+            accept = b"Sec-WebSocket-Accept: " + base64.b64encode(digest) + b"\r\n"
+            status = b"HTTP/1.1 101 Switching Protocols\r\n"
+            switch = b"Upgrade: websocket\r\nConnection: Upgrade\r\n"
+            good = status + switch + accept
+            cases = [
+                good.replace(b"101", b"200"), status + accept, status + switch,
+                good.replace(b"Upgrade\r\n", b"close\r\n"),
+                good.replace(b"websocket", b"other"),
+                good + accept, good + b"Upgrade: websocket\r\n",
+                good + b"Sec-WebSocket-Extensions: permessage-deflate\r\n",
+                good + b"Sec-WebSocket-Protocol: board\r\n",
+                good + b"Content-Length: 0\r\n",
+                good + b"X-Test: a\r\n" * 30,
+                good + b"X-Fill: " + b"x" * (4096 - len(good) - 10),
+                good,
+                b"HTTP/1.1 101 OK\r\nVia: 1.1 relay\r\nconnection:\tUpgrade\r\n" +
+                accept + b"UPGRADE: WebSocket\r\n",
+            ]
+            peer.sendall(cases[i] + b"\r\n" + (b"\x81\x02ok" if i >= 12 else b""))
+            if i < 12:
+                assert wire.read(1) == b""
+            else:
+                assert wire.read(2) == b"\x81\xa7"
+                mask = wire.read(4)
+                assert bytes(c ^ mask[j % 4] for j, c in enumerate(wire.read(39))) == b"Bearer " + TOKEN
+
+
 def exercise(command):
     with socket.socket() as server, socket.socket() as refused:
         server.bind(("127.0.0.1", 0))
@@ -110,6 +158,7 @@ def exercise(command):
                                 assert peer.recv(1) == b""
                     else:
                         serve(server, port)
+                        upgrades(server)
                     output = child.communicate(timeout=5)[0]
                     assert (child.returncode, output) == (0, b"ok\n"), (child.returncode, output)
                 finally:
@@ -136,7 +185,7 @@ def verify():
                 data = image.read_bytes()
                 assert images.setdefault(target, data) == data
             exercise([*runner, folder / arch])
-            print(f"Verified loopback_try_connect and HTTP client on linux-{arch} --checked")
+            print(f"Verified loopback_try_connect, HTTP and WebSocket clients on linux-{arch} --checked")
 
 
 if __name__ == "__main__":

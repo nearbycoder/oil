@@ -153,31 +153,47 @@ fn live_upgrade(req: u64, dst: u64, cap: u64) -> result needs { native } {
 // Compute the canonical Oil 101 response in a disjoint output span.
 // Scratch is 768 bytes at a cell-aligned byte offset.
 fn live_opening(key: u64, dst: u64, cap: u64, scratch: u64) -> result needs { native } {
-    if !http_valid_span(key) || !live_nonce(key) || scratch % 8 != 0 ||
-       !http_fits(scratch, 768) || !http_fits(dst, cap) ||
-       http_overlaps(scratch, 768, dst, cap) || http_overlaps(scratch, 768, http_start(key), 24) ||
-       http_overlaps(dst, cap, http_start(key), 24) { err(1) } else {
-        let words = wrap_add(scratch / 8, 16);
+    if !live_digest_space(key, dst, cap, scratch) { err(1) } else {
         let prefix = "HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: ";
         let n = wrap_add(len(prefix), 32);
         if cap < n { err(19) } else {
-            let copied = packed_copy(scratch, http_start(key), 24);
-            let guid = try http_text(wrap_add(scratch, 24), 36, "258EAFA5-E914-47DA-95CA-C5AB0DC85B11");
-            let pad = packed_set(wrap_add(scratch, 60), 128);
-            for i in range(65) { let zero = packed_set(wrap_add(scratch, wrap_add(61, i)), 0); };
-            let bits = try codec_u32_write(480, wrap_add(scratch, 126), 2, true);
-            let initial = LiveHash(1732584193, 4023233417, 2562383102, 271733878, 3285377520);
-            let h = live_sha_block(live_sha_block(initial, scratch, words), wrap_add(scratch, 64), words);
-            let a = try codec_u32_write(h.a, scratch, 4, true);
-            let b = try codec_u32_write(h.b, wrap_add(scratch, 4), 4, true);
-            let c = try codec_u32_write(h.c, wrap_add(scratch, 8), 4, true);
-            let d = try codec_u32_write(h.d, wrap_add(scratch, 12), 4, true);
-            let e = try codec_u32_write(h.e, wrap_add(scratch, 16), 4, true);
             let head = try http_text(dst, cap, prefix);
             let at = wrap_add(dst, len(prefix));
-            let encoded = try codec_base64_encode(scratch, 20, at, 28, false, true);
+            let encoded = try live_digest(key, at, scratch);
             let tail = try http_text(wrap_add(at, 28), 4, "\r\n\r\n");
             http_span(dst, n)
         }
     }
+}
+
+// The client checks only the digest. Intermediaries may change the
+// order and casing of HTTP header fields on the way back.
+fn live_accept_value(key: u64, dst: u64, scratch: u64) -> result needs { native } {
+    if !live_digest_space(key, dst, 28, scratch) { err(1) } else {
+        live_digest(key, dst, scratch)
+    }
+}
+
+private fn live_digest_space(key: u64, dst: u64, cap: u64, scratch: u64) -> bool needs { native } {
+    http_valid_span(key) && live_nonce(key) && scratch % 8 == 0 &&
+    http_fits(scratch, 768) && http_fits(dst, cap) &&
+    !http_overlaps(scratch, 768, dst, cap) && !http_overlaps(scratch, 768, http_start(key), 24) &&
+    !http_overlaps(dst, cap, http_start(key), 24)
+}
+
+private fn live_digest(key: u64, at: u64, scratch: u64) -> result needs { native } {
+    let words = wrap_add(scratch / 8, 16);
+    let copied = packed_copy(scratch, http_start(key), 24);
+    let guid = try http_text(wrap_add(scratch, 24), 36, "258EAFA5-E914-47DA-95CA-C5AB0DC85B11");
+    let pad = packed_set(wrap_add(scratch, 60), 128);
+    for i in range(65) { let zero = packed_set(wrap_add(scratch, wrap_add(61, i)), 0); };
+    let bits = try codec_u32_write(480, wrap_add(scratch, 126), 2, true);
+    let initial = LiveHash(1732584193, 4023233417, 2562383102, 271733878, 3285377520);
+    let h = live_sha_block(live_sha_block(initial, scratch, words), wrap_add(scratch, 64), words);
+    let a = try codec_u32_write(h.a, scratch, 4, true);
+    let b = try codec_u32_write(h.b, wrap_add(scratch, 4), 4, true);
+    let c = try codec_u32_write(h.c, wrap_add(scratch, 8), 4, true);
+    let d = try codec_u32_write(h.d, wrap_add(scratch, 12), 4, true);
+    let e = try codec_u32_write(h.e, wrap_add(scratch, 16), 4, true);
+    codec_base64_encode(scratch, 20, at, 28, false, true)
 }

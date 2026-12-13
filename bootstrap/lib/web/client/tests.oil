@@ -139,7 +139,23 @@ private fn calls(port: u64, closed: u64) -> unit needs { native, local, network,
     if !http_is(final, "gone") { let failed = fault("invalid EOF reply", final); }
 }
 
-fn main() -> unit needs { native, local, network, clock, args, stdout } {
+private fn upgrades(port: u64) -> unit needs { native, local, network, clock, fs } {
+    let token = value(http_text(8192, 32, "0123456789abcdef0123456789abcdef"));
+    for i in range(12) { failure(web_subscribe(port, "/live", token, 2000), 71) };
+    for i in range(2) {
+        let stream = value(web_subscribe(port, "/live", token, 2000));
+        let span = fold j in range(8) with data = 0 {
+            if data != 0 { data } else {
+                expect(value(local_wait(stream, 2000)), 1);
+                value(web_socket_read(stream))
+            }
+        };
+        if !http_is(span, "ok") { let failed = fault("lost first frame", span); };
+        expect(value(local_close(stream)), 0)
+    }
+}
+
+fn main() -> unit needs { native, local, network, clock, args, stdout, fs } {
     let port = port_arg(0);
     if argc() == 1 {
         // Only one descriptor is available, and no listener has mapped
@@ -155,6 +171,7 @@ fn main() -> unit needs { native, local, network, clock, args, stdout } {
         let closed = port_arg(1);
         for i in range(32) { rejected(web_get(closed, "/", 2000), 111) };
         calls(port, closed);
+        upgrades(port);
         pairs()
     };
     print("ok")

@@ -1,4 +1,4 @@
-// A single subscription to the canonical Oil loopback WebSocket server.
+// A single subscription to the Oil loopback WebSocket server or local proxy.
 // Reserve packed bytes [9200000,9400000), separate from web_json's area.
 // One partial frame stays intact while the application uses HTTP.
 const SOCK_STATE: u64 = 1150000;
@@ -40,6 +40,61 @@ private fn socket_write(call: WebCall, op: u64, span: u64) -> result needs { nat
     written
 }
 
+// The regular HTTP reader deliberately refuses 101. For this one
+// status use its field parser with a WebSocket-specific completion rule.
+// SOCK_PAGE becomes the frame input page only after a valid opening.
+private fn socket_headers(head: u64) -> bool needs { native } {
+    let start = http_start(head);
+    let n = http_size(head);
+    let end = fold i in range(n) with line = 0 {
+        let at = wrap_add(start, i);
+        if http_get(SOCK_PAGE, 6) == 9 || http_byte(at, 0) != 10 { line } else {
+            let width = sat_sub(sat_sub(i, line), 1);
+            if i <= line || http_byte(start, wrap_sub(i, 1)) != 13 {
+                http_fail(SOCK_PAGE, 5)
+            } else {
+                if line == 0 {
+                    if width < 13 || !http_matches(start, 13, "HTTP/1.1 101 ", false) ||
+                       !http_clean_value(start, width) { http_fail(SOCK_PAGE, 5) }
+                } else {
+                    if width != 0 { http_field_line(SOCK_PAGE, wrap_add(start, line), width, false) }
+                }
+            };
+            wrap_add(i, 1)
+        }
+    };
+    if end != n || http_get(SOCK_PAGE, 6) == 9 { false } else {
+        http_put(SOCK_PAGE, 6, 8);
+        true
+    }
+}
+
+private fn socket_absent(name: bytes) -> bool needs { native } {
+    match http_header(SOCK_PAGE, name) { ok(v) { false } err(code) { code == 12 } }
+}
+
+private fn socket_required(name: bytes) -> result needs { native } {
+    match http_header(SOCK_PAGE, name) { ok(v) { ok(v) } err(code) { err(71) } }
+}
+
+private fn socket_confirm(call: WebCall) -> result needs { native, local, clock } {
+    let ready = try http_reply_init(SOCK_PAGE, 32, 4096, 0, false);
+    let head = try web_read_head(call, http_get(SOCK_PAGE, 4), 4096);
+    if !socket_headers(head) { err(71) } else {
+        let upgrade = try socket_required("Upgrade");
+        let connection = try socket_required("Connection");
+        let accept = try socket_required("Sec-WebSocket-Accept");
+        let same = http_size(accept) == 28 && (fold i in range(28) with valid = true {
+            valid && http_byte(http_start(accept), i) == http_byte(SOCK_REPLY, i)
+        });
+        if !same || !http_ci(upgrade, "websocket") || !http_ci(connection, "upgrade") ||
+           !socket_absent("Sec-WebSocket-Extensions") || !socket_absent("Sec-WebSocket-Protocol") ||
+           !socket_absent("Transfer-Encoding") || !socket_absent("Content-Length") {
+            err(71)
+        } else { ok(0) }
+    }
+}
+
 private fn socket_handshake(call: WebCall, port: u64, path: bytes, token: u64) -> result needs { native, local, clock, fs } {
     let first = try socket_random(SOCK_NONCE);
     let second = try socket_random(SOCK_NONCE + 8);
@@ -57,9 +112,9 @@ private fn socket_handshake(call: WebCall, port: u64, path: bytes, token: u64) -
         let key = wrap_add(end, http_size(headers));
         let encoded = try codec_base64_encode(SOCK_NONCE, 16, key, 24, false, true);
         let tail = try http_text(wrap_add(key, 24), 4, "\r\n\r\n");
-        let reply = try live_opening(http_pack(key, 24), SOCK_REPLY, 256, SOCK_HASH);
+        let expected = try live_accept_value(http_pack(key, 24), SOCK_REPLY, SOCK_HASH);
         let sent = try web_write_span(call, http_pack(SOCK_HEAD, wrap_sub(wrap_add(key, 28), SOCK_HEAD)));
-        let accepted = try web_expect_span(call, reply);
+        let accepted = try socket_confirm(call);
         let prefix = try http_text(SOCK_AUTH, 7, "Bearer ");
         let copied = packed_copy(SOCK_AUTH + 7, http_start(token), 32);
         let auth = socket_write(call, 1, http_pack(SOCK_AUTH, 39));
