@@ -92,7 +92,8 @@ shared Ryzen AI Max+ 395, Python 3.14.8 and Btrfs. Sampled one-minute
 loads ranged from 34.87 to 107.78. Replay does not require that CPU.
 The collector extracts the compiler, seed, composer and packager from
 `v0.3.0` commit `a65b0962eb2ca961985f5a9b1c867e6a75eaea31`, then
-copies only the current obuild sources into the isolated tree. It
+extracts the recorded obuild sources from
+`2b93580d0860ad00021dc19d7db9ed1ffb36cae0` into the isolated tree. It
 checks the [release hash](../../../docs/releases/v0.3.0.md) and size
 and requires the rebuilt and self-rebuilt compilers to match that seed.
 The recording binds each copied file and built tool by SHA-256.

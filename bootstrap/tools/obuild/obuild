@@ -324,7 +324,18 @@ class Worker:
             self.root = temporary(resources, output.parent)
             self.image = self.root / "image"
             self.mapping = None
-            command = [*session.command, "parent", *session.flags]
+            # Reserve three descriptors for the lifetime of this worker. The
+            # child reopens their /proc paths only after the request arrives.
+            # A sealed compiler descriptor is an inert placeholder between builds.
+            self.placeholder = session.fd
+            self.slots = []
+            command = list(session.command)
+            for _ in range(3):
+                slot = os.dup(self.placeholder)
+                resources.callback(os.close, slot)
+                self.slots.append(slot)
+                command.append(f"/proc/{os.getpid()}/fd/{slot}")
+            command.extend(session.flags)
             if mapping:
                 folder = self.root if mapping.parent == output.parent else temporary(resources, mapping.parent)
                 self.mapping = folder / "map"
@@ -351,22 +362,24 @@ class Worker:
         # A reloaded worker can consume the archive but lacks resident tokens.
         state = 0 if old is None else 2 if self.key == key else 1
         self.key = None
-        for name, stream in (("frame", frame), ("parent", old), ("archive", archive)):
-            if stream:
-                link = self.root / name
-                link.symlink_to(f"/proc/{os.getpid()}/fd/{stream.fileno()}")
-                stack.callback(link.unlink, missing_ok=True)
-        for name in (self.image, self.mapping, self.root / "done"):
+        for name in (self.image, self.mapping):
             if name:
                 stack.callback(name.unlink, missing_ok=True)
-        self.proc.stdin.write(struct.pack("<Q", state))
-        self.proc.stdin.flush()
-        diagnostics = bytearray()
-        for line in self.proc.stderr:
-            if line == b"ready\n":
-                return subprocess.CompletedProcess(self.proc.args, 0, stderr=diagnostics)
-            diagnostics.extend(line)
-        return subprocess.CompletedProcess(self.proc.args, self.proc.wait() or 2, stderr=diagnostics)
+        try:
+            for slot, stream in zip(self.slots, (old, frame, archive)):
+                if stream:
+                    os.dup2(stream.fileno(), slot, inheritable=False)
+            self.proc.stdin.write(struct.pack("<Q", state))
+            self.proc.stdin.flush()
+            diagnostics = bytearray()
+            for line in self.proc.stderr:
+                if line == b"ready\n":
+                    return subprocess.CompletedProcess(self.proc.args, 0, stderr=diagnostics)
+                diagnostics.extend(line)
+            return subprocess.CompletedProcess(self.proc.args, self.proc.wait() or 2, stderr=diagnostics)
+        finally:
+            for slot in self.slots:
+                os.dup2(self.placeholder, slot, inheritable=False)
 
 
 class Session:
@@ -414,7 +427,9 @@ class Session:
         for path in (output, mapping):
             if path and os.path.lexists(path):
                 raise FileExistsError(f"output exists: {path}")
-        if mapping and output.resolve() == mapping.resolve():
+        # The final components do not exist. Only equal names can alias via
+        # a symlink in a parent directory. Publication still uses exclusive links.
+        if mapping and output.name == mapping.name and output.resolve() == mapping.resolve():
             raise ValueError("use distinct image and map paths")
 
         # The compiler receives the very bytes verified above. A NUL in

@@ -12,6 +12,27 @@ const SITES: u64 = 4193434;
 const DESTS: u64 = 4193438;
 const INVALID: u64 = 1048577;
 const PACKED_INPUT: u64 = 4193442;
+// One word per possible registration, immediately below PREFIX_COUNT.
+const BUILTIN_SPANS: u64 = 2342912;
+
+// The resident compiler and target fix the order, addresses and instruction
+// templates of all runtime builtins. Register each one again, but skip hex
+// decoding when its unpatched span is in the last published image. The ELF
+// entry, user code and relocations remain outside these spans.
+fn builtin(name: bytes, params: u64, ret: u64, caps: u64, x64: bytes, a64: bytes) -> unit needs { native, args, stdout } {
+    let row = add(BUILTIN_SPANS, cell(6));
+    let start = pc();
+    let span = cell(row);
+    let end = span & 4294967295;
+    if cell(RESIDENT) != 0 && start == span / 4294967296 && start < end && end <= getn(REPORT, 4) {
+        let count = builtin_type(name, params, ret, caps, start);
+        let copied = packed_copy(add(16000000, start), add(OLD_IMAGE, start), sub(end, start));
+        set(1, add(start, copied))
+    } else {
+        oil_builtin(name, params, ret, caps, x64, a64);
+        set(row, mul(start, 4294967296) | pc())
+    }
+}
 
 fn plan_row(id: u64) -> u64 needs { native } {
     add(ROWS, mul(sub(id, cell(29)), 10))
@@ -274,7 +295,7 @@ fn compile() -> unit needs { native, args, fs, stdin, stdout } {
     put(REPORT, 6, mode_bits());
     put(REPORT, 7, cell(REUSED_TOKENS));
     put(REPORT, 8, cell(REUSED_TYPED));
-    if cell(PACKED_INPUT) != 0 { worker_archive("archive") };
+    if cell(PACKED_INPUT) != 0 { worker_archive(arg(2)) };
     write_span(mul(REPORT, 8), 72);
     if save {
         write_span(mul(ROWS, 8), mul(n, 80));
@@ -291,12 +312,12 @@ fn check_module_file(id: u64, path: bytes, at: u64) -> unit needs { native, args
     }
 }
 
-// Private launcher protocol: parent descriptor path, flags, ordered
-// labels, -o image --target target. stdin holds length and the compiler's
-// own NUL-separated source representation. Reconstruct the SAME boundaries
-// as read_input, rejecting a short frame, embedded or missing separator.
+// Private launcher protocol: parent, frame and archive descriptor paths,
+// flags, ordered labels, -o image --target target. The frame holds length
+// and the compiler's own NUL-separated source representation. Reconstruct
+// the same boundaries as read_input and reject a short or malformed frame.
 fn packed_build() -> unit needs { native, args, fs, stdin, stdout } {
-    driver_options(1, false, true, false);
+    driver_options(3, false, true, false);
     let first = cell(1718804);
     let end = sub(argc(), 4);
     let count = sub(end, first);
@@ -330,18 +351,18 @@ fn packed_build() -> unit needs { native, args, fs, stdin, stdout } {
     }
 }
 
-// The launcher controls a private working directory and links just the
-// sealed input and parent for each request. A compiler error exits this
-// process. The next request can still use the last published archive.
+// The launcher installs the sealed input and parent in the same descriptor
+// slots for each request. An error exits this process. The next request
+// can still use the last published archive.
 fn main() -> unit needs { native, args, fs, stdin, stdout, stderr } {
     if equal(arg(0), "build") { oil_main() } else {
         while read_span(mul(RESIDENT, 8), 8) {
             match stdin_save() { ok(value) {} err(code) { process_exit(2) } };
-            match redirect_input("frame") { ok(value) {} err(code) { process_exit(2) } };
+            match redirect_input(arg(1)) { ok(value) {} err(code) { process_exit(2) } };
             packed_build();
             match stdin_restore() { ok(value) {} err(code) { process_exit(2) } };
             // Close the executable before the client can run it.
-            let done = redirect("done", 2);
+            worker_archive("/dev/null");
             clear_worker();
             let sent = write_error("ready\n");
         }

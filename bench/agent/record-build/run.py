@@ -7,7 +7,6 @@ import os
 from pathlib import Path
 import platform
 import random
-import shutil
 import subprocess
 import tempfile
 from time import perf_counter_ns
@@ -18,6 +17,7 @@ ROOT, FLAGS, TARGET, CPU = prior.ROOT, prior.FLAGS, prior.TARGET, prior.CPU
 ROUNDS, WARMUP = prior.ROUNDS, prior.WARMUP
 MODES = ("ordered", "snapshot", "project")
 RELEASE = "a65b0962eb2ca961985f5a9b1c867e6a75eaea31"  # v0.3.0
+OBUILD = "2b93580d0860ad00021dc19d7db9ed1ffb36cae0"  # recorded launcher and worker sources
 SEED = "9d170bb3cf6ca7c0ce54491c93477d49f28b9bd3886fb7f5c93c371fd31a3362"
 
 
@@ -31,11 +31,11 @@ def tools(work):
                         "bootstrap/tools/ocheck/prepare.oil")
     subprocess.run(["tar", "-xf", "-"], input=sources, cwd=tree, check=True)
     folder = Path("bootstrap/tools/obuild")
-    (tree / folder).mkdir()
+    sources = prior.run("git", "archive", OBUILD, folder)
+    subprocess.run(["tar", "-xf", "-"], input=sources, cwd=tree, check=True)
     inputs = {}
     for name in ("build.sh", "obuild", "builder.oil", "shared.oil", "tokens.oil", "reuse.oil", "session.oil"):
         path = folder / name
-        shutil.copy(ROOT / path, tree / path)
         inputs[name] = prior.sha((tree / path).read_bytes())
     seed = tree / "bootstrap/seeds/oil-linux-x64"
     assert seed.stat().st_size == 357249 and prior.sha(seed.read_bytes()) == SEED

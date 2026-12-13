@@ -87,7 +87,9 @@ Add `--opack PATH` to enable [live locked projects](#live-locked-projects).
 Linux must support sealable executable memory files and reading the
 launcher's `/proc/PID/fd` entries from its child. Use Python 3.8+ with
 `os.memfd_create`, trusted output directories and filesystems that
-support symlinks and hard links.
+support hard links. The launcher reserves three descriptors per worker
+and installs the current parent, input frame and output archive before
+signaling the child. It releases these references after each reply.
 
 One Python process pins the tools and last successful parent. One native
 Oil compiler stays open for successive compatible requests. It resets
@@ -215,6 +217,12 @@ the tree stable during a request.
 
 ### What a session can reuse
 
+* For a resident parent, the worker copies the runtime builtins' machine
+  instructions from the sealed image. The same compiler and target fix
+  these instruction templates. The worker checks the saved start and end
+  offsets and registers every builtin again. Cold builds and restarted
+  workers emit the templates afresh. The reuse counters cover user
+  functions only.
 * [tokens.oil](tokens.oil) compares whole files and rebases token
   positions when earlier files move. A file must have already passed
   imported-module delimiter checks before those can be skipped. Inputs
@@ -261,8 +269,9 @@ archive against writes and size changes. The launcher compares the
 archived source and image to the verified bytes and staged executable
 before publication. Sessions never accept caller-supplied machine code
 or load the filesystem cache. Keep the launcher and its private engines
-trusted. Use the [paired measurements](../../../bench/agent/record-build/)
-to weigh startup, source preparation and misses for your workload.
+trusted. See [small project edits](../../../bench/agent/small-edits/)
+for the effects of these changes and the [earlier measurements](../../../bench/agent/record-build/)
+for comparisons across input forms.
 
 ## Offline output and publication
 
@@ -338,7 +347,8 @@ When the BUILD-1 edit corpus is available, it also replays its locked
 applications and full [oproject](../oproject/) test runners. Both modes
 compare against the same clean compiler. Sessions also test changed call
 targets, malformed frames, wrong digests, lost private visibility,
-failed-edit recovery, live lock mismatches, record layout and constant
+failed-edit recovery, live lock mismatches, descriptor cleanup, recovery
+after a large image overwrites resident tables, record layout and constant
 edits, both typed result arms, checked-only refusals and cross-target
 relocation. Set
 `OBUILD_FIXTURES` to an alternate local `fixtures.py` for that corpus.

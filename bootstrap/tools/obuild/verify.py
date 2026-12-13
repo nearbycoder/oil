@@ -531,6 +531,11 @@ def locked_session(builds, work, flags):
         assert warm["reusedOrder"] and warm["reusedTokens"] and warm["reused"] == 2
         assert warm["output"] == b"42\n"
         request = dict(worker.request, output=str(work / "x"), map=str(work / "y"))
+        # Equal output names can alias through different parent paths.
+        (work / "alias").symlink_to(".")
+        clash = worker.send(dict(request, map=str(work / "alias/x")))
+        assert not clash["ok"] and "distinct image and map paths" in clash["stderr"]
+        assert not (work / "x").exists()
         assert "SHA-256" in worker.send(dict(request, lockSha256="0" * 64))["stderr"]
         assert not worker.send(dict(request, sources=[]))["ok"]
         helper.write_bytes(b"fn value()->u64 { 400 }")
@@ -538,6 +543,19 @@ def locked_session(builds, work, flags):
         lock_project()
         first = run()
         assert first["reusedOrder"] and first["reusedTokens"] and first["output"] == b"402\n"
+        # A rejected compilation releases the descriptor slots. Restarting
+        # may use the sealed parent, but never the old resident tables.
+        descriptors = Path(f"/proc/{worker.proc.pid}/fd")
+        steady = len(list(descriptors.iterdir()))
+        helper.write_bytes(b"fn value()->u64 { false }")
+        lock_project()
+        assert run(reject=True)["parent"] == first["key"]
+        helper.write_bytes(b"fn value()->u64 { 401 }")
+        lock_project()
+        recovered = run()
+        assert recovered["parent"] == first["key"] and recovered["reusedTokens"] == 0
+        assert recovered["output"] == b"403\n" and run()["reusedTokens"]
+        assert len(list(descriptors.iterdir())) == steady
         entry.write_bytes(entry.read_bytes().replace(b"use helper;", b"use other;"))
         lock_project()
         assert not run()["reusedOrder"]
@@ -604,7 +622,17 @@ def session_controls(builds, work, flags):
         assert restored["key"] == base["key"]
         assert run(cold=True)["reused"] == 0
         assert run(mapped=False)["parent"] is None and run(wider, mapped=False)["reused"] == 1
-        assert run()["parent"] is None
+        parent = run()
+        assert parent["parent"] is None
+        # Stay inside the packed input budget but emit across the resident
+        # builtin spans and token scratch. The sealed parent must survive,
+        # and the next request must rebuild the overwritten tables.
+        huge = run(code + b"\nfn big(x:u64[1..=10])->u64{" + b"x%" * 150000 + b"x}")
+        assert huge["parent"] == parent["key"] and not huge["published"]
+        assert huge["imageBytes"] > 2900000
+        recovered = run()
+        assert recovered["parent"] == parent["key"] and recovered["reusedTokens"] == 0
+        assert recovered["reused"] == 1 and run()["reusedTokens"]
         assert not run(code + b" " * 524288)["published"]
         assert run()["reused"] == 1
         (work / "Oil.pack").write_bytes(b"# new manifest")
