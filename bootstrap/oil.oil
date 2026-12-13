@@ -3846,10 +3846,10 @@ fn signed_remainder(a: u64, b: u64, lo: u64, hi: u64) -> unit needs { native } {
     }
 }
 
-fn specialize_field(field: u64, arg: u64) -> u64 {
+fn specialize_field(field: u64, payload: u64) -> u64 {
     if array_parameter(field) {
-        if arg == 0 { field } else { fixed_type(add(16, arg), add(1, sub(field, 46) % 4)) }
-    } else { add(16, arg) }
+        if payload == 0 { field } else { fixed_type(add(16, payload), add(1, sub(field, 46) % 4)) }
+    } else { add(16, payload) }
 }
 
 fn project_field() -> unit needs { native, args, stdout } {
