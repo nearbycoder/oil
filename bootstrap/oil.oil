@@ -3028,23 +3028,30 @@ fn handler(input: u64) -> u64 needs { native, args, stdout } {
     } else {
         let sig = getn(d, 2);
         let ret = getn(d, 3);
-        // Only recovery can take a nominal input. Digit 7 also represents
-        // type variables and typed results, so check the exact parameter.
+        // Both continuations can take a nominal input. Digit 7 also
+        // represents type variables and typed results, so check the
+        // exact parameter, including any record substitutions.
         let first = if is_record(input) { 7 } else { input };
+        let success_step = first == 7 && is_at(f(2), "and_then");
         let head = sig / 10;
         let last = sig % 10;
         let valid = (head == first || (head / 10 == first && head % 10 >= 1 && head % 10 <= 3)) &&
             last >= 1 && last <= 3;
-        // A chain has a numeric success channel and one concrete error
-        // type. Recovery consumes that exact type, including a slice.
-        let valid_result = is_result(ret) && payload_type(ret, true) == 1 && !type_variable(payload_type(ret, false));
+        // Result annotations already require concrete record arguments.
+        let success = if is_result(ret) { payload_type(ret, true) } else { 0 };
+        let valid_result = (success == 1 || (is_record(success) && !is_enum(success))) &&
+            !type_variable(payload_type(ret, false));
         // Inline intrinsics have no entry point for the deferred call.
         must(getn(d, 1) != 0 && valid_result && valid, if input == 1 {
             "handler must accept u64 and one or two services and return result"
-        } else { "recovery handler must accept the plan error and one or two services and return result" });
+        } else { if success_step {
+            "and_then handler must accept the plan success and one or two services and return result"
+        } else { "recovery handler must accept the plan error and one or two services and return result" } });
         if first == 7 {
             let index = range_signature(d) / 281474976710656;
-            must(getn(539000, index) == input, "recovery handler input type mismatch")
+            must(getn(539000, index) == input, if success_step {
+                "and_then handler input type mismatch"
+            } else { "recovery handler input type mismatch" })
         };
         must(!constrained(d), "handler requires unrestricted parameters");
         note_dependency(d);
@@ -3089,11 +3096,12 @@ fn plan(prev: u64, d: u64, on_error: bool) -> u64 needs { native, args, stdout }
     } else {
         0
     });
-    // Slots 3..66 hold all 32 steps. Slot 67 counts extra argument
-    // words needed only if a recovery takes a multiword error.
+    // Slots 3..66 hold all 32 steps. The first input is one word.
+    // Reserve enough extra words for the widest continuation so far.
     put(base, 67, if on_error { (getn(d, 5) / 256) & 31 } else {
-        if prev == 0 { 0 } else { getn(prev, 67) }
+        if prev == 0 { 0 } else { sub(value_width(payload_type(plan_result(prev), true)), 1) }
     });
+    if prev != 0 && getn(prev, 67) > getn(base, 67) { put(base, 67, getn(prev, 67)) };
     base
 }
 
@@ -3127,8 +3135,9 @@ fn call_handler(d: u64) -> unit needs { native, args, stdout } {
 fn perform(base: u64) -> unit needs { native, args, stdout } {
     let services = if getn(base, 1) >= 10 { 2 } else { 1 };
     let words = add(1, getn(base, 67));
+    let pair = plan_result(base);
     push_value();
-    result_type(plan_result(base));
+    result_type(pair);
     call_handler(getn(base, 3));
     for i in range(sub(cell(base), 1)) {
         let offset = add(5, mul(2, i));
@@ -3136,7 +3145,7 @@ fn perform(base: u64) -> unit needs { native, args, stdout } {
         let bypass = skip_tag(!on_error);
         // Replace the input below the saved services. Skip register 1
         // (the result tag). Stack slots are 16 bytes on ARM64 and 8 on x64.
-        for j in range(if on_error { words } else { 1 }) {
+        for j in range(value_width(payload_type(pair, !on_error))) {
             if j != 0 { read_field(add(j, 1)) };
             let slot = add(services, j);
             if arm() {
@@ -6127,7 +6136,7 @@ fn effects_step(s: u64) -> unit needs { native, args, stdout } {
                 must(is_plan(ty), "expected a deferred effect");
                 if is_at(t, "run") {
                     must(eat(",") && !at_word(")") && !at_word(","), "missing service");
-                    // Reserve any extra recovery words below the input.
+                    // Reserve any extra continuation words below the input.
                     for i in range(add(1, getn(ty, 67))) { push_value() };
                     save(3, ty);
                     if cell(1718784) != 0 { set(argument_origins(), getn(ty, 4)) };
