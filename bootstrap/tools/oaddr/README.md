@@ -397,6 +397,14 @@ return from the update call. They also move a statement into an x64
 `movq` and corrupt its encoding, checking the image fingerprint, pinned
 snapshot and instruction diagnostics separately.
 
+The [binary32 fixture](fixtures/binary32.oil) calls add, subtract, multiply
+and divide with ordinary inputs and with inputs that produce NaN. When
+the checkout includes `lib/float32/native.oil`, each function must have
+the native arithmetic, comparison, ordered return and fallback call to
+the corresponding software routine. The tests check instruction bytes
+and source locations through both paths. Earlier checkouts exercise the
+software calls alone.
+
 The native array fixtures use compilers rebuilt from [oil.oil](../../oil.oil).
 The [array_get fixture](fixtures/array_get.oil) checks every byte from a
 direct or callback index call through the bounds check, indexed load and

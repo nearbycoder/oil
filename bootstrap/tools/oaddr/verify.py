@@ -10,10 +10,10 @@ import sys
 sys.path.insert(0, "tests/targets")
 from check_elf import check_elf
 from verify_breaks import imported_batch, large_batch, pinned, reject_breaks, verify_breaks
-from verify_stack import (ARRAY_GET, CALL_SOURCE, OPTION_OUTPUT, OPTION_PATHS, PRIVATE_PATHS, SET_OUTPUT,
-                          array_set_fixtures, call_target, fingerprint, frame_limit, invalid_requests, mac_frames,
-                          snapshot, source_options, verify_array_get, verify_array_set, verify_frames,
-                          verify_neighbors, verify_options, verify_private)
+from verify_stack import (ARRAY_GET, BINARY32_OUTPUT, CALL_SOURCE, OPTION_OUTPUT, OPTION_PATHS, PRIVATE_PATHS,
+                          SET_OUTPUT, array_set_fixtures, binary32_sources, call_target, fingerprint, frame_limit,
+                          invalid_requests, mac_frames, snapshot, source_options, verify_array_get, verify_array_set,
+                          verify_binary32, verify_frames, verify_neighbors, verify_options, verify_private)
 from verify_wide import layout_fixture, verify_layouts
 
 tmp = Path(sys.argv[1])
@@ -215,6 +215,7 @@ simple = source("simple.oil", b"fn main()->unit needs{stdout}{print(1);print(2)}
 calls = source("calls.oil", CALL_SOURCE)
 sets = array_set_fixtures(tmp)
 layouts, layout_output = layout_fixture(tmp)
+binary32, native = binary32_sources(tmp)
 for target in [host, other]:
     for tag, flags in [("private", []), ("private-reachable", ["--reachable"])]:
         exe, side = build(tag, target, *flags, PRIVATE_PATHS[0])
@@ -234,6 +235,10 @@ for target in [host, other]:
     if target in runners:
         assert run(*runners[target], exe) == layout_output
     verify_layouts(query, target, exe, side, layouts, decode(target, exe, side, [layouts]))
+    exe, side = build("binary32", target, "--must-use", "--strict-borrows", *binary32, compare_seed=False)
+    if target in runners:
+        assert run(*runners[target], exe) == BINARY32_OUTPUT
+    verify_binary32(query, target, exe, side, binary32, decode(target, exe, side, binary32), native)
     exe, side = build("calls", target, calls)
     verify_neighbors(query, target, exe, side, calls, decode(target, exe, side, [calls]))
     exe, side = build("array-get", target, ARRAY_GET, compare_seed=False)

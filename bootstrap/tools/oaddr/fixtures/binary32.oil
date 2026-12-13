@@ -1,0 +1,11 @@
+// Each operation takes both the ordered return and the NaN fallback.
+fn main() -> unit needs { stdout } {
+    print(f32_native_add(F32_ONE, F32_ONE));
+    print(f32_native_sub(F32_ONE, F32_ONE));
+    print(f32_native_mul(F32_ONE, F32_ONE));
+    print(f32_native_div(F32_ONE, F32_ONE));
+    print(f32_native_add(F32_INFINITY, F32_SIGN | F32_INFINITY));
+    print(f32_native_sub(F32_INFINITY, F32_INFINITY));
+    print(f32_native_mul(F32_INFINITY, 0));
+    print(f32_native_div(0, 0))
+}

@@ -169,7 +169,8 @@ fn x64_operands(op: u64, arg: u64) -> u64 needs { native } {
         let second = packed_get(arg);
         if second >= 128 && second < 144 { 6 } else { // Jcc rel32
             let cmov = second == 67 || second == 68; // cmovae (array_set) or cmove
-            if (second >= 144 && second < 160) || cmov || second == 175 ||
+            let unordered = second == 46 && packed_get(wrap_add(arg, 1)) == 192; // ucomiss xmm0,xmm0
+            if (second >= 144 && second < 160) || cmov || unordered || second == 175 ||
                 second == 182 || second == 188 || second == 189 {
                 wrap_add(2, modrm_size(wrap_add(arg, 1)))
             } else { 0 }
@@ -186,23 +187,24 @@ fn x64_operands(op: u64, arg: u64) -> u64 needs { native } {
     }
 }
 
-// Wide products use MOVQ for lanes 9..15. The mandatory 66 or F3
-// prefix selects the operation. Only the GPR transfers have a REX.
+// Wide products use MOVQ for lanes 9..15. Binary32 uses the same
+// mandatory prefixes, but its MOVD to eax has no REX.W.
 fn x64_xmm_width(p: u64, first: u64) -> u64 needs { native } {
     let second = packed_get(wrap_add(p, 1));
     let third = packed_get(wrap_add(p, 2));
     let fourth = packed_get(wrap_add(p, 3));
     let fifth = packed_get(wrap_add(p, 4));
-    if first == 102 && (second == 72 || second == 73) && third == 15 &&
-        (fourth == 110 || fourth == 126) && fifth >= 192 {
-        5 // 66 REX.W 0F 6E/7E, register to register
-    } else {
-        let load = first == 243 && second == 15 && third == 126;
-        let store = first == 102 && second == 15 && third == 214;
-        if load && fourth >= 192 { 4 } else { // F3 0F 7E, XMM to XMM
-            // F3 0F 7E or 66 0F D6 with a SIB addressing [rsp].
-            if (load || store) && (fourth & 199) == 4 && fifth == 36 { 5 } else { 0 }
-        }
+    let gpr = first == 102 && (second == 72 || second == 73) && third == 15 &&
+        (fourth == 110 || fourth == 126) && fifth >= 192; // 66 REX.W 0F 6E/7E
+    let load = first == 243 && second == 15 && third == 126;
+    let store = first == 102 && second == 15 && third == 214;
+    let stack = (load || store) && (fourth & 199) == 4 && fifth == 36; // SIB [rsp]
+    let movd = first == 102 && second == 15 && third == 126 && fourth == 192;
+    // movss, addss, mulss, subss and divss xmm0,[rbp+disp8].
+    let scalar = first == 243 && second == 15 && fourth == 69 &&
+        (third == 16 || third == 88 || third == 89 || third == 92 || third == 94);
+    if gpr || stack || scalar { 5 } else {
+        if movd || (load && fourth >= 192) { 4 } else { 0 }
     }
 }
 

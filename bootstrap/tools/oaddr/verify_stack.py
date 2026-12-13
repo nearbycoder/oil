@@ -651,6 +651,62 @@ def verify_array_get(query, target, exe, side, rows):
     print(f"{target} verified array_get neighbors across direct and callback returns")
 
 
+BINARY32 = [("add", "58", "28"), ("sub", "5c", "38"), ("mul", "59", "08"), ("div", "5e", "18")]
+BINARY32_OUTPUT = b"1073741824\n0\n1065353216\n1065353216\n" + b"2143289344\n"*4
+
+
+def binary32_sources(tmp):
+    library = Path("lib/float32")
+    wrappers = library / "native.oil"
+    native = wrappers.is_file()
+    if not native:
+        # Checkouts before the native lowering use the same software calls.
+        wrappers = tmp / "forward.oil"
+        wrappers.write_text("".join(f"fn f32_native_{op}(a: u32, b: u32) -> u32 {{ f32_{op}(a, b) }}\n"
+                                    for op, _, _ in BINARY32))
+    return [library / "float32.oil", wrappers, Path("tools/oaddr/fixtures/binary32.oil")], native
+
+
+def verify_binary32(query, target, exe, side, paths, rows, native):
+    """Both exits share a statement. Only the software call has a saved return."""
+    funcs, lines = rows
+    entries = {name: pc for pc, _, name, _ in funcs}
+    image = exe.read_bytes()
+    x64 = target == "linux-x64"
+    if x64:
+        before, leave = "4881ec00020000", ["c9", "c3"]
+        arguments, width, drop = ["488b4518", "50", "488b4510", "50"], 5, "4883c410"
+    else:
+        before, leave = "ff0310d1", ["bf030091", "fd7bc1a8", "c0035fd6"]
+        arguments, width, drop = ["a01340f9", "e00f1ff8", "a00b40f9", "e00f1ff8"], 4, "ff830091"
+    cases = []
+    for op, sse, arm in BINARY32:
+        name = f"f32_native_{op}"
+        decl, row = [r for r in lines if r[2] == name]
+        start, end = row[:2]
+        assert decl[0] == entries[name] and start == decl[0] + (11 if x64 else 12)
+        assert row[3].rsplit(":", 2)[0] == str(paths[1])
+        # The ordered branch skips the jump to the fallback, landing at
+        # the first epilogue. The second epilogue ends the function.
+        fast = []
+        if native:
+            if x64:
+                fast = ["f30f104518", f"f30f{sse}4510", "660f7ec0", "0f2ec0", "7b05", "e902000000", *leave]
+            else:
+                fast = ["a02340bd", "a11340bd", f"00{arm}211e", "0000261e", "0020201e",
+                        "47000054", "04000014", *leave]
+        call = start + sum(len(ins)//2 for ins in fast + arguments)
+        assert call_target(target, image, call) == entries[f"f32_{op}"]
+        off = image_offset(target, call)
+        code = [before, *fast, *arguments, image[off:off+width].hex(), drop, *leave]
+        pc = start - len(before)//2
+        assert image[image_offset(target, pc):image_offset(target, end)] == bytes.fromhex("".join(code))
+        cases.append((row, pc, code, {call + width}))
+    verify_windows(query, target, exe, side, cases, paths)
+    mode = "native and fallback" if native else "software"
+    print(f"{target} verified binary32 {mode} instructions and saved returns")
+
+
 def set_update(x64, base):
     """Seven-word update split at the store. Frame slots are one-based."""
     # A stack copy already exists on a miss. Skip the store, pop around
@@ -858,11 +914,16 @@ def mac_frames(tmp, host, runners, run, query, app, dep, calls, sets, layouts, l
     wide, wide_map = tmp / "mac-layouts", tmp / "mac-layouts.map"
     run(compiler, *flags, wide_map, layouts, "-o", wide)
     verify_layouts(query_mac, "macos-arm64", wide, wide_map, layouts, decode(reader, wide, wide_map, [layouts]))
+    binary32, native = binary32_sources(bundle)
+    fp, fp_map = tmp / "mac-binary32", tmp / "mac-binary32.map"
+    run(compiler, *flags, fp_map, *binary32, "-o", fp)
+    verify_binary32(query_mac, "macos-arm64", fp, fp_map, binary32, decode(reader, fp, fp_map, binary32), native)
     run(compiler, *flags, option_map, OPTION_PATHS[0], "-o", options)
     verify_options(query_mac, "macos-arm64", options, option_map, decode(reader, options, option_map, OPTION_PATHS))
     if "linux-arm64" in runners:
-        p = execute(tmp, runners["linux-arm64"], wide.read_bytes())
-        assert (p.returncode, p.stdout, p.stderr) == (0, layout_output, b"")
+        for program, output in [(wide, layout_output), (fp, BINARY32_OUTPUT)]:
+            p = execute(tmp, runners["linux-arm64"], program.read_bytes())
+            assert (p.returncode, p.stdout, p.stderr) == (0, output, b"")
         # Exercise the freshly signed map compiler through the same adapter
         # as the reader. Both the image and the full source map must agree.
         guest, guest_map = tmp / "darwin-options", tmp / "darwin-options.map"
