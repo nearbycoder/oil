@@ -1781,13 +1781,38 @@ fn loan_product(t: u64) -> bool needs { native } {
     t == 1 || t == 2 || t == 3 || t == 16 || is_option(t) || is_result(t) || is_record(t)
 }
 
-// A u64 loan fact holds a workspace position plus one. Zero is unknown,
-// including on entry to a changing fold. Keep known out-of-bounds values
-// distinct from unknown without narrowing the ordinary integer proof.
+// Bit 52 marks two inclusive 26-bit bounds. Leave eight bits free for a
+// transfer header. Clamp values outside the workspace to one past its end,
+// keeping them distinct from a valid byte count. A symbolic parameter or
+// MAX has no bounds until the caller supplies an actual argument.
+fn transfer_range(lo: u64, hi: u64) -> u64 {
+    let low = if lo > 33554432 { 33554433 } else { lo };
+    let high = if hi > 33554432 { 33554433 } else { hi };
+    4503599627370496 | mul(low, 67108864) | high
+}
+
+fn transfer_interval(x: u64) -> bool {
+    x >= 4503599627370496 && x < 9007199254740992
+}
+
+fn transfer_low(x: u64) -> u64 {
+    if transfer_interval(x) { (x / 67108864) & 67108863 } else {
+        if x < 4294967296 { x } else { 0 }
+    }
+}
+
+fn transfer_high(x: u64) -> u64 {
+    if transfer_interval(x) { x & 67108863 } else {
+        if x < 4294967296 { x } else { 33554433 }
+    }
+}
+
+// A u64 loan fact holds a workspace position plus one or a transfer
+// interval. Only an exact position can narrow a slice or prove a guard.
 fn position_fact() -> u64 needs { native } {
     if cell(17) == cell(18) {
         if cell(17) <= 33554432 { add(cell(17), 1) } else { 33554434 }
-    } else { cell(1718794) }
+    } else { if transfer_interval(cell(1718794)) { 0 } else { cell(1718794) } }
 }
 
 // Exact nonempty spans occupy at most 57 bits (start < 2^25).
@@ -5373,6 +5398,27 @@ fn store_operand(t: u64) -> u64 needs { native } {
     } else { value }
 }
 
+// Preserve checked integer bounds through the transfer's argument row.
+// In a helper, a bytes parameter stands for its decoded length, even
+// when argument reordering moves it away from the first slot.
+fn transfer_operand(t: u64) -> u64 needs { native } {
+    if t == 3 {
+        let first = if f(4) == 0 { add(f(2), 2) } else { f(6) };
+        let v = cell(49);
+        if cell(1718794) == 0 && cursor() == add(first, 1) && cell(48) == first &&
+            v >= variable(0) && v < variable(cell(1721021) & 255) && getn(v, 1) == 3 {
+            mul(add(sub(v, variable(0)) / 7, 1), 4294967296)
+        } else { sub(cell(1718794), 1) }
+    } else {
+        let x = store_operand(t);
+        if t != 1 || x < 4294967296 { x } else {
+            if transfer_interval(cell(1718794)) { cell(1718794) } else {
+                if cell(17) != 0 || cell(18) <= 33554432 { transfer_range(cell(17), cell(18)) } else { x }
+            }
+        }
+    }
+}
+
 // Only eager paths (1) can begin or commit a capture. Local output can
 // also reach an if join (2) or a counted back edge (3). A possible short
 // circuit, while, prior try or unsupported continuation loses the proof (0).
@@ -5739,8 +5785,24 @@ fn store_address(args: u64, dest: u64) -> u64 needs { native } {
     if param == 0 { dest } else {
         let base = getn(args, sub(param, 1));
         let delta = dest & 4294967295;
+        if transfer_interval(base) { 18446744073709551615 } else {
         if span_fits(base & 4294967295, delta, 33554432) { add(base, delta) } else {
             if base <= 33554432 || (delta == 0 && base < 4294967296) { 33554433 } else { 18446744073709551615 }
+        } }
+    }
+}
+
+// Substitute both ends through a relay. A clamped high endpoint can
+// conceal a wrapping addition, so do not shift it by a positive offset.
+fn transfer_address(args: u64, dest: u64) -> u64 needs { native } {
+    let param = dest / 4294967296;
+    if param == 0 || param > 16 { dest } else {
+        let base = getn(args, sub(param, 1));
+        let delta = dest & 4294967295;
+        if !transfer_interval(base) { store_address(args, dest) } else {
+            if delta != 0 && transfer_high(base) > 33554432 { 18446744073709551615 } else {
+                transfer_range(add(transfer_low(base), delta), add(transfer_high(base), delta))
+            }
         }
     }
 }
@@ -6106,13 +6168,18 @@ fn workspace_value(d: u64) -> u64 needs { native } {
         if cell(1942006) != 0 {
             if is_at(cell(d), "wrap_add") { fill_add(getn(argument_origins(), 2), fill_term()) } else { 0 }
         } else {
-            if f(4) == 2 && is_at(cell(d), "wrap_sub") {
+            // A bounded wrap_add has an ordinary sum when neither end
+            // can wrap. Keep it in the loan fact, leaving code generation
+            // and the language's arithmetic proofs unchanged.
+            if f(4) == 2 && f(5) <= 33554432 && cell(18) <= 33554432 && is_at(cell(d), "wrap_add") {
+                transfer_range(add(f(8), cell(17)), add(f(5), cell(18)))
+            } else { if f(4) == 2 && is_at(cell(d), "wrap_sub") {
                 let left = cell(argument_origins());
                 let right = position_fact();
                 if left >= right && left <= 33554433 && right != 0 { add(sub(left, right), 1) } else { 0 }
             } else { if f(4) == 1 && f(5) == f(8) && f(8) < 33554432 && is_at(cell(d), "packed_get") {
                 known_byte(f(8))
-            } else { 0 } }
+            } else { 0 } } }
         }
     } else { 0 } }
 }
