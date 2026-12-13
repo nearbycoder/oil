@@ -43,6 +43,7 @@ bootstrap/tests/generic-options/verify.sh
 bootstrap/tests/result-options/verify.sh
 python3 -IB bootstrap/tests/result-option-cross/verify.py
 python3 -IB bootstrap/tests/generic-cross/verify.py
+python3 -IB bootstrap/tests/route-cross/verify.py
 bootstrap/tests/container-updates/verify.sh
 python3 -IB bootstrap/tests/native-arrays/verify.py
 python3 -IB bootstrap/tests/array-with/verify.py
@@ -84,6 +85,8 @@ bootstrap/tests/loan-records/verify.sh --exact
 bootstrap/tests/field-spans/verify.sh
 bootstrap/tests/helper-overlap/verify.sh --exact
 bootstrap/tests/helper-loans/verify.sh
+bootstrap/tests/helper-lifetimes/verify.sh
+bootstrap/tests/ownership-model/verify.sh
 bootstrap/tests/helper-copies/verify.sh
 bootstrap/tests/helper-alias/verify.sh
 bootstrap/tests/helper-stores/verify.sh
@@ -111,10 +114,20 @@ case "$(uname -m)" in
 esac
 bootstrap/tests/typed/run.sh "bootstrap/seeds/oil-linux-$host"
 python3 -IB bootstrap/agent/generate.py --check
+python3 -IB bootstrap/agent/capabilities/verify.py --rust target/release/oil
 python3 -IB bootstrap/agent/verify.py "bootstrap/seeds/oil-linux-$host"
 python3 -IB bootstrap/agent/profile/verify.py "bootstrap/seeds/oil-linux-$host"
 python3 -IB bench/agent/replay.py --seed "bootstrap/seeds/oil-linux-$host"
 python3 -IB bench/agent/tasks/evaluate.py --self-test
+python3 -IB bench/agent/edit-study/study.py verify
+python3 -IB bench/agent/edit-study/test.py
+bench/agent/perf-baseline/verify.py
+python3 -B -m unittest bench.agent.perf-baseline.test_verify bench.agent.commands-passes.test_replay
+# Full historical audits require the local v0.2.0 Git objects and a Linux x64 host.
+if [[ ${OIL_VERIFY_HISTORY:-0} == 1 ]]; then
+    bench/agent/edit-oracle/verify.sh
+    python3 -IB bootstrap/tests/install-deps/verify.py
+fi
 python3 -IB bench/agent/trials/test.py
 python3 -IB -m unittest discover -s bench/agent/external -p 'test*.py'
 python3 -B -m unittest bench.agent.project-edits.test_edits
@@ -129,6 +142,10 @@ bootstrap/examples/frame-router/verify.sh
 bootstrap/examples/framed-sensor/verify.sh
 bootstrap/examples/framed-recovery/verify.sh
 bootstrap/examples/reading-cache/verify.sh
+bootstrap/examples/transit/events/verify.sh
+bootstrap/examples/transit/server/verify.sh
+python3 -IB bootstrap/examples/transit/core/verify.py
+if [[ -n ${CRUDE_ROOT:-} ]]; then bootstrap/examples/transit/editor/verify.sh; fi
 bootstrap/examples/telemetry-window/verify.sh
 bootstrap/examples/status-board/verify.sh
 bootstrap/examples/charge-board/verify.sh
@@ -172,6 +189,7 @@ bootstrap/examples/telemetry/verify.sh
 bootstrap/examples/workers/verify.sh
 bootstrap/examples/cancel-group/verify.sh
 bootstrap/tests/task-retirement/verify.sh
+bootstrap/tests/resource-exits/verify.sh
 bootstrap/tests/live-deadlines/verify.sh
 bootstrap/tests/frame-deadlines/verify.sh
 bootstrap/tests/frame-pipes/verify.sh
@@ -182,15 +200,17 @@ bootstrap/examples/loadout/verify.sh
 bootstrap/examples/kv/verify.sh
 python3 -IB bootstrap/examples/dispatch/verify.py
 python3 -IB bootstrap/tools/oilbox/verify.py
-for library in wire frames owned snapshot reactor session int checked regions channel tasks schedule deadline decimal decimal-signed float32 statistics fixed utf8 codec collections bitset keymap csv raster grid iter time path files arena inflate image http websocket cli effect game json streams; do bootstrap/lib/"$library"/verify.sh; done
+for library in wire frames owned snapshot reactor session int checked regions scoped-regions channel tasks scope schedule deadline decimal decimal-signed float32 statistics fixed utf8 codec collections bitset keymap csv raster grid iter time path files arena inflate image http websocket cli effect game json streams; do bootstrap/lib/"$library"/verify.sh; done
 bootstrap/lib/websocket/verify-session.sh
 bootstrap/examples/agent-cycle/verify.sh
 python3 -IB bootstrap/examples/stack-trace/verify.py
 for target in wasm windows macos macos-x64; do bootstrap/targets/"$target"/verify.sh; done
-for command in opack oproject oagent odelta orepair ofield oguard ocheck osession ofix oheal obatch orename oloan oresource ovis oeffects oaddr odescribe ocycle olsp oformat oarray oprotocol \
-    ogrep ofd odu ojq oawk ofmt ounmap oindex olint odoc owc ohead otail ocut ouniq opaste otr; do
+for command in opack oproject oagent odelta orepair ofield oguard ocheck osession otransaction ocontext03 oprojls omigrate oinvalidate obuild odriver ofix oheal obatch orename oloan oresource ovis oeffects oaddr odescribe ocycle olsp oformat oarray oprotocol \
+    ogrep ofd odu ojq oawk ofmt ounmap olint odoc owc ohead otail ocut ouniq opaste otr; do
     bootstrap/tools/"$command"/verify.sh
 done
+bootstrap/tools/oindex/verify.sh --lang2 bootstrap/seeds
+bootstrap/tools/ointerface/verify.sh --lang2 bootstrap/seeds
 bootstrap/reference/rebuild.sh
 dir=$(mktemp -d "$PWD/out/rebuild.XXXXXX")
 trap 'rm -rf "$dir"' EXIT

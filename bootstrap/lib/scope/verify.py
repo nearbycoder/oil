@@ -143,13 +143,17 @@ def retained(command, mode, *, instrumented):
 def verify(folder, runners, targets):
     hashes = {path: value for value, path in
               (row.split() for row in (BOOT / "SHA256SUMS").read_text().splitlines())}
-    release = (BOOT.parent / "docs/releases/v0.2.0.md").read_text()
     seeds = {}
     for host in runners:
         path = f"seeds/oil-{host}"
         seeds[host] = digest(BOOT / path)
-        if seeds[host] != hashes[path] or seeds[host] not in release:
+        if seeds[host] != hashes[path]:
             raise ValueError(f"seed hash mismatch for {path}")
+        rebuilt = folder / f"compiler-{host}"
+        run(*runners[host], BOOT / path, "build", *FLAGS, BOOT / "oil.oil",
+            "-o", rebuilt, "--target", host)
+        if digest(rebuilt) != seeds[host]:
+            raise ValueError(f"self-rebuild differs for {path}")
     programs = build(folder, runners, targets)
     traces = {}
     for target, runner in runners.items():
@@ -182,7 +186,7 @@ def verify(folder, runners, targets):
               "twice with and without hooks")
     return {
         "schema": "oil.scope.v1", "compilerSha256": seeds, "flags": FLAGS,
-        "compilerRevision": "7f8c078f3cdfca4fc3184e1ba5fbecab2998840d",
+        "compilerSourceSha256": digest(BOOT / "oil.oil"),
         "targets": {t: {"execution": ("qemu" if runners[t] else "native") if t in runners else "build-only",
                         "imageSha256": {name: digest(images[t]) for name, images in programs.items()}}
                     for t in targets},

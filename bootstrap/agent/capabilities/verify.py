@@ -33,6 +33,7 @@ WASM_CODES = {
     "missing effect": "missing-effect",
     "possible division by zero": "division",
     "range": "expected-range",
+    "recursive record layout": "recursive-record",
     "requires --runtime": "runtime",
     "unknown binding": "unknown-binding",
     "unknown function": "unknown-function",
@@ -274,6 +275,8 @@ def exercise(target, work, args, matrix, language, expected):
     for key, enabled in {
         "lang.generic-function": profile["genericFunctions"],
         "lang.generic-record": bool(dialect["genericRecords"]),
+        "lang.option-array-field": bool(dialect["genericRecords"] and dialect["genericRecords"]["arrayFields"]),
+        "lang.record-result": bool(dialect["result"].get("maxArrayRecordPayloadWords")),
         "lang.array-with": bool(dialect["fixedArrays"]),
         "lang.option-array": bool(dialect["fixedArrays"] and dialect["fixedArrays"]["optionElements"]),
         "lang.typed-result": dialect["result"]["typed"],

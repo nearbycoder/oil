@@ -1,11 +1,15 @@
 # Oil target capabilities
 
-[The HOST-1 matrix](matrix.json) records the v0.2.0 baseline for the
-[0.3 plan](../../../docs/oil-0.3.md). The verifier builds the Oil
+[The HOST-1 matrix](matrix.json) records the 0.3 drivers against the
+[0.2 compatibility baseline](../../../docs/releases/v0.2.0.md). The verifier builds the Oil
 [profile](../profile/), reads `language` and `list`, and checks their
 contents against both inventories. It then probes the actual drivers.
 The matrix uses schema `oil.capabilities.v1`. The `baseline` and
-`baselineCommit` fields identify the source profile under test.
+`baselineCommit` fields identify the comparison release. The checked-in
+drivers now accept `lang.option-array-field` and `lang.record-result` across
+all six shipping targets. They reject `reject.recursive-record` at the
+recursive field. The [0.2 matrix](https://github.com/nearbycoder/oil/blob/1be87951/bootstrap/agent/capabilities/matrix.json)
+records the earlier restriction.
 
 ## Find a compatible operation
 

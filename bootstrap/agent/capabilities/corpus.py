@@ -130,8 +130,20 @@ fn main() -> unit needs { native, stdout } {
         "type": "let n: u64 = false;",
     }.items():
         yield "reject." + name, {"source": f"fn main() -> unit {{\n    {body}\n}}\n"}
-    yield "reject.option-array-field", {
+    yield "lang.option-array-field", {
         "source": "record Row(data: [option<u64>; 2]);\nfn main() -> unit {}\n"}
+    yield "lang.record-result", {
+        "source": """record Row<T>(data: [option<T>; 2]);
+fn read() -> result<Row<u64>, u64> { ok(Row([none, some(42)])) }
+fn main() -> unit needs { stdout } {
+    match read() {
+        ok(row) { match row.data[1] { some(n) { print(n) } none { print(0) } } }
+        err(e) { print(e) }
+    }
+}
+""", "stdout": "42\n"}
+    yield "reject.recursive-record", {
+        "source": "record Chain(next: Chain);\nfn main() -> unit {}\n"}
     yield "reject.option-error", {
         "source": "fn f() -> result<u64, option<u64>> { err(none) }\nfn main() -> unit {}\n"}
     yield "reject.overlap", file_case(BOOT / "tests/strict-spans/overlap.oil")

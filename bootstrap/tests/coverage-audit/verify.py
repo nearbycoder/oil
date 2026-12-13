@@ -34,6 +34,9 @@ NATIVE = {
 }
 # These *must* still have a route through the driver under the named guard.
 CONDITIONAL = {
+    "bootstrap/tests/install-deps/verify.py": "[[ ${OIL_VERIFY_HISTORY:-0} == 1 ]]",
+    "bootstrap/examples/transit/editor/verify.sh": "[[ -n ${CRUDE_ROOT:-} ]]",
+    "bootstrap/examples/transit/editor/verify.py": "[[ -n ${CRUDE_ROOT:-} ]]",
     "bootstrap/tests/gallery/verify.sh": "[[ -n ${CRUDE_ROOT:-} ]]",
     "bootstrap/tests/gallery/verify.mjs": "[[ -n ${CRUDE_ROOT:-} ]]",
     "bootstrap/targets/wasm/verify-crude.sh": "[[ -n ${CRUDE_ROOT:-} ]]",
@@ -87,6 +90,8 @@ EXTRA = {
 # Imported helper modules with no independent CLI requirement. Require a call
 # to a particular entry point in the running driver, not a bare import.
 HELPERS = {
+    "bootstrap/tests/resource-exits/verify.py": {"oracle": "replay"},
+    "bootstrap/examples/transit/core/verify.py": {},
     "bootstrap/tools/oaddr/verify.py": {
         "verify_breaks": "verify_breaks", "verify_stack": "verify_frames",
     },
@@ -184,6 +189,10 @@ def python_calls(path, text):
             module, member = names[base]
             if HELPERS.get(path, {}).get(module) == (member or attr):
                 yield module + ".py", ()
+        if (path == "bootstrap/examples/transit/core/verify.py" and call == "command"
+                and len(node.args) >= 2 and ast.unparse(node.args[0]) == "'node'"
+                and ast.unparse(node.args[1]) == "HERE / 'check-wasm.mjs'"):
+            yield "check-wasm.mjs", ()
         if (call != "subprocess.run" or not node.args or not isinstance(node.args[0], ast.List)
                 or not any(k.arg == "check" and isinstance(k.value, ast.Constant)
                            and k.value.value is True for k in node.keywords)):

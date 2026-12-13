@@ -104,7 +104,7 @@ bootstrap/lib/scope/verify.sh --trace timeout --report "$work/scope.json"
 QEMU_AARCH64=/path/to/qemu-aarch64 bootstrap/lib/scope/verify.sh --both --trace parent-first
 ```
 
-The verifier checks the [v0.2.0 release hashes](../../../docs/releases/v0.2.0.md),
+The verifier checks the [seed hashes](../../SHA256SUMS) and exact self-rebuilds,
 uses `check --json --all` and `build --map NEW` with both strict flags,
 builds Linux x64 and ARM64 and runs the host. With QEMU it also runs the
 guest compiler and programs and compares images and maps for each target.
