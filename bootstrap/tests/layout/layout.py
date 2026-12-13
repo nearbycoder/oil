@@ -108,6 +108,7 @@ class Compiler:
 
     def __init__(self, root):
         s = self.source = Source(root, "oil.oil")
+        self.deferred_arrays = "array_parameter(ty)" in s.body("prefix")
         self.maps = Source(root, "targets/macos/maps.oil")
         s.expect("scalar_call", f"f(5) >= {WORKSPACE // CELL}")
         s.expect("packed_call", f"f(5) > {WORKSPACE - CELL}", f"f(5) >= {WORKSPACE}")
@@ -298,8 +299,20 @@ class Compiler:
         s.expect("fixed_annotation", "require(n >= 1 && n <= 8,", "require(n >= 1 && n <= 4,", "fixed_type(item, n)")
         s.expect("value_width", "if is_option_array(t) { mul(2, fixed_length(t)) }",
                  "if is_fixed_array(t) { sub(t, 20) } else { if is_option(t) { 2 }")
-        s.expect("fixed_element", "if is_option(item) { stack_field(1, true) }",
-                 "pop_fields(value_width(ty))", "if is_option(item) { must(n < 4,", "else { must(n < 8,")
+        # With deferred inference an all-none literal carries the generic
+        # field ID until a sibling or update base establishes its payload.
+        # Its observed length still determines the exact number of pops.
+        if self.deferred_arrays:
+            s.expect("prefix", "expr(1, if array_parameter(ty) { 16 } else { if is_option_array(ty) { fixed_item(ty) }")
+            s.expect("fixed_element", "if item != 1 { stack_field(1, true) }", "let ty = if item == 16 {"
+                     "add(sub(f(15), sub(f(15), 46) % 4), sub(n, 1)) } else { fixed_type(item, n) }",
+                     "pop_fields(field_words(ty))", "if item != 1 { must(n < 4,", "else { must(n < 8,")
+            s.expect("constructor_argument", "let actual = cell(9)",
+                     "!(is_option_array(actual) || array_parameter(actual)) || field_words(field) != field_words(actual)")
+        else:
+            s.expect("fixed_element", "if is_option(item) { stack_field(1, true) }",
+                     "pop_fields(value_width(ty))", "if is_option(item) { must(n < 4,", "else { must(n < 8,")
+            s.expect("constructor_argument", "!is_option_array(cell(9)) || field_words(field) != value_width(cell(9))")
         s.expect("array_register", "let n = fixed_length(cell(9))", "require(i < n,",
                  "mul(sub(sub(n, 1), i), value_width(fixed_item(cell(9))))")
         s.expect("fixed_operation", "let n = value_width(ty)", "require(s != 63 || n <= 7,",
@@ -320,7 +333,10 @@ class Compiler:
         s.expect("fixed_annotation", "if type_variable(item) { add(add(45, mul(sub(item, 10), 4)), n) }")
         s.expect("field_words", "if t < 17 { 1 }", "if t < 42 { value_width(t) }",
                  "if array_parameter(t) { mul(2, add(1, sub(t, 46) % 4)) } else { 2 }")
-        s.expect("specialize_field", "if array_parameter(field)", "fixed_type(add(16, arg), add(1, sub(field, 46) % 4))")
+        arg = "payload" if s.body("specialize_field").startswith("field:u64,payload:u64)") else "arg"
+        unbound = "field" if self.deferred_arrays else "0"
+        s.expect("specialize_field", "if array_parameter(field)", f"if {arg} == 0 {{ {unbound} }} else {{"
+                 f"fixed_type(add(16, {arg}), add(1, sub(field, 46) % 4))")
         s.expect("array_record", "let d = record_base(t)", "is_record(t) && !is_enum(t)", "range(getn(d, 1))",
                  "is_array_value(field) || array_parameter(field)")
         s.expect("record_declaration", "fixed_annotation(true)",
@@ -350,8 +366,7 @@ class Compiler:
                  "let dest = sub(n, i); move_field(sub(dest, 1), dest)", "move_field(add(i, 2), add(i, 1))")
         s.expect("field_register", "let after = sub(last, i)", "if record_words(d) == count { after }",
                  "fold j in range(after) with index = 0", "add(index, field_words(getn(field_slot(d, sub(last, j)), 1)))")
-        s.expect("constructor_argument", "field_words(field) != value_width(cell(9))",
-                 "if field >= 17 { push_fields(field_words(field)) }")
+        s.expect("constructor_argument", "if field >= 17 { push_fields(field_words(field)) }")
         s.expect("labeled_fields", "let options = record_words(d) != n", "field_register(d, label)",
                  "range(sub(field_words(getn(field_slot(d, label), 1)), 1))", "stack_field(add(add(dest, 1), j), false)")
         s.expect("project_field", "let src = field_register(d, i)",

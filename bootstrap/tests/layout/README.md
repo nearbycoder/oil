@@ -119,6 +119,12 @@ for an ordinary record. Its frame uses the larger of the two payload
 widths plus one. A specialized result keeps both nine-bit type IDs, four
 substitution nibbles per arm in bits 21–36 and 37–52, and bit 53 as a marker.
 
+When the parser defers inference for an all-`none` array, the temporary
+field ID records the observed length. The checker follows that length
+through the stack pops and constructor width check. The probe fills a
+16-word record using a later scalar to establish the payload type, then
+checks a matching update and rejects one missing element.
+
 The last word occupies lane zero. Projection counts the words of all
 following fields and moves the selected lanes in ascending order. The
 result tag goes in lane one. On x64, lane eight uses r11 and lanes 9–15

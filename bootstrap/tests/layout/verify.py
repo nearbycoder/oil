@@ -473,6 +473,16 @@ class LayoutTests(unittest.TestCase):
             mutate(oil, "type_width(t)) > 64", "type_width(t)) > 65", "local origin mask")
             mutate(oil, "reserve_slots(sub(type_width(t), 1))", "reserve_slots(sub(type_width(t), 2))",
                    "reserve_fields: expected")
+            if Compiler(root).deferred_arrays:
+                mutate(oil, "array_parameter(ty) { 16 }", "array_parameter(ty) { 1 }", "prefix: expected", fn="prefix")
+                mutate(oil, "sub(f(15), 46) % 4", "sub(f(15), 46) % 5", "fixed_element: expected", fn="fixed_element")
+                mutate(oil, "pop_fields(field_words(ty))", "pop_fields(n)", "fixed_element: expected", fn="fixed_element")
+                mutate(oil, "field_words(field) != field_words(actual)", "field_words(field) != value_width(actual)",
+                       "constructor_argument: expected", fn="constructor_argument")
+            else:
+                mutate(oil, "pop_fields(value_width(ty))", "pop_fields(n)", "fixed_element: expected", fn="fixed_element")
+                mutate(oil, "field_words(field) != value_width(cell(9))", "field_words(field) != 2",
+                       "constructor_argument: expected", fn="constructor_argument")
             for fn, old, new in [
                 ("is_option_array", "t <= 40", "t <= 42"),
                 ("is_array_value", "is_option_array(t)", "is_option(t)"),
@@ -482,7 +492,6 @@ class LayoutTests(unittest.TestCase):
                 ("fixed_annotation", "n <= 4", "n <= 5"),
                 ("value_width", "mul(2, fixed_length(t))", "fixed_length(t)"),
                 ("fixed_element", "must(n < 4", "must(n <= 4"),
-                ("fixed_element", "pop_fields(value_width(ty))", "pop_fields(n)"),
                 ("array_register", "value_width(fixed_item(cell(9)))", "1"),
                 ("fixed_operation", "n <= 7", "n <= 8"),
                 ("fixed_operation", "save(5, ty)", "save(4, ty)"),
@@ -1140,7 +1149,7 @@ class EmitterTests(unittest.TestCase):
                     self.assertEqual([(issue["message"], issue["byte"]) for issue in issues], expected)
         print(f"Verified {c.functions} summary rows, 120 pairs, fixed stores, copies, shared arena limits and recovery")
 
-    def check_spans(self, d, run):
+    def check_spans(self, c, d, run):
         # Mirror the guarded dumps in linux.oil. Untouched entries retain
         # the marker, including anonymous slots in a multiword binding.
         def probe(source, strict, local, *, length=42, loans=(), fields=(), last_call=(), caller=(), ordered=False,
@@ -1393,6 +1402,15 @@ class EmitterTests(unittest.TestCase):
             (row + main + inputs + "let r=Row(" + "s0," * 8 + "s7);}",
              "too many record fields", "too many record fields"),
         ]
+        if c.deferred_arrays:
+            # Four absent elements still consume eight words before a
+            # later scalar supplies the type. A shorter literal must fail.
+            deferred = ("record Pending<T>(items:[option<T>;4],words:[u64;7],key:T);" + main +
+                        "let p=Pending([none,none,none,none],[1,2,3,4,5,6,7],8);"
+                        "let q=Pending(items:[none,none,none,none],..p);}")
+            mismatch = "record field type mismatch"
+            cases.append((deferred, None, None))
+            cases.append((deferred.replace("items:[none,", "items:["), mismatch, mismatch))
         for program, error in [
             ("record Extra(a:[u64;8],b:[u64;8],c:u64);", "too many record words"),
             (double + "fn f(x:Double,y:u64)->unit{}", "too many argument slots"),
@@ -1496,7 +1514,7 @@ class EmitterTests(unittest.TestCase):
             run(stage, "build", before, mac / "literals.oil", after, *parts, driver,
                 HERE / "darwin.oil", "-o", d / "darwin")
             self.check_capture(d, run)
-            self.check_spans(d, run)
+            self.check_spans(c, d, run)
             self.check_summaries(c, d, run)
             self.check_wide(d, run)
             tiny = run(d / "darwin", source=b"fn main()->unit{}")
