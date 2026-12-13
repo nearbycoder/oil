@@ -68,7 +68,7 @@ def check_enum_dispatch(code):
 
 def check_pe(blob, uses_args, uses_stdin=False, helpers=0, cells=False, output_page=False,
              extended=False, file_read=False, redirect=False, snapshots=False, enum_dispatch=False,
-             redirect_input=False, file_info=False):
+             redirect_input=False, file_info=False, value_words=8):
     files = file_read or redirect or redirect_input or file_info
     zeroed = (131072 * uses_args + 33554432 * cells + 4112 * uses_stdin + 4096 * output_page
               + 65552 * files + 4096 * file_read + 8388616 * snapshots)
@@ -171,8 +171,8 @@ def check_pe(blob, uses_args, uses_stdin=False, helpers=0, cells=False, output_p
     assert entry(3) == (unwind, records) and length == records
     current = code
     # An extended frame adds 128 tagged argument slots and an untagged
-    # eight-word value area. The unwind operand spans two bytes.
-    oil_frame = 120 + 192 * 9 + (128 * 9 + 8 * 8 if extended else 0)
+    # eight- or sixteen-word value area. The unwind operand spans two bytes.
+    oil_frame = 120 + 192 * 9 + (128 * 9 + value_words * 8 if extended else 0)
     assert (helpers + 1) * (oil_frame + 8) + 65536 <= reserve
     for i, frame in enumerate([oil_frame] * (1 + helpers) + [72]):
         begin, end, info = unpack("III", offset + 12 * i)
@@ -1192,6 +1192,138 @@ def generic_rejections():
         yield (marked + "fn main()->unit{}").encode(), reason.encode(), reason.encode()
 
 
+def array_record_cases():
+    """Expected outputs and physical record widths, independent of the compiler."""
+    maximum = str(2**64 - 1)
+    yield "route", (HERE / "route.oil").read_bytes(), (
+        f"absent\n0\n{maximum}\ninvalid {maximum}\n43\nunchanged\n"
+        f"rejected {maximum}\nmissing {maximum}\n").encode(), 7
+    # Vary the starting offset of the embedded options. Reading a projected
+    # array from a computed row overlaps its source for the shorter prefixes.
+    for words in range(7, 17):
+        count = min(4, (words - 1) // 2)
+        prefix = words - 2 * count
+        keys = ",".join(str(i + 1) for i in range(prefix))
+        values = ",".join(["none", "some(0)"] + ["some(7)"] * (count - 2))
+        body = f"""
+            record Row<T>(keys:[u64;{prefix}],values:[option<T>;{count}]);
+            fn copy(r:Row<u64>)->Row<u64>{{r}}
+            fn change(r:Row<u64>)->Row<u64>{{
+                Row(values:array_with(copy(r).values,{count}-1,some({maximum})),..copy(r))
+            }}
+            fn show(r:Row<u64>)->unit needs{{stdout}}{{
+                for i in range({prefix}){{
+                    match array_get(r.keys,i){{ok(k){{print(k)}}err(e){{print("bad key")}}}}
+                }};
+                for i in range({count}){{
+                    match array_get(copy(r).values,i){{
+                        ok(v){{match v{{none{{print("-")}}some(n){{print(n)}}}}}}
+                        err(e){{print("bad value")}}
+                    }}
+                }}
+            }}
+        """
+        main = f"let a=Row([{keys}],[{values}]);show(change(a));show(a);"
+        row = [str(i + 1) for i in range(prefix)] + ["-", "0"] + ["7"] * (count - 2)
+        lines = row[:-1] + [maximum] + row
+        if words < 16:
+            # The error travels from RAX to a padded record result and back.
+            body += f"""
+                fn widen(r:result)->result<Row<u64>,u64>{{
+                    let n=try r;ok(Row([{keys}],[{values}]))
+                }}
+                fn narrow(r:result<Row<u64>,u64>)->result{{
+                    let a=try r;ok(a.keys[{prefix}-1])
+                }}
+            """
+            main += (f"match narrow(widen(err({maximum}))){{ok(k){{print(0)}}err(e){{print(e)}}}};"
+                     "match narrow(widen(ok(0))){ok(k){print(k)}err(e){print(0)}}")
+            lines += [maximum, str(prefix)]
+        program = (body + f"fn main()->unit needs{{stdout}}{{{main}}}").encode()
+        yield f"array-record-{words}", program, ("\n".join(lines) + "\n").encode(), words
+
+    # Both result arms use the final nominal slot with different sets of
+    # four concrete substitutions. All-none arrays require the arm's context.
+    yield "array-record-types", record_table(255) + b"""
+        record R<A,B,C,D>(a:[option<A>;1],b:[option<B>;1],c:[option<C>;1],d:[option<D>;1]);
+        fn make(okay:bool)->result<R<u64,bool,u64,bytes>,R<bool,bytes,bytes,bool>>{
+            if okay{ok(R([none],[some(false)],[some(0)],[some("")]))}
+            else{err(R([none],[none],[some("error")],[some(true)]))}
+        }
+        fn show(r:result<R<u64,bool,u64,bytes>,R<bool,bytes,bytes,bool>>)->unit needs{stdout}{
+            match r{
+                ok(x){
+                    match x.a[0]{none{print("none")}some(n){print(n)}};
+                    match x.b[0]{some(b){if !b{print("false")}}none{}};
+                    match x.c[0]{some(n){print(n)}none{}};
+                    match x.d[0]{some(s){print(len(s))}none{}}
+                }
+                err(e){
+                    match e.c[0]{some(s){print(s)}none{}};
+                    match e.d[0]{some(b){if b{print("true")}}none{}}
+                }
+            }
+        }
+        fn main()->unit needs{stdout}{show(make(true));show(make(false))}
+    """, b"none\nfalse\n0\n0\nerror\ntrue\n", 8
+    yield "array-record-limits", b"""
+        record Wide(a:[u64;8],b:[option<bool>;4]);
+        fn fill(r:Wide)->Wide{let x=r;let y=x;let z=y;z}
+        fn main()->unit needs{stdout}{
+            let w=Wide(b:[none,none,none,some(true)],a:[1,2,3,4,5,6,7,8]);
+            let y=Wide(a:[8,7,6,5,4,3,2,1],..fill(w));
+            match y.b[3]{some(b){if b{print(y.a[0]);print(w.a[0])}}none{}}
+        }
+    """, b"8\n1\n", 16
+
+
+def check_record_copy(image, words):
+    # A full-width return copies adjacent 64-bit payload and tag words
+    # from the value area to the same aligned offset in the caller.
+    frame = 3064 if words <= 8 else 3128
+    src = 120 + 320 * 8
+    assert src % 8 == (frame + 8) % 16 == 0
+    moves = b"".join(bytes.fromhex("488b8424") + struct.pack("<I", src + 8*i) +
+                     bytes.fromhex("48898424") + struct.pack("<I", src + frame + 8 + 8*i)
+                     for i in range(words))
+    assert moves + bytes.fromhex("4881c4") + struct.pack("<I", frame) + b"\xc3" in image
+
+
+def array_record_rejections():
+    route = "record Route<T>(id:u64,stops:[option<T>;3]);"
+    wide = "record W(a:[u64;8],b:[option<bool>;4]);"
+    for marked, message in [
+        ("record R(@next:R);", "recursive record layout"),
+        ("record R<T>(a:T,@next:R<T>);", "recursive record layout"),
+        ("record R(a:[u64;8],b:[option<bytes>;4],@c:bool);", "too many record words"),
+        ("record R(a:[u64;8],b:[u64;7],@c:[u64;2]);", "too many record words"),
+        ("record R<T>(a:[option<T>;@5]);", "option array length must be 1..4"),
+        ("record R<T>(a:[@T;2]);", "array element type must be u64"),
+        ("record R<T>(a:[option<T>;1],b:T);fn f(s:slice)->unit{let x=R([none],@s);}",
+         "invalid option payload type"),
+        (wide + "fn f(a:W,b:u64)->unit@{}", "too many argument slots"),
+        (wide + "fn f(a:W)->unit{let b=a;let c=b;let d=c;let @e=1;}", "too many local slots (limit 64)"),
+        (wide + "fn f(a:result<@W,u64>)->unit{}", "invalid result payload type"),
+        (wide + "fn f(a:result<u64,@W>)->unit{}", "invalid result payload type"),
+        ("record R<T>(x:T);fn f<T>(s:T)->result<@R<T>,u64>{err(0)}", "invalid result payload type"),
+        ("record R<T>(x:T);fn f()->result<bool,@R<slice>>{ok(true)}", "invalid result payload type"),
+        (route + "fn f(a:Route<@slice>)->unit{}", "invalid option payload type"),
+        (route + "fn f()->unit{let a=@Route(1,[none,none,none]);}", "cannot infer option payload"),
+        (route + "fn f()->unit{let a=Route(1,@[some(1)]);}", "record field type mismatch"),
+        (route + "fn f()->unit{let a=Route(1,@[1,2,3]);}", "record field type mismatch"),
+        (route + "fn f(a:Route<bool>)->unit{let b=Route(stops:[some(1),none,none],..@a);}",
+         "record update base type mismatch"),
+        (route + "fn f(a:Route<bool>)->unit{let b=a.stops[@3];}", "array index out of bounds"),
+        (route + "fn f(a:Route<bool>)->unit{a.stops[1]@=none;}", "arrays are immutable"),
+        (route + "fn f(a:Route<bool>)->result<Route<u64>,bool>{ok(@a)}", "result payload type mismatch"),
+        (route + "fn f(a:result<bool,Route<u64>>)->result<bool,Route<bool>>{let b=@try a;ok(b)}",
+         "try error type mismatch"),
+        (route + "fn f(a:result<Route<u64>,bool>)->unit{}fn g(a:result<Route<bool>,bool>)->unit{f(a@)}",
+         "result argument mismatch"),
+    ]:
+        yield marked + "fn main()->unit{}", message
+
+
 def record_option_cases(tests):
     for name, expected in PORTABLE_OPTIONS.items():
         yield (PORTABLE / f"{name}.oil").read_bytes(), expected, 0
@@ -1789,7 +1921,7 @@ def array_rejections(tests, updates):
     for marked, message in array_set_rejections():
         yield marked + tests["MAIN"], message
     for marked, message in [
-        ("record R(@x:[u64;1]);", "expected integer, bool or option field"),
+        ("record R(x:[u64;@0]);", "array length must be 1..8"),
         ("fn f(a:[u64;2])->u64{if a[0]>0{9@/a[0]}else{0}}", "possible division by zero"),
         ("fn f(a:[u64;2])->u64{if a[1]>a[0]{a[1]@-a[0]}else{0}}", "possible underflow"),
         ("fn f(a:[u64;2],b:[u64;1])->unit{}fn g()->unit{@f([1,2],[3,wrap_add(4,5),6])}",
@@ -2745,6 +2877,22 @@ def verify_rebuild(folder, runners, host, wine, env, sources):
     wildcards = cross_build("wildcards", ["wildcards.oil"])
     options = cross_build("options", ["options.oil"])
     option_records = {name: cross_build(name, [f"{name}.oil"]) for name in PORTABLE_OPTIONS}
+    shutil.copyfile(HERE / "routes.oil", work / "routes.oil")
+    record_arrays = {}
+    for name, program, output, record_words in array_record_cases():
+        (work / f"{name}.oil").write_bytes(program)
+        image = cross_build(name, [f"{name}.oil"])
+        helpers = program.count(b"fn ") - 1
+        if name == "route":
+            helpers += (work / "routes.oil").read_bytes().count(b"fn ")
+        check_pe(image, False, helpers=helpers, extended=True, value_words=16 if record_words > 8 else 8)
+        if b"record Row<T>" in program:
+            check_record_copy(image, record_words)
+            explicit = program.replace(b"Row<T>", b"Row").replace(b"Row<u64>", b"Row")
+            (work / f"{name}-plain.oil").write_bytes(explicit.replace(b"option<T>", b"option<u64>"))
+            assert cross_build(name + "-plain", [f"{name}-plain.oil"]) == image
+        record_arrays[name] = image, output
+    print(f"Checked {len(record_arrays)} array record programs, widths 7..16 and concrete-equivalent PE bytes")
     root, units = "protocol/main.oil", "protocol/units.oil"
     protocol = cross_build("protocol", [root])
     check_pe(protocol, False, helpers=3, extended=True)
@@ -2867,6 +3015,10 @@ def verify_rebuild(folder, runners, host, wine, env, sources):
     invoke([wine, "rebuilt-options.exe"], output=OPTION_OUTPUT)
     for name, output in PORTABLE_OPTIONS.items():
         invoke([wine, f"rebuilt-{name}.exe"], output=output)
+    for name, (image, output) in record_arrays.items():
+        invoke([*rebuilt, "build", name + ".oil", "-o", f"rebuilt-{name}.exe"])
+        assert (work / f"rebuilt-{name}.exe").read_bytes() == image
+        invoke([wine, f"rebuilt-{name}.exe"], output=output)
     for name, image, output in (("protocol", protocol, PROTOCOL_OUTPUT), ("private", private, PRIVATE_OUTPUT),
                                 ("generic-imports", imported, GENERIC_OUTPUT)):
         invoke([*rebuilt, "build", fr"{name}\main.oil", "-o", f"rebuilt-{name}.exe"])
@@ -2947,7 +3099,7 @@ def verify_rebuild(folder, runners, host, wine, env, sources):
 
 
 def write_bundle(folder, cases, sources, proofs, proof_errors, programs, array_errors, generic_errors,
-                 option_errors, option_array_errors):
+                 option_errors, option_array_errors, array_record_errors):
     """Replay the portable cases with just cmd.exe and Windows file comparison."""
     commands = [
         "@echo off",
@@ -3017,6 +3169,10 @@ def write_bundle(folder, cases, sources, proofs, proof_errors, programs, array_e
         write_proof(folder, program)
     # The private array_with helper is visible only in its own module.
     shutil.copyfile(folder.parent / "owner.oil", folder / "owner.oil")
+    shutil.copyfile(HERE / "routes.oil", folder / "routes.oil")
+    for name, program, output, _ in array_record_cases():
+        programs[name] = program, output
+        cases.append((name, (folder.parent / f"rebuild/{name}.exe").read_bytes(), b"", output, 0))
     for name, (program, _) in programs.items():
         (folder / f"{name}.oil").write_bytes(program)
     for name in ("temperature", "samples", "enums", "guards", "wildcards", "options", "differences", *PORTABLE_OPTIONS,
@@ -3043,7 +3199,7 @@ def write_bundle(folder, cases, sources, proofs, proof_errors, programs, array_e
     # Replay both diagnostic formats on stage three. Check the JSON byte
     # offsets against the same source markers as the plain build errors.
     reports = bytearray()
-    for i, (marked, message) in enumerate(option_array_errors):
+    for i, (marked, message) in enumerate(option_array_errors + array_record_errors):
         name = f"invalid-option-array-{i}.oil"
         before, after = marked.encode().split(b"@")
         (folder / name).write_bytes(before + after)
@@ -3057,7 +3213,7 @@ def write_bundle(folder, cases, sources, proofs, proof_errors, programs, array_e
     (folder / "reports.bin").write_bytes(reports)
     # Wine's fc.exe can ignore CRLF changes even for .bin files.
     commands.extend([
-        "set test=option array JSON diagnostics",
+        "set test=option array and array record JSON diagnostics",
         fr'for %%F in (actual\reports.bin) do if not "%%~zF"=="{len(reports)}" goto failed',
         r"fc.exe reports.bin actual\reports.bin >nul",
         "if errorlevel 1 goto failed",
@@ -3080,7 +3236,8 @@ def write_bundle(folder, cases, sources, proofs, proof_errors, programs, array_e
         "if errorlevel 1 goto failed",
         r"del actual\errors.bin",
         f"echo Checked {private_count} private, {len(standalone)} unsigned, "
-        f"{len(array_errors)} array, {len(option_array_errors)} option array, {len(generic_errors)} generic and "
+        f"{len(array_errors)} array, {len(option_array_errors)} option array, "
+        f"{len(array_record_errors)} array record, {len(generic_errors)} generic and "
         f"{len(option_errors)} option result rejections with stage three",
     ])
     for name in ("protocol", "private", "generic-imports"):
@@ -3773,8 +3930,10 @@ def run(folder, host, sources):
     seed = folder / "rebuild" / f"linux-{host}.bin"
     option_errors = [(marked if "fn main" in marked else marked + "fn main()->unit{}", message)
                      for marked, message in option_result_rejections()]
-    for marked, message in option_errors + option_array_errors:
+    array_record_errors = list(array_record_rejections())
+    for marked, message in option_errors + option_array_errors + array_record_errors:
         check_marked_failure(marked, message)
+    print(f"Checked {len(array_record_errors)} array record rejections in plain and JSON modes")
     for marked, message in array_errors:
         check_marked_failure(marked, message)
         # Only PE has a fixed 128-word area for staged arguments.
@@ -3916,6 +4075,12 @@ def run(folder, host, sources):
     for marked, expected, message in generic_rejections():
         program = marked.replace(b"@", b"")
         source.write_bytes(program)
+        # The 0.2 shared suite lists these concrete record results as failures.
+        if expected == b"invalid result payload type" and (
+                b"result<Box<u64>, bool>" in program or b"result<Box<bool>,u64>" in program):
+            for command in runners.values():
+                assert not check_source(command, 0)
+            continue
         native = check_source([seed], 2)
         rejected = reject_sources([source])
         assert expected in native and message in rejected, (marked, native, rejected)
@@ -4100,7 +4265,7 @@ def run(folder, host, sources):
             *(p.name for p in proofs.values())}
         write_bundle(suite, cases, sources, proofs.values(), proof_errors + difference_errors,
                      {**arrays, **generic, **option_results}, array_errors, generic_errors, option_errors,
-                     option_array_errors)
+                     option_array_errors, array_record_errors)
         if wine:
             replay = subprocess.run([wine, "cmd", "/d", "/c", "verify.cmd"], cwd=suite,
                                     env=env, capture_output=True, timeout=120)

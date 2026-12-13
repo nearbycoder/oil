@@ -565,7 +565,7 @@ fn result_payload(success: bool) -> u64 needs { native, stdout } {
                 require_at(d != 0, "unknown type", name);
                 skip();
                 require_at(cell(type_scope(d)) == 0 || peek(0) == 60, "invalid result payload type", start);
-                record_annotation(d, true)
+                record_annotation(d, start)
             }
         } else { scalar_type() }
     } };
@@ -667,7 +667,8 @@ fn integer_bound(ty: u64, lo: u64, hi: u64) -> u64 needs { native, stdout } {
     n
 }
 
-fn record_annotation(d: u64, concrete: bool) -> u64 needs { native, stdout } {
+// A result payload begins after 'result<', so zero marks an ordinary type.
+fn record_annotation(d: u64, result_at: u64) -> u64 needs { native, stdout } {
     let count = cell(type_scope(d));
     if count == 0 {
         skip();
@@ -688,9 +689,9 @@ fn record_annotation(d: u64, concrete: bool) -> u64 needs { native, stdout } {
             } else { scalar_type() };
             skip();
             require_at(type_argument(ty) && peek(0) != 91, "invalid type argument", at);
+            require_at(result_at == 0 || option_scalar(ty), "invalid result payload type", result_at);
             let v = add(10, i);
             require_at(option_scalar(ty) || !option_parameter(d, v), "invalid option payload type", at);
-            require_at(!concrete || option_scalar(ty), "invalid type argument", at);
             packed | mul(ty, type_scale(v))
         };
         require(peek(0) != 44, "wrong record type argument count");
@@ -710,7 +711,7 @@ fn typename(fields: bool) -> u64 needs { native, stdout } {
         if v != 0 { v } else {
             let d = find_nominal(name);
             require_at(d != 0, "unknown type", name);
-            record_annotation(d, false)
+            record_annotation(d, 0)
         }
     } else {
         if eat("[") { array_annotation(fields) } else { builtin_type(fields) }

@@ -1,0 +1,21 @@
+const STOPS: u64 = 1 + 2;
+record Route<T>(id: u64, stops: [option<T>; STOPS]);
+record Missing<T>(id: u64, details: [option<T>; 1]);
+
+fn route(id: u64) -> result<Route<u64>, Missing<bytes>> {
+    if id == 42 {
+        ok(Route(stops: [none, some(0), some(18446744073709551615)], id: id))
+    } else {
+        err(Missing(id, [none]))
+    }
+}
+
+fn rename(id: u64) -> result<Route<u64>, Missing<bytes>> {
+    let r = try route(id);
+    ok(Route(id: 43, ..r))
+}
+
+fn replace(r: Route<u64>, i: u64, value: option<u64>) -> result<Route<u64>, u64> {
+    let next = try array_set(r.stops, i, value);
+    ok(Route(stops: next, ..r))
+}

@@ -1,0 +1,37 @@
+use routes;
+
+fn show(r: Route<u64>, i: u64) -> unit needs { stdout } {
+    match array_get(r.stops, i) {
+        ok(item) { match item { some(n) { print(n) } none { print("absent") } } }
+        err(index) { write("invalid "); print(index) }
+    }
+}
+
+fn report(reply: result<Route<u64>, Missing<bytes>>) -> unit needs { stdout } {
+    match reply {
+        ok(r) {
+            for i in range(STOPS) { show(r, i) };
+            show(r, 18446744073709551615);
+            match replace(r, 0, some(r.id)) {
+                ok(copy) { show(copy, 0) }
+                err(index) { print(index) }
+            };
+            match r.stops[0] { some(n) { print(n) } none { print("unchanged") } };
+            match replace(r, 18446744073709551615, none) {
+                ok(copy) { show(copy, 0) }
+                err(index) { write("rejected "); print(index) }
+            }
+        }
+        err(problem) {
+            match problem.details[0] {
+                some(text) { print(text) }
+                none { write("missing "); print(problem.id) }
+            }
+        }
+    }
+}
+
+fn main() -> unit needs { stdout } {
+    report(rename(42));
+    report(rename(18446744073709551615))
+}
