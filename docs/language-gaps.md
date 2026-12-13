@@ -1,8 +1,8 @@
 # What Oil needs for general-purpose development
 
-Start with the [Oil 0.4 release](releases/v0.4.0.md), the
+Start with the [Oil 0.4 release](releases/v0.4.1.md), the
 [platform matrix](platform-bootstrap.md) and the
-[197 compiler probes](../bootstrap/agent/capabilities/). The self-hosted
+[200 compiler probes](../bootstrap/agent/capabilities/). The self-hosted
 compilers can build a [portable readings project](../bootstrap/examples/readings/)
 using collection loops, generic enums and interpolated output. Linux
 and Apple silicon also support scope cleanup. Work remains on deeper

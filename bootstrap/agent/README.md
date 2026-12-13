@@ -1,7 +1,10 @@
 # Linux builtin lookup
 
 Use the inventory and profile from the same checkout as the compiler.
-The [0.4 Linux compiler](../../docs/releases/v0.4.0.md)
+The [0.4.1 Linux compiler](../../docs/releases/v0.4.1.md)
+adds `cell_i64` and `put_cell_i64` for
+[signed workspace values](../README.md#signed-workspace-cells).
+The [0.4.0 compiler](../../docs/releases/v0.4.0.md)
 registers `local_try_connect`, `loopback_try_connect`, `dir_lock`,
 `dir_unlock` and [`file_replace_sync_at`](../tests/durable/). The [v0.3.0 seeds](../../docs/releases/v0.3.0.md) predate
 those operations. The `v1` suffixes identify response schemas.

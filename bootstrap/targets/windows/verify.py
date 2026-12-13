@@ -3503,6 +3503,8 @@ def run(folder, host, sources):
          ["kept"], b"0\n18446744073709551615\n42\n18446744073709551615\n42\nkept\n", 0),
         (b'fn main()->unit needs{native}{let x=cell(4194304);}', [], b"", 2),
         (b'fn main()->unit needs{native}{let x=put_cell(18446744073709551615,1);}', [], b"", 2),
+        (b'fn main()->unit needs{native}{let x=cell_i64(4194304);}', [], b"", 2),
+        (b'fn main()->unit needs{native}{let x=put_cell_i64(18446744073709551615,-1);}', [], b"", 2),
         (b'fn echo(n:u64)->unit needs{args,stdout}{print(arg(n))}'
          b'fn repeat()->unit needs{args,stdout}{for i in range(argc()){echo(i)}}'
          b'fn read()->u64 needs{native,stdin}{read_byte()}'
@@ -3944,6 +3946,11 @@ def run(folder, host, sources):
             native_path = folder / "lowered.oil"
             native_path.write_bytes(lower_array(source.read_bytes()))
         check_source([seed], native_status, [*array_tests["FLAGS"], native_path])
+    for expr in ["cell_i64(0)", "put_cell_i64(0,-1)"]:
+        check_marked_failure("fn main()->unit{let unused=" + expr + "@;}", "workspace requires native")
+    for slot in [0, 1]:
+        check_marked_failure("fn main()->unit needs{native}{for x in slice(packed_slice(7,2)){"
+                             f"let v=@put_cell_i64({slot},cell_i64(1));" + "}}", "write overlaps borrowed slice")
     # Some unsupported declarations and missing effects fail earlier in PE.
     earlier = {
         "expected unrestricted callback scalar": b"unknown type",
@@ -4161,7 +4168,7 @@ def run(folder, host, sources):
             reads = re.search(rb"(?:read_byte|read_cells|packed_read)\(", program)
             # Bound the search for cell operations even in a single large
             # literal. An unanchored word before "_cells" rescans its tail.
-            storage = re.search(rb"(?:cell|packed_(?!slice)\w+|slice_get|slice_put|"
+            storage = re.search(rb"(?:cell(?:_i64)?|packed_(?!slice)\w+|slice_get|slice_put|"
                                 rb"(?:read|write|bytes_from|bytes_to)_cells|file_read|file_info)\(", program)
             parameters = re.findall(rb"\bfn\s+\w+\s*(?:<[^>]+>\s*)?\(([^()]*)\)", program)
             extended = ((program in array_names and b"[" in program)

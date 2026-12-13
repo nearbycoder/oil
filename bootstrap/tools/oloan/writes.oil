@@ -4,7 +4,7 @@
 record Destination(pos: u64, cells: bool, width: u64);
 
 fn cell_destination(i: u64) -> Destination needs { native } {
-    if is_name(i, "put_cell") { Destination(1, true, 1) } else {
+    if is_name(i, "put_cell") || is_name(i, "put_cell_i64") { Destination(1, true, 1) } else {
         if is_name(i, "read_cells") || is_name(i, "cwd") || is_name(i, "local_poll") || format_call(i) {
             Destination(1, true, 0)
         } else {

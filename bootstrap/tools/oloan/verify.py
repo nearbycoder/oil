@@ -583,6 +583,9 @@ def ranges():
         let e=packed_put_word(0,0);
         let f=put_cell(1,1);
         let g=put_cell(2,1);
+        let neg=put_cell_i64(0,-1);
+        let past=put_cell_i64(2,-1);
+        let read=cell_i64(1);
         let h=packed_copy(6,36,1);
         let i=packed_copy(6,36,2);
         let j=packed_remove(8,1,100);
@@ -590,10 +593,10 @@ def ranges():
         let l=packed_copy(7,36,0);
         let m=packed_set(cell(5),0);
     }"""
-    results = program(src, 7, 1, 1)
+    results = program(src, 8, 1, 1)
     assert all(d["evidence"] == "packed-overlap" for d in results[:-1])
     assert [spelling(d, [src.encode()]) for d in results] == [
-        b"slice_put", b"packed_set", b"packed_put_word", b"put_cell", b"packed_copy",
+        b"slice_put", b"packed_set", b"packed_put_word", b"put_cell", b"put_cell_i64", b"packed_copy",
         b"packed_remove", b"packed_read", b"packed_set"]
     assert results[-1]["code"] == "unknown-alias"
     program("""fn edit(start:u64, pos:u64)->unit needs{native}{

@@ -198,9 +198,11 @@ fn darwin_write_cells() -> unit needs { native, args, stdout } {
 // index before scaling by eight, including when indexing the last cell.
 fn darwin_cells() -> unit needs { native, args, stdout } {
     let reader = builtin_type("cell", 1, 1, 1, pc());
+    let signed_reader = builtin_type("cell_i64", 1, 8, 1, pc());
     code("e00340f90208a0d21f0002eb62000054007b60f8c0035fd6");
     jump(cell(44), false);
     let writer = builtin_type("put_cell", 11, 1, 1, pc());
+    let signed_writer = builtin_type("put_cell_i64", 18, 8, 1, pc());
     code("e10b40f9e00340f90208a0d23f0002eb62000054007b21f8c0035fd6");
     jump(cell(44), false)
 }

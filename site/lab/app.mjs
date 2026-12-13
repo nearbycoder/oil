@@ -168,6 +168,8 @@ function select(id) {
   $("#input").hidden = !example.control;
   if (example.control) {
     $("#input label").textContent = example.control;
+    slider.min = example.min ?? 0;
+    slider.max = example.max ?? 100;
     $("output").value = slider.value = example.initial;
   }
   const files = $("#files");

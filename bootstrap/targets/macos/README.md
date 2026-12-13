@@ -203,7 +203,7 @@ returns `18446744073709551615` from a function that accepts a record.
 | `packed_get`, `packed_word`, `packed_put_word`, `packed_set`, `packed_copy` | `native` |
 | `packed_slice`, `subslice`, `slice_valid`, `slice_len` | None |
 | `slice_get`, `slice_put` | `native` |
-| `cell`, `put_cell` with indices 0 through 4,194,303 | `native` |
+| `cell`, `put_cell`, [`cell_i64`, `put_cell_i64`](../../README.md#signed-workspace-cells) with indices 0 through 4,194,303 | `native` |
 | `pixel_capacity()` returns 16,777,216 | None |
 | `pixel_load(index)`, `pixel_store(index, value)` for unsigned 32-bit pixels | `native` |
 | `fault(message, value)` writes to stderr and exits with status 2 | `native` |

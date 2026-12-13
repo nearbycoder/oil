@@ -6,8 +6,8 @@ import sys
 
 from catalogue import synchronize
 
-RETURNS = {1: "u64", 2: "bool", 3: "bytes", 5: "result", 6: "slice"}
-SAMPLE = {"1": "0", "2": "false", "3": '"text"', "6": "packed_slice(0,0)"}
+RETURNS = {1: "u64", 2: "bool", 3: "bytes", 5: "result", 6: "slice", 8: "i64"}
+SAMPLE = {"1": "0", "2": "false", "3": '"text"', "6": "packed_slice(0,0)", "8": "-1"}
 
 
 def verify(temp, native, emulator, other):

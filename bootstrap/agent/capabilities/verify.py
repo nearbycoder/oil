@@ -304,6 +304,7 @@ def exercise(target, work, args, matrix, language, expected):
     profile = language["drivers"]["macos-arm64" if target == INTEL else name]
     dialect = language["dialects"][profile["dialect"]]
     for key, enabled in {
+        "lang.signed-cells": bool(dialect["signedCells"]),
         "lang.collection-loop": bool(profile["collectionLoops"]),
         "lang.generic-enum": bool(dialect["genericEnums"]),
         "lang.interpolation": bool(dialect["interpolation"]),

@@ -135,7 +135,10 @@ fn access(name: bytes, limit: u64, store: bool, body: bytes) -> unit needs { nat
 }
 
 fn workspace() -> unit needs { native, args, stdout } {
+    // The signed aliases enter the same checked load and store routines.
+    let signed_reader = builtin_type("cell_i64", 1, 8, 1, pc());
     access("cell", 4194304, false, "498b04c4");
+    let signed_writer = builtin_type("put_cell_i64", 18, 8, 1, pc());
     access("put_cell", 4194304, true, "498904cc");
     access("packed_get", 33554432, false, "410fb60404");
     access("packed_set", 33554432, true, "4188040c");

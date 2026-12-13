@@ -1,7 +1,7 @@
 # Working with Oil 0.4
 
-Pin `v0.4.0` for the experimental release. Verify a download against the
-[release hashes](docs/releases/v0.4.0.md) or use the matching
+Pin `v0.4.1` for the experimental release. Verify a download against the
+[release hashes](docs/releases/v0.4.1.md) or use the matching
 [checkout hashes](bootstrap/SHA256SUMS).
 For a new Linux app, use [odriver](bootstrap/tools/odriver/README.md)
 with `new DIR --template cli`, `api` or `desktop`, then `dev DIR --checked`.
@@ -280,6 +280,11 @@ The workflow below assumes the Linux checkout unless a tool lists another host.
   types explicitly and handle out-of-range input. For [binary32](bootstrap/lib/float32/README.md),
   use `u32` bit patterns and include `exact.oil` alongside `float32.oil`
   when integer conversions must reject precision loss.
+- For [signed positions](bootstrap/tests/signed-native/coordinates.oil)
+  in Oil 0.4.1 use `cell_i64(i)` and `put_cell_i64(i, value)` with
+  `needs { native }`. Indices remain unsigned. The store returns its
+  signed input. Rule out the minimum `i64` before negating a loaded value.
+  [Try a quarter turn in Wasm](https://nearbycoder.github.io/oil/lab/?example=turn).
 - Linux and Apple silicon can schedule [block cleanup](bootstrap/tests/native-cleanup/README.md)
   with `on_exit restore();`. Calls run in reverse registration order on block
   exit. Arguments are evaluated at registration. A sliced argument keeps
@@ -337,6 +342,6 @@ After changing the compiler, check self-rebuilds, refresh the
 [builtin inventory](bootstrap/agent/README.md) and test successes and
 rejections. Identify which target programs actually ran. Keep benchmark
 inputs, checked outputs, repetitions and regressions with each comparison.
-See the [0.4 release notes](docs/releases/v0.4.0.md) for verified cases
+See the [0.4 release notes](docs/releases/v0.4.1.md) for verified cases
 and open limits. The [blind agent study](bench/agent/external/README.md)
 is deferred. Replay results alone cannot establish agent efficiency.

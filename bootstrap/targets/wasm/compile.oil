@@ -699,6 +699,7 @@ fn intrinsic(name: u64) -> u64 needs { native } {
     named(name, "ok", 3) | named(name, "err", 4) | named(name, "len", 5) |
     named(name, "byte_or", 6) | named(name, "equal", 7) |
     named(name, "cell", 8) | named(name, "put_cell", 9) |
+    named(name, "cell_i64", 8) | named(name, "put_cell_i64", 9) |
     named(name, "packed_get", 10) | named(name, "packed_set", 11) |
     named(name, "packed_word", 12) | named(name, "pixel_capacity", 13) |
     named(name, "pixel_load", 14) | named(name, "pixel_store", 15) |
@@ -1590,11 +1591,14 @@ fn workspace(opcode: u64) -> unit needs { native } {
     };
     emit(shift);
     unsigned(if pixels { 33685504 } else { 131072 });
+    // Signed and unsigned cells share the same bytes and address proof.
+    // Only the value returned by a store still has its original bounds.
+    let ty = if cells { field(12) } else { 126 };
     if store {
         emit(32); unsigned(scratch(0));
-        value(126, cell(9), cell(10))
+        value(ty, cell(9), cell(10))
     } else {
-        value(126, 0, if opcode == 10 { 255 } else {
+        value(ty, 0, if opcode == 10 { 255 } else {
             if pixels { 4294967295 } else { max_u64() }
         })
     }
@@ -2352,6 +2356,10 @@ fn invoke() -> unit needs { native } {
     phase(2)
 }
 
+fn signed_cell_argument() -> bool needs { native } {
+    field(5) == 9 && field(3) == 1 && field(12) == SIGNED
+}
+
 fn begin_argument() -> unit needs { native } {
     let record = field(5) == 0 && is_record(field(2));
     // A base is legal even after all eight labels. It never occupies a
@@ -2379,7 +2387,9 @@ fn begin_argument() -> unit needs { native } {
             // Either result arm can supply context for a record containing none.
             let op = field(5);
             let t = if (op == 3 || op == 4) && is_result(field(12)) { payload_type(field(12), op == 3) } else { 0 };
-            expression(1, if is_option(t) || is_array(t) || is_record(t) || is_enum(t) { t } else { 0 })
+            expression(1, if signed_cell_argument() { SIGNED } else {
+                if is_option(t) || is_array(t) || is_record(t) || is_enum(t) { t } else { 0 }
+            })
         }
     }
 }
@@ -2542,6 +2552,11 @@ fn call(name: u64) -> unit needs { native } {
     save(4, if op == 0 { get(d, 3) } else { arity(op) });
     save(5, op);
     save(9, 0);
+    // Slot 12 holds the cell's declared type, independent of the caller.
+    // The index always starts with unsigned context.
+    if op == 8 || op == 9 {
+        save(12, if is_at(name, "cell_i64") || is_at(name, "put_cell_i64") { SIGNED } else { 126 })
+    };
     if op == 0 {
         save(10, name);
         save(11, 0);
@@ -2607,10 +2622,14 @@ fn argument() -> unit needs { native } {
         let expected = if op >= 34 && op <= 38 && field(3) == 0 { 6 } else {
             if op == 5 || op == 7 || ((op == 6 || op == 19 || op == 23) && field(3) == 0) { 3 } else { 126 }
         };
-        if cell(8) == SIGNED && !tagged_constructor(op) {
-            require(formatted(op), "invalid arguments", pos(field(2)))
+        if signed_cell_argument() {
+            require(cell(8) == SIGNED, "invalid arguments", pos(field(2)))
         } else {
-            must(tagged_constructor(op) || cell(8) == expected || (formatted(op) && cell(8) == 3), "argument type mismatch")
+            if cell(8) == SIGNED && !tagged_constructor(op) {
+                require(formatted(op), "invalid arguments", pos(field(2)))
+            } else {
+                must(tagged_constructor(op) || cell(8) == expected || (formatted(op) && cell(8) == 3), "argument type mismatch")
+            }
         };
         if field(3) == 0 {
             save(6, cell(9));

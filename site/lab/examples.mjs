@@ -21,6 +21,67 @@ export const examples = [
 }`,
   },
   {
+    id: "turn", group: "Live apps", title: "Quarter turn",
+    guide: "Slide the orange point left or right through zero. The mint point shows a clockwise quarter turn around the white center. Try changing -24 to 12 in the source.",
+    control: "Start x", min: -36, max: 36, initial: -18,
+    source: `fn main() -> unit needs { native, stdout } {
+    let x = clamp(cell_i64(0));
+    let y = put_cell_i64(1, -24);
+
+    // On a screen, positive y points down.
+    let rx = put_cell_i64(2, -y);
+    let ry = put_cell_i64(3, x);
+    print(f"Start  ({x}, {y})");
+    print(f"Turn   ({rx}, {ry})");
+
+    grid();
+    arm(x, y, 4283476479);
+    arm(rx, ry, 4291881825);
+    dot(0, 0, 2, 4294965752)
+}
+
+fn clamp(n: i64) -> i64[-36..=36] {
+    if n < -36 { -36 } else {
+        if n > 36 { 36 } else { n }
+    }
+}
+
+fn arm(x: i64[-36..=36], y: i64[-36..=36], ink: u32) -> unit needs { native } {
+    dot(x / 4, y / 4, 1, ink);
+    dot(x / 2, y / 2, 1, ink);
+    dot(3 * x / 4, 3 * y / 4, 1, ink);
+    dot(x, y, 3, ink)
+}
+
+fn dot(x: i64[-36..=36], y: i64[-36..=36], r: u8, ink: u32) -> unit needs { native } {
+    // Translate the 7 by 7 stamp to a positive pixel offset.
+    let start = put_cell_i64(4, (45 + y) * 128 + 61 + x);
+    let p = cell(4);
+    if p < 12288 {
+        for j in range(7) {
+            let dy = if j < 3 { 3 - j } else { j - 3 };
+            for i in range(7) {
+                let dx = if i < 3 { 3 - i } else { i - 3 };
+                if dx * dx + dy * dy <= r * r {
+                    let pixel = pixel_store(p + j * 128 + i, ink);
+                }
+            }
+        }
+    }
+}
+
+fn grid() -> unit needs { native } {
+    for row in range(96) {
+        for col in range(128) {
+            let ink = if row == 48 || col == 64 { 4285026116 } else {
+                if row % 12 == 0 && col % 12 == 4 { 4282724393 } else { 4280686868 }
+            };
+            let p = pixel_store(row * 128 + col, ink);
+        }
+    }
+}`,
+  },
+  {
     id: "packing", group: "Live apps", title: "Packing calculator",
     guide: "Each crate holds 12 pieces. Change the order size, then try a crate size of zero. The checked division returns an error that the caller handles.",
     control: "Pieces", initial: 42,

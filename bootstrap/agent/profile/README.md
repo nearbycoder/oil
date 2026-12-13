@@ -1,5 +1,10 @@
 # Oil language profiles and Linux builtin queries
 
+From 0.4.1, `signedCells` on each dialect describes its two signed
+workspace calls, index type, slot count, effect and a runnable example.
+The Rust reference dialect reports `null`. Check the actual driver in
+[the matrix](../capabilities/) before choosing a target.
+
 Build [profile.oil](profile.oil) with the Linux seed. It imports the
 checked-in [data.oil](data.oil) generated from [builtins.json](../builtins.json)
 and [language.json](language.json). The executable runs on its own, with

@@ -470,6 +470,8 @@ def verify(tmp, arch, runner):
         (b'fn main()->unit needs{native}{while cell(0)<43{let a=put_cell(0,wrap_add(cell(0),1));};'
          b'process_exit(cell(0))}', 43),
         (b'fn main()->unit needs{native}{let v=cell(4194304);}', 2),
+        (b'fn main()->unit needs{native}{let v=cell_i64(4194304);}', 2),
+        (b'fn main()->unit needs{native}{let v=put_cell_i64(18446744073709551615,-1);}', 2),
         (b'fn main()->unit needs{native}{let v=put_cell(18446744073709551615,9);}', 2),
         (b'fn main()->unit needs{native,stdin,stdout}{let old=put_cell(4194303,888);'
          b'match read_cells(4194300,4){ok(n){print(n);print(cell(4194300));print(cell(4194301));'
@@ -562,6 +564,7 @@ def verify(tmp, arch, runner):
         (b"fn main()->unit needs{stdout}{write(-2)}", 0, (), b"-2"),
         (Path("../../tests/signed-native/temperature.oil").read_bytes(), 0, (),
          b"-15\n5\n20\n-500\n500\n-9223372036854775807\n9223372036854775806\n"),
+        (Path("../../tests/signed-native/coordinates.oil").read_bytes(), 0, (), b"-7\n-12\n"),
         (Path("../../../examples/variants.oil").read_bytes(), 0, (), b"true\nfalse\n"),
         (b"record Pair(lo:u64,hi:u64);fn upper(p:Pair,)->result{ok(p.hi)}"
          b"fn main()->unit needs{stdout}{let p=Pair(1,18446744073709551615,);"

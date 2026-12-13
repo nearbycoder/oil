@@ -13,9 +13,13 @@ locate the problem, edit the source and rerun the affected tests. Oil is
 experimental. The [platform matrix](docs/platform-bootstrap.md) shows what
 works on Linux, macOS, Windows and WebAssembly.
 
-[Release notes](docs/releases/v0.4.0.md) · [Live playground](https://nearbycoder.github.io/oil/) · [Language reference](docs/language.md) · [Agent guide](AGENTS.md) · [Benchmark lab](bench/README.md) · [Language gaps](docs/language-gaps.md) · [Roadmap](docs/roadmap.md)
+[Release notes](docs/releases/v0.4.1.md) · [Live playground](https://nearbycoder.github.io/oil/) · [Language reference](docs/language.md) · [Agent guide](AGENTS.md) · [Benchmark lab](bench/README.md) · [Language gaps](docs/language-gaps.md) · [Roadmap](docs/roadmap.md)
 
-**[Oil 0.4.0](docs/releases/v0.4.0.md)** · [Try stop readings](https://nearbycoder.github.io/oil/lab/?example=readings)
+**[Oil 0.4.1](docs/releases/v0.4.1.md)** · [Rotate a point](https://nearbycoder.github.io/oil/lab/?example=turn)
+through negative coordinates in the browser. The [signed workspace calls](bootstrap/README.md#signed-workspace-cells)
+read and write `i64` values in the same cells as `cell` and `put_cell`.
+
+[Try stop readings](https://nearbycoder.github.io/oil/lab/?example=readings)
 in the browser. Run the [same locked project](bootstrap/examples/readings/)
 on Linux, Apple silicon or Windows x64. It uses generic enums,
 collection loops and interpolated output.
@@ -24,8 +28,8 @@ cards and share comments between a browser and a Crude desktop window.
 The [quick start](bootstrap/examples/relay/START.md) uses a local WebSocket.
 The [deployment guide](bootstrap/examples/relay/deploy/) adds HTTPS and WSS
 through Caddy.
-For earlier work, keep [v0.3.0](docs/releases/v0.3.0.md) and its compiler
-hashes together.
+For earlier work, use the hashes for [v0.4.0](docs/releases/v0.4.0.md)
+or [v0.3.0](docs/releases/v0.3.0.md).
 
 **Browser demo** · [Try Crossing](https://nearbycoder.github.io/oil/crossing/).
 Pick a shuttle route, set its speed to zero and clear the field to reopen
@@ -39,7 +43,7 @@ To edit together on one machine, [start a room](bootstrap/examples/transit/sync/
 
 [Walk through a checked edit](bootstrap/tools/ochange/) to ask about
 one symbol, inspect its callers, review a patch, test a private copy and
-roll back the change. The [release notes](docs/releases/v0.4.0.md) list
+roll back the change. The [release notes](docs/releases/v0.4.1.md) list
 hashes and limits for four compilers and three project drivers.
 
 ```oil

@@ -8,7 +8,9 @@ client reconnect. A stale edit must leave the committed board intact.
 
 ## Release evidence
 
-Start with the [0.4.0 notes and hashes](releases/v0.4.0.md).
+Start with the [0.4.1 notes and hashes](releases/v0.4.1.md) for
+[signed workspace cells](../bootstrap/README.md#signed-workspace-cells).
+The [0.4.0 notes](releases/v0.4.0.md) retain the original release hashes.
 Use the revision from each download manifest to select the matching
 source, tests and dependencies. The [development snapshot](releases/v0.4.0-dev.md),
 [alpha](releases/v0.4.0-alpha.md) and [beta](releases/v0.4.0-beta.md)

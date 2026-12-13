@@ -1,6 +1,49 @@
 import assert from "node:assert/strict";
 
+function signedCells(compile, reject) {
+  const main = expr => `fn main()->unit needs{native}{let n=${expr};}`;
+  for (const args of [[], ["--runtime"]]) {
+    const { api } = compile(main("put_cell_i64(4194303,cell_i64(0))"), undefined, args);
+    const view = new DataView(api.memory.buffer, 131072);
+    for (const value of [-(1n << 63n), -1n, 0n, (1n << 63n) - 1n]) {
+      view.setBigInt64(0, value, true);
+      api.main();
+      assert.equal(view.getBigInt64(4194303 * 8, true), value);
+    }
+    for (const expr of ["cell_i64(0)", "put_cell_i64(0,-1)"]) {
+      reject(main(expr).replace(" needs{native}", ""), /missing effect/, args);
+    }
+    for (const expr of ["cell_i64()", "cell_i64(0,1)", "put_cell_i64(0)", "put_cell_i64(0,-1,2)"]) {
+      reject(main(expr), /wrong argument count/, args);
+    }
+    for (const expr of ["cell_i64(4194304)", "put_cell_i64(18446744073709551615,-1)"]) {
+      reject(main(expr), /unproved workspace index/, args);
+    }
+    const loan = i => `fn main()->unit needs{native}{
+      for x in slice(packed_slice(7,2)){let n=put_cell_i64(${i},cell_i64(1));}
+    }`;
+    reject(loan(0), /write overlaps borrowed slice/, args);
+    reject(loan(1), /write overlaps borrowed slice/, args);
+    compile(loan(2), undefined, args).api.main();
+  }
+  // Runtime guards must check the full u64 before conversion to an i32 address.
+  for (const expr of ["cell_i64(cell(0))", "put_cell_i64(cell(0),-2)"]) {
+    reject(main(expr), /unproved workspace index/);
+    const { api } = compile(main(expr), undefined, ["--runtime"]);
+    const view = new DataView(api.memory.buffer, 131072);
+    for (const index of [4194304n, 1n << 32n, (1n << 64n) - 1n]) {
+      view.setBigUint64(0, index, true);
+      assert.throws(() => api.main(), WebAssembly.RuntimeError);
+      assert.equal(view.getBigUint64(0, true), index);
+    }
+    view.setBigUint64(0, 4194303n, true);
+    api.main();
+    assert.equal(view.getBigInt64(4194303 * 8, true), expr.startsWith("put") ? -2n : 0n);
+  }
+}
+
 export function memoryTests(compile, reject) {
+  signedCells(compile, reject);
   const pure = compile("export fn n()->u64{pixel_capacity()}").api;
   assert.equal(pure.memory, undefined);
   assert.equal(pure.n(), 16777216n);

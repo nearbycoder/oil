@@ -1159,6 +1159,7 @@ calls with output, nested expressions and both integer extremes. Use
 ## Checked workspace
 
 An effectful `fn main() -> unit needs { native }` may use `cell`, `put_cell`,
+`cell_i64`, `put_cell_i64`,
 `packed_get`, `packed_set`, `packed_word`, `packed_put_word` and `packed_copy`.
 Other helpers must declare
 the same capability before using them or calling another function
@@ -1172,6 +1173,25 @@ must be proved below 4,194,304, packed offsets below 33,554,432 and
 unaligned words must fit in full. The checker rejects unbounded indices
 and values above 255 for byte stores. Mask or clamp external inputs
 before indexing. State persists between calls to `main()`.
+
+Use `cell_i64(i)` for a signed coordinate and `put_cell_i64(i, value)`
+to store and return an `i64`. The [quarter turn](https://nearbycoder.github.io/oil/lab/?example=turn)
+uses these calls. They use the same unsigned indices, loads and stores as
+`cell` and `put_cell`. Standalone mode needs a proven in-range index.
+With `--runtime`, a dynamic index is checked at full width before conversion
+to a Wasm address. An invalid index traps before touching the slot.
+
+To exchange coordinates with JavaScript, pass signed `BigInt` values and
+select little-endian byte order. This example runs
+[`turn`](../../tests/signed-native/coordinates.oil) inside `main`,
+which initializes cells 0 and 1 before rotating the point.
+
+```js
+const cells = new DataView(instance.exports.memory.buffer, 131072);
+instance.exports.main();
+console.log(cells.getBigInt64(0, true), cells.getBigInt64(8, true)); // -7n -12n
+cells.setBigInt64(0, -18n, true); // A following cell_i64(0) reads -18.
+```
 
 `packed_put_word(offset, value)` stores and returns a little-endian u64 at
 any byte offset through 33,554,424. `packed_copy(dest, start, count)`

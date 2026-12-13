@@ -40,7 +40,8 @@ fn expected_type() -> u64 needs { native } {
         payload_type(field(16), op == 63)
     } else {
         if op == 65 { field(8) } else {
-            if op == 18 || (field(1) != 0 && field(2) == I64) { I64 } else {
+            if op == 18 || (field(1) != 0 && field(2) == I64) ||
+                (op == 45 && field(2) != 0 && field(6) == I64) { I64 } else {
                 if cell(19) == 0 || op == 1 || field(15) != 0 || (op == 61 && field(6) == 1) {
                     field(16)
                 } else { 0 }
@@ -435,9 +436,12 @@ fn workspace_operation() -> u64 needs { native } {
 }
 
 fn named_operation() -> u64 needs { native } {
-    if eat("ok") { 63 } else {
-        if eat("err") { 64 } else { workspace_operation() }
-    }
+    // Bit 8 selects a signed payload for the existing cell operations.
+    if eat("cell_i64") { 256 | 44 } else { if eat("put_cell_i64") { 256 | 45 } else {
+        if eat("ok") { 63 } else {
+            if eat("err") { 64 } else { workspace_operation() }
+        }
+    } }
 }
 
 fn helper_view(d: u64) -> u64 { add(HELPER_VIEWS, sub(d, HELPERS) / 8) }
@@ -894,10 +898,14 @@ fn primary() -> unit needs { native, stdout } {
         start_array(55)
     } else { if eat("(") { push(1, 0) } else {
         let at = cell(0);
-        let op = named_operation();
+        // Keep the original workspace operations for address checks,
+        // borrowed byte spans and emission. Slot 6 selects the value type.
+        let named = named_operation();
+        let op = named & 255;
         if op != 0 {
             need("(");
             push(op, 0);
+            if named >= 256 { save(6, I64) };
             if op >= 20 { save(7, at) };
             if op == 63 || op == 64 { skip(); save(7, cell(0)) }
         } else {
@@ -1484,11 +1492,18 @@ fn finish_regular() -> unit needs { native, stdout } {
         if op == 69 { finish_variant() };
         if op == 44 || op == 45 {
             require((cell(2) & 2) != 0, "workspace requires native");
-            require(cell(20) == 1 && (op == 44 || field(2) == 1), "workspace requires u64");
+            let signed = field(6) == I64;
+            if signed {
+                require_at(if op == 44 { cell(20) == 1 } else { field(2) == 1 && cell(20) == I64 },
+                    "invalid arguments", field(7))
+            } else {
+                require(cell(20) == 1 && (op == 44 || field(2) == 1), "workspace requires u64")
+            };
             set(30, 1);
             if op == 45 { track_write(op) };
             enqueue(op, temporary(), 0);
-            unknown()
+            if signed { set(20, I64) };
+            if op == 44 || !signed { unknown() }
         };
         if op >= 46 && op <= 48 {
             require(cell(20) == 1, "bit count requires u64");

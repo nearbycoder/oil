@@ -35,6 +35,8 @@ STRICT = ["--must-use", "--strict-borrows"]
 DEMO = "fn main() -> unit needs { stdout } { print(42) }"
 READINGS = BOOT / "examples/readings"
 READOUT = b"Stop 0: 42 waiting\nStop 1: closed\nStop 2: 0 waiting\n"
+COORDINATES = BOOT / "tests/signed-native/coordinates.oil"
+TURN = b"-7\n-12\n"
 VERSION = tomllib.loads((ROOT / "Cargo.toml").read_text())["package"]["version"]
 
 
@@ -45,7 +47,7 @@ def identity_bytes(data):
 def stage(pages):
     revision = run("git", "rev-parse", "HEAD", cwd=ROOT).stdout.decode().strip()
     assert re.fullmatch("[0-9a-f]{40}", revision)
-    assert re.fullmatch(r"0\.4\.0(?:-(?:dev|alpha|beta|rc)(?:\.\d+)?)?", VERSION), VERSION
+    assert re.fullmatch(r"0\.4\.(?:0|[1-9]\d*)(?:-(?:dev|alpha|beta|rc)(?:\.\d+)?)?", VERSION), VERSION
     assert (pages / "version.txt").read_text().strip() == revision, "wrong Pages revision"
     downloads, sums, manifests = {}, [], {}
     for key, schema, field, prefix, targets in (
@@ -347,7 +349,29 @@ def readings(host):
     assert host.call(program=image) == READOUT
 
 
+def coordinates(host):
+    # Both direct and locked compilers must carry the signed registrations.
+    root = host.work / "point"
+    root.mkdir()
+    (root / "Oil.pack").write_bytes(b"root point\npackage point\n  source main.oil\n")
+    shutil.copyfile(COORDINATES, root / "main.oil")
+    image = "turn" + host.suffix
+    flags = [] if host.target == WIN else ["--checked"]
+    if host.project:
+        lock = "".join(f"{sha256((root / name).read_bytes()).hexdigest()}  {name}\n"
+                       for name in ("Oil.pack", "main.oil")).encode()
+        assert host.call("lock", "point") == lock
+        (root / "Oil.lock").write_bytes(lock)
+        assert json.loads(host.call("check", "point", *flags))["ok"]
+        assert not host.call("build", "point", *flags, "-o", image)
+        host.inspect(image)
+    else:
+        host.build("turn", ["point/main.oil"], flags)
+    assert host.call(program=image) == TURN
+
+
 def driver(host):
+    coordinates(host)
     readings(host)
     templates = {MAC: ("cli", "peek"), WIN: ()}
     for name in templates.get(host.target, ("cli", "api", "desktop")):
@@ -392,6 +416,7 @@ def compiler(host, row):
     host.build("hello", [], [], demo=row)
     assert host.call(program="hello" + host.suffix) == b"42\n"
     host.call("test", ".", status=2, error=["usage"])
+    coordinates(host)
     readings(host)
     flags = [] if host.target == WIN else STRICT
     for state in cases(host):
@@ -427,12 +452,15 @@ def modules(host, chrome):
         shutil.copyfile(BOOT / "targets/wasm" / name, host.work / name)
     host.build("oil-wasm", sources, STRICT)
     expected = {}
-    shutil.copyfile(READINGS / "src/main.oil", host.work / "readings.oil")
-    for mode, flags in [("standalone", []), ("runtime", ["--runtime"])]:
-        image = f"{mode}-stops.wasm"
-        assert not host.call(*flags, "--locations", "readings.oil", "-o", image, program="oil-wasm")
-        host.images[image] = (host.work / image).read_bytes()
-        expected[image] = READOUT.decode()
+    for stem, source, output_bytes in [("stops", READINGS / "src/main.oil", READOUT),
+                                       ("turn", COORDINATES, TURN)]:
+        path = stem + ".oil"
+        shutil.copyfile(source, host.work / path)
+        for mode, flags in [("standalone", []), ("runtime", ["--runtime"])]:
+            image = f"{mode}-{stem}.wasm"
+            assert not host.call(*flags, "--locations", path, "-o", image, program="oil-wasm")
+            host.images[image] = (host.work / image).read_bytes()
+            expected[image] = output_bytes.decode()
     for state in cases(host):
         main = (host.work / MAIN).read_bytes()
         offset = sum((host.work / path).stat().st_size + 1 for path in (VENDOR, RECEIPT))
@@ -499,7 +527,7 @@ def install(target, emulator, chrome, downloads, compilers):
                 host.finish()
     if auxiliary in tools:
         assert results["oil"]["locks"] == results[auxiliary]["locks"]
-        for state in ("stops", "original", "failing", "fixed"):
+        for state in ("stops", "turn", "original", "failing", "fixed"):
             name = state + (".exe" if target == WIN else "")
             assert images["oil"][name] == images[auxiliary][name], (target, state)
     return results, images

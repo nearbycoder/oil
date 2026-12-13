@@ -1032,8 +1032,11 @@ Calls and references to bindings named `break` or
 ### Shared workspace
 
 The [byte histogram](histogram.oil) shares state through `cell(i)` and
-`put_cell(i,value)`. Programs using these native operations reserve
-4,194,304 zero-filled u64 cells in their own writable range. An index
+`put_cell(i,value)`. For [signed coordinates](../../tests/signed-native/coordinates.oil),
+`cell_i64(i)` reads those bits as an `i64` and `put_cell_i64(i,value)`
+stores and returns an `i64`. Indices remain unsigned. Programs using any
+of these native operations reserve 4,194,304 zero-filled 64-bit cells in
+their own writable range. An index
 outside the workspace terminates with status 2 before access.
 
 The same workspace exposes 33,554,432 little-endian bytes through

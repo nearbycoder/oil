@@ -14,9 +14,9 @@ fn command() -> bytes needs { args, native, stdout } {
 }
 
 fn type_code(key: bytes) -> u64 needs { native, stdout } {
-    let t = fold i in range(6) with found = 0 {
+    let t = fold i in range(8) with found = 0 {
         let id = add(i, 1);
-        if same(label(id), key) { id } else { found }
+        if label(id) != 0 && same(label(id), key) { id } else { found }
     };
     if t == 0 { fail("unknown_type") };
     t

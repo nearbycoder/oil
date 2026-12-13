@@ -1,0 +1,24 @@
+// Rotate the point in cells 0 and 1 by a quarter turn about the origin.
+// Refuse the only unrepresentable result before changing either coordinate.
+fn turn() -> bool needs { native } {
+    let x = cell_i64(0);
+    let y = cell_i64(1);
+    if y == -9223372036854775808 {
+        false
+    } else {
+        let next_x = put_cell_i64(0, -y);
+        let next_y = put_cell_i64(1, x);
+        true
+    }
+}
+
+fn main() -> unit needs { native, stdout } {
+    let x = put_cell_i64(0, -12);
+    let y = put_cell_i64(1, 7);
+    if turn() {
+        print(cell_i64(0));
+        print(cell_i64(1))
+    } else {
+        print("coordinate out of range")
+    }
+}

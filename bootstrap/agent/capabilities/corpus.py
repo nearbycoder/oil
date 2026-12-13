@@ -54,7 +54,7 @@ def portable():
 
 def signature(row, omit=None):
     # Check and emit a real call, even for host operations we must not run.
-    args = {"bytes": '"x"', "u64": "1", "bool": "false", "slice": "packed_slice(0, 1)"}
+    args = {"bytes": '"x"', "u64": "1", "i64": "-1", "bool": "false", "slice": "packed_slice(0, 1)"}
     needs = [name for name in row["needs"] if name != omit]
     clause = " needs { " + ", ".join(needs) + " }" if needs else ""
     call = row["name"] + "(" + ", ".join(args[t] for t in row["args"]) + ")"
@@ -66,6 +66,7 @@ def fixtures(language, inventory):
     yield from portable()
     dialect = language["dialects"]["bootstrap"]
     for key, examples, example in [
+        ("lang.signed-cells", dialect["signedCells"], "offset"),
         ("lang.generic-option-binding", dialect["genericRecords"]["optionFields"], "binding"),
         ("reject.unbound-record", dialect["genericRecords"]["optionFields"], "unbound"),
         ("lang.option-result", dialect["result"]["optionSuccess"], "states"),

@@ -100,7 +100,49 @@ def capacity():
     return "\n".join(f"fn row{j}({params})->i64{{p15}}" for j in range(512))
 
 
+def signed_cells():
+    # Each word gets written through both APIs. Use Python for the signed
+    # interpretation so an erroneous pair of inverse conversions cannot pass.
+    rng = random.Random(410)
+    pairs = [(i, n) for i, n in enumerate([MIN, -1, 0, 1, MAX])]
+    pairs += [(rng.randrange(4194304), rng.randint(MIN, MAX)) for _ in range(32)]
+    pairs += [(4194303, MIN), (4194303, MAX)]
+    source = """\
+fn round_trip(i:u64[0..=4194303], n:i64, raw:u64) -> unit needs{native,stdout} {
+    print(put_cell_i64(i,n));
+    print(cell(i));
+    print(cell_i64(i));
+    let changed=put_cell(i,raw);
+    print(cell_i64(i))
+}
+fn index()->u8 needs{stdout}{print(11); 5}
+fn payload()->i8 needs{stdout}{print(22); -7}
+fn main()->unit needs{native,stdout}{
+    print(cell_i64(0));
+    let n:i8=put_cell_i64(index(),payload());
+    print(n);
+    print(cell_i64(5));
+    let small:i8=put_cell_i64(0,if true{1-3}else{0});
+    print(small);
+    print(put_cell_i64(1,put_cell_i64(2,small*4)));
+    print(cell_i64(2));
+    let hi=packed_set(7,127);
+    print(cell_i64(0));
+"""
+    values = [0, 11, 22, -7, -7, -2, -8, -8, MAX - 1]
+    for i, n in pairs:
+        bits = n % (1 << 64)
+        source += f"    round_trip({i},{n},{bits ^ (1 << 63)});\n"
+        values.extend([n, bits, n, bits - (1 << 63)])
+    return source + "}\n", decimal_lines(values)
+
+
 def programs():
+    yield "cells", *signed_cells()
+    coordinates = (HERE / "coordinates.oil").read_text()
+    yield "coordinates", coordinates, b"-7\n-12\n"
+    yield "turn-limit", coordinates.replace("put_cell_i64(1, 7)", f"put_cell_i64(1, {MIN})").replace(
+        'print("coordinate out of range")', 'print(cell_i64(0)); print(cell_i64(1))'), decimal_lines([-12, MIN])
     yield "temperature", (HERE / "temperature.oil").read_text(), decimal_lines(
         [-15, 5, 20, -500, 500, MIN + 1, MAX - 1])
     yield "guards", *guards()
@@ -165,6 +207,14 @@ def programs():
 def failures():
     # @ is the expected byte, after removing that marker.
     literal = "i64 literal out of range"
+    for expr in ["cell_i64(-1)", "put_cell_i64(-1,0)", "put_cell_i64(0,true)", "put_cell_i64(0,cell(1))"]:
+        yield f"fn f()->i64 needs{{native}}{{@{expr}}}", "invalid arguments"
+    yield f"fn f()->i64 needs{{native}}{{put_cell_i64(0,@{MAX+1})}}", literal
+    yield "fn f()->i64 needs{native}{put_cell_i64(0,cell_i64(1)@+1)}", OVERFLOW
+    yield "fn f()->i64 needs{native}{@-cell_i64(0)}", OVERFLOW
+    yield "fn f()->i64 needs{native}{cell_i64(1)@/cell_i64(2)}", ZERO
+    yield "fn @f()->i8 needs{native}{let x=put_cell_i64(0,12);cell_i64(0)}", "return outside declared range"
+    yield "fn @f()->i8 needs{native}{put_cell_i64(0,128)}", "return outside declared range"
     yield f"fn f()->i64{{@{MAX+1}}}", literal
     yield f"fn f()->i64{{-@{-MIN+1}}}", literal
     yield f"fn f(x:i64)->bool{{@{MAX+1}<x}}", literal
@@ -224,6 +274,32 @@ def failures():
     yield "export fn f()->i64@{0}", "export requires scalar return"
     yield capacity() + "fn extra(x:i64@)->i64{x}", "too many indexed parameters (limit 8192)"
     yield capacity() + "fn extra()->i64[0..=1]@{0}", "too many signature ranges"
+
+
+def cell_checks(compiler, tmp, host, runner):
+    path = tmp / "cell-check.oil"
+    helper = "fn save(i:u64,x:i64)->i64 needs{native}{put_cell_i64(i,x)}"
+    prefix = helper + "fn main()->unit needs{native}{borrow src=packed_slice(7,2); let n="
+    tail = ";match slice_get(src,1){ok(byte){} err(e){}}}"
+    for expr in ["cell_i64(1)", "put_cell_i64(2,-1)", "save(2,-1)"]:
+        path.write_text(prefix + expr + tail)
+        run([*compiler, "check", "--json", "--checked", path])
+    for expr, message in [
+        ("put_cell_i64(0,-1)", "write overlaps borrowed slice"),
+        ("put_cell_i64(1,-1)", "write overlaps borrowed slice"),
+        ("save(1,-1)", "write overlaps borrowed slice"),
+        ("put_cell_i64(cell(0),-1)", "cannot prove write disjoint from borrowed slice"),
+        ("save(cell(0),-1)", "cannot prove helper write disjoint from borrowed slice"),
+    ]:
+        path.write_text(prefix + expr + tail)
+        issue, = json.loads(run([*compiler, "check", "--json", "--checked", path], 2))["diagnostics"]
+        assert (issue["message"], issue["byte"]) == (message, len(prefix)), issue
+    for i in (4194304, 1 << 32, (1 << 64) - 1):
+        for op in (f"cell_i64({i})", f"put_cell_i64({i},-1)"):
+            path.write_text("fn main()->unit needs{native}{let n=" + op + ";}")
+            dest = tmp / f"bad-slot-{host}-{op}"
+            run([*compiler, "build", "--checked", path, "-o", dest])
+            assert not run([*runner, dest], 2)
 
 
 def integration(compiler, tmp, host, targets, runner):
@@ -349,6 +425,7 @@ def verify(tmp, stages):
                         lines = itertools.zip_longest(actual.splitlines(True), output.splitlines(True))
                         line, pair = next((i, pair) for i, pair in enumerate(lines, 1) if pair[0] != pair[1])
                         raise AssertionError((dest, line, pair))
+        cell_checks(compiler, tmp, host, runner)
         integration(compiler, tmp, host, targets, runner)
         count = diagnostics(compiler, tmp, rejected)
         print(f"{host} passed {sum(len(out.splitlines()) for _, _, out in cases)} output lines, "

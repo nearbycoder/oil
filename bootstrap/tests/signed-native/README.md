@@ -20,6 +20,29 @@ fn increment(x: i64) -> i64 {
 }
 ```
 
+## Rotate a point in two cells
+
+[coordinates.oil](coordinates.oil) stores `(-12, 7)`, takes a quarter
+turn to `(-7, -12)` and prints the new coordinates. The function reads
+both inputs before writing and refuses to negate the minimum signed word.
+The two cells stay intact on failure. Run it from a 0.4.1 checkout on Linux x64.
+
+```sh
+work=$(mktemp -d)
+oil=bootstrap/seeds/oil-linux-x64
+source_file=bootstrap/tests/signed-native/coordinates.oil
+"$oil" check --json --checked "$source_file"
+"$oil" build --checked "$source_file" -o "$work/turn"
+"$work/turn"
+```
+
+The [interactive version](https://nearbycoder.github.io/oil/lab/?example=turn)
+uses signed reads and writes with the Wasm compiler. All self-hosted
+targets use [the same storage](../../README.md#signed-workspace-cells).
+For example, `let n: i8 = put_cell_i64(0, 1 - 3);` proves the result is
+`-2`. A subsequent `cell_i64(0)` requires a fresh range check before use
+as an `i8` because other writes can change the bits.
+
 ## Literals and control flow
 
 * A minus sign followed by decimal digits produces an `i64`, including
@@ -84,6 +107,9 @@ to use both seeds, compare generated images for each target and execute
 both architectures. The suite checks Python integer results, both
 operand orders at signed guard boundaries, error locations, call type
 diagnostics and the absence of executables after rejected builds.
+The cell tests check raw bit patterns against Python integers, packed byte
+aliases, evaluation order, both endpoints, half-open byte overlaps through
+helpers, oversized indices and the failed turn at minimum `i64`.
 It combines [strict borrows](../exclusive/) and [result checks](../must-use/)
 with guarded [wildcards](../wildcards/), compares output images and checks
 that a rejected mapped build also leaves the map absent.

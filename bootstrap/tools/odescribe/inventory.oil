@@ -84,8 +84,8 @@ fn array_types(writer: u64) -> unit needs { native, stdout } {
     require(pc() == done && epilogue(done))
 }
 
-// Only the first six scalar codes are used by builtin declarations.
-// Signed compilers also write the type for code 8 before borrow slice.
+// Signed compilers write the type for code 8 before borrow slice.
+// Only use that code in registrations if the printer defines it.
 fn read_types() -> bool needs { native, stdout } {
     let last = anchor("borrow slice");
     body(frame(last, false));
@@ -105,7 +105,9 @@ fn read_types() -> bool needs { native, stdout } {
     let signed = add(pc(), width(14, 16)) < last;
     if signed {
         let skip = type_guard(8);
-        require(same(literal(), "i64"));
+        let name = literal();
+        require(same(name, "i64"));
+        set(add(TYPES, 8), name);
         push();
         require(call_site(1) == writer && pc() == skip)
     };
@@ -189,10 +191,10 @@ fn registration(inlined: u64, regular: u64) -> unit needs { native, stdout } {
     let params = argument();
     let ret = argument();
     let mask = argument();
-    require(params <= 999 && ret >= 1 && ret <= 6 && (mask & cell(5)) == mask);
+    require(params <= 999 && ret >= 1 && ret <= 8 && label(ret) != 0 && (mask & cell(5)) == mask);
     let rest = fold i in range(3) with digits = params {
         let d = digits % 10;
-        require(digits == 0 || d == 1 || d == 2 || d == 3 || d == 6);
+        require(digits == 0 || d == 1 || d == 2 || d == 3 || d == 6 || (d == 8 && label(8) != 0));
         digits / 10
     };
     if branch(pc(), true) {

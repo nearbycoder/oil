@@ -30,6 +30,10 @@ assert(search(library, "portable_write_u16be native", "portable", true)
   .some(item => item.example === "packet" && item.signature.endsWith("needs { native }")));
 assert(search(library, "iter_classify", "iter", false)[0].signature.includes("fn(u64) -> bool"));
 assert(search(library, "print", "builtins", true).some(item => item.signature.includes("bytes")));
+assert.deepEqual(search(library, "cell_i64", "builtins", true).map(item => item.signature), [
+  "cell_i64(u64) -> i64 needs { native }",
+  "put_cell_i64(u64, i64) -> i64 needs { native }",
+]);
 assert(search(library, "monotonic_ms", "builtins", false).length);
 assert.equal(search(library, "monotonic_ms", "builtins", true).length, 0);
 assert.equal(search(library, "nonexistent_name", "", false).length, 0);
@@ -57,6 +61,7 @@ async function compile(source) {
   assert(WebAssembly.validate(result.bytes));
   return result.bytes;
 }
+const rotated = x => `Start  (${x}, -24)\nTurn   (24, ${x})\n`;
 const expected = {
   readings: "Stop 0: 42 waiting\nStop 1: closed\nStop 2: 0 waiting\n",
   packing: "Crates required  4\nPieces ordered   42\n",
@@ -83,6 +88,19 @@ for (const example of examples) {
     assert.deepEqual([...result.frame.slice(0, 4)], [255, 198, 104, 255]);
     const changed = await stage({ bytes, input: 98 }, signal);
     assert.notDeepEqual(changed.frame, result.frame);
+  } else if (example.id === "turn") {
+    for (const input of [example.initial, -100, example.min, -1, 0, 1, example.max, 100]) {
+      const x = Math.max(-36, Math.min(36, input));
+      const { frame, stdout } = input === example.initial ? result : await stage({ bytes, input }, signal);
+      assert.equal(new TextDecoder().decode(stdout), rotated(x));
+      const pixel = (dx, dy) => {
+        const p = 4 * ((48 + dy) * 128 + 64 + dx);
+        return [...frame.slice(p, p + 4)];
+      };
+      assert.deepEqual(pixel(x, -24), [255, 169, 80, 255]);
+      assert.deepEqual(pixel(24, x), [97, 235, 208, 255]);
+      assert.deepEqual(pixel(0, 0), [248, 249, 255, 255]);
+    }
   } else {
     assert.equal(new TextDecoder().decode(result.stdout), expected[example.id], example.id);
   }
@@ -140,6 +158,17 @@ if (process.argv.includes("--browser")) {
         return !frame.hidden && frame.toDataURL() !== before;
       }, map);
       assert.equal(await page.inputValue("#slider"), "100");
+      await page.selectOption("#example", "turn");
+      for (const [key, x] of [[null, -18], ["Home", -36], ["End", 36]]) {
+        if (key) await page.press("#slider", key);
+        await page.waitForFunction(text => document.getElementById("stdout").textContent === text, rotated(x));
+        assert.equal(await page.inputValue("#slider"), String(x));
+        assert(await page.isVisible("#frame"));
+      }
+      await page.selectOption("#example", "packing");
+      assert.equal(await page.getAttribute("#slider", "min"), "0");
+      assert.equal(await page.getAttribute("#slider", "max"), "100");
+      await page.waitForFunction(text => document.getElementById("stdout").textContent === text, expected.packing);
       await page.selectOption("#example", "readings");
       await page.waitForFunction(text => document.getElementById("stdout").textContent === text, expected.readings);
       const source = await page.inputValue("#source");

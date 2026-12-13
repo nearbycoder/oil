@@ -15,6 +15,21 @@
   "concreteRecordOptionPayloads": ["u64", "bool", "bytes"],
   "dialects": {
     "bootstrap": {
+      "signedCells": {
+        "read": "cell_i64",
+        "write": "put_cell_i64",
+        "index": "u64",
+        "value": "i64",
+        "count": 4194304,
+        "needs": ["native"],
+        "sharesUnsignedStorage": true,
+        "examples": {
+          "offset": {
+            "source": "fn main() -> unit needs { native, stdout } { let x = put_cell_i64(0, 1 - 3); print(cell_i64(0)) }",
+            "stdout": "-2\n"
+          }
+        }
+      },
       "genericEnums": {
         "maxTypeParameters": 4,
         "maxVariants": 8,
@@ -222,6 +237,7 @@
       }
     },
     "reference": {
+      "signedCells": null,
       "genericEnums": null,
       "interpolation": null,
       "genericRecords": null,

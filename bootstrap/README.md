@@ -1,7 +1,7 @@
-# Freestanding Oil 0.4.0
+# Freestanding Oil 0.4.1
 
 Check [the seed hashes](SHA256SUMS) before running a compiler. The
-[experimental 0.4.0 release notes](../docs/releases/v0.4.0.md) include
+[experimental 0.4.1 release notes](../docs/releases/v0.4.1.md) include
 the Windows compiler and all project drivers. The [release checks](../docs/oil-0.4.md)
 and [platform matrix](../docs/platform-bootstrap.md) describe the evidence
 for each target. This guide uses the Linux driver. Check the
@@ -507,6 +507,35 @@ bytes from at most 4096 consecutive slots into one output buffer and
 handles short writes. It requires both native and stdout. These primitives
 are synchronous. Invalid ranges or I/O failures exit with status 2.
 The compiler writes executable files with [`packed_write`](#packed-workspace-bytes).
+
+### Signed workspace cells
+
+From 0.4.1, use `cell_i64(i) -> i64` and `put_cell_i64(i, value) -> i64`
+for positions, velocities and other signed quantities. Both require
+`needs { native }`. The index remains a `u64` from 0 through 4,194,303.
+The store takes an `i64` and returns the value it wrote. It accepts a
+signed expression such as `1 - 3`, or a narrower signed binding.
+
+```oil
+fn flip_y() -> bool needs { native } {
+    let y = cell_i64(1);
+    if y == -9223372036854775808 {
+        false
+    } else {
+        let flipped = put_cell_i64(1, -y);
+        true
+    }
+}
+```
+
+The signed and unsigned calls share the same eight little-endian bytes per
+slot. Storing `-1` makes `cell(i)` read `18446744073709551615`. There is
+no tag or conversion. The checker preserves the store expression's range
+and gives each new read the full `i64` range. Keep a local and guard it
+before arithmetic, as in the [quarter turn](tests/signed-native/coordinates.oil).
+Under strict borrow checks a write covers all eight bytes of the slot.
+See [Wasm workspace checks](targets/wasm/#checked-workspace) for browser
+index proofs and host access.
 
 ### Capturing stdout
 

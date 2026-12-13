@@ -545,6 +545,17 @@ def flags(command, work, name, driver, target):
 
 
 def additions(dialect, driver):
+    cells = dialect["signedCells"]
+    if cells:
+        yield from examples("signed-cell-04-", cells["examples"])
+        yield "signed-cell-bounds-04", f"""
+            fn main()->unit needs{{native,stdout}}{{
+                let i={cells['count'] - 1};
+                print({cells['write']}(i,-9223372036854775808));
+                print({cells['read']}(i));
+                print(cell(i))
+            }}
+        """, b"-9223372036854775808\n-9223372036854775808\n9223372036854775808\n"
     enums = dialect["genericEnums"]
     if enums:
         yield from examples("enum-04-", enums["examples"])

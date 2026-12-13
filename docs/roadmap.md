@@ -1,6 +1,6 @@
 # Oil roadmap and implementation record
 
-[Oil v0.4.0](releases/v0.4.0.md) is an experimental release. Try
+[Oil v0.4.1](releases/v0.4.1.md) is an experimental release. Try
 [one portable project](../bootstrap/examples/readings/) or follow
 [Relay](../bootstrap/examples/relay/) from a local board to a shared
 desktop and browser deployment. The [release checks](oil-0.4.md)

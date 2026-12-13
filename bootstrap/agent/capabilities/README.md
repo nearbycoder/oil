@@ -1,6 +1,6 @@
 # Oil target capabilities
 
-[The HOST-1 matrix](matrix.json) records 197 probes per Oil 0.4 driver against the
+[The HOST-1 matrix](matrix.json) records 200 probes per Oil 0.4.1 driver against the
 [0.2 compatibility baseline](../../../docs/releases/v0.2.0.md). The verifier builds the Oil
 [profile](../profile/), reads `language` and `list`, and checks their
 contents against both inventories. It then probes the actual drivers.
@@ -11,7 +11,7 @@ all six shipping targets. They reject `reject.recursive-record` at the
 recursive field. The [0.2 matrix](https://github.com/nearbycoder/oil/blob/1be87951/bootstrap/agent/capabilities/matrix.json)
 records the earlier restriction.
 
-The matrix also checks `lang.generic-enum`, `lang.collection-loop`,
+The matrix also checks `lang.signed-cells`, `lang.generic-enum`, `lang.collection-loop`,
 `lang.interpolation`, `lang.format` and `lang.cleanup` against the
 [language profile](../profile/). All six shipping entries run
 [`lang.stop-readings`](../../examples/readings/). The standalone Wasm

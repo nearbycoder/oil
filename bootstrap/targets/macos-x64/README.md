@@ -131,7 +131,7 @@ signature provide no developer identity or notarization.
 | `bytes_to_cells`, `bytes_from_cells`, `bytes_remaining` | `native` |
 | `packed_copy`, `packed_find`, `packed_mask` | `native` |
 | `fault(message, number)`, `fault_status(message, number, status)` | `native` |
-| `process_exit`, `cell`, `put_cell`, `packed_get`, `packed_set`, `packed_word`, `packed_put_word`, `slice_get`, `slice_put` | `native` |
+| `process_exit`, `cell`, `put_cell`, [`cell_i64`, `put_cell_i64`](../../README.md#signed-workspace-cells), `packed_get`, `packed_set`, `packed_word`, `packed_put_word`, `slice_get`, `slice_put` | `native` |
 | `packed_slice`, `subslice`, `slice_len`, `slice_valid`, `len`, `equal`, `byte_or`, `is_arm64` | None |
 | `wrap_add`, `wrap_sub`, `wrap_mul`, `sat_add`, `sat_sub`, `count_ones`, `leading_zeros`, `trailing_zeros` | None |
 

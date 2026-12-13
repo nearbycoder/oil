@@ -50,6 +50,10 @@ python3 -IB bootstrap/tests/install-03/verify.py "$pages" --record "$out/receipt
   native compilers and locked project commands. Execute both project tests
   and compare the images. Both Wasm modes must print the same three lines
   in Node and Chromium.
+* Compile the [quarter turn](../signed-native/coordinates.oil) through
+  each direct compiler and locked project driver. Require matching images
+  for each target and the coordinates −7 and −12 on every path,
+  including standalone and runtime Wasm.
 * Have the Linux driver create CLI, API and Crude desktop projects.
   Check their locks independently, build and run all six project tests
   under `--checked`, execute the CLI and verify the rendered desktop

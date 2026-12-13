@@ -1,4 +1,4 @@
-Oil 0.4.0 | Self-hosted Linux compiler
+Oil 0.4.1 | Self-hosted Linux compiler
 
 The Linux seeds in bootstrap/SHA256SUMS include local_try_connect.
 Use the matching checkout for bootstrap/lib/web/async. For named workspace declarations
@@ -9,9 +9,9 @@ See bootstrap/examples/notebook/README.md for the typed API and storage demo.
 Use bootstrap/examples/relay/START.md for a shared desktop and browser board.
 Try bootstrap/examples/readings/README.md first for a portable locked app.
 
-Pin v0.4.0 for the experimental release. Verify the exact revision and
+Pin v0.4.1 for the experimental release. Verify the exact revision and
 per-target SHA-256 in the download manifest. Release notes and limits
-https://github.com/nearbycoder/oil/blob/v0.4.0/docs/releases/v0.4.0.md
+https://github.com/nearbycoder/oil/blob/v0.4.1/docs/releases/v0.4.1.md
 
 Start with AGENTS.md for project workflows and other targets.
 https://nearbycoder.github.io/oil/#start installs a native compiler locally.
@@ -208,6 +208,14 @@ For a signed divisor use separate positive and negative branches. Both /
 and % exclude zero and the pair (-9223372036854775808, -1). A signed
 remainder follows the dividend. No signed casts or direct i64 payloads
 for option, result or enum. A concrete record may contain an i64 field.
+
+Oil 0.4.1 adds cell_i64(i: u64) -> i64 and put_cell_i64(i: u64, n: i64)
+-> i64 with needs { native }. Both share cell/put_cell storage and
+indices 0 through 4194303. For negative coordinates use e.g.
+let x = put_cell_i64(0, -12); let y = cell_i64(0);
+The store returns its signed input. Each read has full i64 range.
+Guard y before negating it because -9223372036854775808 cannot be negated.
+See bootstrap/tests/signed-native/coordinates.oil for a checked rotation.
 
 For binary32 include bootstrap/lib/float32/float32.oil. A u32 holds
 the bit pattern. Use f32_from_u64(1) for numeric one. Add exact.oil

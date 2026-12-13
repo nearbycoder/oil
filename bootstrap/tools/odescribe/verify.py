@@ -143,6 +143,9 @@ def changed_compiler(tmp, compiler, target):
 def legacy_dispatch(tmp, compiler, target, *, signed=False):
     # Exercise both previous scalar writers without requiring Git history.
     text = SOURCE.read_text()
+    for name in ("cell_i64", "put_cell_i64"):
+        line, = [s for s in text.splitlines(True) if f'inline_builtin("{name}",' in s]
+        text = text.replace(line, "")
     array = '    if is_fixed_array(t) { write("[u64;"); write(sub(t, 20)); write("]") }\n'
     assert text.count(array) == 1
     text = text.replace(array, '')
@@ -287,8 +290,12 @@ def verify(tmp):
         request(tool, large, error="image_too_large")
         for target in targets:
             data = queries(tool, copies[target], target)
-            assert request(tool, legacy[target]) == data
-            assert request(tool, signed[target]) == data
+            rows = [r for r in data["builtins"] if r["name"] not in ("cell_i64", "put_cell_i64")]
+            old = dict(data, builtins=rows, count=len(rows), signatures=len(rows), registered=data["registered"] - 2)
+            assert request(tool, legacy[target]) == old
+            assert request(tool, signed[target]) == old
+            request(tool, legacy[target], "returns", "i64", error="unknown_type")
+            assert request(tool, signed[target], "returns", "i64")["count"] == 0
             modified = changes(tool, changed[target], target)
             malformed(tool, copies[target])
             malformed(tool, legacy[target])

@@ -12,7 +12,7 @@ HERE = Path(__file__).resolve().parent
 OUTPUT = HERE / "builtins.json"
 CATALOGUE = HERE.parent / "tools/olint/tests/catalogue.py"
 # Type codes used by typename() and builtin_type() in oil.oil.
-TYPES = {1: "u64", 2: "bool", 3: "bytes", 4: "unit", 5: "result", 6: "slice"}
+TYPES = {1: "u64", 2: "bool", 3: "bytes", 4: "unit", 5: "result", 6: "slice", 8: "i64"}
 
 
 def generate():

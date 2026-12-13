@@ -1,7 +1,7 @@
 {
   "schema": "oil.builtins.v1",
   "source": "bootstrap/oil.oil",
-  "sourceSha256": "32ba8175b5b0f4f89857cbbc979eef3133971cb588a842a4d91d7bd4f9bcad57",
+  "sourceSha256": "cac515e9271a780dd41e11723a7a86bc2610b85fdaffbbc12e24267c838cf3f9",
   "targets": ["linux-x64", "linux-arm64"],
   "capabilities": ["native", "stdin", "stdout", "args", "fs", "local", "clock", "stderr", "env", "network"],
   "builtins": [
@@ -14,6 +14,7 @@
     {"name":"capture_begin","args":["u64","u64"],"returns":"result","needs":["native","stdout"]},
     {"name":"capture_end","args":[],"returns":"result","needs":["native","stdout"]},
     {"name":"cell","args":["u64"],"returns":"u64","needs":["native"]},
+    {"name":"cell_i64","args":["u64"],"returns":"i64","needs":["native"]},
     {"name":"count_ones","args":["u64"],"returns":"u64","needs":[]},
     {"name":"cwd","args":["u64","u64"],"returns":"result","needs":["native","fs"]},
     {"name":"dir_lock","args":[],"returns":"result","needs":["fs"]},
@@ -86,6 +87,7 @@
     {"name":"print3","args":["bytes"],"returns":"unit","needs":["stdout"]},
     {"name":"process_exit","args":["u64"],"returns":"unit","needs":["native"]},
     {"name":"put_cell","args":["u64","u64"],"returns":"u64","needs":["native"]},
+    {"name":"put_cell_i64","args":["u64","i64"],"returns":"i64","needs":["native"]},
     {"name":"read_byte","args":[],"returns":"u64","needs":["native","stdin"]},
     {"name":"read_cells","args":["u64","u64"],"returns":"result","needs":["native","stdin"]},
     {"name":"read_link","args":["bytes","u64","u64"],"returns":"result","needs":["native","fs"]},

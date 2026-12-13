@@ -30,6 +30,8 @@ export function explain(message) {
     return "Check the spelling and declare the name with let before using it in this block.";
   if (message === "possible division by zero")
     return "Guard the denominator with a branch like if n > 0 { 42 / n } else { 0 }.";
+  if (message === "possible i64 overflow")
+    return "Narrow the range before doing arithmetic. A cell_i64 read can be any signed word. To negate x, first rule out -9223372036854775808.";
   if (message.includes("overflow"))
     return "Show that the operands fit with a bound or guard. For intentional modular arithmetic, use a wrapping operation.";
   if (message === "missing export")

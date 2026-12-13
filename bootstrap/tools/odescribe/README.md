@@ -53,8 +53,8 @@ For example, `requires native stdin` includes `stdin_seek` and
 `allows native stdin` excludes it because it also needs `fs`.
 Repeated effects and their order have no effect on the result.
 `allows` with no arguments selects pure builtins. `accepts` with no
-arguments selects zero-argument builtins. Use the six signature spellings
-`u64`, `bool`, `bytes`, `unit`, `slice` and `result`. The last means
+arguments selects zero-argument builtins. Use the signature spellings
+`u64`, `i64`, `bool`, `bytes`, `unit`, `slice` and `result`. The last means
 `result<u64, u64>`. These are declared types. Call-site proofs, borrow
 restrictions and runtime constraints such as workspace offsets still apply.
 
@@ -84,13 +84,13 @@ Decoding and query validation finish before any success output.
 ## Reading the limits
 
 The `limits` object reports integer budgets from the inspected image.
-The current Linux seeds have 104 registrations, 108 signatures
+The current Linux seeds have 106 registrations, 110 signatures
 and ten effects.
 
 | Fields | Current values and accounting |
 | --- | --- |
 | `sourceBytes` | 4,194,304 combined input bytes including separators |
-| `tokenSlots`, `functions` | 1,048,576 slots and 16,384 descriptors, both including registrations. EOF uses another token. This leaves 1,048,471 user tokens and 16,280 user functions before map or model overhead. |
+| `tokenSlots`, `functions` | 1,048,576 slots and 16,384 descriptors, both including registrations. EOF uses another token. This leaves 1,048,469 user tokens and 16,278 user functions before map or model overhead. |
 | `imageBytes` | 16,777,216 bytes including the ELF headers, generated runtime and literals |
 | `importFiles`, `importPathBytes`, `mapInputs` | 2,048 files in an import graph, 4,095 bytes per import path, 2,048 mapped inputs. Plain explicit bundles without imports or maps can contain more files. |
 | `constants`, `constantDepth` | 2,048 module constants and 512 constant-expression frames |
@@ -116,8 +116,9 @@ bit assignments and resolves the two overload pairs in `callee()`. It checks
 the optional `i64` type guard and requires the corresponding output
 diagnostic, supporting both the earlier and signed dispatchers.
 For fixed arrays it follows the type guard, validates the range of
-one to eight words and checks the bracket and length writes. The six
-scalar builtin type codes stay the same across these compiler versions.
+one to eight words and checks the bracket and length writes. A registration
+can use code 8 only if the image declares `i64`. Oil 0.4.1 uses it for
+`cell_i64` and `put_cell_i64`.
 [limits.oil](limits.oil) reads the comparisons and constants near compiler
 diagnostics and checks the driver's target choices.
 
@@ -149,7 +150,7 @@ the extracted calls and reject each missing effect and an unread result.
 Temporary compiler builds add a registration, rename a capability and
 change an inline effect and input limits. Two separate builds reproduce
 the earlier type printers with and without signed integers. Both must
-report identical declarations. Tests reject inconsistent signed type names,
+report the earlier declarations without signed cells. Tests reject inconsistent signed type names,
 diagnostics, array type guards and lengths. Both original
 and changed compilers check inputs exactly at and one byte over the
 extracted source limit. Tests also cover malformed headers, truncated

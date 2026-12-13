@@ -6,6 +6,10 @@ The caller supplies elapsed time and game state. Each library file stands
 alone. Reserve disjoint, caller-owned regions for all workspace users.
 Keep the library's private cells intact until you discard each object.
 
+Use [signed cells](../../README.md#signed-workspace-cells) in your own
+range for negative positions and velocity. The [quarter turn](../../tests/signed-native/coordinates.oil)
+rotates a point without wrapping arithmetic. [Try it in Wasm](https://nearbycoder.github.io/oil/lab/?example=turn).
+
 ## Play Firefly Ferry
 
 Bring a firefly from the middle of the canal to the dock. The
