@@ -1,17 +1,27 @@
-// One HTTP request per nonblocking stream. Reserve cells [130000, 152184).
+// One HTTP request per nonblocking stream. The default reserves cells [130000, 152184).
 // Header = listener, limit, accepted, active, timeout, poll count, timestamp.
 // Room for 18 poll triples (9 HTTP plus extensions) and their slot addresses.
+// Cell 130007 holds the reply capacity in bytes.
 // Per slot = handle, deadline, reply length, progress, request, reply bytes.
 record WebEvent(slot: u64, stream: u64, request: u64, error: u64);
 const WEB_PEERS: u64 = 8;
 const WEB_PAGE: u64 = 130100;
 const WEB_TABLE: u64 = 130010;
 
-private fn web_slot(i: u64) -> u64 { wrap_add(135000, wrap_mul(i, 2148)) }
+private fn web_stride() -> u64 needs { native } { wrap_add(1124, cell(130007) / 8) }
+private fn web_slot(i: u64) -> u64 needs { native } { wrap_add(135000, wrap_mul(i, web_stride())) }
 private fn web_output(s: u64) -> u64 { wrap_mul(wrap_add(s, 1124), 8) }
 
 fn web_pool(listener: u64, limit: u64, timeout: u64) -> result needs { native } {
-    if listener == 0 || timeout == 0 || timeout > 60000 { err(22) } else {
+    web_pool_sized(listener, limit, timeout, 8192)
+}
+
+// Eight output buffers, each occupying capacity / 8 cells. Reserve cells
+// [130000, 143992 + capacity) until web_stop, including while polling.
+fn web_pool_sized(listener: u64, limit: u64, timeout: u64, capacity: u64) -> result needs { native } {
+    if listener == 0 || timeout == 0 || timeout > 60000 ||
+        capacity < 8 || capacity > 262144 || capacity % 8 != 0 { err(22) } else {
+        http_put(130000, 7, capacity);
         http_put(130000, 0, listener);
         http_put(130000, 1, limit);
         http_put(130000, 2, 0);
@@ -121,7 +131,9 @@ private fn web_accept(now: u64) -> result needs { local, native } {
 // for deferred work. A pending request keeps its stream and deadline.
 private fn web_current(event: WebEvent) -> bool needs { native } {
     let s = event.slot;
-    s >= 135000 && s < 152184 && sat_sub(s, 135000) % 2148 == 0 &&
+    let stride = web_stride();
+    let aligned = if stride > 0 { sat_sub(s, 135000) % stride == 0 } else { false };
+    s >= 135000 && s < web_slot(WEB_PEERS) && aligned &&
         cell(s) != 0 && cell(s) == event.stream && event.request == wrap_add(s, 4) && http_get(s, 2) == 0
 }
 
@@ -155,7 +167,7 @@ fn web_resume(stream: u64, ticket: u64) -> result<WebEvent, u64> needs { native 
 fn web_respond(event: WebEvent, span: u64) -> result needs { native } {
     let s = event.slot;
     if !web_current(event) || http_get(s, 3) != 0 ||
-        !http_valid_span(span) || http_size(span) == 0 || http_size(span) > 8192 { err(22) } else {
+        !http_valid_span(span) || http_size(span) == 0 || http_size(span) > cell(130007) { err(22) } else {
         let copied = packed_copy(web_output(s), http_start(span), http_size(span));
         http_put(s, 2, http_size(span));
         ok(0)

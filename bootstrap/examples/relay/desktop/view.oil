@@ -1,0 +1,270 @@
+// Geometry is shared with hit testing in input.oil.
+const LEFT: u64 = 24;
+const STEP: u64 = 272;
+const SIDE: u64 = 848;
+const ROW: u64 = 124;
+const TOP: u64 = 193;
+const BOTTOM: u64 = 710;
+const DETAILS: u64 = 872;
+const SEGMENT: u64 = 101;
+
+fn lane_name(lane: u64) -> bytes {
+    if lane == 0 { "Backlog" } else { if lane == 1 { "In progress" } else { "Done" } }
+}
+
+private fn plus_sign(x: u64, y: u64, color: u64) -> unit needs { native } {
+    hd_line(minus(x, 6), y, plus(x, 6), y, 2, color);
+    hd_line(x, minus(y, 6), x, plus(y, 6), 2, color)
+}
+
+private fn centered(x: u64, y: u64, span: u64, label: bytes, size: u64, color: u64) -> unit needs { native } {
+    hd_text(plus(x, minus(span, hd_measure(label, size, true)) / 2), y, label, size, true, color)
+}
+
+private fn brand() -> unit needs { native } {
+    hd_circle(42, 31, 10, IRIS);
+    panel(25, 21, 17, 7, 0, IRIS);
+    panel(25, 28, 17, 6, 0, PAPER);
+    hd_circle(42, 31, 3, PAPER);
+    for i in range(21) {
+        let start = if i < 10 { 25 } else { plus(25, times(minus(i, 10), 9) / 10) };
+        panel(start, plus(30, i), minus(plus(27, times(i, 17) / 20), start), 1, 0, IRIS)
+    };
+    for j in range(8) { panel(plus(38, times(j, 6) / 7), plus(43, j), 11, 1, 0, IRIS) };
+    hd_text(62, 21, "Relay", 27, true, INK)
+}
+
+private fn header() -> unit needs { native } {
+    panel(0, 0, width(), 72, 0, PAPER);
+    panel(0, 71, width(), 1, 0, EDGE);
+    brand();
+    panel(154, 24, 1, 24, 0, EDGE);
+    let state = cell(ONLINE);
+    let label = if state == 1 { "Synced" } else { if state == 2 { "Sign-in failed" } else {
+        if state == 3 { "Invalid reply" } else { if state == 4 { "Preview" } else { "Offline" } }
+    } };
+    let tone = if state == 1 { GREEN } else { if state == 4 { IRIS } else { WARN } };
+    hd_circle(181, 36, 4, tone);
+    hd_text(194, 28, label, 14, true, tone);
+    if me() > 0 {
+        avatar(870, 36, me(), 17);
+        paragraph(896, 28, member_name(me()), 136, 1, 15, true, INK)
+    };
+    hd_panel(1048, 15, 128, 42, 10, if cell(BOARD) == 0 || cell(MODE) != 0 { SUB } else { IRIS });
+    plus_sign(1071, 36, PAPER);
+    hd_text(1089, 28, "New card", 15, true, PAPER)
+}
+
+private fn board_title() -> unit needs { native } {
+    if cell(BOARD) != 0 {
+        paragraph(LEFT, 95, plus(board(), 5), 370, 1, 30, true, INK)
+    } else { hd_text(LEFT, 95, "Team board", 30, true, INK) };
+    let done = lane_count(2);
+    let total = cards();
+    let span = if total > 0 { times(156, done) / total } else { 0 };
+    hd_panel(534, 109, 156, 7, 4, EDGE);
+    if span > 0 { hd_panel(534, 109, span, 7, 4, GREEN) };
+    hd_number(704, 104, done, 14, true, INK);
+    hd_text(726, 104, "of", 14, false, SUB);
+    hd_number(745, 104, total, 14, true, INK);
+    hd_text(767, 104, "done", 14, false, SUB)
+}
+
+private fn lane_icon(x: u64, y: u64, lane: u64) -> unit needs { native } {
+    if lane == 2 {
+        hd_circle(x, y, 9, GREEN);
+        hd_line(minus(x, 4), y, minus(x, 1), plus(y, 3), 2, PAPER);
+        hd_line(minus(x, 1), plus(y, 3), plus(x, 4), minus(y, 3), 2, PAPER)
+    } else {
+        let tone = if lane == 0 { SUB } else { ORANGE };
+        hd_circle(x, y, 9, tone);
+        hd_circle(x, y, 7, CANVAS);
+        if lane == 1 {
+            hd_circle(x, y, 5, tone);
+            panel(minus(x, 5), minus(y, 5), 5, 10, 0, CANVAS)
+        }
+    }
+}
+
+private fn bubble(x: u64, y: u64, count: u64) -> unit needs { native } {
+    hd_panel(x, y, 15, 12, 4, SUB);
+    hd_panel(plus(x, 2), plus(y, 2), 11, 8, 3, PAPER);
+    hd_line(plus(x, 3), plus(y, 11), plus(x, 3), plus(y, 14), 2, SUB);
+    hd_line(plus(x, 3), plus(y, 14), plus(x, 7), plus(y, 11), 2, SUB);
+    hd_number(plus(x, 22), minus(y, 1), count, 13, false, SUB)
+}
+
+private fn card_view(x: u64, y: u64, p: u64) -> unit needs { native } {
+    let active = cell(p) == cell(SELECTED) && cell(MODE) != 1;
+    let inset = if active { 2 } else { 1 };
+    let border = if active { IRIS } else { EDGE };
+    hd_panel(x, plus(y, 2), 256, 111, 12, rgb(236, 236, 244));
+    hd_panel(x, y, 256, 111, 12, border);
+    hd_panel(plus(x, inset), plus(y, inset), minus(256, times(2, inset)), minus(111, times(2, inset)), minus(12, inset), PAPER);
+    paragraph(plus(x, 16), plus(y, 16), plus(p, 3), 224, 2, 16, true, INK);
+    user_line(plus(x, 16), plus(y, 72), cell(plus(p, 2)), 175);
+    bubble(plus(x, 203), plus(y, 77), thread_size(cell(p)))
+}
+
+private fn lane_view(lane: u64) -> unit needs { native } {
+    let x = plus(LEFT, times(lane, STEP));
+    let n = lane_count(lane);
+    let offset = cell(plus(LANE_TOP, lane));
+    let label = lane_name(lane);
+    if cell(DRAG) > 0 && cell(DROP_LANE) == lane && selected() != 0 && lane_of(selected()) != lane {
+        hd_panel(minus(x, 6), 184, 268, 508, 14, TINT)
+    };
+    lane_icon(plus(x, 10), 166, lane);
+    hd_text(plus(x, 28), 157, label, 16, true, INK);
+    let badge = plus(x, plus(39, hd_measure(label, 16, true)));
+    hd_panel(badge, 155, 28, 22, 11, EDGE);
+    hd_number(plus(badge, if n >= 10 { 6 } else { 10 }), 159, n, 13, true, SUB);
+    if cell(BOARD) != 0 { plus_sign(plus(x, 241), 166, SUB) };
+    for i in range(4) {
+        let p = lane_card(lane, plus(offset, i));
+        let y = plus(TOP, times(i, ROW));
+        if p != 0 { card_view(x, y, p) }
+    };
+    if n < 4 && cell(BOARD) != 0 {
+        let y = plus(TOP, times(n, ROW));
+        hd_panel(x, y, 256, 42, 10, EDGE);
+        hd_panel(plus(x, 1), plus(y, 1), 254, 40, 9, CANVAS);
+        plus_sign(plus(x, 86), plus(y, 21), SUB);
+        hd_text(plus(x, 104), plus(y, 14), "Add card", 14, true, SUB)
+    };
+    if n > 4 {
+        hd_panel(plus(x, 260), TOP, 3, 483, 1, EDGE);
+        hd_panel(plus(x, 260), plus(TOP, times(offset, 483) / n), 3, 1932 / n, 1, SUB)
+    }
+}
+
+private fn segments(lane: u64) -> unit needs { native } {
+    hd_panel(DETAILS, 295, 304, 42, 10, CANVAS);
+    for i in range(3) {
+        let x = plus(DETAILS, times(i, SEGMENT));
+        if i == lane {
+            hd_panel(plus(x, 2), 297, 97, 38, 9, TINT)
+        };
+        centered(x, 309, SEGMENT, lane_name(i), 13, if i == lane { IRIS } else { SUB })
+    }
+}
+
+private fn comment_view() -> unit needs { native } {
+    let id = cell(SELECTED);
+    let total = thread_size(id);
+    hd_text(DETAILS, 368, "Comments", 17, true, INK);
+    hd_panel(973, 367, 28, 22, 11, CANVAS);
+    hd_number(if total < 10 { 983 } else { 979 }, 371, total, 13, true, SUB);
+    let skip = minimum(cell(THREAD_TOP), minus(total, 1));
+    if total > 1 {
+        centered(1048, 369, 60, "Older", 14, if plus(skip, 1) < total { IRIS } else { SUB });
+        centered(1112, 369, 64, "Newer", 14, if skip > 0 { IRIS } else { SUB })
+    };
+    if total == 0 { hd_text(DETAILS, 407, "No comments yet.", 15, false, SUB) };
+    let left = fold i in range(comments()) with remaining = minus(total, skip) {
+        let p = comment_at(board(), i);
+        if cell(plus(p, 1)) == id {
+            if remaining == 1 {
+                user_line(DETAILS, 405, cell(plus(p, 2)), 300);
+                paragraph(DETAILS, 442, plus(p, 3), 304, 12, if cell(plus(p, 3)) > 160 { 12 } else { 14 }, false, INK)
+            };
+            minus(remaining, 1)
+        } else { remaining }
+    };
+    hd_panel(DETAILS, 644, 304, 46, 9, EDGE);
+    hd_panel(plus(DETAILS, 1), 645, 302, 44, 8, PAPER);
+    hd_text(plus(DETAILS, 13), 659, "Write a comment...", 15, false, SUB);
+    hd_panel(1138, 654, 26, 26, 6, CANVAS);
+    hd_text(1146, 660, "C", 13, true, SUB)
+}
+
+private fn editor(creating: bool) -> unit needs { native } {
+    let y = if creating { 172 } else { 406 };
+    let h = if creating { 111 } else { 221 };
+    hd_text(DETAILS, minus(y, 32), if creating { "Title" } else { "Comment" }, 15, true, INK);
+    hd_number(1096, minus(y, 31), cell(DRAFT), 13, false, SUB);
+    hd_text(1124, minus(y, 31), if creating { "/ 80" } else { "/ 240" }, 13, false, SUB);
+    hd_panel(DETAILS, y, 304, h, 9, IRIS);
+    hd_panel(plus(DETAILS, 2), plus(y, 2), 300, minus(h, 4), 8, PAPER);
+    paragraph(885, plus(y, 13), DRAFT, 276, if creating { 5 } else { 12 }, if creating { 14 } else { 12 }, false, INK);
+    if creating {
+        segments(cell(NEW_LANE));
+        hd_text(DETAILS, 366, "Assign to", 15, true, INK);
+        for i in range(plus(members(), 1)) {
+            let user = if i == 0 { 0 } else { cell(member_at(board(), minus(i, 1))) };
+            let row = plus(400, times(i, 46));
+            if cell(OWNER) == user {
+                hd_panel(DETAILS, row, 304, 43, 9, TINT);
+                hd_circle(1154, plus(row, 21), 5, IRIS)
+            };
+            user_line(884, plus(row, 9), user, 230)
+        }
+    };
+    centered(DETAILS, 661, 114, "Cancel", 15, SUB);
+    hd_panel(1000, 646, 176, 44, 10, if creating || selected() != 0 { IRIS } else { SUB });
+    centered(1000, 661, 176, if creating { "Create card" } else { "Post comment" }, 15, PAPER)
+}
+
+private fn inspector() -> unit needs { native } {
+    panel(SIDE, 72, 352, 638, 0, PAPER);
+    panel(SIDE, 72, 1, 638, 0, EDGE);
+    let p = selected();
+    if cell(MODE) == 1 {
+        hd_text(DETAILS, 96, "New card", 24, true, INK);
+        editor(true)
+    } else {
+        if p == 0 {
+            if cell(MODE) == 2 {
+                hd_text(DETAILS, 100, "Card deleted", 22, true, INK);
+                hd_text(DETAILS, 143, "Your comment has not been sent.", 15, false, SUB);
+                editor(false)
+            } else {
+                hd_text(DETAILS, 100, "Card details", 22, true, INK);
+                hd_text(DETAILS, 143, if cell(BOARD) == 0 { "Waiting for the server..." } else { "Create a card to get started." }, 15, false, SUB)
+            }
+        } else {
+            hd_text(DETAILS, 99, "CARD  #", 13, true, IRIS);
+            hd_number(923, 99, cell(p), 13, true, IRIS);
+            let title = plus(p, 3);
+            paragraph(DETAILS, 128, title, 304, 5, if cell(title) > 48 { 16 } else { 21 }, true, INK);
+            hd_text(DETAILS, 234, "Assignee", 14, true, SUB);
+            user_line(955, 229, cell(plus(p, 2)), 220);
+            hd_text(DETAILS, 271, "Status", 14, true, SUB);
+            segments(lane_of(p));
+            if cell(MODE) == 2 { editor(false) } else { comment_view() }
+        }
+    }
+}
+
+private fn footer() -> unit needs { native } {
+    panel(0, BOTTOM, width(), 50, 0, PAPER);
+    panel(0, BOTTOM, width(), 1, 0, EDGE);
+    let note = cell(NOTICE);
+    if note == 0 {
+        let keys = if cell(MODE) == 0 {
+            "Tab   Select card        1 / 2 / 3   Move        N   New card        C   Comment        R   Refresh"
+        } else {
+            if cell(MODE) == 1 { "Enter   Create card        Tab   Status        Up / Down   Assignee        Esc   Cancel" }
+            else { "Enter   Post comment        Esc   Cancel" }
+        };
+        hd_text(LEFT, 728, keys, 14, false, SUB)
+    } else {
+        if note == 1 { hd_text(LEFT, 728, "Someone updated the board. Review the changes and try again.", 14, true, WARN) };
+        if note == 2 { hd_text(LEFT, 728, "Edit declined. Check your text and the board limits.", 14, true, WARN) };
+        if note == 3 { hd_text(LEFT, 728, "Enter some text first.", 14, true, WARN) };
+        if note == 4 { hd_text(LEFT, 728, "This card was deleted. Press Esc to discard the draft.", 14, true, WARN) };
+        if note == 5 { hd_text(LEFT, 728, "No confirmation received. Check the board before trying again.", 14, true, WARN) }
+    };
+    hd_text(1012, 728, "Revision", 14, false, SUB);
+    hd_number(1080, 728, revision(), 14, true, INK)
+}
+
+fn paint() -> unit needs { native } {
+    surface(1200, 760, CANVAS);
+    header();
+    board_title();
+    for i in range(3) { lane_view(i) };
+    inspector();
+    footer();
+    set_cell(REPAINT, 0)
+}

@@ -1,0 +1,55 @@
+// A private table of fixed-size local bearer keys. The caller provisions
+// one row per account. IDs start at one. Never echo these bytes in a reply.
+record WebKeys(base: u64, count: u64);
+
+private fn web_key_diff(a: u64, b: u64) -> u64 needs { native } {
+    fold i in range(32) with different = 0 {
+        different | (http_byte(a, i) ^ http_byte(b, i))
+    }
+}
+
+// Load a 32-digit lowercase hexadecimal key with a trailing LF. Scratch
+// holds 33 cells. Write to the table only after validating the whole row.
+fn web_key_add(keys: WebKeys, path: bytes, scratch: u64) -> result<WebKeys, u64> needs { native, fs } {
+    if keys.count >= 64 || !http_fits(keys.base, 2048) || scratch > 4194271 ||
+       http_overlaps(keys.base, 2048, wrap_mul(scratch, 8), 264) { err(22) } else {
+        let n = try file_read(path, scratch, 33);
+        let valid = fold i in range(32) with good = true {
+            let c = http_get(scratch, i);
+            good && ((c >= 48 && c <= 57) || (c >= 97 && c <= 102))
+        };
+        if n != 33 || http_get(scratch, 32) != 10 || !valid { err(22) } else {
+            let at = wrap_add(keys.base, wrap_mul(keys.count, 32));
+            let unique = fold i in range(keys.count) with different = true {
+                let other = wrap_add(keys.base, wrap_mul(i, 32));
+                let diff = fold j in range(32) with mask = 0 {
+                    mask | (http_byte(other, j) ^ http_get(scratch, j))
+                };
+                different && diff != 0
+            };
+            if !unique { err(17) } else {
+                for i in range(32) {
+                    let copied = packed_set(wrap_add(at, i), http_get(scratch, i));
+                };
+                ok(WebKeys(keys.base, wrap_add(keys.count, 1)))
+            }
+        }
+    }
+}
+
+// http_header requires exactly one occurrence. Scan every account even
+// after a match. The returned ID is meaningful only for this key table.
+fn web_identity(keys: WebKeys, req: u64) -> result needs { native } {
+    let auth = try http_header(req, "Authorization");
+    if keys.count > 64 || !http_fits(keys.base, 2048) ||
+        http_size(auth) != 39 || !http_matches(http_start(auth), 7, "Bearer ", true) {
+        err(401)
+    } else {
+        let token = wrap_add(http_start(auth), 7);
+        let id = fold i in range(keys.count) with found = 0 {
+            let stored = wrap_add(keys.base, wrap_mul(i, 32));
+            if web_key_diff(token, stored) == 0 { wrap_add(i, 1) } else { found }
+        };
+        if id == 0 { err(401) } else { ok(id & 127) }
+    }
+}

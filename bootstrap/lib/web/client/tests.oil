@@ -1,0 +1,148 @@
+private fn value(r: result) -> u64 needs { native } {
+    match r { ok(n) { n } err(code) { let failed = fault("unexpected errno", code); 0 } }
+}
+
+private fn expect(actual: u64, expected: u64) -> unit needs { native } {
+    if actual != expected { let failed = fault("unexpected value", actual); }
+}
+
+private fn failure(r: result, expected: u64) -> unit needs { native } {
+    match r {
+        ok(n) { let failed = fault("unexpected success", n); }
+        err(code) { expect(code, expected) }
+    }
+}
+
+private fn rejected(r: result<WebReply, u64>, expected: u64) -> unit needs { native } {
+    match r {
+        ok(reply) { let failed = fault("unexpected reply", reply.status); }
+        err(code) { expect(code, expected) }
+    }
+}
+
+private fn reply_body(r: result<WebReply, u64>, status: u64) -> u64 needs { native } {
+    match r {
+        ok(reply) { expect(reply.status, status); reply.body }
+        err(code) { let failed = fault("unexpected client error", code); 0 }
+    }
+}
+
+private fn port_arg(i: u64) -> u64 needs { native, args } {
+    value(http_number(value(http_text(512, 5, arg(i))), false))
+}
+
+// Each direction uses a slot and the same generation counter.
+private fn pairs() -> unit needs { native, local, network } {
+    failure(loopback_try_connect(0), 22);
+    failure(loopback_try_connect(65536), 22);
+    failure(loopback_try_connect(18446744073709551615), 22);
+    let listener = value(loopback_listen(0));
+    let port = value(loopback_port(listener));
+    for i in range(8) {
+        let stream = value(loopback_try_connect(port));
+        http_put(0, i, stream);
+        expect(value(local_wait(listener, 1000)), 1);
+        let accepted = value(local_try_accept(listener));
+        http_put(8, i, accepted)
+    };
+    failure(loopback_try_connect(port), 16);
+    failure(local_try_connect(""), 16);
+    failure(local_try_accept(listener), 16);
+    expect(value(local_close(cell(8))), 0);
+    let replacement = value(loopback_try_connect(port));
+    failure(local_close(cell(8)), 9);
+    expect(value(local_close(cell(0))), 0);
+    expect(value(local_wait(listener, 1000)), 1);
+    let peer = value(local_try_accept(listener));
+    failure(local_wait(cell(0), 0), 9);
+    expect(value(local_close(listener)), 0);
+    http_put(16, 0, replacement);
+    http_put(16, 1, 4);
+    expect(value(local_poll(16, 1, 1000)), 1);
+    expect(cell(18), 4);
+    failure(local_read(peer, 19, 1), 11);
+    http_put(19, 0, 255);
+    expect(value(local_write(replacement, 19, 1)), 1);
+    expect(value(local_wait(peer, 1000)), 1);
+    expect(value(local_read(peer, 20, 1)), 1);
+    expect(cell(20), 255);
+    expect(value(local_close(peer)), 0);
+    expect(value(local_close(replacement)), 0);
+    for i in range(7) {
+        expect(value(local_close(http_get(1, i))), 0);
+        expect(value(local_close(http_get(9, i))), 0)
+    }
+}
+
+private fn invalid(port: u64) -> unit needs { native, local, network, clock } {
+    rejected(web_get(0, "/", 10), 22);
+    rejected(web_get(65536, "/", 10), 22);
+    rejected(web_get(port, "/", 0), 22);
+    rejected(web_get(port, "/", 60001), 22);
+    rejected(web_get(port, "http://elsewhere/", 10), 22);
+    rejected(web_get(port, "/bad\r\nHost: x", 10), 22);
+    rejected(web_get(port, "/bad%2", 10), 22);
+    rejected(web_post(port, "/", value(http_span(0, 65537)), 10), 22);
+    rejected(web_post(port, "/", value(http_span(8999999, 2)), 10), 22);
+    rejected(web_post(port, "/", 18446744073709551615, 10), 22);
+    let upper = value(http_text(1024, 32, "0123456789abcdef0123456789abcdeF"));
+    rejected(web_json(port, "/", none, upper, 10), 22);
+    rejected(web_json(port, "/", none, value(http_span(1024, 31)), 10), 22);
+    rejected(web_json(port, "/", none, value(http_span(9000000, 32)), 10), 22)
+}
+
+private fn header_cleared() -> unit needs { native } {
+    for i in range(128) {
+        expect(http_byte(CLIENT_HEAD, i), 0);
+        expect(http_get(CLIENT_PAGE, i), 0)
+    }
+}
+
+private fn calls(port: u64, closed: u64) -> unit needs { native, local, network, clock } {
+    let token = value(http_text(1024, 32, "0123456789abcdef0123456789abcdef"));
+    let data = value(http_text(2048, 128, "{\"id\":42}"));
+    rejected(web_json(closed, "/item?id=42", none, token, 2000), 111);
+    header_cleared();
+    let initial = reply_body(web_json(port, "/item?id=42", none, token, 2000), 200);
+    header_cleared();
+    if !http_is(initial, "{\"id\":42}") { let failed = fault("invalid JSON reply", initial); };
+    let conflict = reply_body(web_json(port, "/item", some(data), token, 2000), 409);
+    if !http_is(conflict, "stale") { let failed = fault("invalid chunked reply", conflict); };
+    let empty = reply_body(web_post(port, "/empty", 0, 2000), 204);
+    expect(http_size(empty), 0);
+    for i in range(65536) { let written = packed_set(wrap_add(8192, i), i & 255); };
+    let payload = value(http_span(8192, 65536));
+    let echoed = reply_body(web_post(port, "/echo", payload, 2000), 200);
+    expect(http_size(echoed), 65536);
+    for i in range(65536) { expect(http_byte(http_start(echoed), i), i & 255) };
+    rejected(web_get(port, "/truncated", 2000), 71);
+    rejected(web_get(port, "/duplicate", 2000), 71);
+    rejected(web_get(port, "/interim", 2000), 71);
+    rejected(web_get(port, "/oversize", 2000), 90);
+    rejected(web_get(port, "/fields", 2000), 90);
+    rejected(web_get(port, "/metadata", 2000), 90);
+    rejected(web_get(port, "/timeout", 100), 110);
+    let final = reply_body(web_get(port, "/again", 2000), 404);
+    if !http_is(final, "gone") { let failed = fault("invalid EOF reply", final); }
+}
+
+fn main() -> unit needs { native, local, network, clock, args, stdout } {
+    let port = port_arg(0);
+    if argc() == 1 {
+        // Only one descriptor is available, and no listener has mapped
+        // the private handle table. The second open must leave it usable.
+        let first = value(loopback_try_connect(port));
+        failure(loopback_try_connect(port), 24);
+        expect(value(local_close(first)), 0);
+        let next = value(loopback_try_connect(port));
+        failure(local_close(first), 9);
+        expect(value(local_close(next)), 0)
+    } else {
+        invalid(port);
+        let closed = port_arg(1);
+        for i in range(32) { rejected(web_get(closed, "/", 2000), 111) };
+        calls(port, closed);
+        pairs()
+    };
+    print("ok")
+}

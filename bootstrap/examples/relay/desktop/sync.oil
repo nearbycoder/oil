@@ -1,0 +1,116 @@
+// The bearer value never appears in the process arguments, preview or logs.
+const TOKEN: u64 = 6000; // packed byte offset
+const WRITER: u64 = 1100;
+const BODY: u64 = 9000; // packed byte offset
+
+fn must(r: result) -> u64 needs { native } {
+    match r {
+        ok(v) { v }
+        err(code) { fault_status("Relay input error", code, 2) }
+    }
+}
+
+fn configure(port: bytes, path: bytes) -> unit needs { native, fs } {
+    let n = must(parse_decimal_u64(port));
+    ensure(n > 0 && n <= 65535, "invalid port");
+    set_cell(PORT, n);
+    let size = must(file_read(path, 500, 34));
+    ensure(size == 33 && cell(532) == 10, "expected token file with one line");
+    for i in range(32) {
+        let c = cell(plus(500, i));
+        ensure((c >= 48 && c <= 57) || (c >= 97 && c <= 102), "invalid token file");
+        let saved = packed_set(plus(TOKEN, i), c);
+        set_cell(plus(500, i), 0)
+    }
+}
+
+private fn field(name: bytes, value: u64) -> unit needs { native } {
+    let key = must(json_write_key(WRITER, name));
+    let number = must(json_write_uint(WRITER, value));
+}
+
+private fn draft_text(key: bytes) -> unit needs { native } {
+    let name = must(json_write_key(WRITER, key));
+    let value = must(json_write_string_packed(WRITER, data_at(DRAFT), cell(DRAFT)));
+}
+
+private fn request(action: u64, lane: u64) -> u64 needs { native } {
+    let init = must(json_writer_init(WRITER, 1, BODY, 1024));
+    let start = must(json_open_object(WRITER));
+    field("revision", revision());
+    if action == 1 {
+        draft_text("title");
+        field("lane", lane);
+        field("assignee", cell(OWNER))
+    };
+    if action == 2 {
+        field("card", cell(SELECTED));
+        draft_text("text")
+    };
+    if action == 3 {
+        field("id", cell(SELECTED));
+        field("lane", lane)
+    };
+    let end = must(json_end(WRITER));
+    must(http_span(BODY, must(json_writer_done(WRITER))))
+}
+
+private fn status(value: u64) -> unit needs { native } {
+    if cell(ONLINE) != value { set_cell(REPAINT, 1) };
+    set_cell(ONLINE, value)
+}
+
+// Commit only a successful, completely decoded board. Do not retry POSTs
+// automatically, as the server could have committed before a timeout.
+private fn sync_call(path: bytes, body: option<u64>) -> u64 needs { native, network, local, clock } {
+    match web_json(cell(PORT), path, body, must(http_span(TOKEN, 32)), 750) {
+        err(code) { status(0); 0 }
+        ok(reply) {
+            if reply.status != 200 {
+                if reply.status == 401 || reply.status == 403 { status(2) };
+                reply.status
+            } else {
+                match read_board(reply.body) {
+                    err(code) { status(3); 0 }
+                    ok(base) { accept_board(base); status(1); 200 }
+                }
+            }
+        }
+    }
+}
+
+fn refresh() -> unit needs { native, network, local, clock } {
+    let code = sync_call("/api/board", none);
+    if code >= 400 && cell(ONLINE) != 2 { status(3) };
+    set_cell(POLL, plus(must(monotonic_ms()), 1000))
+}
+
+fn cancel_draft() -> unit needs { native } {
+    set_cell(MODE, 0);
+    set_cell(DRAFT, 0);
+    set_cell(NOTICE, 0);
+    if selected() == 0 {
+        set_cell(SELECTED, 0);
+        if cards() > 0 { choose(card_at(board(), 0)) }
+    }
+}
+
+fn submit(action: u64, lane: u64) -> unit needs { native, network, local, clock } {
+    if action == 2 && selected() == 0 { set_cell(NOTICE, 4) } else {
+        if action != 3 && cell(DRAFT) == 0 { set_cell(NOTICE, 3) } else {
+            let path = if action == 1 { "/api/cards" } else {
+                if action == 2 { "/api/comments" } else { "/api/move" }
+            };
+            let code = sync_call(path, some(request(action, lane)));
+            if code == 200 {
+                cancel_draft();
+                if action == 1 && cards() > 0 { choose(card_at(board(), minus(cards(), 1))) };
+                if action == 2 { set_cell(THREAD_TOP, 0) };
+                choose(selected())
+            } else {
+                set_cell(NOTICE, if code == 409 { 1 } else { if code == 0 { 5 } else { 2 } });
+                if code == 409 { refresh() }
+            }
+        }
+    }
+}

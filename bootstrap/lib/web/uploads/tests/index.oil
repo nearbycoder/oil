@@ -1,0 +1,53 @@
+// Decode three parts, including a repeated ordinary field. Put the
+// table at the very end of the workspace and the HTTP request at zero.
+private fn expect_error(value: result, code: u64) -> bool {
+    match value { ok(n) { false } err(actual) { actual == code } }
+}
+
+private fn feed_fragment(text: bytes, final: bool) -> result needs { native } {
+    let span = try http_text(8000, 256, text);
+    let used = try http_feed(0, 8000, http_size(span), final);
+    if used == http_size(span) { ok(used) } else { err(98) }
+}
+
+private fn index_checks(path: bytes) -> result needs { native, fs } {
+    let limits = UploadLimits(parts: 3, file_bytes: 2, field_bytes: 1);
+    let cells = try upload_space(limits.parts);
+    let req = try http_request_init(0, 4, 256, 224);
+    let header = try feed_fragment("POST / HTTP/1.1\r\nHost: local\r\nContent-Type: multipart/form-data; boundary=b\r\nContent-Length: 224\r\n\r\n", false);
+    let a = try feed_fragment("--b\r\nContent-Disposition: form-data; name=\"tag\"\r\n\r\na\r\n--b", false);
+    let b = try feed_fragment("\r\nContent-Disposition: form-data; name=\"file\"; filename=\"a;b\"\r\n", false);
+    let c = try feed_fragment("Content-Type: text/plain; charset=UTF-8\r\n\r\nok\r\n--", false);
+    let incomplete = match upload_parse(0, 4194292, limits) { ok(f) { false } err(code) { code == 1 } };
+    let d = try feed_fragment("b\r\nContent-Disposition: form-data; name=tag\r\n\r\nb\r\n--b--", true);
+    let overlap = match upload_parse(0, 1, limits) { ok(f) { false } err(code) { code == 1 } };
+    let overflow = match upload_parse(0, 4194293, limits) { ok(f) { false } err(code) { code == 1 } };
+    let form = try upload_parse(0, 4194292, limits);
+    let first = try upload_part(form, 0);
+    let second = try upload_find(form, "file");
+    let last = try upload_part(form, 2);
+    let bounds = match upload_part(form, 3) { ok(p) { false } err(code) { code == 2 } };
+    let missing = match upload_find(form, "File") { ok(p) { false } err(code) { code == 12 } };
+    let repeated = match upload_find(form, "tag") { ok(p) { false } err(code) { code == 13 } };
+    let field = match first.filename { some(name) { false } none { true } };
+    let file = match second.filename { some(name) { http_is(name, "a;b") } none { false } };
+    let media = match second.media { some(kind) { http_is(kind, "text/plain; charset=UTF-8") } none { false } };
+    let text = http_is(first.data, "a") && http_is(second.data, "ok") && http_is(last.data, "b");
+    let no_file = expect_error(upload_save_new(path, first, 1000, 1), 22);
+    let small = expect_error(upload_save_new(path, second, 1000, 1), 27);
+    let alias = expect_error(upload_save_new(path, second, http_start(second.data) / 8, 2), 22);
+    let outside = expect_error(upload_save_new(path, second, 4194303, 2), 22);
+    if !incomplete || !overlap || !overflow || !bounds || !missing || !repeated ||
+       !field || !file || !media || !text || !no_file || !small || !alias || !outside ||
+       form.count != 3 || cells != 12 || !expect_error(upload_space(0), 1) ||
+       !expect_error(upload_space(257), 1) { err(99) } else {
+        upload_save_new(path, second, 1000, 2)
+    }
+}
+
+fn main() -> unit needs { native, fs, args, stdout } {
+    match index_checks(arg(0)) {
+        ok(size) { if size != 2 { let bad = fault("wrong size", size); } }
+        err(code) { let bad = fault("index check failed", code); }
+    }
+}

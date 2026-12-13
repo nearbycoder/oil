@@ -1,0 +1,50 @@
+// Test-only second client. Connect exclusively to a private Xvfb using its
+// one-time display cookie. Crude's SendEvent helper targets this test window.
+fn main() -> unit needs { args, native, local, stdin, stdout } {
+    x_connect(arg(0), true);
+    x_begin(15, 0, 8);
+    x_put32(4, cell(45));
+    x_send();
+    let size = x_reply();
+    ensure(size == 4 && x_short(16) == 1, "expected one test window");
+    x_transfer(4, false);
+    set_cell(42, x_word(0));
+    let command = arg(1);
+    if equal(command, "pixels") {
+        set_cell(0, 1200);
+        set_cell(1, 760);
+        read_window()
+    } else {
+        x_keyboard();
+        if equal(command, "drag") {
+            test_event(4, 1, 96, 224);
+            test_event(5, 1, 711, 224)
+        };
+        if equal(command, "new") {
+            test_tap(1100, 35);
+            test_modified_key(104, 1);
+            test_key(105);
+            test_key(120);
+            test_key(65288);
+            test_key(65289);
+            test_key(65364);
+            test_key(65293)
+        };
+        if equal(command, "move") { test_key(51) };
+        if equal(command, "comment") {
+            test_tap(975, 660);
+            test_key(113);
+            test_key(32);
+            test_key(97);
+            test_modified_key(49, 1);
+            test_tap(1060, 666)
+        };
+        if equal(command, "draft") { test_key(99); test_key(111); test_key(107) };
+        if equal(command, "submit") { test_key(65293) };
+        if equal(command, "quit") { test_modified_key(113, 4) };
+        x_begin(43, 0, 4);
+        x_send();
+        ensure(x_reply() == 0, "expected X11 sync")
+    };
+    x_close()
+}

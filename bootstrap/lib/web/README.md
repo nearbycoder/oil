@@ -6,6 +6,10 @@ matching Linux x64 or ARM64 seed. The [nonblocking SQL pool](async/)
 requires the development compiler. The tagged tree and the compiler
 downloads do not include these sources.
 
+To call a local service from Oil, use the [HTTP client](client/). It sends
+GET and POST requests over nonblocking TCP to 127.0.0.1 with one deadline
+per exchange and a 65536-byte limit in each direction.
+
 For a complete service, try the [typed notebook](../../examples/notebook/).
 It combines [generated contracts](../../tools/oapi/) with a
 [single-writer store](../store/). The [live transport example](live/)
@@ -83,6 +87,11 @@ For each positive count, call `web_event(i)` once for every index in order,
 starting at zero. Skip events with `slot == 0`. Handle the parsed `request`
 or its nonzero parser `error` and call `web_respond(event, span)` immediately.
 It copies up to 8192 formatted response bytes before the next handler runs.
+For larger replies use `web_pool_sized(listener, limit, timeout, capacity)`.
+Pass a multiple of eight from 8 to 262144 bytes per peer and reserve
+cells `[130000, 143992 + capacity)` for the eight slots. This only
+changes output buffering. For multipart request bodies, see the
+[upload decoder and file writer](uploads/).
 Always finish with `web_stop()`, including on error.
 
 Each poll gives a ready peer at most one 4096-byte read or write. Handlers
@@ -90,7 +99,20 @@ run on the event loop. Blocking work, including SQL calls, can delay all
 other peers. The [SQL lookup](examples/lookup.oil) runs separately.
 To overlap database and HTTP I/O, use [the async notes example](async/).
 It polls up to eight SQL sessions alongside eight HTTP connections.
-Explicit transactions still use the synchronous session API.
+Reserve a [pooled transaction](async/#run-a-transaction) to keep multiple
+statements on the same session through commit or rollback.
+
+## Local account keys
+
+The [Relay service](../../examples/relay/) uses [identity.oil](identity.oil)
+after routing. Begin with `WebKeys(base, 0)` in 2048 reserved packed bytes.
+Pass the table, a key file path and a disjoint scratch area of 33 cells to
+`web_key_add` and keep the returned table. It accepts up to 64 distinct
+keys, each 32 lowercase hex digits followed by LF. Load once at startup.
+Call `web_identity(keys, request)` to require a single bearer header and
+obtain the one-based account ID in load order. Apply team and object
+permissions in the handler. Keep keys private and use only on trusted
+local hosts. This helper provides no encryption or session expiry.
 
 ## Route a parsed request
 
@@ -182,7 +204,8 @@ compare generated executables.
 
 Use PostgreSQL peer authentication or MySQL socket authentication. The
 applications use the Oil runtime's single blocking Unix stream slot.
-There is no password exchange, TLS, remote TCP or connection pool. The
+These synchronous sessions have no password exchange, TLS or remote
+TCP. For pooled connections, use the [async library](async/). The
 scalar helpers open one connection per statement and close it afterward.
 [Sessions](#reuse-a-session) support several statements on one connection.
 

@@ -1,0 +1,218 @@
+// Cells 1..500 for configuration, 1000..1199 for JSON, bytes 16000..16239
+// for a decoded input string. Keep all of these disjoint from the board,
+// complete response, static page, socket pool and store.
+const DOC: u64 = 1000;
+const WRITER: u64 = 1180;
+const INPUT: u64 = 16000;
+const OUTPUT: u64 = 120000;
+const BODY_LIMIT: u64 = 65536;
+const PAGE: u64 = 200000;
+const PAGE_SIZE: u64 = 1;
+const BOUND_PORT: u64 = 2;
+const KEY_BASE: u64 = 4096;
+const RESPONSE: u64 = 60000;
+const REPLY_CAP: u64 = 262144;
+
+private fn number(name: bytes, value: u64) -> result needs { native } {
+    let key = try json_write_key(WRITER, name);
+    json_write_uint(WRITER, value)
+}
+
+private fn write_member(id: u64) -> result needs { native } {
+    let obj = try json_open_object(WRITER);
+    let field = try number("id", id);
+    let key = try json_write_key(WRITER, "name");
+    let name = try json_write_string(WRITER, display_name(id));
+    json_end(WRITER)
+}
+
+private fn write_rows(notes: bool) -> result needs { native } {
+    let key = try json_write_key(WRITER, if notes { "comments" } else { "cards" });
+    let list = try json_open_array(WRITER);
+    let n = if notes { cell(COMMENTS) } else { cell(CARDS) };
+    let rows = fold i in range(n) with state = ok(0) {
+        let prior = try state;
+        let row = if notes { comment_row(i) } else { card_row(i) };
+        let obj = try json_open_object(WRITER);
+        let id = try number("id", cell(row));
+        let link = try number(if notes { "card" } else { "lane" }, http_get(row, 1));
+        let user = try number(if notes { "author" } else { "assignee" }, http_get(row, 2));
+        let item = try json_write_key(WRITER, if notes { "text" } else { "title" });
+        let title = try json_write_string_packed(WRITER, row_text(row), http_get(row, 3));
+        json_end(WRITER)
+    };
+    let complete = try rows;
+    json_end(WRITER)
+}
+
+private fn snapshot(user: u64) -> result needs { native } {
+    let team = team_of(user);
+    let init = try json_writer_init(WRITER, 3, OUTPUT, BODY_LIMIT);
+    let obj = try json_open_object(WRITER);
+    let version = try number("revision", cell(REV));
+    let actor = try number("me", user);
+    let team_key = try json_write_key(WRITER, "team");
+    let title = try json_write_string(WRITER, if team == 1 { "Studio" } else { "Fieldwork" });
+    let people = try json_write_key(WRITER, "members");
+    let list = try json_open_array(WRITER);
+    let members = fold i in range(3) with state = ok(0) {
+        let prior = try state;
+        if member(team, i + 1) { write_member(i + 1) } else { ok(0) }
+    };
+    let checked = try members;
+    let end = try json_end(WRITER);
+    let cards = try write_rows(false);
+    let notes = try write_rows(true);
+    let done = try json_end(WRITER);
+    let n = try json_writer_done(WRITER);
+    http_span(OUTPUT, n)
+}
+
+private fn read_number(key: bytes) -> result needs { native } {
+    let field = try json_member(DOC, 1, key);
+    let value = try json_uint(DOC, field);
+    if value > MAX_ID { err(400) } else { ok(value) }
+}
+
+private fn read_text(key: bytes, limit: u64) -> result needs { native } {
+    let field = try json_member(DOC, 1, key);
+    let n = try json_decode(DOC, field, INPUT, limit);
+    if valid_text(INPUT, n, limit) { http_span(INPUT, n) } else { err(400) }
+}
+
+private fn edit_card(op: u64, team: u64) -> result needs { native } {
+    let id = try if op == 2 { ok(0) } else { read_number("id") };
+    let row = card_by_id(id);
+    if op != 2 && row == 0 { err(404) } else {
+        if op == 4 { board_remove(id) } else {
+            let lane = try read_number("lane");
+            if lane > 2 { err(400) } else {
+                if op == 5 { http_put(row, 1, lane); ok(0) } else {
+                    let user = try read_number("assignee");
+                    let text = try read_text("title", 80);
+                    if user != 0 && !member(team, user) { err(400) } else {
+                        if op == 2 { board_add(lane, user, text) } else { board_update(row, lane, user, text) }
+                    }
+                }
+            }
+        }
+    }
+}
+
+private fn apply_edit(op: u64, user: u64, body: u64) -> result needs { native } {
+    let tokens = try json_parse(DOC, 20, 2, http_start(body), http_size(body));
+    let count = try json_children(DOC, 1);
+    let fields = if op == 2 { 4 } else { if op == 3 { 5 } else { if op == 4 { 2 } else { 3 } } };
+    if json_kind(DOC, 1) != 7 || count != fields { err(400) } else {
+        let version = try read_number("revision");
+        if version != cell(REV) || version == MAX_ID { err(409) } else {
+            if op == 6 {
+                let card = try read_number("card");
+                let text = try read_text("text", 240);
+                board_comment(card, user, text)
+            } else { edit_card(op, team_of(user)) }
+        }
+    }
+}
+
+// Decode and stage the full response before publishing. On failure no
+// uncommitted row is visible to another handler, even on the same poll.
+private fn dispatch(req: u64, user: u64, op: u64) -> result needs { native, fs } {
+    let loaded = try board_load(team_of(user));
+    if op == 1 { snapshot(user) } else {
+        let media = try http_header(req, "Content-Type");
+        if !http_ci(media, "application/json") { err(400) } else {
+            let body = try http_body(req);
+            match apply_edit(op, user, body) {
+                err(code) { err(if code == 404 || code == 409 || code == 413 { code } else { 400 }) }
+                ok(changed) {
+                    http_put(REV, 0, wrap_add(cell(REV), 1));
+                    let reply = try snapshot(user);
+                    match board_commit(team_of(user)) {
+                        ok(done) { ok(reply) }
+                        err(code) { err(503) }
+                    }
+                }
+            }
+        }
+    }
+}
+
+private fn route_for(req: u64) -> result<WebRoute, u64> needs { native } {
+    let r = try web_router(req);
+    let board = try web_route(r, "GET", "/api/board", 1);
+    let add = try web_route(board, "POST", "/api/cards", 2);
+    let edit = try web_route(add, "PUT", "/api/cards", 3);
+    let remove = try web_route(edit, "DELETE", "/api/cards", 4);
+    let move = try web_route(remove, "POST", "/api/move", 5);
+    let notes = try web_route(move, "POST", "/api/comments", 6);
+    web_route(notes, "GET", "/", 7)
+}
+
+private fn host_matches(req: u64) -> bool needs { native } {
+    match http_header(req, "Host") {
+        err(code) { false }
+        ok(host) {
+            if http_is(host, "127.0.0.1") { cell(BOUND_PORT) == 80 } else {
+                let n = http_size(host);
+                if n < 11 || n > 15 || !http_matches(http_start(host), 10, "127.0.0.1:", false) {
+                    false
+                } else {
+                    let port = http_pack(wrap_add(http_start(host), 10), sat_sub(n, 10));
+                    match http_number(port, false) {
+                        ok(value) { value == cell(BOUND_PORT) }
+                        err(code) { false }
+                    }
+                }
+            }
+        }
+    }
+}
+
+private fn reply(status: u64, head: bool, page: bool, body: u64, allow: u64) -> result needs { native } {
+    let init = try http_response_init(RESPONSE, status, true, head, REPLY_CAP);
+    let auth = try if status == 401 { http_header_text(RESPONSE, "WWW-Authenticate", "Bearer") } else { ok(0) };
+    let methods = try if allow != 0 { http_header_span(RESPONSE, "Allow", allow) } else { ok(0) };
+    let cache = try http_header_text(RESPONSE, "Cache-Control", "no-store");
+    let safe = try http_header_text(RESPONSE, "X-Content-Type-Options", "nosniff");
+    let policy = try http_header_text(RESPONSE, "Content-Security-Policy", "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; font-src data:; img-src data:; frame-ancestors 'none'; base-uri 'none'");
+    let kind = try http_header_text(RESPONSE, "Content-Type", if page { "text/html; charset=utf-8" } else { "application/json" });
+    http_finish(RESPONSE, body)
+}
+
+private fn problem(status: u64, head: bool, allow: u64) -> result needs { native } {
+    let message = if status == 401 { "{\"error\":\"Access key required\"}" } else {
+        if status == 404 { "{\"error\":\"Not found\"}" } else {
+        if status == 405 { "{\"error\":\"Method not allowed\"}" } else {
+        if status == 409 { "{\"error\":\"Board changed. Review the latest version.\"}" } else {
+        if status == 413 { "{\"error\":\"Capacity exceeded\"}" } else {
+        if status == 503 { "{\"error\":\"Could not save changes\"}" } else { "{\"error\":\"Invalid request\"}" } } } } } };
+    let body = try http_text(OUTPUT, 256, message);
+    reply(status, head, false, body, allow)
+}
+
+fn handle_request(req: u64, error: u64) -> result needs { native, fs } {
+    if error != 0 || !host_matches(req) { problem(if error == 9 { 413 } else { 400 }, false, 0) } else {
+        let route = try route_for(req);
+        let head = route.method == 2;
+        if route.id == 0 {
+            let allow = try if route.allow == 0 { ok(0) } else { web_allow(route, 18000, 128) };
+            problem(web_status(route), head, allow)
+        } else {
+            if route.id == 7 { reply(200, head, true, http_pack(PAGE, cell(PAGE_SIZE)), 0) } else {
+                match web_identity(WebKeys(KEY_BASE, 3), req) {
+                    err(code) { problem(401, head, 0) }
+                    ok(user) {
+                        match dispatch(req, user, route.id) {
+                            ok(body) { reply(200, head, false, body, 0) }
+                            err(code) {
+                                let status = if code == 404 || code == 409 || code == 413 || code == 503 { code } else { 400 };
+                                problem(status, head, 0)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

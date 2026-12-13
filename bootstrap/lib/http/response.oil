@@ -21,10 +21,12 @@ fn http_status(status: u64) -> bytes {
     } else {
         if status < 410 {
             if status == 400 { "400 Bad Request" } else {
-                if status == 404 { "404 Not Found" } else {
-                    if status == 405 { "405 Method Not Allowed" } else {
-                        if status == 406 { "406 Not Acceptable" } else {
-                            if status == 409 { "409 Conflict" } else { "" }
+                if status == 401 { "401 Unauthorized" } else {
+                    if status == 404 { "404 Not Found" } else {
+                        if status == 405 { "405 Method Not Allowed" } else {
+                            if status == 406 { "406 Not Acceptable" } else {
+                                if status == 409 { "409 Conflict" } else { "" }
+                            }
                         }
                     }
                 }

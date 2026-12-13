@@ -1,0 +1,175 @@
+private fn create_at(lane: u64) -> unit needs { native } {
+    if cell(BOARD) != 0 {
+        set_cell(MODE, 1);
+        set_cell(NEW_LANE, lane);
+        set_cell(OWNER, 0);
+        set_cell(DRAFT, 0)
+    }
+}
+
+private fn comment() -> unit needs { native } {
+    if selected() != 0 { set_cell(MODE, 2); set_cell(DRAFT, 0) }
+}
+
+private fn owner_step(back: bool) -> unit needs { native } {
+    let index = fold i in range(members()) with pos = 0 {
+        if cell(member_at(board(), i)) == cell(OWNER) { plus(i, 1) } else { pos }
+    };
+    let next = plus(index, if back { members() } else { 1 }) % (if members() == 1 { 2 } else { 3 });
+    set_cell(OWNER, if next == 0 { 0 } else { cell(member_at(board(), minus(next, 1))) })
+}
+
+private fn edit_key(key: u64, back: bool) -> unit needs { native, network, local, clock } {
+    let creating = cell(MODE) == 1;
+    let n = cell(DRAFT);
+    if key >= 32 && key <= 126 && n < (if creating { 80 } else { 240 }) {
+        let written = packed_set(plus(data_at(DRAFT), n), key);
+        set_cell(DRAFT, plus(n, 1))
+    };
+    if key == 65288 { set_cell(DRAFT, minus(n, 1)) };
+    if key == 65307 { cancel_draft() };
+    if key == 65293 || key == 65421 { submit(cell(MODE), cell(NEW_LANE)) };
+    if creating {
+        if key == 65289 { set_cell(NEW_LANE, plus(cell(NEW_LANE), if back { 2 } else { 1 }) % 3) };
+        if key == 65362 || key == 65364 { owner_step(key == 65362) }
+    }
+}
+
+private fn thread_step(older: bool) -> unit needs { native } {
+    let last = minus(thread_size(cell(SELECTED)), 1);
+    let skip = cell(THREAD_TOP);
+    set_cell(THREAD_TOP, if older { minimum(last, plus(skip, 1)) } else { minus(skip, 1) })
+}
+
+private fn move_to(lane: u64) -> unit needs { native, network, local, clock } {
+    if selected() != 0 && lane_of(selected()) != lane { submit(3, lane) }
+}
+
+private fn navigate(key: u64, back: bool) -> unit needs { native } {
+    let p = selected();
+    let lane = lane_of(p);
+    let row = lane_row(p);
+    let n = lane_count(lane);
+    if key == 65362 { choose(lane_card(lane, minus(row, 1))) };
+    if key == 65364 { choose(lane_card(lane, minimum(minus(n, 1), plus(row, 1)))) };
+    if key == 65361 || key == 65363 || key == 65289 {
+        let tab = key == 65289;
+        let prev = key == 65361 || (tab && back);
+        if tab && ((prev && row > 0) || (!prev && plus(row, 1) < n)) {
+            choose(lane_card(lane, if prev { minus(row, 1) } else { plus(row, 1) }))
+        } else {
+            let step = if prev { 2 } else { 1 };
+            let next = fold i in range(3) with target = 3 {
+                let other = plus(lane, times(plus(i, 1), step)) % 3;
+                if target == 3 && lane_count(other) != 0 { other } else { target }
+            };
+            if next < 3 {
+                let last = minus(lane_count(next), 1);
+                let index = if tab { if prev { last } else { 0 } } else { minimum(last, row) };
+                choose(lane_card(next, index))
+            }
+        }
+    }
+}
+
+private fn keyboard() -> unit needs { native, network, local, clock } {
+    let symbol = cell(plus(63000, x_byte(1)));
+    let shifted = (x_short(28) & 1) != 0;
+    if cell(MODE) != 0 {
+        let upper = cell(plus(63256, x_byte(1)));
+        edit_key(if shifted && upper != 0 && symbol >= 32 && symbol <= 126 { upper } else { symbol }, shifted)
+    } else {
+        if symbol == 110 { create_at(0) };
+        if symbol == 114 { refresh() };
+        if symbol == 99 || symbol == 65293 { comment() };
+        if selected() != 0 {
+            if symbol >= 49 && symbol <= 51 { move_to(minus(symbol, 49)) };
+            if symbol == 65365 || symbol == 65366 { thread_step(symbol == 65365) };
+            navigate(symbol, shifted)
+        }
+    }
+}
+
+private fn on_board(x: u64, y: u64, button: u64) -> unit needs { native } {
+    let lane = minus(x, LEFT) / STEP;
+    let local_x = minus(x, LEFT) % STEP;
+    let row = minus(y, TOP) / ROW;
+    let local_y = minus(y, TOP) % ROW;
+    let offset = plus(LANE_TOP, lane);
+    if button == 4 { set_cell(offset, minus(cell(offset), 1)) };
+    if button == 5 { set_cell(offset, minimum(minus(lane_count(lane), 4), plus(cell(offset), 1))) };
+    if button == 1 && local_x < 256 {
+        if y >= 148 && y < 185 && local_x >= 224 { create_at(lane) };
+        if y >= TOP && row < 4 {
+            let p = lane_card(lane, plus(cell(offset), row));
+            if p != 0 && local_y < 111 {
+                choose(p);
+                set_cell(DROP_LANE, lane);
+                set_cell(DRAG, revision())
+            };
+            if row == lane_count(lane) && local_y < 42 { create_at(lane) }
+        }
+    }
+}
+
+private fn click(x: u64, y: u64, button: u64) -> unit needs { native, network, local, clock } {
+    let lane = minimum(2, minus(x, DETAILS) / SEGMENT);
+    if cell(MODE) != 0 {
+        if button == 1 && x >= DETAILS && x < 1176 {
+            if cell(MODE) == 1 {
+                if y >= 295 && y < 337 { set_cell(NEW_LANE, lane) };
+                if y >= 400 {
+                    let i = minus(y, 400) / 46;
+                    if i <= members() { set_cell(OWNER, if i == 0 { 0 } else { cell(member_at(board(), minus(i, 1))) }) }
+                }
+            };
+            if y >= 646 && y < 690 {
+                if x < 986 { cancel_draft() };
+                if x >= 1000 { submit(cell(MODE), cell(NEW_LANE)) }
+            }
+        }
+    } else {
+        if button == 1 && x >= 1048 && x < 1176 && y >= 15 && y < 57 { create_at(0) };
+        if x >= LEFT && x < 824 && y >= 148 && y < BOTTOM { on_board(x, y, button) };
+        if x >= DETAILS && x < 1176 && selected() != 0 {
+            if button == 1 && y >= 295 && y < 337 { move_to(lane) };
+            if button == 1 && y >= 356 && y < 395 && x >= 1048 { thread_step(x < 1112) };
+            if button == 4 || button == 5 { thread_step(button == 4) };
+            if button == 1 && y >= 644 && y < 690 { comment() }
+        }
+    }
+}
+
+fn handle_input(event: u64) -> unit needs { native, local, network, clock } {
+    if event == 2 && (x_short(28) & 12) == 0 {
+        set_cell(REPAINT, 1);
+        set_cell(DRAG, 0);
+        if cell(NOTICE) != 4 { set_cell(NOTICE, 0) };
+        keyboard()
+    };
+    if event == 4 {
+        set_cell(REPAINT, 1);
+        set_cell(DRAG, 0);
+        if cell(NOTICE) != 4 { set_cell(NOTICE, 0) };
+        click(x_coordinate(24), x_coordinate(26), x_byte(1))
+    };
+    if event == 6 && cell(DRAG) != 0 {
+        let x = x_coordinate(24);
+        let y = x_coordinate(26);
+        let lane = if x >= LEFT && x < 824 && y >= 148 && y < BOTTOM { minus(x, LEFT) / STEP } else { 3 };
+        if cell(DROP_LANE) != lane {
+            set_cell(DROP_LANE, lane);
+            set_cell(REPAINT, 1)
+        }
+    };
+    if event == 5 && x_byte(1) == 1 && cell(DRAG) != 0 {
+        let x = x_coordinate(24);
+        let y = x_coordinate(26);
+        if x >= LEFT && x < 824 && y >= 148 && y < BOTTOM {
+            let lane = minus(x, LEFT) / STEP;
+            if cell(DRAG) == revision() { move_to(lane) } else { set_cell(NOTICE, 1) }
+        };
+        set_cell(REPAINT, 1);
+        set_cell(DRAG, 0)
+    }
+}

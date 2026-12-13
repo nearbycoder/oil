@@ -1,0 +1,68 @@
+// The browser page is read once. Large and slow replies occupy separate
+// buffers in the HTTP pool. No request path is ever used as a filename.
+private fn prepare(path: bytes) -> result needs { native, fs } {
+    let page = try file_read(path, 500000, 204800);
+    if page == 0 { err(22) } else {
+        for i in range(page) {
+            let copied = packed_set(wrap_add(PAGE, i), cell(wrap_add(500000, i)));
+        };
+        http_put(PAGE_SIZE, 0, page);
+        let a = try web_key_add(WebKeys(KEY_BASE, 0), "avery.key", 100);
+        let b = try web_key_add(a, "sam.key", 100);
+        let c = try web_key_add(b, "ellis.key", 100);
+        boards_open()
+    }
+}
+
+private fn poll_clients() -> result needs { native, local, clock, fs } {
+    let count = try web_poll();
+    let events = fold i in range(count) with state = ok(0) {
+        let previous = try state;
+        let event = try web_event(i);
+        if event.slot == 0 { ok(0) } else {
+            let response = try handle_request(event.request, event.error);
+            web_respond(event, response)
+        }
+    };
+    let done = try events;
+    ok(count)
+}
+
+private fn serve_board(port: u64) -> result needs { native, local, network, clock, fs, stdout } {
+    let listener = try loopback_listen(port);
+    let bound = try loopback_port(listener);
+    http_put(BOUND_PORT, 0, bound);
+    let pool = try web_pool_sized(listener, 0, 10000, REPLY_CAP);
+    print(bound);
+    while cell(3) == 0 {
+        match poll_clients() {
+            ok(count) {}
+            err(code) { http_put(3, 0, code) }
+        }
+    };
+    let stopped = try web_stop();
+    err(cell(3) & 65535)
+}
+
+private fn start() -> result needs { native, local, network, clock, fs, stdout, args } {
+    if argc() < 1 || argc() > 2 { err(22) } else {
+        let port = try if argc() == 2 {
+            let digits = try http_text(256, 5, arg(1));
+            http_number(digits, false)
+        } else { ok(0) };
+        if port > 65535 { err(22) } else {
+            let ready = try prepare(arg(0));
+            match serve_board(port) {
+                ok(done) { store_close() }
+                err(code) { let _discard_close = store_close(); err(code) }
+            }
+        }
+    }
+}
+
+fn main() -> unit needs { args, native, local, network, clock, fs, stdout } {
+    match start() {
+        ok(done) {}
+        err(code) { let failed = fault("relay failed", code); }
+    }
+}

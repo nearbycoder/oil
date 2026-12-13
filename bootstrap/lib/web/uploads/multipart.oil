@@ -1,0 +1,253 @@
+// Decode a complete HTTP request in place. Four caller-owned cells per
+// part index packed spans into the original request, in wire order.
+record UploadLimits(parts: u64, file_bytes: u64, field_bytes: u64);
+record UploadForm(base: u64, count: u64);
+record UploadPart(name: u64, filename: option<u64>, media: option<u64>, data: u64);
+record UploadParameter(key: u64, value: u64, next: u64);
+record UploadProgress(next: u64, count: u64);
+
+fn upload_space(parts: u64) -> result {
+    if parts == 0 || parts > 256 { err(1) } else { ok(wrap_mul(parts, 4)) }
+}
+
+private fn end_of(span: u64) -> u64 { wrap_add(http_start(span), http_size(span)) }
+
+private fn trim(at: u64, end: u64) -> u64 needs { native } {
+    http_trim(at, wrap_sub(end, at))
+}
+
+// Each parameter starts with a semicolon. A quoted value may itself
+// contain semicolons. Reject escapes instead of returning encoded text.
+private fn parameter(at: u64, end: u64) -> result<UploadParameter, u64> needs { native } {
+    if at >= end || packed_get(at) != 59 { err(5) } else {
+        let start = wrap_add(at, 1);
+        let equals = packed_find(start, wrap_sub(end, start), 61);
+        let key = trim(start, equals);
+        if equals == end || !http_token(http_start(key), http_size(key)) { err(5) } else {
+            let rest = trim(wrap_add(equals, 1), end);
+            let first = http_start(rest);
+            if first == end { err(5) } else {
+                if packed_get(first) == 34 {
+                    let begin = wrap_add(first, 1);
+                    let quote = packed_find(begin, wrap_sub(end, begin), 34);
+                    let n = wrap_sub(quote, begin);
+                    // 2396 packs a backslash and a tab.
+                    if quote == end || packed_find2(begin, n, 2396) != quote { err(5) } else {
+                        let next = http_start(trim(wrap_add(quote, 1), end));
+                        ok(UploadParameter(key: key, value: http_pack(begin, n), next: next))
+                    }
+                } else {
+                    let next = packed_find(first, wrap_sub(end, first), 59);
+                    let value = trim(first, next);
+                    if !http_token(first, http_size(value)) { err(5) } else {
+                        ok(UploadParameter(key: key, value: value, next: next))
+                    }
+                }
+            }
+        }
+    }
+}
+
+// MIME boundary characters. A space is legal inside a quoted boundary.
+private fn boundary_byte(c: u64) -> bool {
+    let lower = http_lower(c);
+    (lower >= 97 && lower <= 122) || (c >= 48 && c <= 57) || c == 32 ||
+    (c >= 39 && c <= 41) || (c >= 43 && c <= 47) || c == 58 || c == 61 || c == 63 || c == 95
+}
+
+private fn boundary(req: u64) -> result needs { native } {
+    let field = try http_header(req, "Content-Type");
+    let encoded = match http_header(req, "Content-Encoding") { ok(value) { true } err(code) { code != 12 } };
+    let at = http_start(field);
+    let split = packed_find(at, http_size(field), 59);
+    if encoded || !http_ci(trim(at, split), "multipart/form-data") { err(10) } else {
+        let p = try parameter(split, end_of(field));
+        let n = http_size(p.value);
+        if !http_ci(p.key, "boundary") || p.next != end_of(field) || n == 0 || n > 70 { err(5) } else {
+            let valid = fold i in range(n) with good = true {
+                let c = http_byte(http_start(p.value), i);
+                good && boundary_byte(c) && (c != 32 || wrap_add(i, 1) != n)
+            };
+            if valid { ok(p.value) } else { err(5) }
+        }
+    }
+}
+
+// A zero cell denotes an absent filename. Even filename="" produces a
+// nonzero packed span since its byte offset lies inside a part header.
+private fn disposition(slot: u64, value: u64) -> result needs { native } {
+    let start = http_start(value);
+    let split = packed_find(start, http_size(value), 59);
+    let end = end_of(value);
+    if cell(slot) != 0 || !http_ci(trim(start, split), "form-data") { err(5) } else {
+        let params = fold i in range(2) with state = ok(split) {
+            let at = try state;
+            if at == end { state } else {
+                let p = try parameter(at, end);
+                let field = if http_ci(p.key, "name") { 0 } else {
+                    if http_ci(p.key, "filename") { 1 } else { 2 }
+                };
+                if field == 2 || http_get(slot, field) != 0 { err(5) } else {
+                    http_put(slot, field, p.value);
+                    ok(p.next)
+                }
+            }
+        };
+        let next = try params;
+        if next != end || http_size(cell(slot)) == 0 { err(5) } else { ok(0) }
+    }
+}
+
+private fn part_header(slot: u64, at: u64, end: u64) -> result needs { native } {
+    let colon = packed_find(at, wrap_sub(end, at), 58);
+    if colon == end || !http_clean_value(at, wrap_sub(end, at)) { err(5) } else {
+        let name = http_pack(at, wrap_sub(colon, at));
+        let value = trim(wrap_add(colon, 1), end);
+        if http_ci(name, "Content-Disposition") { disposition(slot, value) } else {
+            if !http_ci(name, "Content-Type") || http_get(slot, 2) != 0 { err(5) } else {
+                let start = http_start(value);
+                let split = packed_find(start, http_size(value), 59);
+                let kind = trim(start, split);
+                let slash = packed_find(start, http_size(kind), 47);
+                let size = wrap_sub(slash, start);
+                if slash == end_of(kind) || !http_token(start, size) ||
+                   !http_token(wrap_add(slash, 1), wrap_sub(http_size(kind), wrap_add(size, 1))) ||
+                   http_matches(start, size, "multipart", true) { err(5) } else {
+                    http_put(slot, 2, value);
+                    ok(0)
+                }
+            }
+        }
+    }
+}
+
+// Find one CRLF without scanning the rest of a potentially large file.
+private fn line_end(start: u64, stop: u64) -> result needs { native } {
+    let n = wrap_sub(stop, start);
+    let size = if n > 1025 { 1025 } else { n };
+    let end = packed_find(start, size, 13);
+    if wrap_sub(end, start) > 1024 { err(11) } else {
+        if wrap_sub(stop, end) < 2 || http_byte(end, 1) != 10 { err(5) } else { ok(end) }
+    }
+}
+
+private fn part_headers(slot: u64, start: u64, stop: u64) -> result needs { native } {
+    for i in range(3) { http_put(slot, i, 0) };
+    let lines = fold i in range(2) with state = ok(start) {
+        let at = try state;
+        let end = try line_end(at, stop);
+        if at == end { state } else {
+            let parsed = try part_header(slot, at, end);
+            ok(wrap_add(end, 2))
+        }
+    };
+    let next = try lines;
+    let blank = try line_end(next, stop);
+    if blank != next || cell(slot) == 0 { err(5) } else { ok(wrap_add(blank, 2)) }
+}
+
+private fn crlf(at: u64) -> bool needs { native } {
+    packed_get(at) == 13 && http_byte(at, 1) == 10
+}
+
+private fn dashes(at: u64) -> bool needs { native } {
+    packed_get(at) == 45 && http_byte(at, 1) == 45
+}
+
+// Match "--" + boundary + (CRLF or "--" followed by CRLF or EOF).
+// Partial matches and longer tokens in the file are ordinary payload.
+private fn delimiter(at: u64, stop: u64, token: u64) -> bool needs { native } {
+    let begin = wrap_add(at, 2);
+    let end = wrap_add(begin, http_size(token));
+    if wrap_add(end, 2) > stop || !dashes(at) { false } else {
+        let same = fold i in range(http_size(token)) with good = true {
+            good && http_byte(begin, i) == http_byte(http_start(token), i)
+        };
+        let next = wrap_add(end, 2);
+        same && (crlf(end) || (dashes(end) && (next == stop || (wrap_add(next, 2) <= stop && crlf(next)))))
+    }
+}
+
+// Reuse the pending data cell as a scan cursor. Advance past failed
+// candidates, including CRLF plus a valid boundary with a wrong suffix.
+private fn payload(cursor: u64, start: u64, stop: u64, token: u64, cap: u64) -> result needs { native } {
+    let limit = wrap_add(start, cap);
+    http_put(cursor, 0, packed_find(start, wrap_sub(stop, start), 13));
+    while cell(cursor) <= limit && wrap_add(cell(cursor), 2) <= stop &&
+          !(crlf(cell(cursor)) && delimiter(wrap_add(cell(cursor), 2), stop, token)) {
+        let next = wrap_add(cell(cursor), 1);
+        http_put(cursor, 0, packed_find(next, wrap_sub(stop, next), 13))
+    };
+    let end = cell(cursor);
+    if end > limit { err(9) } else {
+        if wrap_add(end, 2) > stop { err(15) } else {
+            http_put(cursor, 0, http_pack(start, wrap_sub(end, start)));
+            ok(wrap_add(wrap_add(end, 4), http_size(token)))
+        }
+    }
+}
+
+private fn decode(base: u64, limits: UploadLimits, body: u64, token: u64) -> result<UploadForm, u64> needs { native } {
+    let start = http_start(body);
+    let stop = end_of(body);
+    let first = wrap_add(wrap_add(start, 2), http_size(token));
+    if !delimiter(start, stop, token) || !crlf(first) { err(5) } else {
+        let initial: result<UploadProgress, u64> = ok(UploadProgress(next: wrap_add(first, 2), count: 0));
+        let parts = fold i in range(limits.parts) with state = initial {
+            let cursor = try state;
+            if cursor.next == 0 { state } else {
+                let slot = wrap_add(base, wrap_mul(i, 4));
+                let begin = try part_headers(slot, cursor.next, stop);
+                let cap = if http_get(slot, 1) == 0 { limits.field_bytes } else { limits.file_bytes };
+                let tail = try payload(wrap_add(slot, 3), begin, stop, token, cap);
+                let next = wrap_add(tail, 2);
+                if crlf(tail) { ok(UploadProgress(next: next, count: wrap_add(i, 1))) } else {
+                    if next == stop || wrap_add(next, 2) == stop {
+                        ok(UploadProgress(next: 0, count: wrap_add(i, 1)))
+                    } else { err(5) }
+                }
+            }
+        };
+        let done = try parts;
+        if done.next != 0 { err(6) } else { ok(UploadForm(base: base, count: done.count)) }
+    }
+}
+
+fn upload_parse(req: u64, base: u64, limits: UploadLimits) -> result<UploadForm, u64> needs { native } {
+    let cells = try upload_space(limits.parts);
+    if !http_request_ready(req) || base > wrap_sub(4194304, cells) ||
+       !http_request_separate(req, wrap_mul(base, 8), wrap_mul(cells, 8)) ||
+       limits.file_bytes > 33554432 || limits.field_bytes > 33554432 { err(1) } else {
+        let token = try boundary(req);
+        let body = try http_body(req);
+        decode(base, limits, body, token)
+    }
+}
+
+private fn optional(span: u64) -> option<u64> {
+    if span == 0 { none } else { some(span) }
+}
+
+fn upload_part(form: UploadForm, index: u64) -> result<UploadPart, u64> needs { native } {
+    let cells = try upload_space(form.count);
+    if index >= form.count || form.base > wrap_sub(4194304, cells) { err(2) } else {
+        let slot = wrap_add(form.base, wrap_mul(index, 4));
+        ok(UploadPart(name: cell(slot), filename: optional(http_get(slot, 1)),
+                      media: optional(http_get(slot, 2)), data: http_get(slot, 3)))
+    }
+}
+
+fn upload_find(form: UploadForm, name: bytes) -> result<UploadPart, u64> needs { native } {
+    let cells = try upload_space(form.count);
+    let found = fold i in range(form.count) with state = ok(form.count) {
+        let prior = try state;
+        let part = try upload_part(form, i);
+        if !http_is(part.name, name) { state } else {
+            if prior == form.count { ok(i) } else { err(13) }
+        }
+    };
+    let match_index = try found;
+    if match_index == form.count { err(12) } else {
+        upload_part(form, match_index)
+    }
+}

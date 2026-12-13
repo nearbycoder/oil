@@ -1,0 +1,199 @@
+// Decode into the inactive buffer first. A truncated or invalid reply must
+// never leave the inspector and the lanes displaying different revisions.
+// Each string slot holds a length in cells[slot], followed by packed UTF-8.
+const DOC: u64 = 2000;
+const BOARD: u64 = 200;
+const SELECTED: u64 = 201;
+const LANE_TOP: u64 = 202; // three offsets
+const THREAD_TOP: u64 = 205; // number of comments skipped from the end
+const MODE: u64 = 206; // 0 browse, 1 create, 2 comment
+const DRAFT: u64 = 1000;
+const NEW_LANE: u64 = 207;
+const OWNER: u64 = 208;
+const ONLINE: u64 = 209;
+const NOTICE: u64 = 210;
+const DRAG: u64 = 211;
+const PORT: u64 = 212;
+const POLL: u64 = 213;
+const REPAINT: u64 = 214;
+const DROP_LANE: u64 = 215;
+
+fn board() -> u64 needs { native } { if cell(BOARD) == 0 { 16000 } else { cell(BOARD) } }
+fn revision() -> u64 needs { native } { cell(board()) }
+fn me() -> u64 needs { native } { cell(plus(board(), 1)) }
+fn members() -> u64 needs { native } { cell(plus(board(), 2)) }
+fn cards() -> u64 needs { native } { cell(plus(board(), 3)) }
+fn comments() -> u64 needs { native } { cell(plus(board(), 4)) }
+fn data_at(slot: u64) -> u64 { times(plus(slot, 1), 8) }
+fn member_at(base: u64, i: u64) -> u64 { plus(base, plus(20, times(i, 16))) }
+fn card_at(base: u64, i: u64) -> u64 { plus(base, plus(80, times(i, 16))) }
+fn comment_at(base: u64, i: u64) -> u64 { plus(base, plus(600, times(i, 40))) }
+
+private fn read_uint(id: u64, key: bytes) -> result needs { native } {
+    let value = try json_member(DOC, id, key);
+    let n = try json_uint(DOC, value);
+    if n <= 4294967295 { ok(n) } else { err(1) }
+}
+
+private fn read_text(id: u64, key: bytes, slot: u64, limit: u64) -> result needs { native } {
+    let value = try json_member(DOC, id, key);
+    let n = try json_decode(DOC, value, data_at(slot), limit);
+    let valid = fold i in range(n) with mask = 0 {
+        let c = packed_get(plus(data_at(slot), i));
+        mask | (if c < 32 || c == 127 { 2 } else { if c > 32 { 1 } else { 0 } })
+    };
+    set_cell(slot, n);
+    if valid == 1 { ok(n) } else { err(1) }
+}
+
+private fn list_size(id: u64, limit: u64) -> result needs { native } {
+    let n = try json_children(DOC, id);
+    if json_kind(DOC, id) != 6 || n > limit { err(1) } else { ok(n) }
+}
+
+private fn known_member(base: u64, id: u64) -> bool needs { native } {
+    fold i in range(cell(plus(base, 2))) with found = false {
+        found || cell(member_at(base, i)) == id
+    }
+}
+
+private fn known_card(base: u64, id: u64) -> u64 needs { native } {
+    fold i in range(cell(plus(base, 3))) with hit = 0 {
+        let p = card_at(base, i);
+        if cell(p) == id { p } else { hit }
+    }
+}
+
+private fn reject(bad: bool) -> result { if bad { err(1) } else { ok(0) } }
+
+fn read_board(span: u64) -> result needs { native } {
+    let count = try json_parse(DOC, 1536, 8, http_start(span), http_size(span));
+    let base = if board() == 12000 { 16000 } else { 12000 };
+    let version = try read_uint(1, "revision");
+    let who = try read_uint(1, "me");
+    let team = try read_text(1, "team", plus(base, 5), 80);
+    let people = try json_member(DOC, 1, "members");
+    let tasks = try json_member(DOC, 1, "cards");
+    let notes = try json_member(DOC, 1, "comments");
+    let users = try list_size(people, 2);
+    let total = try list_size(tasks, 32);
+    let replies = try list_size(notes, 64);
+    set_cell(base, version);
+    set_cell(plus(base, 1), who);
+    set_cell(plus(base, 2), users);
+    set_cell(plus(base, 3), total);
+    set_cell(plus(base, 4), replies);
+    let users_ok = try fold i in range(users) with state = ok(0) {
+        let previous = try state;
+        let node = try json_child(DOC, people, i);
+        let p = member_at(base, i);
+        let id = try read_uint(node, "id");
+        let name = try read_text(node, "name", plus(p, 1), 80);
+        let checked = try reject(id == 0 || (i == 1 && id == cell(member_at(base, 0))));
+        set_cell(p, id);
+        ok(0)
+    };
+    let present = try reject(version == 0 || !known_member(base, who));
+    let total_ok = try fold i in range(total) with state = ok(0) {
+        let previous = try state;
+        let node = try json_child(DOC, tasks, i);
+        let p = card_at(base, i);
+        let id = try read_uint(node, "id");
+        let lane = try read_uint(node, "lane");
+        let user = try read_uint(node, "assignee");
+        let title = try read_text(node, "title", plus(p, 3), 80);
+        let checked = try reject(id == 0 || lane > 2 || (user != 0 && !known_member(base, user)));
+        let ordered = try reject(i > 0 && id <= cell(card_at(base, minus(i, 1))));
+        set_cell(p, id);
+        set_cell(plus(p, 1), lane);
+        set_cell(plus(p, 2), user);
+        ok(0)
+    };
+    let replies_ok = try fold i in range(replies) with state = ok(0) {
+        let previous = try state;
+        let node = try json_child(DOC, notes, i);
+        let p = comment_at(base, i);
+        let id = try read_uint(node, "id");
+        let card = try read_uint(node, "card");
+        let author = try read_uint(node, "author");
+        let body = try read_text(node, "text", plus(p, 3), 240);
+        let checked = try reject(id == 0 || known_card(base, card) == 0 || !known_member(base, author));
+        let ordered = try reject(i > 0 && id <= cell(comment_at(base, minus(i, 1))));
+        set_cell(p, id);
+        set_cell(plus(p, 1), card);
+        set_cell(plus(p, 2), author);
+        ok(0)
+    };
+    ok(base)
+}
+
+fn selected() -> u64 needs { native } { known_card(board(), cell(SELECTED)) }
+fn lane_of(p: u64) -> u64 needs { native } { cell(plus(p, 1)) }
+fn member_name(user: u64) -> u64 needs { native } {
+    fold i in range(members()) with name = 0 {
+        let p = member_at(board(), i);
+        if cell(p) == user { plus(p, 1) } else { name }
+    }
+}
+
+fn lane_count(lane: u64) -> u64 needs { native } {
+    fold i in range(cards()) with n = 0 {
+        if lane_of(card_at(board(), i)) == lane { plus(n, 1) } else { n }
+    }
+}
+
+fn lane_row(card: u64) -> u64 needs { native } {
+    fold i in range(cards()) with n = 0 {
+        let p = card_at(board(), i);
+        if p < card && lane_of(p) == lane_of(card) { plus(n, 1) } else { n }
+    }
+}
+
+fn lane_card(lane: u64, row: u64) -> u64 needs { native } {
+    fold i in range(cards()) with match_at = 0 {
+        let p = card_at(board(), i);
+        if lane_of(p) == lane && lane_row(p) == row { p } else { match_at }
+    }
+}
+
+fn thread_size(id: u64) -> u64 needs { native } {
+    fold i in range(comments()) with n = 0 {
+        if cell(plus(comment_at(board(), i), 1)) == id { plus(n, 1) } else { n }
+    }
+}
+
+fn choose(card: u64) -> unit needs { native } {
+    if card != 0 {
+        if cell(card) != cell(SELECTED) { set_cell(THREAD_TOP, 0) };
+        set_cell(SELECTED, cell(card));
+        let row = lane_row(card);
+        let offset = plus(LANE_TOP, lane_of(card));
+        if row < cell(offset) { set_cell(offset, row) };
+        if row > plus(cell(offset), 3) { set_cell(offset, minus(row, 3)) }
+    }
+}
+
+fn accept_board(base: u64) -> unit needs { native } {
+    let changed = version_changed(base);
+    set_cell(BOARD, base);
+    for lane in range(3) {
+        let offset = plus(LANE_TOP, lane);
+        set_cell(offset, minimum(cell(offset), minus(lane_count(lane), 4)))
+    };
+    if selected() == 0 {
+        if cell(MODE) == 2 {
+            // Do not attach a pending comment to a different card.
+            set_cell(NOTICE, 4)
+        } else {
+            set_cell(SELECTED, 0);
+            if lane_count(1) > 0 { choose(lane_card(1, 0)) } else {
+                if cards() > 0 { choose(card_at(board(), 0)) }
+            }
+        }
+    };
+    if changed { set_cell(REPAINT, 1) }
+}
+
+fn version_changed(base: u64) -> bool needs { native } {
+    cell(BOARD) == 0 || cell(base) != revision() || cell(plus(base, 1)) != me()
+}

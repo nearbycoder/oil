@@ -1,0 +1,14 @@
+// The application chooses the path and owns the parent directory. Use
+// one scratch cell per byte, separate from the form and request storage.
+fn upload_save_new(path: bytes, part: UploadPart, start: u64, capacity: u64) -> result needs { native, fs } {
+    let size = http_size(part.data);
+    let src = http_start(part.data);
+    let file = match part.filename { some(name) { true } none { false } };
+    if !file || !http_valid_span(part.data) || capacity > 4194304 || start > wrap_sub(4194304, capacity) ||
+       http_overlaps(wrap_mul(start, 8), wrap_mul(capacity, 8), src, size) { err(22) } else {
+        if size > capacity { err(27) } else {
+            for i in range(size) { http_put(start, i, http_byte(src, i)) };
+            file_write_new(path, start, size)
+        }
+    }
+}

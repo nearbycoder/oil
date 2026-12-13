@@ -1,0 +1,51 @@
+private fn example() -> unit needs { native } {
+    let snapshot = "{\"revision\":1,\"me\":1,\"team\":\"Studio\",\"members\":[{\"id\":1,\"name\":\"Avery Chen\"},{\"id\":2,\"name\":\"Sam Rivera\"}],\"cards\":[{\"id\":1,\"title\":\"Draft launch announcement\",\"lane\":0,\"assignee\":2},{\"id\":2,\"title\":\"Collect early access feedback\",\"lane\":0,\"assignee\":0},{\"id\":3,\"title\":\"Polish mobile onboarding\",\"lane\":1,\"assignee\":1},{\"id\":4,\"title\":\"Record the product tour\",\"lane\":1,\"assignee\":2},{\"id\":5,\"title\":\"Approve the release artwork\",\"lane\":2,\"assignee\":1},{\"id\":6,\"title\":\"Publish the preview build\",\"lane\":2,\"assignee\":2}],\"comments\":[{\"id\":1,\"card\":3,\"author\":1,\"text\":\"The new welcome screen is ready for review.\"}]}";
+    accept_board(must(read_board(must(http_text(BODY, 1024, snapshot)))));
+    set_cell(ONLINE, 4)
+}
+
+private fn display_path(display: bytes) -> bytes needs { native } {
+    let prefix = "/tmp/.X11-unix/X";
+    ensure(byte_or(display, 0, 0) == 58, "expected local DISPLAY=:N");
+    let n = fold i in range(10) with size = 0 {
+        let c = byte_or(display, plus(i, 1), 0);
+        if size == i && c >= 48 && c <= 57 { plus(size, 1) } else { size }
+    };
+    let end = byte_or(display, plus(n, 1), 0);
+    ensure(n > 0 && (end == 0 || end == 46), "expected local DISPLAY=:N");
+    let start = must(bytes_to_cells(prefix, 400, 40));
+    for i in range(n) { set_cell(plus(400, plus(start, i)), byte_or(display, plus(1, i), 0)) };
+    bytes_from_cells(400, plus(start, n))
+}
+
+private fn window(cookie: bool) -> unit needs { native, local, clock, network, stdin, env } {
+    x_connect(display_path(env("DISPLAY")), cookie);
+    x_window_limits("Relay", width(), height(), width(), height());
+    x_present();
+    while true {
+        let delay = minimum(1000, minus(cell(POLL), must(monotonic_ms())));
+        let ready = x_result(local_wait(cell(40), delay));
+        let event = if ready == 1 { x_packet() } else { 0 };
+        if x_closed(event) || (event == 2 && cell(plus(63000, x_byte(1))) == 113 &&
+            (cell(MODE) == 0 || (x_short(28) & 4) != 0)) { break };
+        if event == 12 && x_short(16) == 0 { x_expose() };
+        handle_input(event);
+        if must(monotonic_ms()) >= cell(POLL) { refresh() };
+        if cell(REPAINT) != 0 { paint(); x_present() }
+    };
+    x_close()
+}
+
+fn main() -> unit needs { native, args, env, fs, network, local, clock, stdin, stdout } {
+    let demo = argc() == 1 && equal(arg(0), "--preview");
+    let preview = demo || (argc() == 3 && equal(arg(2), "--preview"));
+    let cookie = argc() == 3 && equal(arg(2), "--cookie");
+    ensure(preview || cookie || argc() == 2, "usage: desktop PORT TOKEN_FILE [--preview|--cookie] or desktop --preview");
+    if demo { example() } else {
+        configure(arg(0), arg(1));
+        refresh();
+        if preview && cell(ONLINE) != 1 { let failed = fault_status("Could not load Relay board", cell(ONLINE), 2); }
+    };
+    paint();
+    if preview { png() } else { window(cookie) }
+}

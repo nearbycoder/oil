@@ -1,0 +1,179 @@
+// One HTTP/1.1 transaction per loopback stream. Reserve packed bytes
+// [9000000,9200000). The poll triple is followed by progress and errno.
+// The page has 4096 byte-per-cell entries. The reader uses 9312 cells.
+record WebReply(status: u64, body: u64);
+record WebCall(stream: u64, deadline: u64);
+const CLIENT_POLL: u64 = 1125000;
+const CLIENT_PAGE: u64 = 1125100;
+const CLIENT_HEAD: u64 = 9040000;
+const CLIENT_READER: u64 = 1131000;
+
+private fn external(span: u64) -> bool {
+    http_valid_span(span) && !http_overlaps(http_start(span), http_size(span), 9000000, 200000)
+}
+
+private fn valid_token(token: u64) -> bool needs { native } {
+    if token == 0 { true } else {
+        external(token) && http_size(token) == 32 &&
+            (fold i in range(32) with valid = true {
+                let c = http_byte(http_start(token), i);
+                valid && ((c >= 48 && c <= 57) || (c >= 97 && c <= 102))
+            })
+    }
+}
+
+// Only called for a port or content length (at most five digits).
+private fn decimal(at: u64, n: u64) -> u64 needs { native } {
+    let width = if n < 100 {
+        if n < 10 { 1 } else { 2 }
+    } else {
+        if n < 1000 { 3 } else { if n < 10000 { 4 } else { 5 } }
+    };
+    let end = wrap_add(at, width);
+    let rest = fold i in range(width) with left = n {
+        let stored = packed_set(wrap_sub(end, wrap_add(i, 1)), wrap_add(48, left % 10));
+        left / 10
+    };
+    end
+}
+
+// The target is at most 1024 bytes, and all fixed fields, token and
+// numbers together use fewer than 256 bytes. Leave the body in place.
+private fn append(at: u64, value: bytes) -> u64 needs { native } {
+    for i in range(len(value)) {
+        let stored = packed_set(wrap_add(at, i), byte_or(value, i, 0));
+    };
+    wrap_add(at, len(value))
+}
+
+private fn request_head(port: u64, path: bytes, post: bool, size: u64, token: u64) -> result needs { native } {
+    let start = append(CLIENT_HEAD, if post { "POST " } else { "GET " });
+    let end = append(start, path);
+    if !http_origin(start, len(path)) { err(22) } else {
+        let host = append(end, " HTTP/1.1\r\nHost: 127.0.0.1:");
+        let headers = append(decimal(host, port), "\r\nConnection: close\r\nAccept: application/json\r\n");
+        let auth = if token == 0 { headers } else {
+            let pos = append(headers, "Authorization: Bearer ");
+            let copied = packed_copy(pos, http_start(token), 32);
+            append(wrap_add(pos, copied), "\r\n")
+        };
+        let content = if post {
+            let length = append(auth, "Content-Type: application/json\r\nContent-Length: ");
+            append(decimal(length, size), "\r\n")
+        } else { auth };
+        let done = append(content, "\r\n");
+        http_span(CLIENT_HEAD, wrap_sub(done, CLIENT_HEAD))
+    }
+}
+
+// A TCP connect may be in progress. Poll for output before sending.
+// Read/write after readiness also surfaces asynchronous socket errors.
+private fn wait_ready(call: WebCall, mask: u64) -> result needs { native, local, clock } {
+    let now = try monotonic_ms();
+    if now >= call.deadline { err(110) } else {
+        http_put(CLIENT_POLL, 0, call.stream);
+        http_put(CLIENT_POLL, 1, mask);
+        let ready = try local_poll(CLIENT_POLL, 1, wrap_sub(call.deadline, now));
+        let after = try monotonic_ms();
+        if ready == 0 || after >= call.deadline { err(110) } else { ok(ready) }
+    }
+}
+
+private fn send_page(call: WebCall, span: u64, done: u64) -> result needs { native, local, clock } {
+    let ready = try wait_ready(call, 4);
+    let left = wrap_sub(http_size(span), done);
+    let count = if left > 4096 { 4096 } else { left };
+    let pos = wrap_add(http_start(span), done);
+    for i in range(count) { http_put(CLIENT_PAGE, i, http_byte(pos, i)) };
+    let n = try local_write(call.stream, CLIENT_PAGE, count);
+    if n == 0 { err(32) } else { ok(wrap_add(done, n)) }
+}
+
+private fn failed(code: u64) -> unit needs { native } {
+    if code != 4 && code != 11 { http_put(CLIENT_POLL, 4, code) }
+}
+
+private fn send_span(call: WebCall, span: u64) -> result needs { native, local, clock } {
+    http_put(CLIENT_POLL, 3, 0);
+    while http_get(CLIENT_POLL, 3) < http_size(span) && http_get(CLIENT_POLL, 4) == 0 {
+        match send_page(call, span, http_get(CLIENT_POLL, 3)) {
+            ok(done) { http_put(CLIENT_POLL, 3, done) }
+            err(code) { failed(code) }
+        }
+    };
+    let code = http_get(CLIENT_POLL, 4);
+    if code != 0 { err(code) } else { ok(http_size(span)) }
+}
+
+private fn receive_page(call: WebCall) -> result needs { native, local, clock } {
+    let ready = try wait_ready(call, 1);
+    let n = try local_read(call.stream, CLIENT_PAGE, 4096);
+    let page = CLIENT_PAGE * 8;
+    for i in range(n) {
+        let stored = packed_set(wrap_add(page, i), http_get(CLIENT_PAGE, i));
+    };
+    match http_feed(CLIENT_READER, page, n, n == 0) {
+        err(code) { if code == 6 || code == 9 || code == 11 { err(90) } else { err(71) } }
+        ok(used) { if used != n { err(71) } else { ok(used) } }
+    }
+}
+
+private fn exchange(call: WebCall, head: u64, body: u64) -> result<WebReply, u64> needs { native, local, clock } {
+    http_put(CLIENT_POLL, 4, 0);
+    let initialized = try http_reply_init(CLIENT_READER, 32, 8192, 65536, false);
+    let headers = try send_span(call, head);
+    let sent = try send_span(call, body);
+    while !http_ready(CLIENT_READER) && http_get(CLIENT_POLL, 4) == 0 {
+        match receive_page(call) {
+            ok(n) {}
+            err(code) { failed(code) }
+        }
+    };
+    let code = http_get(CLIENT_POLL, 4);
+    if code != 0 { err(code) } else {
+        let status = try http_reply_status(CLIENT_READER);
+        let data = try http_body(CLIENT_READER);
+        if status < 200 { err(71) } else { ok(WebReply(status: status, body: data)) }
+    }
+}
+
+private fn transact(port: u64, head: u64, data: u64, timeout_ms: u64) -> result<WebReply, u64> needs { native, local, network, clock } {
+    let start = try monotonic_ms();
+    let stream = try loopback_try_connect(port);
+    let call = WebCall(stream: stream, deadline: wrap_add(start, timeout_ms));
+    let reply = exchange(call, head, data);
+    let closed = local_close(stream);
+    match closed {
+        ok(done) { reply }
+        err(code) { match reply { ok(value) { err(code) } err(prior) { err(prior) } } }
+    }
+}
+
+fn web_json(port: u64, path: bytes, body: option<u64>, token: u64, timeout_ms: u64) -> result<WebReply, u64> needs { native, local, network, clock } {
+    let post = match body { some(span) { true } none { false } };
+    let data = match body { some(span) { span } none { 0 } };
+    if port == 0 || port > 65535 || timeout_ms == 0 || timeout_ms > 60000 ||
+        len(path) > 1024 || !external(data) || http_size(data) > 65536 || !valid_token(token) {
+        err(22)
+    } else {
+        let head = try request_head(port, path, post, http_size(data), token);
+        let reply = transact(port, head, data, timeout_ms);
+        // Remove temporary copies of the bearer header, including on error.
+        // Neither region overlaps the reader or the caller's original token.
+        if token != 0 {
+            for i in range(http_size(head)) {
+                let cleared = packed_set(wrap_add(CLIENT_HEAD, i), 0);
+                http_put(CLIENT_PAGE, i, 0)
+            }
+        };
+        reply
+    }
+}
+
+fn web_get(port: u64, path: bytes, timeout_ms: u64) -> result<WebReply, u64> needs { native, local, network, clock } {
+    web_json(port, path, none, 0, timeout_ms)
+}
+
+fn web_post(port: u64, path: bytes, body: u64, timeout_ms: u64) -> result<WebReply, u64> needs { native, local, network, clock } {
+    web_json(port, path, some(body), 0, timeout_ms)
+}

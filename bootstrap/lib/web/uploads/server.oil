@@ -1,0 +1,89 @@
+// One POST on a private Unix socket. Store exactly one file under a
+// server-selected path. Ordinary fields are validated and ignored.
+// Cell ranges: HTTP request [0,136288), index [140000,140032),
+// response [141000,141072), socket scratch [150000,154096),
+// file output [160000,1208576).
+private fn single_file(req: u64) -> result<UploadPart, u64> needs { native } {
+    let limits = UploadLimits(parts: 8, file_bytes: 1048576, field_bytes: 4096);
+    let form = try upload_parse(req, 140000, limits);
+    let file = try upload_find(form, "file");
+    let tally = fold i in range(form.count) with state = ok(0) {
+        let count = try state;
+        let part = try upload_part(form, i);
+        match part.filename {
+            some(value) { ok(wrap_add(count, 1)) }
+            none { state }
+        }
+    };
+    let count = try tally;
+    let selected = match file.filename { some(value) { true } none { false } };
+    if !selected || count != 1 { err(5) } else { ok(file) }
+}
+
+private fn rejection(code: u64, http: bool) -> u64 {
+    if code == 6 || code == 11 {
+        if http { 431 } else { 413 }
+    } else { if code == 9 { 413 } else { 400 } }
+}
+
+private fn publish(req: u64, path: bytes) -> result needs { native, fs } {
+    let route = try http_path(req);
+    let method = try http_method(req);
+    if !http_is(route, "/upload") { ok(404) } else {
+        if !http_is(method, "POST") { ok(405) } else {
+            match single_file(req) {
+                err(code) { ok(rejection(code, false)) }
+                ok(file) {
+                    match upload_save_new(path, file, 160000, 1048576) {
+                        ok(size) { ok(201) }
+                        err(code) { ok(if code == 17 { 409 } else { 500 }) }
+                    }
+                }
+            }
+        }
+    }
+}
+
+private fn exchange(stream: u64, path: bytes) -> result needs { native, local, fs } {
+    let init = try http_request_init(0, 32, 8192, 1081344);
+    let reply = match http_receive(stream, 0, 1200000, 32768) {
+        ok(ready) { if ready == 1 { publish(0, path) } else { ok(400) } }
+        err(code) { if code >= 256 { err(code) } else { ok(rejection(code, true)) } }
+    };
+    let status = try reply;
+    let output = try http_response_init(141000, status, true, http_is_head(0), 512);
+    let allow = if status == 405 { http_header_text(141000, "Allow", "POST") } else { ok(0) };
+    let wrote = try allow;
+    let span = try http_finish(141000, 0);
+    http_send(stream, span, 1200000, 32768)
+}
+
+private fn close_after(handle: u64, outcome: result) -> result needs { local } {
+    match local_close(handle) {
+        ok(closed) { outcome }
+        err(code) { match outcome { err(previous) { err(previous) } ok(n) { err(code) } } }
+    }
+}
+
+private fn serve(listener: u64, path: bytes) -> result needs { native, local, fs } {
+    let ready = try local_wait(listener, 10000);
+    if ready == 0 { err(110) } else {
+        let stream = try local_accept(listener);
+        close_after(stream, exchange(stream, path))
+    }
+}
+
+fn main() -> unit needs { args, native, local, fs, stdout } {
+    if argc() != 2 { let bad = fault("expected SOCKET NEW_FILE, got arguments", argc()); } else {
+        match local_listen(arg(0)) {
+            err(code) { let bad = fault("listen failed", code); }
+            ok(listener) {
+                print("ready");
+                match close_after(listener, serve(listener, arg(1))) {
+                    err(code) { let bad = fault("upload session failed", code); }
+                    ok(size) { }
+                }
+            }
+        }
+    }
+}
