@@ -1,0 +1,50 @@
+{
+  "installed": {
+    "linux-x64": {
+      "tools": ["oil", "odriver"],
+      "loader": "Linux ELF64 x86-64",
+      "libraries": [],
+      "facilities": ["argv", "stdio", "memory", "file reads", "exclusive file creation", "statx", "dup2", "memfd_create and execveat for direct odriver test"]
+    },
+    "linux-arm64": {
+      "tools": ["oil", "odriver"],
+      "loader": "Linux ELF64 AArch64",
+      "libraries": [],
+      "facilities": ["argv", "stdio", "memory", "file reads", "exclusive file creation", "statx", "dup3", "memfd_create and execveat for direct odriver test (untested under QEMU)"]
+    },
+    "macos-arm64": {
+      "tools": ["oil"],
+      "loader": "/usr/lib/dyld",
+      "libraries": ["/usr/lib/libSystem.B.dylib"],
+      "facilities": ["Mach-O ARM64", "argv", "stdio", "memory", "Darwin file I/O", "exclusive file creation", "fstatat64", "dup2"]
+    },
+    "windows-x64": {
+      "tools": ["oil.exe"],
+      "loader": "PE32+ console",
+      "libraries": ["KERNEL32.dll", "SHELL32.dll"],
+      "facilities": ["wide command line", "standard handles", "memory", "Win32 file I/O", "exclusive file creation"]
+    }
+  },
+  "nativeExternalProgramsAtUse": [],
+  "driver": {
+    "inputs": ["Oil.pack", "Oil.lock", "declared vendored sources"],
+    "checkFlags": ["--json", "--all", "--must-use", "--strict-borrows"],
+    "buildFlags": ["--must-use", "--strict-borrows"]
+  },
+  "onlineDemoOnly": {
+    "transport": ["HTTPS", "trusted certificates"],
+    "linux": ["sh", "mkdir", "curl", "sha256sum", "chmod"],
+    "macos": ["sh", "mkdir", "curl", "shasum -a 256", "Perl", "Digest::SHA", "chmod"],
+    "windows": ["PowerShell", "New-Item", "Invoke-WebRequest", "Get-FileHash", "Set-Content"]
+  },
+  "wasm": {
+    "downloadedGenerator": false,
+    "build": ["oil-linux-x64", "targets/wasm/source.oil", "targets/wasm/binary.oil", "targets/wasm/compile.oil"],
+    "run": ["WebAssembly engine", "oil.emit_byte for the counter"]
+  },
+  "verificationOnly": {
+    "host": ["Linux x64", "executable temporary storage", "Python 3.11+ standard library", "Git", "Node.js 18+"],
+    "restaging": ["checkout", "/usr/bin/env", "Bash", "python3", "realpath", "dirname", "sha256sum", "uname", "mktemp", "cp", "rm", "Linux x64 seed"],
+    "full": ["QEMU AArch64 with -D and -strace", "Darwin Linux I/O adapter", "Wine and wineserver", "llvm-readobj", "headless Chromium"]
+  }
+}
