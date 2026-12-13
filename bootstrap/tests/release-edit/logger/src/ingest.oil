@@ -1,0 +1,37 @@
+fn ingest(old: Monitor, sample: option<u64>) -> result<Monitor, SampleError> {
+    match sample {
+        none { ok(old) }
+        some(n) {
+            if n > 100 {
+                err(SampleError.InvalidPercent(n))
+            } else {
+                let high = if n > old.peak { n } else { old.peak };
+                ok(Monitor(peak: high, ..old))
+            }
+        }
+    }
+}
+
+fn test_full_scale() -> bool {
+    match ingest(Monitor(70, 80), some(100)) {
+        ok(m) { m.peak == 100 && m.limit == 70 }
+        err(problem) { false }
+    }
+}
+
+fn test_out_of_range() -> bool {
+    match ingest(Monitor(70, 80), some(101)) {
+        ok(m) { false }
+        err(problem) {
+            match problem { SampleError.InvalidPercent(n) { n == 101 } }
+        }
+    }
+}
+
+fn test_high_reading() -> bool {
+    let initial = Monitor(70, 20);
+    match ingest(initial, some(91)) {
+        ok(m) { equal(status(m), "alarm") && m.peak == 91 }
+        err(problem) { false }
+    }
+}

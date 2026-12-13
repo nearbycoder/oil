@@ -1,0 +1,37 @@
+{
+  "schema": "oil.migrate.field.v1",
+  "record": "humidity::Monitor",
+  "field": "latest",
+  "type": "option<u64>",
+  "missing": "none",
+  "updates": "preserve",
+  "reason": "Alarm on the latest humidity sample, report gaps as offline and keep the historical peak.",
+  "allowApiChange": true,
+  "effectChanges": [],
+  "changes": [
+    {
+      "file": "vendor/humidity/monitor.oil",
+      "name": "status",
+      "old": "if m.peak >= m.limit { \"alarm\" } else { \"normal\" }",
+      "new": "match m.latest {\n        none { \"offline\" }\n        some(n) { if n >= m.limit { \"alarm\" } else { \"normal\" } }\n    }"
+    },
+    {
+      "file": "src/ingest.oil",
+      "name": "ingest",
+      "old": "none { ok(old) }",
+      "new": "none { ok(Monitor(latest: none, ..old)) }"
+    },
+    {
+      "file": "src/ingest.oil",
+      "name": "ingest",
+      "old": "peak: high, ..old",
+      "new": "peak: high, latest: some(n), ..old"
+    },
+    {
+      "file": "src/main.oil",
+      "name": "show",
+      "old": "write(\" \"); print(status(m))",
+      "new": "write(\" latest=\");\n    match m.latest { none { write(\"-\") } some(n) { write(n) } };\n    write(\" \"); print(status(m))"
+    }
+  ]
+}

@@ -1,0 +1,6 @@
+record Monitor(limit: u64, peak: u64);
+enum SampleError { InvalidPercent(u64) }
+
+fn status(m: Monitor) -> bytes {
+    if m.peak >= m.limit { "alarm" } else { "normal" }
+}

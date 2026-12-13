@@ -1,0 +1,46 @@
+// Resume with yesterday's recorded high.
+private fn restored() -> Monitor {
+    Monitor(peak: 80, limit: 70)
+}
+
+fn test_peak_survives_gap() -> bool {
+    match ingest(restored(), none) {
+        ok(m) { m.peak == 80 }
+        err(problem) { false }
+    }
+}
+
+private fn sample(text: bytes) -> option<u64> needs { native } {
+    if equal(text, "-") { none } else {
+        if len(text) == 0 || len(text) > 3 { process_exit(2) };
+        let value = fold i in range(len(text)) with n = 0 {
+            let b = byte_or(text, i, 0);
+            if b < 48 || b > 57 { process_exit(2) };
+            wrap_add(wrap_mul(n, 10), sat_sub(b, 48))
+        };
+        some(value)
+    }
+}
+
+private fn show(m: Monitor) -> unit needs { stdout } {
+    write("peak="); write(m.peak);
+    write(" "); print(status(m))
+}
+
+fn main() -> unit needs { args, native, stdout } {
+    let start = restored();
+    show(start);
+    let final = fold i in range(argc()) with m = start {
+        let next = match ingest(m, sample(arg(i))) {
+            ok(updated) { updated }
+            err(problem) {
+                match problem {
+                    SampleError.InvalidPercent(n) { write("invalid="); write(n); write(" ") }
+                };
+                m
+            }
+        };
+        show(next);
+        next
+    };
+}
