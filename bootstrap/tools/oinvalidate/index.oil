@@ -1,0 +1,51 @@
+// Read one osession snapshot. Keep its declaration numbers and oindex sites.
+// The private driver hashes the exact body tokens from these spans, so a
+// comment or a shifted byte position cannot invalidate a caller.
+fn body_tokens(d: u64) -> unit needs { native, stdout } {
+    out("[");
+    if get(d, 10) == 0 {
+        for j in range(body_length(d)) {
+            let t = wrap_add(body_start(d), j);
+            comma(j);
+            number(start(t));
+            out(",");
+            number(size(t))
+        }
+    };
+    out("]")
+}
+
+fn main() -> unit needs { native, fs, args, stdout } {
+    let digest = load_sources();
+    for i in range(cell(8)) {
+        let d = decl(i);
+        if !same_input(get(d, 1), get(d, 3)) { syntax(cell(d), "split_declaration") };
+        // references() already links constants in field bounds. Also link
+        // nominal field types, without creating a second incoming site.
+        if get(d, 10) == 2 {
+            for j in range(get(d, 4)) {
+                let t = wrap_add(parameter_token(d, j), 2);
+                if role(t) == 0 { payload_site(t, i) }
+            }
+        }
+    };
+    set(19, 1);
+    out("{\"ok\":true,\"snapshot\":\"");
+    out(digest);
+    out("\"");
+    files();
+    out(",\"declarations\":[");
+    for i in range(cell(8)) {
+        let d = decl(i);
+        comma(i);
+        out("{\"declaration\":");
+        signature(d);
+        out(",\"runnable\":");
+        out(if project_test(d) { "true" } else { "false" });
+        out(",\"tokens\":");
+        body_tokens(d);
+        out("}")
+    };
+    out("]}\n");
+    flush()
+}
