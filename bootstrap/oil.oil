@@ -5393,7 +5393,9 @@ fn alias_operand(v: u64, t: u64, first: u64, unknown: u64) -> u64 needs { native
 // Resolve the same forms in call arguments and immutable initializers.
 fn store_operand(t: u64) -> u64 needs { native } {
     let value = span_operand(t);
-    if (t == 1 && value == 18446744073709551615) || (t == 6 && value == 0) {
+    // A forwarded borrow formal is still a parameter, not an opaque
+    // packed_slice. Its caller supplies the span when applying the store.
+    if (t == 1 && value == 18446744073709551615) || ((t == 6 || t == 9) && value == 0) {
         let first = if f(4) == 0 { add(f(2), 2) } else { f(6) };
         let v = cell(49);
         let formal = v >= variable(0) && v < variable(cell(1721021) & 255) && getn(v, 1) == t;
@@ -5403,7 +5405,7 @@ fn store_operand(t: u64) -> u64 needs { native } {
                 cell(1718790) == add(first, 4) && cell(1718791) < 33554432 &&
                 offset_call(first) {
                 ref | cell(1718791)
-            } else { if formal { value } else { alias_operand(v, t, first, value) } }
+            } else { if formal || t == 9 { value } else { alias_operand(v, t, first, value) } }
         }
     } else { value }
 }
