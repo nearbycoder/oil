@@ -1,0 +1,21 @@
+{
+  "schema": "oil.drivers.v1",
+  "version": "0.3.0",
+  "revision": "a65b0962eb2ca961985f5a9b1c867e6a75eaea31",
+  "drivers": [
+    {
+      "target": "linux-x64",
+      "file": "odriver-linux-x64",
+      "bytes": 431999,
+      "sha256": "aed880a44c76887dc1fdc815db9de6e579cf3d1dfc0f66204be6c20feb4fe61e",
+      "url": "https://nearbycoder.github.io/oil/odriver-linux-x64?v=aed880a44c76"
+    },
+    {
+      "target": "linux-arm64",
+      "file": "odriver-linux-arm64",
+      "bytes": 481508,
+      "sha256": "ec5be144c4a9df7f2e20543ef8dbb3de767f95d0eb3f2deade89c63553afa4ca",
+      "url": "https://nearbycoder.github.io/oil/odriver-linux-arm64?v=ec5be144c4a9"
+    }
+  ]
+}

@@ -2,20 +2,20 @@
   font-family: DM Sans;
   font-weight: 100 1000;
   font-display: optional;
-  src: url(./dm-sans.woff2?v=7f8c078f3cdf) format("woff2");
+  src: url(./dm-sans.woff2?v=a65b0962eb2c) format("woff2");
 }
 @font-face {
   font-family: Instrument Serif;
   font-weight: 400;
   font-style: italic;
   font-display: optional;
-  src: url(./instrument-serif.woff2?v=7f8c078f3cdf) format("woff2");
+  src: url(./instrument-serif.woff2?v=a65b0962eb2c) format("woff2");
 }
 @font-face {
   font-family: Geist Mono;
   font-weight: 100 900;
   font-display: optional;
-  src: url(./geist-mono.woff2?v=7f8c078f3cdf) format("woff2");
+  src: url(./geist-mono.woff2?v=a65b0962eb2c) format("woff2");
 }
 :root {
   color-scheme: dark;
@@ -279,7 +279,7 @@ footer {
     linear-gradient(to top, var(--bg), transparent 15%),
     linear-gradient(90deg, #070707 1%, #07070748 41%, transparent 67%),
     linear-gradient(180deg, #07070766, transparent 20%),
-    url(./current.webp?v=7f8c078f3cdf) calc(50% + clamp(0px, 30vw - 370px, 135px)) center/cover
+    url(./current.webp?v=a65b0962eb2c) calc(50% + clamp(0px, 30vw - 370px, 135px)) center/cover
       no-repeat;
 }
 .release,
@@ -1824,7 +1824,7 @@ footer a:last-child {
     display: block;
     background:
       linear-gradient(#070707, transparent 30%, transparent 83%, var(--bg)),
-      url(./current.webp?v=7f8c078f3cdf) right 48%/141% auto no-repeat;
+      url(./current.webp?v=a65b0962eb2c) right 48%/141% auto no-repeat;
     height: clamp(210px, 55vw, 335px);
     margin-top: 10px;
     z-index: -1;
@@ -2300,4 +2300,28 @@ footer a:last-child {
   *::after {
     transition: none !important;
   }
+}
+
+.crossing {
+  display: grid;
+  grid-template-columns: 0.9fr 1.1fr;
+  gap: clamp(28px, 5vw, 80px);
+  align-items: center;
+}
+.crossing h2 { margin-top: 12px; }
+.crossing p {
+  line-height: 1.65;
+  max-width: 48ch;
+  margin-top: 18px;
+  color: var(--sub);
+}
+.crossing-preview img {
+  display: block;
+  width: 100%;
+  height: auto;
+  border-radius: var(--radius);
+  box-shadow: var(--rim);
+}
+@media (max-width: 850px) {
+  .crossing { grid-template-columns: minmax(0, 1fr); }
 }
