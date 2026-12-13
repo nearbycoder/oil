@@ -213,9 +213,21 @@ def execute(path, case, runner, mode, env):
         path = executable(path.with_suffix(".elf"), path.read_bytes())
     if "env" in case:
         env = {**(env or os.environ), **case["env"]}
-    proc = run([*runner, path, *case.get("args", [])], path.parent, env=env,
-               data=case.get("stdin", "").encode())
-    if proc.stdout != case["stdout"].encode() or proc.stderr != case.get("stderr", "").encode():
+    args, data = case.get("args", []), case.get("stdin", "").encode()
+    if mode.startswith("darwin-adapter"):
+        from verify_shared import execute as adapted
+        # The adapter runs in the current directory. Keep relative file
+        # probes in the same private directory as the native runners.
+        previous = Path.cwd()
+        try:
+            os.chdir(path.parent)
+            proc = adapted(path.parent, runner, path.read_bytes(), args=args, data=data,
+                           env=env, pixels=path.stem == "os.pixels")
+        finally:
+            os.chdir(previous)
+    else:
+        proc = run([*runner, path, *args], path.parent, env=env, data=data)
+    if proc.returncode or proc.stdout != case["stdout"].encode() or proc.stderr != case.get("stderr", "").encode():
         raise AssertionError((path.name, case, proc.stdout, proc.stderr))
 
 
@@ -225,7 +237,14 @@ def exercise(target, work, args, matrix, language, expected):
     command, runner, mode, env = compiler(target, work, args)
     if mode == "linux-adapter":
         sys.path.insert(0, str(BOOT / "targets/macos-x64"))
-    if args.require_runs and runner is None and target != "macos-arm64":
+    if target == "macos-arm64":
+        if platform.machine() == "aarch64":
+            runner, mode = [], "darwin-adapter"
+        elif os.environ.get("QEMU_AARCH64"):
+            runner, mode = [os.environ["QEMU_AARCH64"]], "darwin-adapter+qemu"
+        if runner is not None:
+            sys.path.insert(0, str(BOOT / "targets/macos"))
+    if args.require_runs and runner is None:
         raise AssertionError(f"Missing runner for {target}")
     folder = work / ("test-" + target)
     folder.mkdir()
@@ -274,6 +293,11 @@ def exercise(target, work, args, matrix, language, expected):
     profile = language["drivers"]["macos-arm64" if target == INTEL else name]
     dialect = language["dialects"][profile["dialect"]]
     for key, enabled in {
+        "lang.collection-loop": bool(profile["collectionLoops"]),
+        "lang.generic-enum": bool(dialect["genericEnums"]),
+        "lang.interpolation": bool(dialect["interpolation"]),
+        "lang.format": bool(profile["formatInterpolation"]),
+        "lang.cleanup": bool(profile["blockCleanup"]),
         "lang.generic-function": profile["genericFunctions"],
         "lang.generic-record": bool(dialect["genericRecords"]),
         "lang.option-array-field": bool(dialect["genericRecords"] and dialect["genericRecords"]["arrayFields"]),

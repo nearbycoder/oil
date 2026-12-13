@@ -95,6 +95,27 @@ fn main() -> unit needs { stdout } {
     yield "lang.collection-loop", {
         "source": "fn main() -> unit needs { stdout } { for i, item in [10, 31] { print(wrap_add(i, item)) } }\n",
         "stdout": "10\n32\n"}
+    yield "lang.generic-enum", {
+        "source": """enum Seat<T> { Taken(T), Free }
+fn main() -> unit needs { stdout } {
+    let s: Seat<u64> = Seat.Taken(42);
+    match s { Seat.Taken(n) { print(n) } Seat.Free { print(0) } }
+}
+""", "stdout": "42\n"}
+    yield "lang.interpolation", {
+        "source": 'fn main() -> unit needs { stdout } { let n = 42; print(f"count {n}") }\n',
+        "stdout": "count 42\n"}
+    yield "lang.format", {
+        "source": """fn main() -> unit needs { native, stdout } {
+    match format(100, 8, f"count {42}") { ok(s) { print(s) } err(code) { print(code) } }
+}
+""", "stdout": "count 42\n"}
+    yield "lang.cleanup", {
+        "source": """fn done(n: u64) -> unit needs { stdout } { print(n) }
+fn main() -> unit needs { stdout } { on_exit done(42); print(10) }
+""", "stdout": "10\n42\n"}
+    yield "lang.stop-readings", file_case(BOOT / "examples/readings/src/main.oil",
+        b"Stop 0: 42 waiting\nStop 1: closed\nStop 2: 0 waiting\n")
     yield "lang.array-with", {
         "source": """fn main() -> unit needs { stdout } {
     let a: [u64; 2] = [10, 32];

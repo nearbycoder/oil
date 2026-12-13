@@ -1,6 +1,6 @@
 # Oil target capabilities
 
-[The HOST-1 matrix](matrix.json) records the 0.3 drivers against the
+[The HOST-1 matrix](matrix.json) records 197 probes per Oil 0.4 driver against the
 [0.2 compatibility baseline](../../../docs/releases/v0.2.0.md). The verifier builds the Oil
 [profile](../profile/), reads `language` and `list`, and checks their
 contents against both inventories. It then probes the actual drivers.
@@ -10,6 +10,14 @@ drivers now accept `lang.option-array-field` and `lang.record-result` across
 all six shipping targets. They reject `reject.recursive-record` at the
 recursive field. The [0.2 matrix](https://github.com/nearbycoder/oil/blob/1be87951/bootstrap/agent/capabilities/matrix.json)
 records the earlier restriction.
+
+The matrix also checks `lang.generic-enum`, `lang.collection-loop`,
+`lang.interpolation`, `lang.format` and `lang.cleanup` against the
+[language profile](../profile/). All six shipping entries run
+[`lang.stop-readings`](../../examples/readings/). The standalone Wasm
+driver requires runtime mode for `format`. Linux and Darwin accept
+`on_exit`, and Linux provides `builtin.file_replace_sync_at`. See
+[durable commits](../../tests/durable/) for runtime tests of that operation.
 
 ## Find a compatible operation
 
@@ -123,11 +131,12 @@ python3 -IB "$check" "$host_seed" --guest-seed "$guest_seed" \
 ```
 
 The default run covers shipping targets and Rust. Repeat `--target` to
-select specific rows. Apple silicon always gets a cross-build on Linux.
-On Linux x64, the optional Intel run uses the repository's
-[Linux adapter](../../targets/macos-x64/linux_harness.py). It cannot test
-Darwin startup, signatures or real Darwin I/O. On Linux ARM64 Intel is
-cross-built only. Node execution provides no browser coverage.
+select specific rows. Apple silicon uses a cross-compiler on Linux. With
+an ARM64 host or `QEMU_AARCH64`, the [ARM64 adapter](../../targets/macos/verify_shared.py)
+checks the signed images and runs the entry code with translated I/O.
+On Linux x64, the optional Intel run uses its own [Linux adapter](../../targets/macos-x64/linux_harness.py).
+On Linux ARM64 Intel is cross-built only. These adapters cannot verify
+macOS startup or real Darwin I/O. Node execution provides no browser coverage.
 
 The optional `oil.capabilities.run.v1` report records checkout HEAD,
 seed and matrix hashes, driver arguments, compiler hash, execution mode,
