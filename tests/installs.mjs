@@ -77,6 +77,20 @@ assert.equal(projects.schema, "oil.drivers.v1");
 assert.equal(projects.version, manifest.version);
 assert.equal(projects.revision, manifest.revision);
 assert.deepEqual(projects.drivers.map(d => d.target), ["linux-x64", "linux-arm64", "macos-arm64"]);
+// Published releases pin the same seven downloads in the source tree.
+// Compare the whole list so a removed or duplicate entry also fails.
+const downloads = [...manifest.artifacts, ...projects.drivers].map(item => ({
+  file: item.filename ?? item.file, bytes: item.bytes, sha256: item.sha256,
+}));
+assert.deepEqual(read("SHA256SUMS").trim().split("\n").sort(),
+  downloads.map(d => `${d.sha256}  ${d.file}`).sort());
+if (!manifest.version.includes("-")) {
+  const release = readFileSync(new URL("../" + notes, import.meta.url), "utf8");
+  const rows = [...release.matchAll(/^\| [^|]+ \| `([\w.-]+)` \| (\d+) \| `([a-f0-9]{64})` \|$/gm)];
+  const files = rows.map(([, file, size, sha256]) => ({file, bytes: Number(size), sha256}));
+  const byFile = (a, b) => a.file.localeCompare(b.file);
+  assert.deepEqual(files.sort(byFile), downloads.sort(byFile), "release hashes and sizes");
+}
 for (const driver of projects.drivers) {
   const tool = driver.target === "macos-arm64" ? "omac" : "odriver";
   assert.equal(driver.file, tool + "-" + driver.target);

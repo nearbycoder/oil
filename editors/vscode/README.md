@@ -26,7 +26,7 @@ installation, marketplace or build step is required.
 
 ```sh
 mkdir -p "$HOME/.vscode/extensions"
-ln -sT "$PWD/editors/vscode" "$HOME/.vscode/extensions/nearbycoder.oil-0.4.0-beta"
+ln -sT "$PWD/editors/vscode" "$HOME/.vscode/extensions/nearbycoder.oil-0.4.0"
 code "$PWD/bootstrap/examples/project"
 ```
 
@@ -51,7 +51,7 @@ gets highlighting and keyword, capability and Linux builtin completions.
    **Problems** for callers in other files. Undo to clear them.
 3. For a real edit, keep Auto Save off while drafting. Saving changed
    bytes invalidates the server's pinned inputs. After saving, review and
-   update the lock using the [project workflow](../../bootstrap/tools/oproject/#commands-and-locks),
+   update the lock using the [project workflow](../../bootstrap/tools/oproject/#commands),
    then run **Oil: Restart Language Server**. Restoring the exact original
    files also permits a restart. The command resends all open buffers.
 

@@ -1,14 +1,19 @@
 # What Oil needs for general-purpose development
 
-This is the gap list for [experimental Oil v0.3.0](releases/v0.3.0.md).
-See the [0.3 overview](oil-0.3.md) for release coverage and the
-[platform matrix](platform-bootstrap.md) for the difference between
-native runs, emulated runs and cross-builds. The
-[0.2 ledger](oil-0.2.md), [agent review](agent-review.md) and
-[123-probe comparison](#two-compilers-different-contracts) below
-preserve earlier results at their original revisions.
+Start with the [Oil 0.4 release](releases/v0.4.0.md), the
+[platform matrix](platform-bootstrap.md) and the
+[197 compiler probes](../bootstrap/agent/capabilities/). The self-hosted
+compilers can build a [portable readings project](../bootstrap/examples/readings/)
+using collection loops, generic enums and interpolated output. Linux
+and Apple silicon also support scope cleanup. Work remains on deeper
+type composition, portable cleanup, persistent services across OS targets
+and physical hardware coverage.
 
-## Progress across seven phases
+The [0.3 overview](oil-0.3.md), [0.2 ledger](oil-0.2.md), [agent
+review](agent-review.md) and [123-probe comparison](#two-compilers-different-contracts)
+below preserve results at their original revisions.
+
+## Progress across seven phases through 0.3
 
 The [route suite](../bootstrap/tests/route-cross/) passes a generic
 record of optional stops through both arms of a typed result. It

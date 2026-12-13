@@ -1,9 +1,9 @@
-Oil 0.4.0-beta | Rust reference compiler and homepage playground | target/release/oil
+Oil 0.4.0 | Rust reference compiler and homepage playground | target/release/oil
 
-Pin v0.3.0 for the experimental release. This profile accepts concrete
+Pin v0.4.0 for the experimental release. This profile accepts concrete
 option fields and bare numeric results. For fixed arrays, generic records,
 typed results or signed arithmetic use the self-hosted compiler and llms.txt.
-See https://github.com/nearbycoder/oil/blob/v0.3.0/docs/language.md
+See https://github.com/nearbycoder/oil/blob/v0.4.0/docs/language.md
 
 Run target/release/oil describe and check for "profile":"reference".
 Use this CLI's own argument order and exit codes. The native seeds and

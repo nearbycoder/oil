@@ -1,8 +1,8 @@
-# Freestanding Oil 0.4.0-beta
+# Freestanding Oil 0.4.0
 
-Development builds use the [checkout hashes](SHA256SUMS).
-For the tagged release, use the [experimental v0.3.0 release notes](../docs/releases/v0.3.0.md)
-for compiler hashes and upgrade checks. The [0.3 overview](../docs/oil-0.3.md)
+Check [the seed hashes](SHA256SUMS) before running a compiler. The
+[experimental 0.4.0 release notes](../docs/releases/v0.4.0.md) include
+the Windows compiler and all project drivers. The [release checks](../docs/oil-0.4.md)
 and [platform matrix](../docs/platform-bootstrap.md) describe the evidence
 for each target. This guide uses the Linux driver. Check the
 [driver profile](agent/profile/) before reusing its flags elsewhere.

@@ -4,7 +4,7 @@
   "description": "Native Oil diagnostics, contextual completions, verified rename and source debugging for locked applications on Linux.",
   "publisher": "nearbycoder",
   "license": "MIT",
-  "version": "0.4.0-beta",
+  "version": "0.4.0",
   "engines": { "vscode": "^1.85.0" },
   "categories": ["Programming Languages", "Debuggers"],
   "activationEvents": ["onDebugResolve:oil", "onDebugInitialConfigurations"],

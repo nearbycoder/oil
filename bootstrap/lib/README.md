@@ -15,7 +15,7 @@ is local to its file. For other targets, check the
 | Search and transform values | [Option helpers, slice searches and folds](iter/) |
 | Build commands and manage failures | [CLI options](cli/), [Deferred effects and retries](effect/) |
 | Track state | [Owned storage and loans](owned/), [Arenas](arena/), [Scoped byte regions](regions/), [Collections and vectors](collections/), [Bit sets](bitset/), [Binary key map](keymap/) |
-| Serve requests and cache data on main after 0.3.0 | [HTTP client](web/client/), [HTTP router and loopback pool](web/#serve-eight-loopback-clients), [RESP2 cache](web/#connect-a-redis-client), [PostgreSQL and MySQL transactions](web/#reuse-a-session) |
+| Serve requests and cache data on Linux | [HTTP client](web/client/), [HTTP router and loopback pool](web/#serve-eight-loopback-clients), [RESP2 cache](web/#connect-a-redis-client), [PostgreSQL and MySQL transactions](web/#reuse-a-session) |
 | Serve concurrent requests on Linux | [Nonblocking SQL pool](web/async/), [WebSockets and server-sent events](web/live/), [Generated typed API](../tools/oapi/) |
 | Accept local edits | [Bearer keys](web/#local-account-keys), [File uploads](web/uploads/), [Relay team board](../examples/relay/) |
 | Persist small applications | [Single-writer key/value store](store/), [Notebook service with revision checks](../examples/notebook/), [Typed SQL migrations](../tools/oschema/) |

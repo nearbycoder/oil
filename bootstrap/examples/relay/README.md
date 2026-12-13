@@ -45,7 +45,7 @@ A site build without this option shows the source instructions alone.
 
 ## Run it locally
 
-Use a Linux x64 or ARM64 development checkout, Bash, Python 3 and GNU
+Use an Oil 0.4 checkout on Linux x64 or ARM64, Bash, Python 3 and GNU
 coreutils. The optional desktop build also needs Git, tar and a local
 [Crude checkout](https://github.com/nearbycoder/crude) containing the
 [pinned revision](desktop/crude.rev). Set `CRUDE_ROOT` to its

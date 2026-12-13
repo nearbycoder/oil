@@ -1,9 +1,9 @@
-# Oil 0.3.0 language reference
+# Oil 0.4.0 reference language
 
 Oil is an experimental systems programming language designed for coding
 agents. This guide covers the **Rust reference compiler** (`target/release/oil`)
-and the playground in [v0.3.0](releases/v0.3.0.md). The examples below
-use that profile. The [0.3 overview](oil-0.3.md) and
+and the playground in [v0.4.0](releases/v0.4.0.md). The examples below
+use that profile. The [self-hosted lab](../site/lab/) and
 [platform matrix](platform-bootstrap.md) describe the other compilers.
 
 The reference profile supports concrete option fields and immutable

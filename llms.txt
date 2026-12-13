@@ -1,15 +1,17 @@
-Oil 0.4.0-beta | Self-hosted Linux compiler
+Oil 0.4.0 | Self-hosted Linux compiler
 
-The development Linux seeds in bootstrap/SHA256SUMS include local_try_connect.
+The Linux seeds in bootstrap/SHA256SUMS include local_try_connect.
 Use the matching checkout for bootstrap/lib/web/async. For named workspace declarations
 use bootstrap/tools/ospace. Collection loops, generic enums, interpolation
 and block cleanup now compile directly with the self-hosted Linux seeds. On Linux
 use odriver new DIR --template api and odriver dev DIR --checked to try an app.
 See bootstrap/examples/notebook/README.md for the typed API and storage demo.
+Use bootstrap/examples/relay/START.md for a shared desktop and browser board.
+Try bootstrap/examples/readings/README.md first for a portable locked app.
 
-Pin v0.3.0 for the experimental release. Verify the exact revision and
+Pin v0.4.0 for the experimental release. Verify the exact revision and
 per-target SHA-256 in the download manifest. Release notes and limits
-https://github.com/nearbycoder/oil/blob/v0.3.0/docs/releases/v0.3.0.md
+https://github.com/nearbycoder/oil/blob/v0.4.0/docs/releases/v0.4.0.md
 
 Start with AGENTS.md for project workflows and other targets.
 https://nearbycoder.github.io/oil/#start installs a native compiler locally.

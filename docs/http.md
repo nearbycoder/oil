@@ -3,10 +3,13 @@
 ## Freestanding compiler
 
 On Linux, use the [web library guide](../bootstrap/lib/web/) to build the
-router and cache with the 0.3.0 seed and the sources on `main` after the
-release. Start with the [loopback example](../bootstrap/lib/web/#serve-eight-loopback-clients)
+router and cache with the [0.4 Linux compiler](releases/v0.4.0.md).
+Start with the [loopback example](../bootstrap/lib/web/#serve-eight-loopback-clients)
 for concurrent HTTP requests or the [notes lookup](../bootstrap/lib/web/examples/lookup.oil)
 for a bound SQL query on a local PostgreSQL or MySQL socket.
+[Relay](../bootstrap/examples/relay/) serves a browser app and a Crude
+desktop client with push updates over WebSockets. The [deployment
+guide](../bootstrap/examples/relay/deploy/) covers HTTPS and WSS.
 
 ## Reference compiler
 

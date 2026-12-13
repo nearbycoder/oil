@@ -37,7 +37,7 @@ flag per ID in version 1. [The parcel example](examples/parcels.oil) loads
 committed file and indexes pickup minute and depot number.
 
 Start at the repository root in Bash with the
-[development Linux seeds](../../../docs/releases/v0.4.0-beta.md).
+[0.4 Linux seeds](../../../docs/releases/v0.4.0.md).
 The v0.3.0 compilers predate directory locking.
 
 ```bash

@@ -1,51 +1,42 @@
 # Oil roadmap and implementation record
 
-[Oil v0.3.0](releases/v0.3.0.md) is the experimental release. Follow
-[Crossing](../bootstrap/examples/transit/migration/) from an agent's edit
-through the command, persistent service and desktop and browser clients.
-The [release ledger](oil-0.3.md) and [40 task records](oil-0.3.json) link
-the original acceptance tests to results and limitations.
+[Oil v0.4.0](releases/v0.4.0.md) is an experimental release. Try
+[one portable project](../bootstrap/examples/readings/) or follow
+[Relay](../bootstrap/examples/relay/) from a local board to a shared
+desktop and browser deployment. The [release checks](oil-0.4.md)
+connect the acceptance plan to the verifiers.
 
-## Building Oil 0.4
+## Work after 0.4
 
-Follow the [0.4 acceptance plan](oil-0.4.md) and [beta notes](releases/v0.4.0-beta.md).
-Relay connects a Crude desktop client and a browser to one local Oil service.
-The release work extends the language, storage, deployment and tools that
-make an application like Relay possible.
-
-## Development after v0.3.0
-
-See [0.3.1-dev](releases/v0.3.1-dev.md) for project templates, opt-in
-language extensions, reversible refactoring, affected tests, browser
-lessons and persistent Crossing sessions. Oil 0.4 inherits that work.
-The release tag above stays fixed.
-
-## Open work after 0.3
-
-- The [SQL pool](../bootstrap/lib/web/async/) overlaps eight local sessions
-  with HTTP. Extend support to transactions with bounded lifetimes and
-  measure performance across concurrent clients. Keep the
-  [standalone storage engine](../bootstrap/lib/store/) independent of
-  the web stack. File locking, filesystem synchronization and larger
-  data sets need their own recovery tests.
-- Check generated code locations against the original source across
-  all [extension passes](../bootstrap/tools/oextend/). Expand supported
-  patterns and bring proven constructs into the native grammar.
-- Extend [Crossing sharing](../bootstrap/examples/transit/sync/) to the
-  desktop client. The current desktop editor exchanges files.
+- Test the [Mac project driver](../bootstrap/tools/omac/) and
+  [Windows project commands](../bootstrap/targets/windows/#locked-projects)
+  on hardware. Record the OS and tool revisions. Keep Intel Mac experimental.
+- Extend [checked lifetime analysis](../bootstrap/tests/ownership-model/)
+  beyond bounded helper summaries and explicit region APIs. Check deferred
+  cleanup inside callbacks and bring block cleanup to more targets.
+- Extend the [store](../bootstrap/lib/store/) beyond its current file
+  budget. Measure synchronized writes and test power interruption.
+  Keep the file format and engine independent of external databases.
+- Test [Relay](../bootstrap/examples/relay/deploy/) on separate machines.
+  Exercise degraded networks, extended disconnects and larger teams.
+  Extend [Crossing sharing](../bootstrap/examples/transit/sync/) to the
+  desktop editor. Its current desktop workflow exchanges files.
+- Investigate [SQL health-check latency](../bench/agent/sql-04/),
+  [small build costs](../bench/agent/build-04/), mixed JSON and hard-link
+  accounting. Include snapshot preparation, publication and regressions.
+- Improve source locations through [extension passes](../bootstrap/tools/oextend/).
+  Expand supported patterns in the native grammar where behavior matches.
 - Run the [blind study](../bench/agent/edit-study/) with independent
   custody, an isolated runner and two approved configurations. Keep it
   separate from the public regression examples.
-- The [resident compiler](../bench/agent/record-build/) cleared the 2×
-  first-edit goal for live locked projects and ordered files on the large
-  synthetic graph. Reduce the cost of fresh snapshots, dependency-list
-  changes and small builds. Include setup and publication in comparisons.
-- Extend checked lifetime analysis beyond bounded helper summaries and
-  explicit region APIs. Test cleanup on later deferred steps and callbacks.
-- Extend offline project drivers beyond Linux and measure more physical
-  ARM64 workloads. Keep Intel Mac experimental.
-- Investigate mixed JSON and hard-link accounting losses. Keep disk
-  launch-order splits and the [0.2 results](oil-0.2.md) available.
+
+## Earlier milestones
+
+[Oil 0.3.1-dev](releases/v0.3.1-dev.md) introduced project templates,
+the browser lab and persistent Crossing sessions. [Oil 0.3.0](releases/v0.3.0.md)
+introduced [Crossing](../bootstrap/examples/transit/migration/) and reversible
+edits to locked projects. The [0.3 ledger](oil-0.3.md) and
+[40 task records](oil-0.3.json) link those goals to results and limits.
 
 ## Earlier 100-item plan
 

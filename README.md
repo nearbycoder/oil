@@ -13,9 +13,9 @@ locate the problem, edit the source and rerun the affected tests. Oil is
 experimental. The [platform matrix](docs/platform-bootstrap.md) shows what
 works on Linux, macOS, Windows and WebAssembly.
 
-[Beta notes](docs/releases/v0.4.0-beta.md) · [Live playground](https://nearbycoder.github.io/oil/) · [Language reference](docs/language.md) · [Agent guide](AGENTS.md) · [Benchmark lab](bench/README.md) · [Language gaps](docs/language-gaps.md) · [Roadmap](docs/roadmap.md)
+[Release notes](docs/releases/v0.4.0.md) · [Live playground](https://nearbycoder.github.io/oil/) · [Language reference](docs/language.md) · [Agent guide](AGENTS.md) · [Benchmark lab](bench/README.md) · [Language gaps](docs/language-gaps.md) · [Roadmap](docs/roadmap.md)
 
-**[Oil 0.4.0-beta](docs/releases/v0.4.0-beta.md)** · [Try stop readings](https://nearbycoder.github.io/oil/lab/?example=readings)
+**[Oil 0.4.0](docs/releases/v0.4.0.md)** · [Try stop readings](https://nearbycoder.github.io/oil/lab/?example=readings)
 in the browser. Run the [same locked project](bootstrap/examples/readings/)
 on Linux, Apple silicon or Windows x64. It uses generic enums,
 collection loops and interpolated output.
@@ -24,10 +24,10 @@ cards and share comments between a browser and a Crude desktop window.
 The [quick start](bootstrap/examples/relay/START.md) uses a local WebSocket.
 The [deployment guide](bootstrap/examples/relay/deploy/) adds HTTPS and WSS
 through Caddy.
-The last experimental release remains
-[v0.3.0](docs/releases/v0.3.0.md). Its Linux seeds have different hashes.
+For earlier work, keep [v0.3.0](docs/releases/v0.3.0.md) and its compiler
+hashes together.
 
-**New in experimental 0.3.0** · [Try Crossing](https://nearbycoder.github.io/oil/crossing/).
+**Browser demo** · [Try Crossing](https://nearbycoder.github.io/oil/crossing/).
 Pick a shuttle route, set its speed to zero and clear the field to reopen
 it. [One reversible change](bootstrap/examples/transit/migration/) added
 this option to the CLI, Linux service and Crude editor. The original
@@ -39,8 +39,8 @@ To edit together on one machine, [start a room](bootstrap/examples/transit/sync/
 
 [Walk through a checked edit](bootstrap/tools/ochange/) to ask about
 one symbol, inspect its callers, review a patch, test a private copy and
-roll back the change. The [release notes](docs/releases/v0.3.0.md) cover
-the four compilers, two Linux project drivers, migration and known limits.
+roll back the change. The [release notes](docs/releases/v0.4.0.md) list
+hashes and limits for four compilers and three project drivers.
 
 ```oil
 fn average(total: u64, requests: u64) -> u64 {
@@ -133,13 +133,16 @@ Linux. The [HTTP parser](bootstrap/lib/http/), storage and server are
 written in Oil. It listens on loopback for local testing. For a smaller
 example using the reference toolchain, see [HTTP effects](examples/http-effects.oil).
 
-**On `main` after v0.3.0**, the [web libraries](bootstrap/lib/web/) include
+The [web libraries](bootstrap/lib/web/) include
 a route matcher, an [eight-client loopback server](bootstrap/lib/web/#serve-eight-loopback-clients),
 an in-process cache with a private RESP2 endpoint, and
 [PostgreSQL and MySQL sessions](bootstrap/lib/web/#reuse-a-session).
 The servers and SQL clients run on Linux. Use a checkout for these sources.
-The [embedded storage engine](bootstrap/lib/web/#separate-pure-oil-storage-engine-plan)
-is still a proposal.
+The [embedded store](bootstrap/lib/store/) runs entirely in Oil. It
+supports transactions, read snapshots, ordered indexes and optional
+synchronized commits on Linux. See [its Linux tests](bootstrap/tests/durable/)
+for the difference between a rejected write and a visible commit with a
+sync warning.
 
 The [library index](bootstrap/lib/) and [developer tools](bootstrap/tools/)
 include build commands and limitations.
@@ -312,6 +315,7 @@ APIs and Wasm networking belong to the host.
 
 ## Development
 
+See the [0.4 release checks](docs/oil-0.4.md) for the current verification procedure.
 The [Oil 0.3 ledger](docs/oil-0.3.md) records the application migration, verification and open work.
 See the [language roadmap](docs/language-gaps.md) for differences between compilers.
 The [100-item roadmap](docs/roadmap.md) records earlier compiler,
@@ -322,7 +326,10 @@ compares general commands and includes CPU time and peak memory.
 
 Install the [lab dependencies](bench/README.md#reproduce), the Rust wasm32-unknown-unknown target, rustfmt and Clippy. Run [scripts/verify.sh](scripts/verify.sh) to check the compiler, every example, the native command comparisons and the deployable site. Verification uses the recorded benchmark results. Rerunning the timed lab downloads the pinned Blood releases only with `--fetch-blood`.
 
-[scripts/pages.sh](scripts/pages.sh) builds the static site under `out/`. Maintainers can publish a committed revision to the repository’s `gh-pages` branch with `scripts/pages.sh --publish`.
+[scripts/pages.sh](scripts/pages.sh) builds the static site under `out/`. To include the two [Relay downloads](bootstrap/examples/relay/#download-both-clients-and-the-server),
+set `OIL_RELAY_DOWNLOADS=1`, `CRUDE_ROOT` and the other CPU's QEMU path.
+Maintainers can publish a committed revision with the same environment
+and `scripts/pages.sh --publish`.
 
 ## License
 

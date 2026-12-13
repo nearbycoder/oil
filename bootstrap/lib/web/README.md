@@ -1,10 +1,9 @@
 # HTTP routing, a bounded cache and local SQL clients
 
-These experimental libraries ship as source on `main` after
-[Oil v0.3.0](../../../docs/releases/v0.3.0.md). Use the checkout with the
-matching Linux x64 or ARM64 seed. The [nonblocking SQL pool](async/)
-requires the development compiler. The tagged tree and the compiler
-downloads do not include these sources.
+These experimental libraries ship as source in the
+[Oil v0.4.0 checkout](../../../docs/releases/v0.4.0.md).
+Use the matching Linux x64 or ARM64 seed for the [SQL pool](async/).
+The standalone compiler downloads contain only the compiler.
 
 To call a local service from Oil, use the [HTTP client](client/). It sends
 GET and POST requests over nonblocking TCP to 127.0.0.1 with one deadline
@@ -332,21 +331,19 @@ operation, result checks and close. These are local observations.
 Different workloads and clients make comparisons across protocols
 misleading. No concurrent throughput or production latency claim is implied.
 
-## Separate pure-Oil storage engine plan
+## Separate pure-Oil storage engine
 
-The [standalone store preview](../store/) uses a versioned binary
-format, bounded pages, checksums, transactions and indexed lookup.
-[The notebook](../../examples/notebook/) checks revision conflicts and
-restart behavior. The library has no SQLite dependency or compatibility.
-The remaining storage work is separate from the HTTP stack.
+The [standalone store](../store/) uses a versioned binary format,
+checksums, single-writer transactions, read snapshots and ordered
+indexes. [The notebook](../../examples/notebook/) checks revision
+conflicts and restart behavior. [Relay](../../examples/relay/) uses
+the Linux [synchronized commit](../../tests/durable/) path. The library
+has no SQLite dependency or file compatibility.
 
-1. Add the filesystem synchronization and locking operations needed for a
-   durable commit. Test interrupted writes and recovery at every commit
-   boundary. Require recovery to produce the previous or new complete state.
+Further work on the storage engine can proceed separately.
+
+1. Test power-loss recovery across filesystem types. The current tests
+   cover process termination, syscall failures and restart.
 2. Extend the [typed counter example](../store/examples/counters.oil)
    into a reusable typed table API. Measure the same workload on disk
    with synchronization enabled.
-3. Track [SQLite file compatibility](https://www.sqlite.org/fileformat.html)
-   separately. Start with read-only fixtures. Verify SQL semantics and
-   [transaction recovery](https://www.sqlite.org/atomiccommit.html) independently
-   before advertising compatibility. Use SQLite only as a test oracle.
