@@ -1,0 +1,19 @@
+fn show_elapsed(start: u64, sample: result) -> unit needs { stdout } {
+    match portable_elapsed(start, sample) {
+        ok(delta) { print(delta) }
+        err(problem) {
+            match problem {
+                PortableTimeError.Clock(code) { write("clock "); print(code) }
+                PortableTimeError.Reversed(n) { write("reversed "); print(n) }
+            }
+        }
+    }
+}
+
+fn main() -> unit needs { stdout } {
+    show_elapsed(17, ok(17));
+    show_elapsed(17, ok(59));
+    show_elapsed(0, ok(18446744073709551615));
+    show_elapsed(42, ok(41));
+    show_elapsed(0, err(18446744073709551615))
+}

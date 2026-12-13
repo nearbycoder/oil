@@ -1,0 +1,11 @@
+end
+high 0
+word 0
+high 255
+io 18446744073709551615
+byte 256
+word 65281
+end
+byte 256
+high 42
+truncated 42

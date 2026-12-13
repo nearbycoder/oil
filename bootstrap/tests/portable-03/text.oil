@@ -1,0 +1,33 @@
+fn show_number(text: bytes) -> unit needs { stdout } {
+    match portable_decimal(text) {
+        ok(n) { print(n) }
+        err(e) {
+            match e {
+                PortableNumberError.Empty(i) { write("empty "); print(i) }
+                PortableNumberError.Digit(i) { write("digit "); print(i) }
+                PortableNumberError.Overflow(i) { write("overflow "); print(i) }
+            }
+        }
+    }
+}
+
+fn prefix(text: bytes, start: bytes) -> unit needs { stdout } {
+    print(if portable_starts_with(text, start) { "yes" } else { "no" })
+}
+
+fn main() -> unit needs { stdout } {
+    prefix("", "");
+    prefix("", "a");
+    prefix("café noir", "café");
+    prefix("café", "cafè");
+    prefix("oil", "oil!");
+    show_number("000");
+    show_number("00042");
+    show_number("18446744073709551615");
+    show_number("");
+    show_number("-1");
+    show_number("12é4");
+    show_number("18446744073709551616");
+    show_number("18446744073709551620");
+    show_number("18446744073709551615x0")
+}

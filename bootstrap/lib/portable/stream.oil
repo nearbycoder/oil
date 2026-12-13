@@ -1,0 +1,35 @@
+// Lift the host error while preserving the whole code, including zero.
+private fn receive(input: result<option<u64>, u64>) -> result<PortableStep, PortableStreamError> {
+    match input {
+        err(code) { err(PortableStreamError.Io(code)) }
+        ok(item) {
+            match item {
+                none { ok(PortableStep(high: none, word: none, eof: true)) }
+                some(byte) {
+                    if byte > 255 { err(PortableStreamError.InvalidByte(byte)) } else {
+                        ok(PortableStep(high: item, word: none, eof: false))
+                    }
+                }
+            }
+        }
+    }
+}
+
+fn portable_step(high: option<u64>, input: result<option<u64>, u64>)
+        -> result<PortableStep, PortableStreamError> {
+    let next = try receive(input);
+    match high {
+        none { ok(next) }
+        some(n) {
+            if n > 255 { err(PortableStreamError.InvalidByte(n)) } else {
+                match next.high {
+                    none { err(PortableStreamError.Truncated(n)) }
+                    some(low) {
+                        let value = wrap_mul(n, 256) | low;
+                        ok(PortableStep(high: none, word: some(value), eof: false))
+                    }
+                }
+            }
+        }
+    }
+}

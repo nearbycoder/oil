@@ -1,0 +1,25 @@
+// Two independent 0.2 arrays. A vacant slot can precede an existing key.
+fn describe(slot: PortableSlot) -> unit needs { stdout } {
+    match slot.index {
+        some(i) {
+            write(i);
+            match slot.value {
+                some(n) { write(" hit "); print(n) }
+                none { print(" vacant") }
+            }
+        }
+        none { print("full") }
+    }
+}
+
+fn main() -> unit needs { stdout } {
+    let keys = [0, 7, 18446744073709551615];
+    let values: [option<u64>; 3] = [none, some(0), some(42)];
+    describe(portable_slot(keys, values, 0));
+    describe(portable_slot(keys, values, 7));
+    describe(portable_slot(keys, values, 18446744073709551615));
+    let filled = array_with(values, 0, some(18446744073709551615));
+    describe(portable_slot(keys, filled, 0));
+    describe(portable_slot(keys, filled, 1));
+    describe(portable_slot(keys, values, 1))
+}

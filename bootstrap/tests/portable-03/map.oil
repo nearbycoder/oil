@@ -1,0 +1,53 @@
+// Carry both success and failure through a call to the library and try.
+fn fill() -> result<PortableMap<u64>, PortableMapError> {
+    let a = try portable_set(portable_empty(), 0, some(0));
+    let b = try portable_set(a, 7, some(42));
+    portable_set(b, 4294967297, some(18446744073709551615))
+}
+
+fn revise(table: PortableMap<u64>, key: u64) -> result<PortableMap<u64>, PortableMapError> {
+    let next = try portable_set(table, key, some(10));
+    portable_set(next, 0, none)
+}
+
+fn reuse(table: PortableMap<u64>) -> result<PortableMap<u64>, PortableMapError> {
+    let freed = try portable_set(table, 0, none);
+    let updated = try portable_set(freed, 4294967297, some(77));
+    portable_set(updated, 18446744073709551615, some(0))
+}
+
+fn display(item: option<u64>) -> unit needs { stdout } {
+    match item { some(n) { write(n) } none { write("-") } }
+}
+
+fn report(r: result<PortableMap<u64>, PortableMapError>) -> unit needs { stdout } {
+    match r {
+        ok(table) {
+            display(portable_get(table, 0)); write(" ");
+            display(portable_get(table, 7)); write(" ");
+            display(portable_get(table, 4294967297)); write(" ");
+            display(portable_get(table, 18446744073709551615)); print("")
+        }
+        err(e) {
+            match e {
+                PortableMapError.Full(k) { write("full "); print(k) }
+                PortableMapError.Index(i) { write("bad index "); print(i) }
+            }
+        }
+    }
+}
+
+fn main() -> unit needs { stdout } {
+    report(ok(portable_empty()));
+    match fill() {
+        err(e) { report(err(e)) }
+        ok(original) {
+            report(ok(original));
+            report(revise(original, 7));
+            report(revise(original, 18446744073709551615));
+            report(portable_set(original, 9, none));
+            report(reuse(original));
+            report(ok(original))
+        }
+    }
+}

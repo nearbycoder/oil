@@ -1,0 +1,36 @@
+// Check the full span before any store, even for a very large offset.
+private fn word_view(data: slice, at: u64) -> result<slice, PortableBufferError> {
+    if !slice_valid(data) {
+        err(PortableBufferError.Invalid(at))
+    } else {
+        let pair = subslice(data, at, 2);
+        if slice_valid(pair) { ok(pair) } else { err(PortableBufferError.Short(at)) }
+    }
+}
+
+private fn checked_byte(access: result) -> result<u64, PortableBufferError> {
+    match access {
+        ok(value) { ok(value) }
+        err(code) { err(PortableBufferError.Access(code)) }
+    }
+}
+
+fn portable_read_u16be(data: slice, at: u64) -> result<u64, PortableBufferError> needs { native } {
+    let pair = try word_view(data, at);
+    let high = try checked_byte(slice_get(pair, 0));
+    let low = try checked_byte(slice_get(pair, 1));
+    ok(wrap_mul(high, 256) | low)
+}
+
+// Success returns the next byte offset in the caller's view.
+fn portable_write_u16be(data: slice, at: u64, value: u64)
+        -> result<u64, PortableBufferError> needs { native } {
+    if value > 65535 {
+        err(PortableBufferError.Value(value))
+    } else {
+        let pair = try word_view(data, at);
+        let high = try checked_byte(slice_put(pair, 0, value / 256));
+        let low = try checked_byte(slice_put(pair, 1, value & 255));
+        ok(wrap_add(at, 2))
+    }
+}

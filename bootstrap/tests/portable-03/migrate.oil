@@ -1,0 +1,30 @@
+// Keep the old key order and every presence bit when adopting the typed map.
+fn migrate(keys: [u64; 3], values: [option<u64>; 3]) -> PortableMap<u64> {
+    PortableMap(keys: keys, values: values)
+}
+
+fn show(value: option<u64>) -> unit needs { stdout } {
+    match value { some(n) { print(n) } none { print("absent") } }
+}
+
+fn main() -> unit needs { stdout } {
+    let keys = [0, 7, 18446744073709551615];
+    let values: [option<u64>; 3] = [none, some(0), some(42)];
+    let table = migrate(keys, values);
+    for i in range(3) {
+        match array_get(keys, i) {
+            ok(key) {
+                show(portable_slot(keys, values, key).value);
+                show(portable_get(table, key))
+            }
+            err(index) { print("invalid") }
+        }
+    };
+    match portable_set(table, 0, some(23)) {
+        ok(updated) {
+            show(portable_get(updated, 0));
+            show(portable_get(table, 0))
+        }
+        err(problem) { print("unexpected failure") }
+    }
+}

@@ -1,0 +1,6 @@
+fn main() -> unit needs { stdout } {
+    write("café "); match portable_read_u16be(packed_slice(0, 2), 0) {
+        ok(value) { print(value) }
+        err(problem) { print("short") }
+    }
+}

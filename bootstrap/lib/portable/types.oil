@@ -1,0 +1,14 @@
+enum PortableNumberError { Empty(u64), Digit(u64), Overflow(u64) }
+
+enum PortableBufferError { Invalid(u64), Short(u64), Value(u64), Access(u64) }
+
+// A hit carries its index and value. A miss carries the first vacant
+// index, or no index if all three slots are occupied.
+record PortableSlot(index: option<u64>, value: option<u64>);
+
+// Feed one byte, explicit EOF, or a host read error. Keep high across
+// chunk boundaries. Only a successful step advances the caller's state.
+record PortableStep(high: option<u64>, word: option<u64>, eof: bool);
+enum PortableStreamError { Io(u64), InvalidByte(u64), Truncated(u64) }
+
+enum PortableTimeError { Clock(u64), Reversed(u64) }

@@ -1,0 +1,29 @@
+// Text positions count UTF-8 bytes. A prefix can include non-ASCII bytes.
+fn portable_starts_with(text: bytes, prefix: bytes) -> bool {
+    let size = len(prefix);
+    size <= len(text) && fold i in range(size) with same = true {
+        same && byte_or(text, i, 256) == byte_or(prefix, i, 256)
+    }
+}
+
+// Parse one or more ASCII digits. Check the cutoff before forming n*10+d.
+fn portable_decimal(text: bytes) -> result<u64, PortableNumberError> {
+    if len(text) == 0 {
+        err(PortableNumberError.Empty(0))
+    } else {
+        let zero: result<u64, PortableNumberError> = ok(0);
+        fold i in range(len(text)) with state = zero {
+            let n = try state;
+            let c = byte_or(text, i, 256);
+            if c < 48 || c > 57 {
+                err(PortableNumberError.Digit(i))
+            } else {
+                if n > 1844674407370955161 || (n == 1844674407370955161 && c > 53) {
+                    err(PortableNumberError.Overflow(i))
+                } else {
+                    ok(wrap_add(wrap_mul(n, 10), wrap_sub(c, 48)))
+                }
+            }
+        }
+    }
+}

@@ -1,0 +1,14 @@
+// Compare samples supplied by a caller with access to a monotonic clock.
+// Both samples must share a timebase and unit.
+fn portable_elapsed(start: u64, sample: result) -> result<u64, PortableTimeError> {
+    match sample {
+        err(code) { err(PortableTimeError.Clock(code)) }
+        ok(now) {
+            if now < start {
+                err(PortableTimeError.Reversed(now))
+            } else {
+                ok(wrap_sub(now, start))
+            }
+        }
+    }
+}

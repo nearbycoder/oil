@@ -1,0 +1,32 @@
+fn feed(high: option<u64>, input: result<option<u64>, u64>) -> option<u64> needs { stdout } {
+    match portable_step(high, input) {
+        ok(step) {
+            if step.eof { print("end") };
+            match step.word { some(n) { write("word "); print(n) } none {} };
+            match step.high { some(n) { write("high "); print(n) } none {} };
+            step.high
+        }
+        err(e) {
+            match e {
+                PortableStreamError.Io(code) { write("io "); print(code) }
+                PortableStreamError.InvalidByte(b) { write("byte "); print(b) }
+                PortableStreamError.Truncated(n) { write("truncated "); print(n) }
+            };
+            high
+        }
+    }
+}
+
+fn main() -> unit needs { stdout } {
+    let empty = feed(none, ok(none));
+    let high = feed(empty, ok(some(0)));
+    let zero = feed(high, ok(some(0)));
+    let start = feed(zero, ok(some(255)));
+    let stalled = feed(start, err(18446744073709551615));
+    let retry = feed(stalled, ok(some(256)));
+    let finished = feed(retry, ok(some(1)));
+    let done = feed(finished, ok(none));
+    let invalid = feed(some(256), ok(some(1)));
+    let partial = feed(none, ok(some(42)));
+    let truncated = feed(partial, ok(none));
+}

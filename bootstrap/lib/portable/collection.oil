@@ -1,0 +1,27 @@
+private fn probe(slot: PortableSlot, index: u64, key: u64, value: option<u64>, wanted: u64)
+        -> PortableSlot {
+    match slot.value {
+        some(previous) { slot }
+        none {
+            match value {
+                some(n) {
+                    if key == wanted { PortableSlot(index: some(index), value: value) } else { slot }
+                }
+                none {
+                    match slot.index {
+                        some(earlier) { slot }
+                        none { PortableSlot(index: some(index), ..slot) }
+                    }
+                }
+            }
+        }
+    }
+}
+
+// The split arrays also work with the 0.2 compilers.
+fn portable_slot(keys: [u64; 3], values: [option<u64>; 3], key: u64) -> PortableSlot {
+    let start = PortableSlot(index: none, value: none);
+    let a = probe(start, 0, keys[0], values[0], key);
+    let b = probe(a, 1, keys[1], values[1], key);
+    probe(b, 2, keys[2], values[2], key)
+}

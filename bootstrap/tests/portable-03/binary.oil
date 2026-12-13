@@ -1,0 +1,37 @@
+fn show_buffer(r: result<u64, PortableBufferError>) -> unit needs { stdout } {
+    match r {
+        ok(n) { print(n) }
+        err(e) {
+            match e {
+                PortableBufferError.Short(i) { write("short "); print(i) }
+                PortableBufferError.Invalid(i) { write("invalid "); print(i) }
+                PortableBufferError.Value(n) { write("value "); print(n) }
+                PortableBufferError.Access(code) { write("access "); print(code) }
+            }
+        }
+    }
+}
+
+fn main() -> unit needs { native, stdout } {
+    let buffer = packed_slice(17, 4);
+    show_buffer(portable_write_u16be(buffer, 0, 255));
+    show_buffer(portable_write_u16be(buffer, 2, 65535));
+    // Observe byte order independently of the reader.
+    for i in range(4) {
+        match slice_get(buffer, i) { ok(b) { print(b) } err(e) { print("bad read") } }
+    };
+    show_buffer(portable_read_u16be(buffer, 0));
+    show_buffer(portable_read_u16be(buffer, 2));
+    show_buffer(portable_write_u16be(buffer, 3, 0));
+    show_buffer(portable_write_u16be(buffer, 2, 65536));
+    show_buffer(portable_read_u16be(buffer, 2));
+    show_buffer(portable_read_u16be(buffer, 3));
+    show_buffer(portable_write_u16be(buffer, 18446744073709551615, 0));
+    show_buffer(portable_read_u16be(buffer, 18446744073709551615));
+    let bad = subslice(buffer, 4, 1);
+    show_buffer(portable_write_u16be(bad, 0, 1));
+    show_buffer(portable_read_u16be(bad, 0));
+    show_buffer(portable_write_u16be(buffer, 1, 4660));
+    show_buffer(portable_read_u16be(buffer, 0));
+    show_buffer(portable_read_u16be(buffer, 2))
+}

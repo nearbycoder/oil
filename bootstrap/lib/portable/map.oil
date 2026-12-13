@@ -1,0 +1,39 @@
+// Nine words by value. A present zero occupies a slot, even for key zero.
+record PortableMap<T>(keys: [u64; 3], values: [option<T>; 3]);
+enum PortableMapError { Full(u64), Index(u64) }
+
+fn portable_empty() -> PortableMap<u64> {
+    PortableMap(keys: [0, 0, 0], values: [none, none, none])
+}
+
+fn portable_get(table: PortableMap<u64>, key: u64) -> option<u64> {
+    portable_slot(table.keys, table.values, key).value
+}
+
+private fn replace(table: PortableMap<u64>, i: u64, key: u64, value: option<u64>)
+        -> result<PortableMap<u64>, u64> {
+    let keys = try array_set(table.keys, i, key);
+    let values = try array_set(table.values, i, value);
+    ok(PortableMap(keys: keys, values: values))
+}
+
+// Clearing an absent key succeeds without changing the table.
+fn portable_set(table: PortableMap<u64>, key: u64, value: option<u64>)
+        -> result<PortableMap<u64>, PortableMapError> {
+    let slot = portable_slot(table.keys, table.values, key);
+    let insert = match value { some(n) { true } none { false } };
+    let found = match slot.value { some(n) { true } none { false } };
+    if !insert && !found {
+        ok(table)
+    } else {
+        match slot.index {
+            none { err(PortableMapError.Full(key)) }
+            some(i) {
+                match replace(table, i, key, value) {
+                    ok(updated) { ok(updated) }
+                    err(index) { err(PortableMapError.Index(index)) }
+                }
+            }
+        }
+    }
+}
