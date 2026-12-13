@@ -88,18 +88,21 @@ Linux must support sealable executable memory files and reading the
 launcher's `/proc/PID/fd` entries from its child. Use Python 3.8+ with
 `os.memfd_create`, trusted output directories and filesystems that
 support hard links. The launcher reserves three descriptors per worker
-and installs the current parent, input frame and output archive before
-signaling the child. It releases these references after each reply.
+for the sealed parent, larger input frames and output archive. It
+installs the necessary references before signaling the child and
+releases them after each reply.
 
 One Python process pins the tools and last successful parent. One native
 Oil compiler stays open for successive compatible requests. It resets
 the checker and emitter between builds and retains a private copy of
 lexed modules. A compiler diagnostic ends that child. The next request
-can still load the sealed archive in a fresh compiler. Changing the
-input list, manifest, map mode, input form or output filesystem can also
-start a new child. Closing stdin releases the worker and its staging
-directories. Restart the session to upgrade a tool or change checks or
-target.
+can still load the sealed archive in a fresh compiler. A changed
+manifest, input form or file order requires a cold build. The same
+process can handle that build when the paths fit in the frame.
+Changing map mode, staging filesystem or a list of exceptionally long
+paths may start a new child. Closing stdin releases the worker and
+its staging directories. Restart the session to upgrade a tool or
+change checks or target.
 
 For example, from the repository root, build a parent, change a helper
 and run both outputs. The second request reuses the caller and patches
@@ -162,6 +165,15 @@ A source containing NUL or more than 524,288 combined bytes including
 separators goes through the ordinary filesystem reader in a private
 directory. Oversized or uncacheable builds retain the old parent.
 
+The private frame carries the ordered file names, each with its NUL
+terminator, up to 500,000 bytes total. Longer lists use fixed command
+arguments subject to Linux argument size limits. For a frame of up to
+4,096 bytes including the command and lengths, the launcher sends
+the verified bytes in one write to a private pipe. Larger frames go
+through a sealed memory file. In both cases the worker checks path
+and source boundaries before compiling. With packed names it writes
+the map header, paths and function table together.
+
 Check `ok` and `status` for every reply. Compiler diagnostics are in
 `stderr` with their original newline. Bad requests, failed publication
 and compiler errors leave the previous parent intact. A compiler reply
@@ -219,10 +231,11 @@ the tree stable during a request.
 
 * For a resident parent, the worker copies the runtime builtins' machine
   instructions from the sealed image. The same compiler and target fix
-  these instruction templates. The worker checks the saved start and end
-  offsets and registers every builtin again. Cold builds and restarted
-  workers emit the templates afresh. The reuse counters cover user
-  functions only.
+  these instruction templates. The worker checks the saved start and
+  end offsets, restores pristine builtin names, tokens and descriptors,
+  and rebuilds their name index. The table fits 832 builtins and
+  8,976 name bytes. Cold builds, restarted workers and larger tables
+  use the normal runtime emitter. The reuse counters cover user functions only.
 * [tokens.oil](tokens.oil) compares whole files and rebases token
   positions when earlier files move. A file must have already passed
   imported-module delimiter checks before those can be skipped. Inputs
@@ -257,21 +270,23 @@ the tree stable during a request.
   summaries.
 
 The 8,192-function and 1,900,000-byte image limits also apply here.
-[builder.oil](builder.oil) gives only the worker two private operations
-for workspace reset and archive output. Neither is registered in compiled
-applications. After a successful build, Linux discards checker tables,
+[builder.oil](builder.oil) gives the worker three private operations
+for workspace reset, access to validated paths and archive output.
+Compiled applications have none of them. After a successful build, Linux discards checker tables,
 counters and the private snapshot arena. Only bounded input and archive
 storage and image scratch, including the token cache, retain pages.
 A large image can overwrite that scratch and cannot become a parent.
 
-Linux seals the pinned compiler, compact source frame and successful
+Linux seals the pinned compiler, file-backed frames and successful
 archive against writes and size changes. The launcher compares the
 archived source and image to the verified bytes and staged executable
 before publication. Sessions never accept caller-supplied machine code
 or load the filesystem cache. Keep the launcher and its private engines
-trusted. See [small project edits](../../../bench/agent/small-edits/)
-for the effects of these changes and the [earlier measurements](../../../bench/agent/record-build/)
-for comparisons across input forms.
+trusted. See [the 0.4 build measurements](../../../bench/agent/build-04/)
+for startup, editing, publication and peak memory, the [previous small
+project study](../../../bench/agent/small-edits/) for the earlier runtime
+cache, and [record builds](../../../bench/agent/record-build/) for
+comparisons across input forms.
 
 ## Offline output and publication
 
@@ -340,15 +355,19 @@ Run `bootstrap/tools/obuild/verify.sh`. It compares the seed and
 self-rebuilt compositions on both architectures, then runs native cases.
 Set `QEMU_AARCH64` on Linux x64 or `QEMU_X86_64` on Linux ARM64 to
 execute the other compiler and programs too. The suite compares clean
-and incremental bytes, output and failures in ordinary and strict modes,
+and incremental bytes, output and failures with no checks, with
+`--must-use --strict-borrows` and with `--checked`,
 including interrupted replacement, stale descriptors and a same-width
 leaf edit in the [protocol graph](../../../bench/agent/project-graph/projects.py).
 When the BUILD-1 edit corpus is available, it also replays its locked
-applications and full [oproject](../oproject/) test runners. Both modes
+applications and full [oproject](../oproject/) test runners. Both build modes
 compare against the same clean compiler. Sessions also test changed call
 targets, malformed frames, wrong digests, lost private visibility,
 failed-edit recovery, live lock mismatches, descriptor cleanup, recovery
 after a large image overwrites resident tables, record layout and constant
 edits, both typed result arms, checked-only refusals and cross-target
-relocation. Set
+relocation. The suite exercises both sides of the 4,096-byte pipe
+boundary, oversized path lists, dependency changes in one process,
+unchanged timestamps on stale sources and a competing writer that
+claims the image after the map link. Set
 `OBUILD_FIXTURES` to an alternate local `fixtures.py` for that corpus.

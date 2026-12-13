@@ -5,6 +5,7 @@ import json
 import os
 from pathlib import Path
 import signal
+import struct
 import subprocess
 import sys
 import tempfile
@@ -193,6 +194,29 @@ runpy.run_path(sys.argv[0], run_name="__main__")
 """
 
 
+def launcher(builds, work):
+    """Keep documented spellings, attached arguments and exact options."""
+    for command in ([], ["serve"], ["build"]):
+        assert b"usage:" in execute([builds.tool, *command, "--help"], work).stdout
+    for args in (["build", "--cache-dir"], ["serve", "--cache-dir", "cache"],
+                 ["build", "--target", "x64"], ["serve", "--check"],
+                 ["build", "--cache-dir=cache", "--snapshot", "s", "main.oil", "-o", "app"]):
+        bad = execute([builds.tool, *args], work, 2)
+        assert bad.stderr and not bad.stdout
+    assert not list(work.iterdir())
+    (work / "main.oil").write_bytes(BASE)
+    (work / "maps").mkdir()
+    execute([*builds.runner, builds.clean, "build", *BOTH, "--map", "clean.map",
+             "main.oil", "-o", "clean", "--target", builds.target], work)
+    good = execute([builds.tool, "build", "--cache-dir=cache", *reversed(BOTH),
+                    "--map=maps/app.map", "main.oil", "-oapp=test", "--target=" + builds.target],
+                   work, OBUILD_RUNNER="".join(builds.runner))
+    assert not good.stderr and json.loads(good.stdout)["flags"] == list(BOTH)
+    assert (work / "clean").read_bytes() == (work / "app=test").read_bytes()
+    assert (work / "clean.map").read_bytes() == (work / "maps/app.map").read_bytes()
+    assert not list(work.rglob(".obuild-*"))
+
+
 def publication(builds, work):
     cache = work / "cache"
     entry = cache / "obuild.v1"
@@ -246,6 +270,147 @@ def publication(builds, work):
         source.write_bytes(data)
         builds.pair(work, ["main.oil"], cache, ())
         builds.pair(work, ["main.oil"], cache, flag, reject=True)
+
+
+# Simulate a concurrent owner winning the image link after our map link.
+# The map has to be undone, and neither parent may advance.
+RACE = """
+import os, runpy, sys
+link = os.link
+def publish(src, dst):
+    if os.path.basename(dst) == "claimed":
+        with open(dst, "xb") as handle:
+            handle.write(b"other")
+    link(src, dst)
+os.link = publish
+sys.argv = sys.argv[1:]
+runpy.run_path(sys.argv[0], run_name="__main__")
+"""
+
+
+def failed_publication(builds, work):
+    flags = ("--checked",)
+    sources = ["main.oil"]
+    source = work / sources[0]
+    source.write_bytes(BASE)
+    cache = work / "cache"
+    entry = cache / "obuild.v1"
+    builds.pair(work, sources, cache, flags)
+    old = entry.read_bytes()
+    launch = [sys.executable, "-IB", "-c", RACE, builds.tool]
+    claimed = work / "claimed"
+    mapping = work / "claimed.map"
+    execute([*launch, "build", "--cache-dir", cache, *flags, "--map", mapping,
+             *sources, "-o", claimed], work, 2, OBUILD_RUNNER="".join(builds.runner))
+    assert not mapping.exists() and claimed.read_bytes() == b"other" and entry.read_bytes() == old
+    claimed.unlink()
+    with Worker(builds, flags, launch=launch) as worker:
+        parent = worker.pair(work, sources, ordered=True)
+        source.write_bytes(BASE.replace(b"{7}", b"{9}"))
+        failed = worker.send(dict(worker.request, output=str(claimed), map=str(mapping),
+                                  sources=[["main.oil", hashlib.sha256(source.read_bytes()).hexdigest()]]))
+        assert failed["status"] == 2 and "claimed" in failed["stderr"]
+        assert not mapping.exists() and claimed.read_bytes() == b"other"
+        source.write_bytes(BASE)
+        recovered = worker.pair(work, sources, ordered=True)
+        assert recovered["parent"] == parent["key"] == recovered["key"]
+        assert recovered["reusedTokens"] == 0 and recovered["reused"] == parent["eligible"]
+        assert worker.pair(work, sources, ordered=True)["reusedTokens"]
+    assert not list(work.glob(".obuild-*")) and not list(cache.glob(".obuild-*"))
+
+
+def development_examples(builds, work):
+    """The same worker can switch among current 0.4 declarations and layouts."""
+    root = ROOT / "bootstrap/tests"
+    if not (root / "native-enums").is_dir():
+        return
+    names = ("native-enums/pass/inference", "native-cleanup/values", "native-interpolation/tickets")
+    flags = ("--checked",)
+    paths = ["main.oil"]
+    with Worker(builds, flags) as worker:
+        for name in names:
+            source = (root / (name + ".oil")).read_bytes()
+            expected = (root / (name + ".out")).read_bytes()
+            for text in (source, b"// moved\n" + source):
+                (work / "main.oil").write_bytes(text)
+                builds.pair(work, paths, work / "cache", flags, expected=expected)
+                assert worker.pair(work, paths, ordered=True)["output"] == expected
+
+
+def frames(builds, work):
+    flags = ("--checked",)
+    name = "main.oil"
+    source = work / name
+    # The state, label metadata and text length occupy 32 bytes.
+    limit = 4096 - 32 - len(name) - 1
+    with Worker(builds, flags) as worker:
+        def child():
+            pid = worker.proc.pid
+            children = Path(f"/proc/{pid}/task/{pid}/children").read_text().split()
+            assert len(children) == 1
+            return children[0]
+
+        def build(labels):
+            return worker.pair(work, labels, ordered=True)
+
+        source.write_bytes(BASE.ljust(limit))
+        first = build([name])
+        pid = child()
+        source.write_bytes(BASE.ljust(limit + 1))
+        following = build([name])
+        assert following["parent"] == first["key"] and following["reused"] == first["eligible"]
+        source.write_bytes(BASE)
+        helper = work / "helper.oil"
+        helper.write_bytes(b"fn value()->u64 { 5 }")
+        for paths in ([name, helper.name], [helper.name, name], [name]):
+            cold = build(paths)
+            assert cold["parent"] is None and not cold["reusedTokens"] and not cold["reused"]
+            warm = build(paths)
+            assert warm["reusedTokens"] and warm["parent"] == cold["key"]
+            assert child() == pid
+        # Timestamps and sizes alone cannot authorize stale source.
+        request = dict(worker.request, output=str(work / "x"), map=str(work / "x.map"))
+        info = source.stat()
+        source.write_bytes(BASE.replace(b"{7}", b"{8}"))
+        os.utime(source, ns=(info.st_atime_ns, info.st_mtime_ns))
+        assert "SHA-256 mismatch" in worker.send(request)["stderr"]
+        assert not (work / "x").exists() and not (work / "x.map").exists()
+        source.write_bytes(BASE)
+        assert build([name])["parent"] == warm["key"] and child() == pid
+        # A fresh unmapped worker stages in this directory. Removing
+        # the whole directory must still allow a sealed-parent restart.
+        with tempfile.TemporaryDirectory(dir=work) as ephemeral:
+            req = dict(worker.request)
+            del req["map"]
+            parent = worker.send(dict(req, output=str(Path(ephemeral) / "image")))
+            assert parent["ok"] and parent["parent"] is None
+        restarted = worker.pair(work, [name], ordered=True, mapped=False)
+        assert restarted["parent"] == parent["key"] and not restarted["reusedTokens"]
+
+    # The only raw label pointer the worker can receive must point to
+    # a complete bounded NUL-terminated path. Exercise malformed frames
+    # directly, independently of the launcher's path and size checks.
+    engine = Path(str(builds.tool) + ".worker")
+    command = [*builds.runner, engine, "/dev/null", "/dev/null", "/dev/null",
+               *flags, "-o", "bad", "--target", builds.target]
+    for count, labels in ((0, b""), (1, b"x"), (1, b"\0"), (2, b"ok\0"),
+                          (1, b"x\0y\0"), (1, b"x" * 4096 + b"\0"), (2049, b"x\0")):
+        data = struct.pack("<QQQ", 4, count, len(labels)) + labels + struct.pack("<Q", len(BASE)) + BASE
+        execute(command, work, 2, data)
+        assert not (work / "bad").exists()
+
+    # Exceptionally long label sets use the old argv path. Stay well
+    # below Linux's usual 2 MiB argv limit, even under QEMU.
+    prefix = ("x" * 200 + "/") * 9
+    paths = [prefix + f"m{i}.oil" for i in range(280)]
+    (work / prefix).mkdir(parents=True)
+    for i, path in enumerate(paths):
+        (work / path).write_bytes(BASE if not i else b"// empty\n")
+    assert sum(len(path) + 1 for path in paths) > 500000
+    with Worker(builds, flags) as worker:
+        first = worker.pair(work, paths, ordered=True)
+        assert worker.pair(work, paths, ordered=True)["parent"] == first["key"]
+        assert worker.pair(work, [name], ordered=True)["parent"] is None
 
 
 def graph(builds, work, flags):
@@ -321,15 +486,16 @@ def corpus(builds, work, flags, fixtures, name):
 
 
 class Worker:
-    def __init__(self, builds, flags, target=None):
+    def __init__(self, builds, flags, target=None, launch=None):
         self.builds = builds
         self.tmp = builds.tmp
         self.flags = flags
         self.target = target or builds.target
         self.engine = Path(str(builds.tool) + ".worker")
         self.proc = subprocess.Popen(
-            [builds.tool, "serve", *flags, "--target", self.target, "--opack", builds.tmp / "opack"], stdin=subprocess.PIPE,
-            stdout=subprocess.PIPE, env={**os.environ, "OBUILD_RUNNER": "".join(builds.runner)})
+            [*(launch or [builds.tool]), "serve", *flags, "--target", self.target, "--opack", builds.tmp / "opack"],
+            stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+            env={**os.environ, "OBUILD_RUNNER": "".join(builds.runner)})
         self.compiler = hashlib.sha256(self.engine.read_bytes()).hexdigest()
         assert json.loads(self.proc.stdout.readline()) == dict(
             schema="oil.obuild.ready.v1", compiler=self.compiler, flags=list(flags), target=self.target)
@@ -498,9 +664,9 @@ def typed_controls(builds, work, flags):
         check(TYPED, mapped=False)
         warm, live = check(TYPED, mapped=False)
         assert warm["reused"] == live["reusedTyped"] == 5
-        # The two worker-only primitives must never reach user programs.
-        for name in (b"worker_archive", b"clear_worker"):
-            check(b"fn main()->unit needs{native,fs}{" + name + b"()}", reject=True)
+        # The worker-only primitives must never reach user programs.
+        for expression in (b'worker_archive("archive")', b"clear_worker()", b"let path = worker_path(1220000);"):
+            check(b"fn main()->unit needs{native,fs}{" + expression + b"}", reject=True)
 
 
 def locked_session(builds, work, flags):
@@ -717,9 +883,13 @@ def main():
     with tempfile.TemporaryDirectory(dir=tmp) as directory:
         def fresh():
             return Path(tempfile.mkdtemp(dir=directory))
+        launcher(builds, fresh())
         publication(builds, fresh())
+        failed_publication(builds, fresh())
+        frames(builds, fresh())
+        development_examples(builds, fresh())
         checked_controls(builds, fresh())
-        for flags in ((), BOTH):
+        for flags in ((), BOTH, ("--checked",)):
             controls(builds, fresh(), flags)
             session_controls(builds, fresh(), flags)
             typed_controls(builds, fresh(), flags)

@@ -12,25 +12,56 @@ const SITES: u64 = 4193434;
 const DESTS: u64 = 4193438;
 const INVALID: u64 = 1048577;
 const PACKED_INPUT: u64 = 4193442;
-// One word per possible registration, immediately below PREFIX_COUNT.
-const BUILTIN_SPANS: u64 = 2342912;
+// The last row ends at byte 1199360, ahead of the label storage.
+// 2048 offsets (cells), then 500000 bytes before OLD_TEXT.
+const LABEL_OFFSETS: u64 = 150010;
+const LABEL_BYTES: u64 = 1220000;
 
-// The resident compiler and target fix the order, addresses and instruction
-// templates of all runtime builtins. Register each one again, but skip hex
-// decoding when its unpatched span is in the last published image. The ELF
-// entry, user code and relocations remain outside these spans.
-fn builtin(name: bytes, params: u64, ret: u64, caps: u64, x64: bytes, a64: bytes) -> unit needs { native, args, stdout } {
-    let row = add(BUILTIN_SPANS, cell(6));
+// The compiler and target fix the complete runtime prefix, including
+// builtin name bytes, tokens and descriptors. Save the pristine tables
+// below PREFIX_COUNT, before any user declaration. RUNTIME_INFO is a
+// cell index. The remaining offsets are bytes, with room for 8976 name
+// bytes, 832 tokens and 832 seven-cell descriptors respectively.
+const RUNTIME_INFO: u64 = 2342912;
+const RUNTIME_NAMES: u64 = 18744000;
+const RUNTIME_TOKENS: u64 = 18753000;
+const RUNTIME_FUNCTIONS: u64 = 18760000;
+
+fn runtime() -> unit needs { native, args, stdout } {
     let start = pc();
-    let span = cell(row);
-    let end = span & 4294967295;
-    if cell(RESIDENT) != 0 && start == span / 4294967296 && start < end && end <= getn(REPORT, 4) {
-        let count = builtin_type(name, params, ret, caps, start);
-        let copied = packed_copy(add(16000000, start), add(OLD_IMAGE, start), sub(end, start));
-        set(1, add(start, copied))
+    let end = getn(RUNTIME_INFO, 1);
+    let n = getn(RUNTIME_INFO, 2);
+    let names = getn(RUNTIME_INFO, 3);
+    if cell(RESIDENT) != 0 && start == cell(RUNTIME_INFO) && start < end &&
+        end <= getn(REPORT, 4) && n <= 832 && names <= 8976 {
+        let code = packed_copy(add(16000000, start), add(OLD_IMAGE, start), sub(end, start));
+        let strings = packed_copy(1024, RUNTIME_NAMES, names);
+        let tokens = packed_copy(mul(token(1), 8), RUNTIME_TOKENS, mul(n, 8));
+        let functions = packed_copy(mul(fnbase(0), 8), RUNTIME_FUNCTIONS, mul(n, 56));
+        // The descriptors contain their original collision links. Replay
+        // the bucket counts and heads in registration order on clean tables.
+        for i in range(n) {
+            let d = fnbase(i);
+            let bucket = name_bucket(cell(d));
+            inc(bucket);
+            put(bucket, 1, d)
+        };
+        set(1, end);
+        set(4, n);
+        set(6, n);
+        set(12, names)
     } else {
-        oil_builtin(name, params, ret, caps, x64, a64);
-        set(row, mul(start, 4294967296) | pc())
+        oil_runtime();
+        set(RUNTIME_INFO, 0);
+        if cell(PACKED_INPUT) != 0 && cell(4) == cell(6) && cell(6) <= 832 && cell(12) <= 8976 {
+            set(RUNTIME_INFO, start);
+            put(RUNTIME_INFO, 1, pc());
+            put(RUNTIME_INFO, 2, cell(6));
+            put(RUNTIME_INFO, 3, cell(12));
+            let strings = packed_copy(RUNTIME_NAMES, 1024, cell(12));
+            let tokens = packed_copy(RUNTIME_TOKENS, mul(token(1), 8), mul(cell(6), 8));
+            let functions = packed_copy(RUNTIME_FUNCTIONS, mul(fnbase(0), 8), mul(cell(6), 56));
+        }
     }
 }
 
@@ -46,25 +77,17 @@ fn load_imports() -> unit needs { native, args, fs, stdin, stdout } {
 fn load_parent() -> unit needs { native, args, fs, stdin, stdout } {
     set(ACTIVE, 1);
     if cell(RESIDENT) != 0 {
-        let valid = match redirect_input(arg(0)) {
-            ok(value) {
-                if read_span(mul(REPORT, 8), 72) {
-                    let count = cell(REPORT);
-                    let text = getn(REPORT, 5);
-                    let image = getn(REPORT, 4);
-                    if count <= MAX_ROWS && text <= MAX_TEXT && image <= MAX_IMAGE &&
-                        getn(REPORT, 6) == mode_bits() &&
-                        read_span(mul(ROWS, 8), mul(count, 80)) &&
-                        read_span(OLD_TEXT, text) && read_span(OLD_IMAGE, image) {
-                        set(WARM_ROWS, count);
-                        set(RESIDENT, if cell(RESIDENT) == 2 { 1 } else { 0 });
-                        true
-                    } else { false }
-                } else { false }
-            }
-            err(code) { false }
-        };
-        if !valid { process_exit(2) }
+        match redirect_input(arg(0)) { ok(value) {} err(code) { process_exit(2) } };
+        if !read_span(mul(REPORT, 8), 72) { process_exit(2) };
+        let count = cell(REPORT);
+        let text = getn(REPORT, 5);
+        let image = getn(REPORT, 4);
+        if count > MAX_ROWS || text > MAX_TEXT || image > MAX_IMAGE ||
+            getn(REPORT, 6) != mode_bits() { process_exit(2) };
+        if !(read_span(mul(ROWS, 8), mul(count, 80)) &&
+            read_span(OLD_TEXT, text) && read_span(OLD_IMAGE, image)) { process_exit(2) };
+        set(WARM_ROWS, count);
+        set(RESIDENT, if cell(RESIDENT) == 2 { 1 } else { 0 })
     }
 }
 
@@ -304,23 +327,98 @@ fn compile() -> unit needs { native, args, fs, stdin, stdout } {
     }
 }
 
-// In packed mode every explicit input is already a member of the sealed
-// stream. There is no project directory from which to add more members.
+// In packed mode every explicit input is already a member of the verified
+// frame. There is no project directory from which to add more members.
 fn check_module_file(id: u64, path: bytes, at: u64) -> unit needs { native, args, fs, stdout } {
     if cell(PACKED_INPUT) == 0 { oil_check_module_file(id, path, at) } else {
         if id >= cell(81) { import_error(id, 2) }
     }
 }
 
+// With no explicit argv labels, each frame supplies a table of
+// nonempty NUL-terminated paths. Bounds and final terminator are
+// checked before exposing any address to the worker-only primitive.
+fn read_labels() -> u64 needs { native, stdin } {
+    if !read_span(mul(REPORT, 8), 16) { process_exit(2) };
+    let count = cell(REPORT);
+    let length = getn(REPORT, 1);
+    if count == 0 || count > 2048 || length > 500000 ||
+        !read_span(LABEL_BYTES, length) { process_exit(2) };
+    let end = add(LABEL_BYTES, length);
+    let after = fold i in range(count) with p = LABEL_BYTES {
+        if p >= end { process_exit(2) };
+        let zero = packed_find(p, sub(end, p), 0);
+        if zero == p || zero >= end || sub(zero, p) > 4095 { process_exit(2) };
+        put(LABEL_OFFSETS, i, p);
+        add(zero, 1)
+    };
+    if after != end { process_exit(2) };
+    count
+}
+
+fn module_arg(i: u64) -> bytes needs { native, args } {
+    if cell(PACKED_INPUT) == 2 && i >= cell(80) && i < cell(81) {
+        worker_path(getn(LABEL_OFFSETS, sub(i, cell(80))))
+    } else { oil_module_arg(i) }
+}
+
+// Dynamic frames already have every pathname in packed memory. Batch the
+// oil.map1 header, paths and function table into one write. At most
+// 500000 path bytes + 524288 source bytes + 16*2048 + 24*16384 + 56
+// fit before the resident runtime cache. Fixed argv and unpacked builds
+// keep the compiler's ordinary writer.
+fn packed_map() -> unit needs { native, args, stdout } {
+    let hash = fold i in range(pc()) with h = 14695981039346656037 {
+        wrap_mul(h ^ packed_get(add(16000000, i)), 1099511628211)
+    };
+    let length = sub(cell(3), 1);
+    let files = sub(cell(81), cell(80));
+    let count = sub(cell(6), cell(29));
+    write("oil.map1");
+    set(2000000, if arm() { 183 } else { 62 });
+    set(2000001, pc());
+    set(2000002, hash);
+    set(2000003, length);
+    set(2000004, files);
+    set(2000005, count);
+    set(2000006, cell(123));
+    let paths = fold i in range(files) with p = 16000056 {
+        let id = add(cell(80), i);
+        let n = len(module_arg(id));
+        let last = packed_put_word(p, sub(getn(module_slot(id), 4), 10000));
+        let size = packed_put_word(add(p, 8), n);
+        let text = add(p, 16);
+        add(text, packed_copy(text, getn(LABEL_OFFSETS, i), n))
+    };
+    let end = fold i in range(count) with p = paths {
+        let d = fnbase(add(cell(29), i));
+        let name = cell(d);
+        let address = packed_put_word(p, add(4194304, getn(d, 1)));
+        let offset = packed_put_word(add(p, 8), sub(pos(name), 10000));
+        let name_length = packed_put_word(add(p, 16), size(name));
+        let text = add(p, 24);
+        add(text, packed_copy(text, pos(name), name_length))
+    };
+    write_span(16000000, sub(end, 16000000));
+    write_span(mul(token(add(cell(4), 1)), 8), mul(cell(123), 8));
+    let words = add(length, 63) / 64;
+    for i in range(words) {
+        let p = mul(i, 64);
+        let left = sub(length, p);
+        put(2000000, i, packed_mask(add(10000, p), if left < 64 { left } else { 64 }, 10))
+    };
+    write_span(16000000, mul(words, 8))
+}
+
 // Private launcher protocol: parent, frame and archive descriptor paths,
-// flags, ordered labels, -o image --target target. The frame holds length
-// and the compiler's own NUL-separated source representation. Reconstruct
-// the same boundaries as read_input and reject a short or malformed frame.
+// flags, optional fixed labels, -o image --target target. The frame holds
+// optional labels and a length-prefixed NUL-separated source snapshot.
 fn packed_build() -> unit needs { native, args, fs, stdin, stdout } {
     driver_options(3, false, true, false);
     let first = cell(1718804);
     let end = sub(argc(), 4);
-    let count = sub(end, first);
+    let dynamic = first == end;
+    let count = if dynamic { read_labels() } else { sub(end, first) };
     let target = arg(add(end, 3));
     if count == 0 || count > 2048 || !equal(arg(end), "-o") ||
         !equal(arg(add(end, 2)), "--target") ||
@@ -330,8 +428,8 @@ fn packed_build() -> unit needs { native, args, fs, stdin, stdout } {
         !read_span(10000, cell(REPORT)) { process_exit(2) };
     set(3, add(cell(REPORT), 1));
     set(80, first);
-    set(81, end);
-    set(82, end);
+    set(81, add(first, count));
+    set(82, cell(81));
     let limit = add(10000, cell(REPORT));
     let after = fold i in range(count) with p = 10000 {
         if p > limit { process_exit(2) };
@@ -340,27 +438,37 @@ fn packed_build() -> unit needs { native, args, fs, stdin, stdout } {
         add(boundary, 1)
     };
     if after != add(limit, 1) { process_exit(2) };
-    set(PACKED_INPUT, 1);
+    set(PACKED_INPUT, if dynamic { 2 } else { 1 });
     load_parent();
     compile();
     let output = redirect(arg(add(end, 1)), 1);
     write_span(16000000, pc());
     if cell(122) != 0 {
         let map = redirect(arg(cell(1718806)), 2);
-        write_map()
+        if dynamic { packed_map() } else { write_map() }
     }
 }
 
-// The launcher installs the sealed input and parent in the same descriptor
-// slots for each request. An error exits this process. The next request
-// can still use the last published archive.
+// States 0, 1 and 2 select cold, sealed parent, or sealed parent with
+// resident tables. Bit 2 puts the frame directly on the private pipe.
+// On error a new process can still use the last published archive.
 fn main() -> unit needs { native, args, fs, stdin, stdout, stderr } {
     if equal(arg(0), "build") { oil_main() } else {
         while read_span(mul(RESIDENT, 8), 8) {
-            match stdin_save() { ok(value) {} err(code) { process_exit(2) } };
-            match redirect_input(arg(1)) { ok(value) {} err(code) { process_exit(2) } };
+            if cell(RESIDENT) > 6 || (cell(RESIDENT) & 3) == 3 { process_exit(2) };
+            let inline = (cell(RESIDENT) & 4) != 0;
+            set(RESIDENT, cell(RESIDENT) & 3);
+            let redirecting = !inline || cell(RESIDENT) != 0;
+            if redirecting {
+                match stdin_save() { ok(value) {} err(code) { process_exit(2) } }
+            };
+            if !inline {
+                match redirect_input(arg(1)) { ok(value) {} err(code) { process_exit(2) } }
+            };
             packed_build();
-            match stdin_restore() { ok(value) {} err(code) { process_exit(2) } };
+            if redirecting {
+                match stdin_restore() { ok(value) {} err(code) { process_exit(2) } }
+            };
             // Close the executable before the client can run it.
             worker_archive("/dev/null");
             clear_worker();

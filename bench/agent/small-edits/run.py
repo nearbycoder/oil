@@ -8,15 +8,16 @@ import os
 from pathlib import Path
 import platform
 import random
-import shutil
 from statistics import median
 import subprocess
 import tempfile
 from time import perf_counter_ns
+from unittest.mock import patch
 
 study = import_module("bench.agent.record-build.run")
 prior, fixtures = study.prior, study.fixtures
 BASE = "2b93580d0860ad00021dc19d7db9ed1ffb36cae0"
+AFTER = "6e6d045141b87f1b72b0916e65396f159c8bb750"
 SEED = "eccb119654ff9b0fdedbca74c6494f4869d7ea0313e5128154639bf075767a61"
 TOOLS = ("before", "after")
 ORDERS = list(permutations((*TOOLS, "clean")))
@@ -48,8 +49,8 @@ def tools(work):
         dest.mkdir()
         os.link(work / "opack", dest / "opack")
         if side == "after":
-            for name in names:
-                shutil.copy(prior.ROOT / folder / name, tree / folder / name)
+            archive = prior.run("git", "archive", AFTER, folder)
+            subprocess.run(["tar", "-xf", "-"], input=archive, cwd=tree, check=True)
         prior.run(folder / "build.sh", dest / "obuild", prior.TARGET, cwd=tree)
         result[side] = dict(inputs={n: prior.sha((tree / folder / n).read_bytes()) for n in names},
                             sha256={n: prior.sha((dest / n).read_bytes()) for n in ("obuild", "obuild.worker")})
@@ -157,7 +158,9 @@ def main():
     args = parser.parse_args()
     if not __debug__ or platform.system() != "Linux" or platform.machine() != "x86_64":
         parser.error("use Linux x64 and Python without -O")
-    with tempfile.TemporaryDirectory() as tmp:
+    with tempfile.TemporaryDirectory() as tmp, patch.dict(os.environ):
+        for name in ("OIL_SEED", "OIL_RUNNER", "OBUILD_RUNNER"):
+            os.environ.pop(name, None)
         result = run(Path(tmp), args.collect is not None)
     if args.collect:
         with args.collect.open("x") as out:

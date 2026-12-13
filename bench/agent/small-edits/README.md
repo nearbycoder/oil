@@ -36,9 +36,10 @@ these changes together.
 
 The [collector](run.py) extracts the development compiler, seed, packager
 and original obuild from `2b93580d0860ad00021dc19d7db9ed1ffb36cae0`.
-It checks the [Linux x64 seed](../../../bootstrap/SHA256SUMS) and matches
-the compiler rebuild byte for byte. Only the updated obuild uses sources
-from this checkout. All arms target `linux-x64` with
+It checks that revision's Linux x64 seed against the pinned SHA-256
+and matches the compiler rebuild byte for byte. The updated obuild
+sources come from `6e6d045141b87f1b72b0916e65396f159c8bb750`.
+All arms target `linux-x64` with
 `--must-use --strict-borrows` and a fresh map. Each direct invocation
 uses `build --must-use --strict-borrows --map NEW FILES -o NEW --target linux-x64`.
 The sessions use `serve --opack PATH --must-use --strict-borrows --target linux-x64`
@@ -65,12 +66,14 @@ trimmed.
 
 ## Reproduce
 
-Run from the checkout root on Linux x64 with Python 3.11+, Git history,
-Bash, tar and executable scratch space. The recording used Python 3.14.8,
+Run from the checkout root on Linux x64 with Python 3.11+, both Git
+commits above, Bash, tar and executable scratch space. The recording used Python 3.14.8,
 Btrfs and CPU 15 of a shared Ryzen AI Max+ 395. The sampled one-minute
 load ranged from 37.39 to 40.39. Replay rebuilds the tools, checks all
 16 transitions once and recomputes the table from the recorded timings.
-A new measurement can use a different available CPU.
+A new measurement can use a different available CPU. Both collection
+and verification use those exact revisions. For the 0.4 launcher and
+worker, see the [next comparison](../build-04/).
 
 ```bash
 set -eu

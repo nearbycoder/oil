@@ -27,7 +27,7 @@ trap 'rm -rf -- "$tmp"' EXIT
     -o "$tmp/engine" --target "${2:-$host}"
 "${runner[@]}" "$tmp/prepare" 'fn runtime(' <"$here/../../oil.oil" >"$tmp/template.oil"
 "${runner[@]}" "$seed" build "$tmp/template.oil" "$here/builder.oil" -o "$tmp/builder"
-"${runner[@]}" "$tmp/prepare" 'fn link(' 'fn builtin(' 'fn lex(' 'fn header(' 'fn emit_known(' 'fn compile_body(' \
+"${runner[@]}" "$tmp/prepare" 'fn module_arg(' 'fn link(' 'fn runtime(' 'fn lex(' 'fn header(' 'fn emit_known(' 'fn compile_body(' \
     'fn check_module_file(' 'fn finish_module(' 'fn load_imports(' 'fn compile(' 'fn main(' \
     <"$here/../../oil.oil" >"$tmp/session.oil"
 "${runner[@]}" "$tmp/builder" build "$tmp/session.oil" "$here/shared.oil" "$here/tokens.oil" "$here/session.oil" \

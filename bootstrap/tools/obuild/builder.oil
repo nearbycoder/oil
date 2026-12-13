@@ -1,5 +1,5 @@
-// Only this temporary compiler knows this primitive. The normal runtime
-// emitted by the worker for user programs does not contain it.
+// Only this temporary compiler knows these private primitives. The runtime
+// emitted by the worker for user programs does not contain them.
 fn runtime() -> unit needs { native, args, stdout } {
     oil_runtime();
     // MADV_DONTNEED on [0, 64 KiB), [0x400000, 0xf50000) and
@@ -10,6 +10,9 @@ fn runtime() -> unit needs { native, args, stdout } {
     builtin("clear_worker", 0, 4, 1,
         "bf00000010be00000100ba04000000b81c0000000f054885c07538bf00004010be0000b500ba04000000b81c0000000f054885c0751dbf0000f411be08008c00ba04000000b81c0000000f054885c07502eb0ebf02000000b83c0000000f050f0b",
         "0000a2d22100a0d2820080d2281d80d2010000d4e00100b50008a2d2a116a0d2820080d2281d80d2010000d4200100b5803ea2d28111a0d221200091820080d2281d80d2010000d4400000b505000014400080d2a80b80d2010000d4000020d4");
+    // Return a pointer to a NUL-terminated, validated worker label.
+    // lea rax,[rax+0x10000000] / mov x1,#0x10000000; add x0,x0,x1.
+    builtin("worker_path", 1, 3, 1, "488d8000000010", "0100a2d20000018b");
     // Close stdout and open the archive or /dev/null as fd 1
     // (openat AT_FDCWD, O_WRONLY | O_CLOEXEC), or exit 2.
     builtin("worker_archive", 3, 4, 17,
