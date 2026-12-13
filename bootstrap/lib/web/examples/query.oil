@@ -1,0 +1,30 @@
+// Usage: query pg|mysql SOCKET USER DATABASE SQL [TEXT_PARAMETER]
+fn query_cli() -> result needs { args, native, local, stdout } {
+    if argc() < 5 || argc() > 6 || (!equal(arg(0), "pg") && !equal(arg(0), "mysql")) { err(22) } else {
+        let raw = if argc() == 6 { http_text(0, 4096, arg(5)) } else { ok(0) };
+        let span = try raw;
+        let param: option<u64> = if argc() == 6 { some(span) } else { none };
+        let reply = if equal(arg(0), "pg") {
+            pg_query(arg(1), arg(2), arg(3), arg(4), param)
+        } else {
+            mysql_query(arg(1), arg(2), arg(3), arg(4), param)
+        };
+        let row = try reply;
+        if row.kind == 3 {
+            let written = try packed_write(http_start(row.data), http_size(row.data));
+            ok(written)
+        } else {
+            if row.kind == 0 { print("command") } else {
+                if row.kind == 1 { print("no row") } else { print("null") }
+            };
+            ok(0)
+        }
+    }
+}
+
+fn main() -> unit needs { args, native, local, stdout } {
+    match query_cli() {
+        ok(done) { }
+        err(code) { let failed = fault("query failed", code); }
+    }
+}

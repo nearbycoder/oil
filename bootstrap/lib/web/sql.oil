@@ -1,0 +1,102 @@
+// One blocking local connection per statement. Reserve packed bytes
+// [7920000, 8700000) for control, packet cells and the returned value.
+// kind 0 = command, 1 = no row, 2 = SQL NULL, 3 = packed value.
+record SqlReply(kind: u64, data: u64);
+
+fn sql_inputs(user: bytes, database: bytes, query: bytes, param: option<u64>) -> result {
+    let valid = match param {
+        none { true }
+        some(span) {
+            http_valid_span(span) && http_size(span) <= 32768 &&
+                !http_overlaps(http_start(span), http_size(span), 7920000, 780000)
+        }
+    };
+    if !valid || len(user) == 0 || len(user) > 128 || len(database) == 0 || len(database) > 128 ||
+        len(query) == 0 || len(query) > 4096 { err(22) } else { ok(0) }
+}
+
+fn sql_put(at: u64, n: u64) -> unit needs { native } {
+    http_put(1000000, at, n & 255)
+}
+
+fn sql_get(at: u64) -> u64 needs { native } {
+    http_get(1000000, at)
+}
+
+fn sql_uint(at: u64, width: u64, little: bool) -> u64 needs { native } {
+    fold i in range(width) with n = 0 {
+        let index = if little { wrap_sub(width, wrap_add(i, 1)) } else { i };
+        wrap_add(wrap_mul(n, 256), sql_get(wrap_add(at, index)))
+    }
+}
+
+fn sql_number(at: u64, n: u64, width: u64, little: bool) -> unit needs { native } {
+    let rest = fold i in range(width) with v = n {
+        let index = if little { i } else { wrap_sub(width, wrap_add(i, 1)) };
+        sql_put(wrap_add(at, index), v);
+        v / 256
+    };
+}
+
+fn sql_string(at: u64, text: bytes) -> u64 needs { native } {
+    for i in range(len(text)) { sql_put(wrap_add(at, i), byte_or(text, i, 0)) };
+    let end = wrap_add(at, len(text));
+    sql_put(end, 0);
+    wrap_add(end, 1)
+}
+
+fn sql_copy_in(at: u64, span: u64) -> u64 needs { native } {
+    for i in range(http_size(span)) { sql_put(wrap_add(at, i), http_byte(http_start(span), i)) };
+    wrap_add(at, http_size(span))
+}
+
+fn sql_value(at: u64, n: u64) -> result<SqlReply, u64> needs { native } {
+    if n > 65536 || at > wrap_sub(65536, n) { err(90) } else {
+        for i in range(n) {
+            let stored = packed_set(wrap_add(8600000, i), sql_get(wrap_add(at, i)));
+        };
+        ok(SqlReply(3, http_pack(8600000, n)))
+    }
+}
+
+// The runtime transfers at most 4096 one-byte cells at a time.
+private fn sql_read(stream: u64, at: u64, chunk: u64) -> result needs { native, local } {
+    let ready = try local_wait(stream, 5000);
+    if ready == 0 { err(110) } else { local_read(stream, at, chunk) }
+}
+
+private fn transfer(stream: u64, base: u64, size: u64, send: bool) -> result needs { native, local } {
+    if size > 65536 || base > wrap_sub(65536, size) { err(90) } else {
+        http_put(990000, 0, 0);
+        http_put(990000, 1, 0);
+        while cell(990000) < size && cell(990001) == 0 {
+            let done = cell(990000);
+            let at = wrap_add(wrap_add(1000000, base), done);
+            let remain = wrap_sub(size, done);
+            let chunk = if remain > 4096 { 4096 } else { remain };
+            let progress = if send { local_write(stream, at, chunk) } else { sql_read(stream, at, chunk) };
+            match progress {
+                ok(count) {
+                    if count == 0 { http_put(990000, 1, 32) } else { http_put(990000, 0, wrap_add(done, count)) }
+                }
+                err(code) { http_put(990000, 1, code) }
+            }
+        };
+        if cell(990001) != 0 { err(cell(990001)) } else { ok(size) }
+    }
+}
+
+fn sql_send(stream: u64, n: u64) -> result needs { native, local } {
+    transfer(stream, 0, n, true)
+}
+
+fn sql_receive(stream: u64, at: u64, n: u64) -> result needs { native, local } {
+    transfer(stream, at, n, false)
+}
+
+fn sql_closed(response: result<SqlReply, u64>, closed: result) -> result<SqlReply, u64> {
+    match closed {
+        ok(done) { response }
+        err(code) { match response { ok(row) { err(code) } err(prior) { err(prior) } } }
+    }
+}

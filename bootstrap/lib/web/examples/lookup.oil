@@ -1,0 +1,77 @@
+// One HTTP request, one parameterized lookup. Accept into an independent
+// stream so the blocking local connection slot remains free for SQL.
+fn lookup_note(key: u64) -> result<SqlReply, u64> needs { local, native, args } {
+    if equal(arg(1), "pg") {
+        pg_query(arg(2), arg(3), arg(4), "SELECT body FROM oil_notes WHERE title = $1", some(key))
+    } else {
+        mysql_query(arg(2), arg(3), arg(4), "SELECT body FROM oil_notes WHERE title = ?", some(key))
+    }
+}
+
+fn lookup_reply(code: u64, head: bool, data: u64) -> result needs { native } {
+    let size = try http_response_init(2048, code, true, head, 69632);
+    let headers = if code == 405 { http_header_text(2048, "Allow", "GET, HEAD") } else { ok(0) };
+    let extra = try headers;
+    http_finish(2048, data)
+}
+
+fn lookup_dispatch(req: u64) -> result needs { native, args, local } {
+    let empty = try web_router(req);
+    let r = try web_route(empty, "GET", "/notes/:title", 1);
+    let head = r.method == 2;
+    if r.id == 0 { lookup_reply(web_status(r), head, 0) } else {
+        let raw = try web_param(r, "title");
+        match http_decode(raw, 100000, 256, false) {
+            err(code) { lookup_reply(400, head, 0) }
+            ok(key) {
+                match lookup_note(key) {
+                    err(code) { lookup_reply(503, head, 0) }
+                    ok(row) {
+                        if row.kind == 3 { lookup_reply(200, head, row.data) } else { lookup_reply(404, head, 0) }
+                    }
+                }
+            }
+        }
+    }
+}
+
+fn lookup_exchange(stream: u64) -> result needs { native, local, args } {
+    let reset = try http_request_init(0, 32, 4096, 0);
+    let response = match http_receive(stream, 0, 131072, 32768) {
+        ok(ready) { lookup_dispatch(0) }
+        err(code) { lookup_reply(400, false, 0) }
+    };
+    let span = try response;
+    http_send(stream, span, 131072, 32768)
+}
+
+fn lookup_accept(listener: u64) -> result needs { native, local, args } {
+    let ready = try local_wait(listener, 30000);
+    if ready == 0 { err(110) } else {
+        let stream = try local_try_accept(listener);
+        let response = lookup_exchange(stream);
+        match local_close(stream) {
+            ok(closed) { response }
+            err(code) { match response { ok(sent) { err(code) } err(prior) { err(prior) } } }
+        }
+    }
+}
+
+fn lookup_once() -> result needs { native, local, args, stdout } {
+    if argc() != 5 || (!equal(arg(1), "pg") && !equal(arg(1), "mysql")) { err(22) } else {
+        let listener = try local_listen(arg(0));
+        print("ready");
+        let session = lookup_accept(listener);
+        match local_close(listener) {
+            ok(closed) { session }
+            err(code) { match session { ok(sent) { err(code) } err(prior) { err(prior) } } }
+        }
+    }
+}
+
+fn main() -> unit needs { args, native, local, stdout } {
+    match lookup_once() {
+        ok(done) { }
+        err(code) { let bad = fault("lookup service error", code); }
+    }
+}

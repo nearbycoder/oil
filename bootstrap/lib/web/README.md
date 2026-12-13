@@ -1,7 +1,7 @@
-# HTTP routing and a bounded cache
+# HTTP routing, a bounded cache and local SQL clients
 
 Experimental source libraries for the Oil 0.3.0 Linux x64 and ARM64 seeds.
-The examples run without external libraries or daemons. Include only the
+The router and cache run without external libraries or daemons. The SQL clients talk directly to a separate database server. Include only the
 sources the application uses. The combined example offers HTTP and RESP2
 as alternative ways to access an in-process cache.
 
@@ -105,3 +105,74 @@ Run `bootstrap/lib/web/verify.sh` for checked builds, routing and cache tests,
 real HTTP requests, fragmented and pipelined binary commands, capacity and
 expiry. Set `QEMU_AARCH64` or `QEMU_X86_64` to also run the other seed and
 compare generated executables.
+
+## Query local PostgreSQL and MySQL
+
+These experimental clients use Oil and a local Unix socket. Each call opens
+one connection, sends one prepared statement and closes it. Use PostgreSQL
+peer authentication or MySQL socket authentication. No password, TLS, remote
+TCP, pooling, transaction sessions or multi-row API is included.
+
+Build from the repository root using the seed and temporary directory above.
+
+```bash
+sql=(bootstrap/lib/web/{sql,postgres,mysql}.oil)
+query=(bootstrap/lib/http/core.oil "${sql[@]}" bootstrap/lib/web/examples/query.oil)
+"$oil" check --json --checked "${query[@]}"
+"$oil" build --checked "${query[@]}" -o "$work/query"
+"$work/query" pg "$PG_SOCKET" "$USER" postgres 'SELECT $1::text' hello
+"$work/query" mysql "$MYSQL_SOCKET" "$USER" oil_test 'SELECT CAST(? AS CHAR)' hello
+```
+
+Supply the actual socket file and an existing database accessible to your
+OS user. [pg_query](postgres.oil) and [mysql_query](mysql.oil) take the socket
+path, user, database, static SQL as `bytes`, and `none` or `some(span)` for one
+bound text parameter. Keep user data in the parameter. The library limits
+SQL to 4096 bytes, parameters to 32768 bytes and packets to 65536 bytes.
+The command-line demo takes at most 4096 parameter bytes.
+
+Both return `result<SqlReply, u64>` and require `native` and `local`.
+The reply's `kind` is 0 for command, 1 for no row, 2 for SQL NULL and 3
+for a value, including the empty string. Only kind 3 has a `data` span.
+Copy it before the next call. Reserve packed bytes [7920000, 8700000) for
+the client. MySQL supports string-like values and integer columns. Cast
+other types to CHAR. Errors include 7 for unsupported result shape, 71 for
+framing, 74 for PostgreSQL server errors, 90 for large packets, 95 for
+unsupported features, 110 for read timeout and 100000 plus the MySQL error
+number. A failed response does not establish whether a write committed.
+
+[lookup.oil](examples/lookup.oil) accepts one GET or HEAD on
+`/notes/:title` for a table `oil_notes(title varchar(256) primary key, body text)`.
+Compile the HTTP request and response sources from the server example with
+`router.oil`, the three SQL files and `examples/lookup.oil`. Run with
+`LISTENER_PATH pg|mysql DATABASE_SOCKET USER DATABASE`. It uses
+`local_try_accept` to leave the blocking stream available for the database.
+
+The verifier always runs protocol fixtures. Set `OIL_TEST_POSTGRES` to the
+PostgreSQL bin directory and `OIL_TEST_MYSQL` to the Oracle MySQL 8.4 Linux
+installation prefix containing `sbin/mysqld` and the socket plugin to test
+real servers. Run as a regular user. The tests create temporary private
+clusters with TCP disabled and run the HTTP lookup against both.
+
+Protocol references include [PostgreSQL messages](https://www.postgresql.org/docs/current/protocol-message-formats.html),
+[MySQL execution](https://dev.mysql.com/doc/dev/mysql-server/latest/page_protocol_com_stmt_execute.html)
+and [binary results](https://dev.mysql.com/doc/dev/mysql-server/latest/page_protocol_binary_resultset.html).
+
+## Separate pure-Oil storage engine plan
+
+SQLite support remains unimplemented. Keep embedded storage in a separate
+Oil library. Applications must not require libsqlite, a shell command or
+a helper process. The first engine should use its own versioned format.
+
+1. Implement a single-writer binary key/value store with bounded pages,
+   checksums and explicit absence, corruption and capacity results. Test
+   reopening the same files on x64 and ARM64.
+2. Add the filesystem synchronization and locking operations needed for a
+   durable commit. Test interrupted writes and recovery at every commit
+   boundary. Require recovery to produce the previous or new complete state.
+3. Add transactions, indexed lookup and a typed table interface. Exercise
+   the same notes workflow and measure read, write and restart costs.
+4. Track [SQLite file compatibility](https://www.sqlite.org/fileformat.html)
+   separately. Start with read-only fixtures. Verify SQL semantics and
+   [transaction recovery](https://www.sqlite.org/atomiccommit.html) independently
+   before advertising compatibility. Use SQLite only as a test oracle.

@@ -48,6 +48,13 @@ def verify(folder):
     for program in build(folder, "service", [*LIBS, *SERVER, ROOT / "examples/server.oil"]).values():
         subprocess.run([sys.executable, "-IB", HERE / "server.py", *program], check=True, timeout=90)
 
+    sql = [ROOT / name for name in ("sql.oil", "postgres.oil", "mysql.oil")]
+    clients = build(folder, "query", [HTTP / "core.oil", *sql, ROOT / "examples/query.oil"])
+    lookups = build(folder, "lookup", [*LIBS[:-1], *SERVER[:-1], *sql, ROOT / "examples/lookup.oil"])
+    for cpu, client in clients.items():
+        subprocess.run([sys.executable, "-IB", HERE / "sql.py", client[-1], lookups[cpu][-1],
+                        *RUNNERS[cpu]], check=True, timeout=360)
+
 
 with tempfile.TemporaryDirectory() as tmp:
     verify(Path(tmp))
