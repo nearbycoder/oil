@@ -9,11 +9,12 @@ fn load_source(path: bytes) -> unit needs { native, fs, stdout } {
     // One LF between files ends a trailing line comment and separates tokens.
     if cell(63) != 0 {
         if cell(1) == SOURCE_LIMIT { input_error(path, 27) };
-        set(add(1024, cell(1)), 10);
+        let stored = packed_set(add(SOURCE_BYTES, cell(1)), 10);
         inc(1)
     };
     let start = cell(1);
-    match file_read(path, add(1024, start), sub(SOURCE_LIMIT, start)) {
+    let input = if cell(PROJECT) != 0 { project_path(path) } else { path };
+    match file_read(input, SOURCE_TEMP, sub(SOURCE_LIMIT, start)) {
         ok(size) { set(1, add(start, size)) }
         err(code) { input_error(path, code) }
     };
@@ -44,7 +45,11 @@ fn load_source(path: bytes) -> unit needs { native, fs, stdout } {
     // Reject NUL even in a comment, before interpreting any directives.
     for i in range(sub(cell(1), start)) {
         let at = add(start, i);
-        if cell(add(1024, at)) == 0 { require_at(false, "NUL in source", at) }
+        let b = cell(add(SOURCE_TEMP, i));
+        if b == 0 { require_at(false, "NUL in source", at) };
+        // This span later supplies zero-filled PE section padding.
+        set(add(SOURCE_TEMP, i), 0);
+        let stored = packed_set(add(SOURCE_BYTES, at), b);
     }
 }
 
@@ -57,7 +62,7 @@ fn dependency(parent: u64, name: u64, size: u64) -> u64 needs { native, fs, stdo
     let hash = fold i in range(length) with h = 5381 {
         let c = if i < directory { packed_get(add(cell(add(parent, 1)), i)) } else {
             let j = sub(i, directory);
-            if j < size { cell(add(add(1024, name), j)) } else { byte_or(".oil", sub(j, size), 0) }
+            if j < size { source_byte(add(name, j)) } else { byte_or(".oil", sub(j, size), 0) }
         };
         set(add(IMPORT_PATH, i), c);
         add(mul(h, 33), c)
@@ -75,6 +80,13 @@ fn dependency(parent: u64, name: u64, size: u64) -> u64 needs { native, fs, stdo
         set(78, cell(add(file, 7)))
     };
     if cell(78) == 0 {
+        if cell(PROJECT) != 0 {
+            set(60, 0);
+            append_message("unlisted import: "); append_message(bytes_from_cells(IMPORT_PATH, length));
+            let message = bytes_from_cells(DIAGNOSTIC, cell(60));
+            set(60, 0);
+            require_at(false, message, name)
+        };
         require_at(cell(63) < FILE_LIMIT, "too many import files", name);
         load_source(bytes_from_cells(IMPORT_PATH, length));
         cell(bucket)
@@ -130,7 +142,497 @@ fn load_imports(count: u64) -> unit needs { native, fs, stdout } {
     }
 }
 
-fn main() -> unit needs { args, fs, native, stdout } {
+// Compact SHA-256 for project locks. The round constants and rotate
+// identities match ../macos/sha256.oil. Hash the original manifest cells
+// or the same packed source bytes that the parser will read.
+fn hash_words(base: u64, words: [u64; 8]) -> unit needs { native } {
+    for i, word in words { set(add(base, i), word) }
+}
+
+fn hash_init() -> unit needs { native } {
+    hash_words(128, [1116352408, 1899447441, 3049323471, 3921009573, 961987163, 1508970993, 2453635748, 2870763221]);
+    hash_words(136, [3624381080, 310598401, 607225278, 1426881987, 1925078388, 2162078206, 2614888103, 3248222580]);
+    hash_words(144, [3835390401, 4022224774, 264347078, 604807628, 770255983, 1249150122, 1555081692, 1996064986]);
+    hash_words(152, [2554220882, 2821834349, 2952996808, 3210313671, 3336571891, 3584528711, 113926993, 338241895]);
+    hash_words(160, [666307205, 773529912, 1294757372, 1396182291, 1695183700, 1986661051, 2177026350, 2456956037]);
+    hash_words(168, [2730485921, 2820302411, 3259730800, 3345764771, 3516065817, 3600352804, 4094571909, 275423344]);
+    hash_words(176, [430227734, 506948616, 659060556, 883997877, 958139571, 1322822218, 1537002063, 1747873779]);
+    hash_words(184, [1955562222, 2024104815, 2227730452, 2361852424, 2428436474, 2756734187, 3204031479, 3329325298]);
+    hash_words(192, [1779033703, 3144134277, 1013904242, 2773480762, 1359893119, 2600822924, 528734635, 1541459225])
+}
+
+fn hash_round(i: u64) -> unit needs { native } {
+    let a = cell(264);
+    let b = cell(265);
+    let c = cell(266);
+    let e = cell(268);
+    let f = cell(269);
+    let g = cell(270);
+    let r = mul(e, 4294967297);
+    let s = mul(a, 4294967297);
+    let choose = g ^ (e & (f ^ g));
+    let majority = (a & b) ^ (c & (a ^ b));
+    let sum = add(cell(add(128, i)), cell(add(200, i)));
+    let t1 = add(add(cell(271), sum), add(choose, (r / 64) ^ (r / 2048) ^ (r / 33554432)));
+    let t2 = add(majority, (s / 4) ^ (s / 8192) ^ (s / 4194304));
+    set(271, g); set(270, f); set(269, e);
+    set(268, add(cell(267), t1) & 4294967295);
+    set(267, c); set(266, b); set(265, a);
+    set(264, add(t1, t2) & 4294967295)
+}
+
+// A manifest or a PE source is at most 1 MiB. The high half of
+// the final big-endian 64-bit bit count is consequently zero.
+fn hash_byte(start: u64, size: u64, index: u64, end: u64) -> u64 needs { native } {
+    if index < size {
+        if start == PACK_BYTES { cell(add(start, index)) } else { source_byte(add(start, index)) }
+    } else { if index == size { 128 } else {
+        let left = sub(end, index);
+        let bits = mul(size, 8);
+        if left == 1 { bits & 255 } else {
+            if left == 2 { (bits / 256) & 255 } else {
+                if left == 3 { (bits / 65536) & 255 } else {
+                    if left == 4 { bits / 16777216 } else { 0 }
+                }
+            }
+        }
+    } }
+}
+
+fn hash_file(start: u64, size: u64) -> unit needs { native } {
+    hash_init();
+    let blocks = add(size, 72) / 64;
+    for block in range(blocks) {
+        for i in range(16) {
+            let first = add(mul(block, 64), i * 4);
+            let word = fold j in range(4) with w = 0 {
+                add(mul(w, 256), hash_byte(start, size, add(first, j), mul(blocks, 64)))
+            };
+            set(200 + i, word)
+        };
+        for i in range(48) {
+            let a = cell(201 + i);
+            let b = cell(214 + i);
+            let r = mul(a, 4294967297);
+            let s = mul(b, 4294967297);
+            let x = add(cell(200 + i), (r / 128) ^ (r / 262144) ^ (a / 8));
+            let y = add(cell(209 + i), (s / 131072) ^ (s / 524288) ^ (b / 1024));
+            set(216 + i, add(x, y) & 4294967295)
+        };
+        for i in range(8) { set(264 + i, cell(192 + i)) };
+        for i in range(64) { hash_round(i) };
+        for i in range(8) { set(192 + i, add(cell(192 + i), cell(264 + i)) & 4294967295) }
+    };
+    for i in range(8) {
+        let end = LOCK_LINE + i * 8 + 7;
+        let rest = fold j in range(8) with word = cell(192 + i) {
+            set(sub(end, j), byte_or("0123456789abcdef", word & 15, 0));
+            word / 16
+        };
+    }
+}
+
+fn project_error(path: bytes, message: bytes, offset: u64, line: u64) -> unit needs { native, stdout } {
+    if cell(CHECK_JSON) != 0 { json_error(path, message, offset, offset, line, 1, 0) };
+    set(60, 0);
+    append_message(path); append_char(58); append_position(line);
+    append_message(": "); append_message(message); append_message(" at byte");
+    let ignored = fault(bytes_from_cells(DIAGNOSTIC, cell(60)), offset);
+}
+
+fn project_directory(dir: bytes) -> unit needs { native, stdout } {
+    let size = len(dir);
+    if size == 0 || size > 4094 { project_error(dir, "invalid project directory", 0, 1) };
+    for i, c in dir { set(add(PROJECT_PATH, i), c) };
+    let last = cell(add(PROJECT_PATH, sub(size, 1)));
+    set(PROJECT_DIR, size);
+    if last != 47 && last != 92 {
+        set(add(PROJECT_PATH, size), 47);
+        inc(PROJECT_DIR)
+    }
+}
+
+fn project_info(path: bytes, full: bytes, directory: bool) -> unit needs { native, fs, stdout } {
+    match file_info(full, 368, false) {
+        ok(n) {
+            let kind = cell(368) & 61440;
+            if kind == 40960 { project_error(path, "link in project path", 0, 1) };
+            if directory && kind != 16384 { project_error(path, "expected directory", 0, 1) };
+            if !directory && kind != 32768 { project_error(path, "expected regular file", 0, 1) }
+        }
+        err(e) { input_error(path, e) }
+    }
+}
+
+// Many long, deeply nested paths can consume more than the manifest
+// itself. Leave room for the remaining relative names and diagnostics.
+fn project_snapshot(n: u64) -> bytes needs { native, stdout } {
+    if bytes_remaining() < add(n, 524288) {
+        project_error("Oil.pack", "project path storage limit", 0, 1)
+    };
+    bytes_from_cells(PROJECT_PATH, n)
+}
+
+// The caller chooses the directory. Check every component below it
+// separately, requesting the final reparse point itself on Windows.
+fn project_path(path: bytes) -> bytes needs { native, fs, stdout } {
+    let base = add(PROJECT_PATH, cell(PROJECT_DIR));
+    let n = add(cell(PROJECT_DIR), len(path));
+    if n > 4095 { project_error(path, "project path too long", 0, 1) };
+    for i, c in path {
+        if c == 47 {
+            project_info(path, project_snapshot(add(cell(PROJECT_DIR), i)), true)
+        };
+        set(add(base, i), c)
+    };
+    let full = project_snapshot(n);
+    project_info(path, full, false);
+    full
+}
+
+fn read_metadata(path: bytes, dest: u64, limit: u64) -> u64 needs { native, fs, stdout } {
+    match file_read(project_path(path), dest, limit) {
+        ok(n) { n }
+        err(e) { input_error(path, e); 0 }
+    }
+}
+
+// Oil.pack uses opack's two-token line grammar. A token records its
+// length in the separator immediately before it, after hashing the file.
+fn pack_require(valid: bool, reason: bytes) -> unit needs { native, stdout } {
+    if !valid { project_error("Oil.pack", reason, cell(PACK_OFFSET), cell(PACK_LINE)) }
+}
+
+fn pack_space(c: u64) -> bool { c == 32 || c == 9 || c == 13 }
+
+fn pack_token() -> u64 needs { native } {
+    while pack_space(cell(cell(PACK_CURSOR))) { inc(PACK_CURSOR) };
+    let start = cell(PACK_CURSOR);
+    if cell(start) == 35 || cell(start) == 10 || cell(start) == 0 { 0 } else {
+        while cell(cell(PACK_CURSOR)) != 0 && cell(cell(PACK_CURSOR)) != 10 &&
+                !pack_space(cell(cell(PACK_CURSOR))) { inc(PACK_CURSOR) };
+        set(sub(start, 1), sub(cell(PACK_CURSOR), start));
+        start
+    }
+}
+
+fn pack_length(token: u64) -> u64 needs { native } { cell(sub(token, 1)) }
+
+fn pack_text(token: u64) -> bytes needs { native } { bytes_from_cells(token, pack_length(token)) }
+
+fn pack_lower(c: u64) -> u64 { if c >= 65 && c <= 90 { add(c, 32) } else { c } }
+
+fn pack_equal(left: u64, right: u64, path: bool) -> bool needs { native } {
+    pack_length(left) == pack_length(right) && fold i in range(pack_length(left)) with same = true {
+        let a = cell(add(left, i));
+        let b = cell(add(right, i));
+        same && if path { pack_lower(a) == pack_lower(b) } else { a == b }
+    }
+}
+
+// Refuse Win32 device stems even with an extension, and trailing dots
+// that Win32 would drop. This grammar already excludes drives, streams,
+// wildcard characters, absolute paths, short-name tildes and dot steps.
+fn device_name(start: u64, n: u64) -> bool needs { native } {
+    if n != 3 && n != 4 { false } else {
+        let a = pack_lower(cell(start));
+        let b = pack_lower(cell(add(start, 1)));
+        let c = pack_lower(cell(add(start, 2)));
+        if n == 3 {
+            (a == 99 && b == 111 && c == 110) || (a == 110 && b == 117 && c == 108) ||
+            (a == 112 && b == 114 && c == 110) || (a == 97 && b == 117 && c == 120)
+        } else {
+            decimal(cell(add(start, 3))) &&
+                ((a == 99 && b == 111 && c == 109) || (a == 108 && b == 112 && c == 116))
+        }
+    }
+}
+
+fn check_module_path(token: u64) -> unit needs { native, stdout } {
+    let n = pack_length(token);
+    let end = add(token, n);
+    pack_require(n > 4 && n <= 1024 && cell(sub(end, 4)) == 46 && cell(sub(end, 3)) == 111 &&
+        cell(sub(end, 2)) == 105 && cell(sub(end, 1)) == 108, "invalid source path");
+    let tail = fold i in range(n) with size = 0 {
+        let at = add(token, i);
+        let c = cell(at);
+        if c == 46 || c == 47 {
+            pack_require(!device_name(sub(at, size), size), "reserved device name in source path")
+        };
+        if c == 47 {
+            pack_require(size != 0 && cell(sub(at, 1)) != 46, "invalid source path");
+            0
+        } else {
+            pack_require(size < 255 && (name_char(c) || (size != 0 && (c == 45 || c == 46))),
+                "invalid source path");
+            add(size, 1)
+        }
+    };
+    pack_require(tail > 4, "invalid source path")
+}
+
+// Rows keep the name, its first reference line and byte, declaration
+// line, dependency cursor and end, source range and DFS parent or mark.
+fn pack_row(i: u64) -> u64 { add(PACKAGE_ROWS, mul(i, 10)) }
+
+fn package_named(key: u64) -> u64 needs { native, stdout } {
+    let good = fold i in range(pack_length(key)) with valid = pack_length(key) <= 64 {
+        let c = cell(add(key, i));
+        valid && (name_char(c) || c == 45)
+    };
+    pack_require(good, "invalid package name");
+    let found = fold i in range(cell(PACKAGE_COUNT)) with row = 0 {
+        if pack_equal(cell(pack_row(i)), key, false) { pack_row(i) } else { row }
+    };
+    if found != 0 { found } else {
+        pack_require(cell(PACKAGE_COUNT) < 256, "too many packages");
+        let p = pack_row(cell(PACKAGE_COUNT));
+        inc(PACKAGE_COUNT);
+        set(p, key); set(add(p, 1), cell(PACK_LINE)); set(add(p, 2), cell(PACK_OFFSET));
+        p
+    }
+}
+
+fn package_directive(command: bytes, key: u64) -> unit needs { native, stdout } {
+    pack_require(key != 0 && pack_token() == 0, "expected one argument");
+    if equal(command, "root") {
+        pack_require(cell(ROOT_PACKAGE) == 0, "duplicate root");
+        set(ROOT_PACKAGE, package_named(key))
+    } else { if equal(command, "package") {
+        let p = package_named(key);
+        pack_require(cell(add(p, 3)) == 0, "duplicate package");
+        set(PACKAGE_OWNER, p);
+        set(add(p, 3), cell(PACK_LINE));
+        set(add(p, 4), cell(EDGE_COUNT)); set(add(p, 5), cell(EDGE_COUNT));
+        set(add(p, 6), cell(MODULE_COUNT)); set(add(p, 7), cell(MODULE_COUNT))
+    } else {
+        let p = cell(PACKAGE_OWNER);
+        pack_require(p != 0, "expected a package");
+        if equal(command, "dep") {
+            let child = package_named(key);
+            let first = cell(add(p, 4));
+            for i in range(sub(cell(EDGE_COUNT), first)) {
+                pack_require(cell(add(PACK_EDGES, add(first, i))) != child, "duplicate dependency")
+            };
+            pack_require(cell(EDGE_COUNT) < 2048, "too many dependencies");
+            set(add(PACK_EDGES, cell(EDGE_COUNT)), child); inc(EDGE_COUNT);
+            set(add(p, 5), cell(EDGE_COUNT))
+        } else {
+            pack_require(equal(command, "source"), "unknown directive");
+            check_module_path(key);
+            for i in range(cell(MODULE_COUNT)) {
+                pack_require(!pack_equal(cell(add(PACK_MODULES, i)), key, true), "duplicate source path")
+            };
+            pack_require(cell(MODULE_COUNT) < 1024, "too many project sources");
+            set(add(PACK_MODULES, cell(MODULE_COUNT)), key); inc(MODULE_COUNT);
+            set(add(p, 7), cell(MODULE_COUNT))
+        }
+    } }
+}
+
+fn read_pack(n: u64) -> unit needs { native, stdout } {
+    set(PACK_LINE, 1);
+    set(PACK_CURSOR, PACK_BYTES);
+    set(add(PACK_BYTES, n), 0);
+    for i in range(n) {
+        let c = cell(add(PACK_BYTES, i));
+        pack_require(c == 10 || pack_space(c) || (c >= 32 && c <= 126), "invalid byte in Oil.pack");
+        pack_require(c != 13 || cell(add(PACK_BYTES + 1, i)) == 10, "expected LF after CR");
+        if c == 10 { inc(PACK_LINE); set(PACK_OFFSET, add(i, 1)) }
+    };
+    set(PACK_LINE, 1);
+    while cell(cell(PACK_CURSOR)) != 0 {
+        set(PACK_OFFSET, sub(cell(PACK_CURSOR), PACK_BYTES));
+        let command = pack_token();
+        if command != 0 { package_directive(pack_text(command), pack_token()) };
+        while cell(cell(PACK_CURSOR)) != 0 && cell(cell(PACK_CURSOR)) != 10 { inc(PACK_CURSOR) };
+        if cell(cell(PACK_CURSOR)) == 10 { inc(PACK_CURSOR); inc(PACK_LINE) }
+    };
+    pack_require(cell(ROOT_PACKAGE) != 0, "missing root")
+}
+
+fn package_error(p: u64, reason: bytes) -> unit needs { native, stdout } {
+    project_error("Oil.pack", reason, cell(add(p, 2)), cell(add(p, 1)))
+}
+
+// Packages contribute sources in dependency-first order. The existing
+// sibling resolver then walks only this closed set, retaining the exact
+// source snapshots and private scopes for checking and emission.
+fn load_packages() -> unit needs { native, fs, stdout } {
+    let root = cell(ROOT_PACKAGE);
+    set(PACKAGE_HEAD, root);
+    set(add(root, 8), root);
+    while cell(PACKAGE_HEAD) != 0 {
+        let p = cell(PACKAGE_HEAD);
+        if cell(add(p, 3)) == 0 { package_error(p, "unknown package") };
+        let next = cell(add(p, 4));
+        if next < cell(add(p, 5)) {
+            inc(add(p, 4));
+            let child = cell(add(PACK_EDGES, next));
+            let mark = cell(add(child, 8));
+            if mark > 1 { package_error(child, "dependency cycle") };
+            if mark == 0 { set(add(child, 8), p); set(PACKAGE_HEAD, child) }
+        } else {
+            let first = cell(add(p, 6));
+            let count = sub(cell(add(p, 7)), first);
+            if count == 0 { package_error(p, "package has no sources") };
+            for i in range(count) {
+                let key = cell(add(PACK_MODULES, add(first, i)));
+                set(add(FILE_OWNERS, cell(63)), p);
+                load_source(pack_text(key))
+            };
+            set(PACKAGE_HEAD, if p == root { 0 } else { cell(add(p, 8)) });
+            set(add(p, 8), 1)
+        }
+    };
+    for i in range(cell(PACKAGE_COUNT)) {
+        let p = pack_row(i);
+        if cell(add(p, 8)) == 0 { package_error(p, "unreachable package") }
+    };
+    load_imports(cell(63));
+    set(76, 1)
+}
+
+// Keep the prospective lock entirely in memory, and compare a locked
+// project byte for byte, including path order and the final line feed.
+fn lock_entry(path: bytes, owner: u64, line: u64, start: u64, size: u64) -> unit needs { native, stdout } {
+    hash_file(start, size);
+    set(LOCK_LINE + 64, 32); set(LOCK_LINE + 65, 32);
+    for i, c in path { set(add(LOCK_LINE + 66, i), c) };
+    let n = add(67, len(path));
+    set(add(LOCK_LINE, sub(n, 1)), 10);
+    let offset = cell(LOCK_CURSOR);
+    let next = add(offset, n);
+    if next > LOCK_LIMIT { project_error(path, "project lock too large", 0, 1) };
+    if cell(PROJECT) == 1 {
+        for i in range(n) {
+            let stored = packed_set(add(IMAGE_BYTES, add(offset, i)), cell(add(LOCK_LINE, i)));
+        }
+    } else {
+        let same = fold i in range(n) with good = next <= cell(LOCK_SIZE) {
+            good && cell(add(LOCK_LINE, i)) == cell(add(LOCK_BYTES, add(offset, i)))
+        };
+        if !same {
+            set(60, 0);
+            append_message("Oil.lock mismatch for ");
+            if owner != 0 {
+                append_message("package "); append_message(pack_text(cell(owner))); append_message(", ")
+            };
+            append_message(path);
+            project_error("Oil.lock", bytes_from_cells(DIAGNOSTIC, cell(60)), offset, line)
+        }
+    };
+    set(LOCK_CURSOR, next)
+}
+
+fn load_project(dir: bytes) -> unit needs { native, fs, stdout } {
+    project_directory(dir);
+    let n = read_metadata("Oil.pack", PACK_BYTES, PACK_LIMIT);
+    if cell(PROJECT) != 1 { set(LOCK_SIZE, read_metadata("Oil.lock", LOCK_BYTES, LOCK_LIMIT)) };
+    lock_entry("Oil.pack", 0, 1, PACK_BYTES, n);
+    read_pack(n);
+    load_packages();
+    for i in range(cell(67)) {
+        let file = cell(add(FILE_ORDER, i));
+        let owner = cell(add(FILE_OWNERS, sub(file, source_file(0)) / 8));
+        let size = sub(cell(add(file, 3)), cell(file));
+        let length = cell(add(file, 2));
+        for j in range(length) { set(add(IMPORT_PATH, j), packed_get(add(cell(add(file, 1)), j))) };
+        lock_entry(bytes_from_cells(IMPORT_PATH, length), owner, add(i, 2), cell(file), size)
+    };
+    if cell(PROJECT) != 1 && cell(LOCK_CURSOR) != cell(LOCK_SIZE) {
+        project_error("Oil.lock", "unexpected data after final Oil.lock entry", cell(LOCK_CURSOR), add(cell(67), 2))
+    }
+}
+
+fn test_member(d: u64) -> bool needs { native } {
+    cell(add(d, 13)) == 0 && fold i in range(5) with yes = true {
+        yes && source_byte(add(cell(d), i)) == byte_or("test_", i, 0)
+    }
+}
+
+fn test_text(text: bytes) -> unit needs { native, stdout } {
+    let start = cell(4);
+    for c in text { literal(c) };
+    enqueue(1, start, sub(cell(4), start))
+}
+
+fn test_result(d: u64) -> unit needs { native, stdout } {
+    // Names are checked ASCII identifiers, so cannot introduce JSON
+    // punctuation. No generated Oil source or extra helper is required.
+    test_text("{\"name\":\"");
+    let start = cell(4);
+    set(0, cell(d));
+    while name_char(peek(0)) { literal(peek(0)); advance(1) };
+    enqueue(1, start, sub(cell(4), start));
+    test_text("\",\"ok\":");
+    enqueue(50, 0, d);
+    let failed = forward_jump(12);
+    test_text("true}");
+    let done = forward_jump(11);
+    finish_jump(failed);
+    test_text("false}");
+    range_advance(0);
+    finish_jump(done)
+}
+
+// parse() has checked all bodies, including main. Replace only the
+// entry's operation range with calls to public, pure boolean tests.
+// Slots 0 and 1 hold the failure count and total respectively.
+fn test_entry() -> unit needs { native, stdout } {
+    set(3, cell(28));
+    enqueue(4, 0, 0); enqueue(9, 0, 1);
+    test_text("{\"schema\":\"oil.driver.tests.v1\",\"tests\":[");
+    let total = fold i in range(cell(27)) with count = 0 {
+        let d = helper(i);
+        if test_member(d) {
+            require_at(arity(d) == 0 && return_type(d) == 2 && cell(add(d, 4)) == 0,
+                "expected pure fn test_*() -> bool", cell(d));
+            if count != 0 { test_text(",") };
+            test_result(d);
+            add(count, 1)
+        } else { count }
+    };
+    require_at(total != 0, "no project tests", 0);
+    test_text("],\"passed\":");
+    enqueue(4, total, 0); enqueue(9, 1, 1);
+    enqueue(8, 0, 1); enqueue(21, 1, 0); enqueue(2, 0, 1);
+    test_text(",\"failed\":");
+    enqueue(8, 0, 1); enqueue(2, 0, 1);
+    enqueue(8, 0, 1);
+    let passed = forward_jump(12);
+    test_text(",\"ok\":false}\n");
+    enqueue(4, 1, 0); enqueue(10, 0, 0);
+    finish_jump(passed);
+    test_text(",\"ok\":true}\n")
+}
+
+fn write_image(size: u64) -> unit needs { native, stdout } {
+    match packed_write(IMAGE_BYTES, size) {
+        ok(n) { if n != size { process_exit(2) } }
+        err(e) { process_exit(2) }
+    }
+}
+
+fn project_command() -> unit needs { args, native, fs, stdout } {
+    let mode = if equal(arg(1), "lock") { 1 } else { if equal(arg(1), "check") { 2 } else {
+        if equal(arg(1), "build") { 3 } else { if equal(arg(1), "test") { 4 } else { 0 } }
+    } };
+    let output = argc() == 5 && equal(arg(3), "-o");
+    if mode == 0 || !((mode <= 2 && argc() == 3) || (mode != 2 && output)) {
+        let ignored = fault("usage: oil-pe project lock DIR [-o NEW] | check DIR | build|test DIR -o NEW, argument count", argc());
+    };
+    set(PROJECT, mode);
+    if mode == 2 { set(CHECK_JSON, 1) };
+    load_project(arg(2));
+    if mode == 1 {
+        if output { let created = redirect(arg(4), 2); };
+        write_image(cell(LOCK_CURSOR));
+        process_exit(0)
+    }
+}
+
+fn explicit_sources() -> unit needs { args, fs, native, stdout } {
     let checking = argc() >= 2 && equal(arg(0), "check");
     if !checking && !(argc() >= 4 && equal(arg(0), "build") && equal(arg(sub(argc(), 2)), "-o")) {
         let ignored = fault("usage: oil-pe check files... | oil-pe build files... -o image.exe, argument count", argc());
@@ -148,19 +650,24 @@ fn main() -> unit needs { args, fs, native, stdout } {
     };
     for i in range(count) { load_source(arg(add(i, first))) };
     load_imports(count);
+    if checking { set(CHECK_ONLY, 1) }
+}
+
+fn main() -> unit needs { args, fs, native, stdout } {
+    if argc() >= 1 && equal(arg(0), "project") {
+        project_command()
+    } else { explicit_sources() };
     parse();
+    if cell(PROJECT) == 4 { test_entry() };
     compile();
-    if json {
+    if cell(CHECK_JSON) != 0 {
         write("{\"schema\":\"oil.check.v1\",\"ok\":true,\"status\":0,\"count\":");
         write(add(cell(27), 1));
         write(",\"sourceBytes\":"); write(cell(1));
         write(",\"imageBytes\":"); write(cell(12));
         print(",\"reused\":0,\"diagnostics\":[]}")
     };
-    if checking { process_exit(0) };
+    if cell(CHECK_ONLY) != 0 || cell(PROJECT) == 2 { process_exit(0) };
     let created = redirect(arg(sub(argc(), 1)), 1);
-    match packed_write(IMAGE_BYTES, cell(12)) {
-        ok(n) { if n != cell(12) { process_exit(2) } }
-        err(e) { process_exit(2) }
-    }
+    write_image(cell(12))
 }

@@ -9,12 +9,15 @@ Oil source files. It can compile its own six sources and the unmodified
 | `oil-pe.exe` | The Oil subset below | Windows x64 PE32+ |
 | `oil-linux.exe` | The full bootstrap compiler's input language | Linux x64 or ARM64 ELF |
 
-Linux x64, Linux ARM64 under QEMU and the rebuilt PE generator under
-Wine produced byte-identical copies of both tools. Under Wine,
-`oil-linux.exe` rebuilt both Linux compilers byte for byte. On native Windows
-x64 the same two-stage self-build reproduced the PE generator, the
-Windows-hosted Linux compiler and both Linux seeds. See the
-[platform matrix](../../../docs/platform-bootstrap.md) for the tested revisions.
+This development version also reads [locked projects](#locked-projects)
+and supports [collection loops](#collection-loops), [generic enums](#enums)
+and [interpolation](#interpolation-and-capture). Try [readings.oil](readings.oil)
+for a standalone voltage report using all three.
+
+The Linux x64, Linux ARM64 under QEMU and Wine checks compare the two
+tools byte for byte. The [platform matrix](../../../docs/platform-bootstrap.md)
+identifies earlier native Windows runs by revision. Wine coverage of
+the development version is separate from a run on Windows hardware.
 
 From the Oil repository root, use a fresh directory for the output.
 
@@ -33,6 +36,8 @@ bootstrap/seeds/oil-linux-x64 build "$p/source.oil" "$p/expressions.oil" "$p/sta
 "$d/oil-pe" build bootstrap/tests/const/protocol/main.oil -o "$d/protocol.exe"
 "$d/oil-pe" build "$p/narrow.oil" -o "$d/narrow.exe"
 "$d/oil-pe" build "$p/enums.oil" -o "$d/enums.exe"
+"$d/oil-pe" check --json "$p/readings.oil"
+"$d/oil-pe" build "$p/readings.oil" -o "$d/readings.exe"
 "$d/oil-pe" build bootstrap/tests/match-guards/pass/order.oil -o "$d/guards.exe"
 "$d/oil-pe" build bootstrap/tests/wildcards/pass/order.oil -o "$d/wildcards.exe"
 "$d/oil-pe" build "$p/options.oil" -o "$d/options.exe"
@@ -87,6 +92,94 @@ when listed explicitly, and rejects cycles. The
 [protocol example](../../tests/const/protocol/main.oil) imports two
 modules that both use the same constants. Running `protocol.exe` prints
 253, 0 and 65527 on separate lines.
+
+## Locked projects
+
+The development PE compiler includes an offline runner for
+[`Oil.pack` projects](../../tools/opack/README.md#project-format).
+It needs the compiler, the manifest, a committed `Oil.lock` and the
+listed source files. There is no registry, build script or external
+hash utility. The Linux-hosted PE generator accepts the same commands.
+
+With the Windows download in `oil-demo`, use PowerShell from a checkout
+containing the [counter project](../../examples/project/). If you copied
+the project elsewhere, set `$project` to its directory. Keep the exact
+file bytes, including LF line endings, when copying a locked project.
+
+```powershell
+& {
+    $oil = '.\oil-demo\oil.exe'
+    $project = '.\bootstrap\examples\project'
+    $out = Join-Path $env:TEMP ("oil-counter-" + [guid]::NewGuid())
+    New-Item -ItemType Directory -Path $out | Out-Null
+    $tests = Join-Path $out 'tests.exe'
+    $app = Join-Path $out 'counter.exe'
+    & $oil project check $project
+    if ($LASTEXITCODE) { throw 'Check failed' }
+    & $oil project test $project -o $tests
+    if ($LASTEXITCODE) { throw 'Test build failed' }
+    & $tests
+    if ($LASTEXITCODE) { throw 'Tests failed' }
+    & $oil project build $project -o $app
+    if ($LASTEXITCODE) { throw 'Build failed' }
+    & $app
+    if ($LASTEXITCODE) { throw 'Program failed' }
+}
+```
+
+The check prints one [`oil.check.v1` object](#machine-readable-checks).
+The test executable reports three passing tests and the application
+prints `Remaining stock: 12`. Both output names must be new. The compiler
+never launches the generated programs. Only run projects you trust.
+
+| Command | What it does |
+| --- | --- |
+| `project check DIR` | Verify the lock, check every body and measure the image. Return 0 or emit a JSON diagnostic and return 2. |
+| `project build DIR -o NEW.exe` | Perform the locked checks and create the console program. |
+| `project test DIR -o NEW.exe` | Check the application including `main`, then substitute a test entry point and create the test executable. |
+| `project lock DIR [-o NEW]` | Read the manifest and imports without requiring the previous lock. Write a candidate to a new path or stdout. |
+
+Tests are public, pure functions named `test_*` with no arguments and
+a `bool` return. The test build rejects a wrong signature or an empty
+suite. Private helpers are invisible to discovery. The generated entry
+runs each test in source order, continues after `false` and emits one
+`oil.driver.tests.v1` object with `tests`, `passed`, `failed` and `ok`.
+Its exit status is 0 on success and 1 for failed assertions.
+
+For a new project, a minimal `Oil.pack` can contain these three lines.
+
+```text
+root meter
+package meter
+source readings.oil
+```
+
+Place [readings.oil](readings.oil) beside it. Use
+`.\oil-demo\oil.exe project lock .\meter -o .\meter\Oil.lock` for an
+initial lock. After an edit use a fresh path such as `Oil.lock.next`,
+review the hashes and replace the old lock only when satisfied. Prefer
+`-o` in PowerShell to keep the raw LF-terminated bytes. Lock creation
+checks the source list and imports. Use `project check` for type checking.
+
+The compiler hashes the original manifest and source buffers with SHA-256,
+visits packages dependency first, and visits sibling imports before their
+users. Only listed files are eligible for imports. The lock must match
+every byte, including path order, the two spaces after each lowercase
+digest and the final LF. The compiler checks and emits from the same
+buffers. Source diagnostics use manifest-relative paths and load-order
+`combinedByte` offsets. Each file must contain complete declarations.
+
+The manifest accepts LF or CRLF and at most 128 KiB of printable ASCII
+with tabs. A project can have 256 packages, 2,048 dependency edges,
+1,024 sources and a 200,000-byte lock. Use relative `/`-separated
+`.oil` paths of at most 1,024 bytes, 255 per component and 4,095 with the
+directory prefix. Windows also rejects case-insensitive duplicates,
+device names such as `NUL.oil` and components ending in a dot. A deeply
+nested project can exhaust the compiler's 8 MiB string arena sooner.
+The loader checks each component below the supplied directory with
+`file_info` and rejects visible links. Use a trusted, stable directory.
+The metadata and open operations are separate, and Wine may report a
+Unix symlink as its target.
 
 ## Rebuild the generator
 
@@ -625,10 +718,44 @@ fill an optional field's payload or a standalone `option<T>`.
 ### Enums
 
 An enum has one to eight variants. Each variant starts with an uppercase
-ASCII letter, has a unique name within the enum and takes exactly one
-payload. Use a qualified name such as `Reading.Rate(42)` to construct a
-value. A payload can be `u64`, `bool`, `bytes`, `slice` or a previously
-declared non-generic record with up to seven words.
+ASCII letter, has a unique name within the enum and carries zero or one
+payload. Use a qualified name such as `Reading.Rate(42)` or
+`Reading::Rate(42)`. Omit parentheses for an empty variant in both
+the constructor and the match arm. A payload can be `u64`, `bool`,
+`bytes`, `slice` or a previously declared non-generic record with up
+to seven words.
+
+An enum can take up to four type parameters. Each must appear as a
+variant payload. The permitted concrete arguments are the same as the
+payload types above. Use an explicit type when a payload alone leaves
+the arguments ambiguous.
+
+```oil
+enum Item<T> { Value(T), Missing }
+
+fn show(item: Item<u64>) -> unit needs { stdout } {
+    match item {
+        Item.Value(n) { print(n) }
+        Item.Missing { print("absent") }
+    }
+}
+
+fn main() -> unit needs { stdout } {
+    let present = Item.Value(0);
+    let absent: Item<u64> = Item.Missing;
+    show(present);
+    show(absent);
+    show(Item<u64>::Missing)
+}
+```
+
+The checker can also infer a variant from a parameter, result arm or
+earlier branch. Distinct concrete arguments produce distinct enum types.
+The compiler shares a table of 256 entries across record declarations,
+enum declarations and concrete enum instances. Using an existing
+instance again costs no additional entry. The
+[layout example](../../tests/native-enums/pass/layout.oil) uses
+different instances in the two arms of a result.
 
 Use a record for narrow integers and ranges. In the [rate example](enums.oil),
 the checker verifies `seconds` on each construction and update. The
@@ -864,16 +991,45 @@ same number of slots as a local binding of its type.
 The accumulator starts at the initializer and takes the body value after
 each step. An empty range returns the initializer.
 
+### Collection loops
+
+Use `for item in items` or `for i, item in items`. The collection is
+evaluated once. Its elements are visited in order from index zero,
+including absent entries in an array of options. A byte string or a
+slice yields a `u64` in 0 through 255, one byte at a time. Only slice
+iteration requires `native`. Invalid and empty slices have no visits.
+
+```oil
+fn main() -> unit needs { stdout } {
+    for i, b in bytes("µ") { print(f"{i} = {b}") };
+    for item in [some(0), none] {
+        match item {
+            some(n) { print(n) }
+            none { print("absent") }
+        }
+    }
+}
+```
+
+The first loop prints `0 = 194` and `1 = 181`. The wrappers
+`bytes(text)` and `slice(view)` immediately after `in` assert the
+source type. They are optional. A collection loop uses two local slots
+for the index and limit, storage for the collection and an item binding.
+An optional item uses two slots. The [visit examples](../../tests/native-iteration/visits.oil)
+combine loops with nested branches and early exits.
+
 Use `break` or `continue` as a statement inside a `while` or `for` body,
 including in a [nested guard or match arm](../../tests/match-guards/pass/loops.oil).
 `break` leaves the innermost loop. `continue` rechecks a `while` condition
-or advances a range index once. Neither jump can cross a fold, a saved
+or advances a range or collection index once. Neither jump can cross a fold, a saved
 operand, an earlier array element or an earlier call argument. An
 `array_with` replacement has a saved operand when the array has two
 or more elements. The index in `array_get` and both later arguments of
 `array_set` always have a saved array, even at length one.
 Calls and references to bindings named `break` or
 `continue` retain their meaning.
+
+### Shared workspace
 
 The [byte histogram](histogram.oil) shares state through `cell(i)` and
 `put_cell(i,value)`. Programs using these native operations reserve
@@ -907,6 +1063,21 @@ are pure. The native operations `slice_get(view,index)` and
 views or `err(34)` for invalid indices or byte values. Errors leave
 storage untouched.
 
+A slice loop borrows the viewed bytes throughout its body. A
+`borrow live = packed_slice(14, 4);` binding keeps the bytes read-only
+until the end of its lexical block. Pass it to a helper declared with
+`borrow live: slice`. A borrowed value cannot escape its block or be
+used as the target of `slice_put`. The checker also rejects
+`put_cell(2, 66)` while this example is live, because cell 2 covers
+bytes 16 through 23. A `packed_set(18, 66)` is disjoint.
+
+The PE checker records a byte interval for each write and conservatively
+combines a helper's writes through the call graph. It can reject a
+disjoint write when a helper, dynamic destination or upper bound leaves
+the overlap uncertain. Keep the loan short and use separate, bounded
+workspace ranges. These checks are automatic on PE. The Linux flags
+`--checked`, `--strict-borrows` and `--must-use` are unavailable.
+
 The [block copy example](block-copy.oil) uses `packed_read(start,count)`
 and `packed_write(start,count)` on byte spans. Both require `native` plus
 `stdin` or `stdout` respectively. Reads require a positive count and
@@ -925,6 +1096,48 @@ Both require `native` and the corresponding stream effect.
 A final `process_exit` accepts a u64 expression and requires
 `native`. It terminates the process even from a nested helper and uses
 the low eight bits. Returning normally from `main` exits with zero.
+
+### Interpolation and capture
+
+`print(f"stop {name} has {n} riders")` appends a newline.
+`write(f"stop {name}")` leaves the line open. Each field is a single
+`bytes`, `u64` or `i64` expression. All fields run once, left to right,
+before any part of the message is sent. Double literal braces as `{{`
+and `}}`. Nested strings, comments and blocks work inside fields.
+Format specifiers are unsupported. A field uses one live local slot
+until the call ends. Literal fragments need no slots.
+
+`format(start, capacity, f"...")` requires `native` and `stdout`.
+It evaluates both cell arguments and then the fields. It returns
+`result<bytes, u64>`. A field of the form `{try expression}` unwraps
+a result with a `u64` error. On failure this skips later fields and
+returns the error from `format`. The two workspace arguments occupy
+two additional local slots. An ordinary function named `format` remains
+callable when there is no direct interpolated string argument.
+
+The [tickets example](../../tests/native-interpolation/tickets.oil)
+uses nested formatting calls. A successful call commits the rendered
+bytes to the requested workspace cells, one byte per cell, then takes
+an immutable snapshot. Reusing those cells preserves earlier strings.
+
+| Error | Outcome |
+| --- | --- |
+| 16 | A capture was already active and remains open. |
+| 22 | The destination range is invalid. |
+| 27 | Output exceeded capacity. No cells changed. |
+| 28 | The bytes reached the destination, but the string arena was full. |
+
+To capture ordinary stdout directly, use
+`capture_begin(start, capacity) -> result` and `capture_end() -> result`
+with the same effects. Begin validates the full span within 4,194,304
+cells and returns `ok(0)`. All stdout operations, including
+`emit_byte`, `write_cells` and `packed_write`, append to a private
+buffer. This preserves newlines and NUL bytes. End resumes normal
+output and returns `ok(length)` after committing the bytes, `err(27)`
+after overflow or `err(9)` if there was no active capture. Direct
+capture does not allocate a string. The buffer and its 32-byte header
+use 4,194,336 zero-filled bytes only in programs that use capture or
+`format`. The `fault` diagnostic still goes to stderr.
 
 ### Files, strings and diagnostics
 
@@ -986,6 +1199,8 @@ a zero-capacity range starting at 4,194,304.
 1–255 to an immutable string that lasts until process exit. Each copy
 uses length + 1 bytes of a private 8 MiB arena. An invalid range, zero
 byte, value above 255 or exhausted arena exits with status 2.
+`bytes_remaining() -> u64` requires `native` and reports the unused
+capacity of the same arena. Allow one extra byte for the terminator.
 
 `fault(message,number)` requires `native`. It writes the message, one
 space, the unsigned decimal number and LF to stderr and exits with
@@ -1045,10 +1260,12 @@ network APIs and filesystem operations beyond `file_read`, `file_info`,
 `stdout`, `native` and `fs`. Use `process_exit` in `main` or unit helpers.
 It is unavailable in value blocks.
 
-Up to 2,048 files may contribute 524,288 source bytes in total, including
+Up to 2,048 files may contribute 1,048,576 source bytes in total, including
 imports and LF separators. Input paths may use 131,072 bytes in total.
 Each imported path may use up to 4,095 bytes. Use trusted directories.
-The PE generator uses `file_read` for imports and follows filesystem links.
+In explicit file mode the generator uses `file_read` for imports and
+follows filesystem links. [Project mode](#locked-projects) restricts the
+resolver to listed paths.
 With imports, each file must contain complete declarations. Explicit
 inputs without imports may split declarations across files, except
 that a private function must stay in one file from `private` through
@@ -1059,6 +1276,10 @@ A build accepts up to 2,048 constants across all files. A constant expression
 can have 512 pending operators and opening parentheses combined. Reading
 an earlier constant takes no additional expression depth.
 
+Function indexing balances up to 512 nested interpolated strings.
+Body checking permits up to 64 nested expression frames, including
+interpolation calls and the expressions in their fields.
+
 The emitter allows 65,536 intermediate operations, a 300,000-byte
 literal pool and a 16 MiB staged image. It packs the image into the
 workspace and calls `packed_write` after checking and relocation. A
@@ -1066,8 +1287,9 @@ write failure may leave a partial file.
 
 ## Implementation and verification
 
-[The loader](main.oil) records the dependency order separately from the
-original source positions. [The parser](statements.oil) checks constants
+[The loader](main.oil) packs each source byte into the workspace and
+records dependency order separately from the original source positions.
+[The parser](statements.oil) checks constants
 and nominal types before collecting signatures, checking bodies and
 recording typed operations. It walks helper calls to reject cycles.
 The [instruction emitter](x64.oil) measures code, then resolves addresses
@@ -1182,6 +1404,23 @@ sections, file and page alignment, directory bounds, import names,
 unwind records, permissions, deterministic output and source rejection.
 It deliberately damages and truncates temporary copies to verify that
 invalid images fail inspection without execution.
+
+The [portable checks](verify04.py) reuse the shared
+[iteration](../../tests/native-iteration/), [enum](../../tests/native-enums/)
+and [interpolation](../../tests/native-interpolation/) fixtures. They
+compare native and lowered output, all 256 four-argument enum layouts
+against equivalent concrete enums, and exact source locations for
+119 rejections. They keep the original nested loop proof with a direct
+helper call and omit callback-only programs and Linux result-use policy.
+The capture checks include the entire 4 MiB buffer, failed commits,
+preserved snapshots, evaluation order, early exits and arena exhaustion.
+
+The project cases compare candidate locks with Python SHA-256 and the
+committed counter and greeting locks. They check private helpers, passing
+and failing tests, exact executable bytes against explicit files,
+unlisted imports, invalid package graphs, unsafe paths, stale hashes and
+malformed locks. A failed project build must leave the output absent.
+
 It builds the current [Linux compiler](../../oil.oil) in a temporary
 directory with the host seed and uses it to check the expected output
 and exit status independently, including the [while loop stress test](../../while.oil).
@@ -1308,8 +1547,8 @@ and comparison cases, guard proofs, the 8,192-parameter test and rejection
 locations. The verifier runs the arithmetic matrix both in groups and
 as a single program. It checks that two programs beyond the Linux
 8,192-entry signature tables compile on PE, which stores an interval and
-type in each parameter row. Windows lacks the capture API, so the flow case sends
-the same signed output directly to stdout. Additional cases exercise signed
+type in each parameter row. The flow case sends the same signed output
+directly to stdout. Additional cases exercise signed
 fields alongside narrow unsigned fields, calls with effects and grouped guards.
 
 The [constant suite](../../tests/const/) covers every pair of operators,
@@ -1337,7 +1576,7 @@ The [option tests](../../tests/option) fill all 64 live slots, exercise
 register and staged arguments, and compare PE images with equivalent
 `ok(value)` and `err(0)` programs. The verifier compares rejection reasons
 and byte offsets with Linux for the supported syntax. Cases using
-borrowing or exports fail earlier in the Windows parser.
+exports fail earlier in the Windows parser.
 
 For results with option successes, the verifier builds five programs
 both directly and with a concrete record wrapping the option. Linux runs
@@ -1378,6 +1617,25 @@ on Linux and run the following command from the repository root.
 bootstrap/targets/windows/verify.sh --bundle oil-windows-tests
 ```
 
+For a full regeneration on Linux x64, set `QEMU_AARCH64` to the
+`qemu-aarch64` executable and `WINE` to Wine. Both verifiers create
+private prefixes. The six generator sources are always compiled in
+the order used in [the self-build](#rebuild-the-generator).
+
+```sh
+(
+    set -eu
+    (cd bootstrap && sha256sum -c SHA256SUMS)
+    export QEMU_AARCH64="$(command -v qemu-aarch64)"
+    export WINE="$(command -v wine)"
+    test -x "$QEMU_AARCH64" && test -x "$WINE" || exit 1
+    out=$(mktemp -d)
+    bootstrap/tests/pe-json/verify.sh --both --require-wine
+    bootstrap/targets/windows/verify.sh --bundle "$out/windows"
+    sha256sum "$out/windows/oil-pe.exe" "$out/windows/oil-linux.exe"
+)
+```
+
 Copy that directory to a writable location on Windows. In Command Prompt,
 run `verify.cmd`. The script rebuilds the bundled `oil-pe.exe` twice,
 compares JSON success and failure output byte for byte, then reproduces
@@ -1393,9 +1651,17 @@ option result programs and their record equivalents, `singletons.oil`, `controls
 203 unsigned array cases, the shared generic cases, 39 option result cases and
 15 private function rejections. It checks both plain and JSON diagnostics
 for 111 additional option array rejections and 23 array field rejections.
-It also tests exclusive output.
-It checks each exit code and uses `fc.exe` to compare executables and stdout
-against expected bytes. It exits with status 0 on success. On a mismatch it exits with
+It also checks exclusive output, rebuilds seven portable examples, and
+regenerates the counter lock before building and running the application
+and its tests.
+
+The script checks each exit code and uses `fc.exe /b` to compare raw
+bytes. Some Wine versions return status 2 for this switch. In that case
+the bundled [Oil comparator](binary-equal.oil) checks the reference file
+against redirected stdin, including NUL and line endings. Its self-test
+checks equal input, a same-length mismatch and both length mismatches.
+Reference files for this fallback are limited to 4 MiB.
+The script exits with status 0 on success. On a mismatch it exits with
 status 1 and leaves the `actual` directory for inspection. Remove that
 directory before retrying.
 

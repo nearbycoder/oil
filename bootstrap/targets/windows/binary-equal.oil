@@ -1,0 +1,14 @@
+// Fallback for the verification bundle on Wine builds without fc.exe /b.
+// Compare a reference file with raw stdin, including NUL, CR and LF.
+fn main() -> unit needs { args, native, fs, stdin } {
+    if argc() != 1 { process_exit(2) };
+    match file_read(arg(0), 0, 4194304) {
+        ok(size) {
+            for i in range(size) {
+                if read_byte() != cell(i) { process_exit(1) }
+            };
+            if read_byte() != 256 { process_exit(1) }
+        }
+        err(code) { process_exit(2) }
+    }
+}

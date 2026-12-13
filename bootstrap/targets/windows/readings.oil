@@ -1,0 +1,27 @@
+// Keep a formatted label after the next call reuses the same cells.
+enum Reading<T> { Value(T), Missing }
+
+fn label(item: Reading<u64>) -> result<bytes, u64> needs { native, stdout } {
+    match item {
+        Reading.Value(n) { format(0, 24, f"{n} V") }
+        Reading.Missing { format(0, 24, f"missing") }
+    }
+}
+
+fn main() -> unit needs { native, stdout } {
+    let reference = label(Reading.Value(12));
+    for i, sample in [some(42), none, some(0)] {
+        let item = match sample {
+            some(n) { Reading.Value(n) }
+            none { Reading.Missing }
+        };
+        match label(item) {
+            ok(text) { print(f"sample {i} = {text}") }
+            err(e) { print(f"sample {i} error {e}") }
+        }
+    };
+    match reference {
+        ok(text) { print(f"reference = {text}") }
+        err(e) { print(f"reference error {e}") }
+    }
+}

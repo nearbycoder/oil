@@ -41,11 +41,39 @@ fn native_error(n: u64) -> unit needs { native, stdout } {
     result_tag(true)
 }
 
+// R10 points to four qwords (active, first cell, capacity and count)
+// followed by a private byte buffer. An excessive count stays excessive
+// until end. Each write still reports its input length to packed_write.
+fn capture_address() -> unit needs { native, stdout } {
+    code("4c8d15"); relative(add(add(rva(2), 1024), capture_offset()))
+}
+
+fn capture_output() -> unit needs { native, stdout } {
+    capture_address();
+    code("49833a00");
+    let normal = branch("0f84");
+    code("498b4218493b4210");
+    let failed = branch("0f87");
+    code("4e8d1c004d895a184d3b5a10");
+    let overflow = branch("0f87");
+    // R10 = buffer + old count. RDX and R8 are the original arguments.
+    code("31c94d8d540220");
+    let loop = pc();
+    code("4c39c1");
+    let done = branch("0f83");
+    code("8a040a4188040a48ffc1e9"); relative(loop);
+    resolve(done); resolve(overflow); resolve(failed);
+    code("4c89c031d24883c448c3");
+    resolve(normal)
+}
+
 // Win64 arguments are RCX = handle, RDX = bytes and R8D = length.
 // Keep all three in local slots across WriteFile. Never spin on zero progress.
 fn writer() -> unit needs { native, stdout } {
     set(13, pc());
+    // All paths must start with the prologue recorded by unwind(72).
     code("4883ec48");
+    if cell(USE_CAPTURE) != 0 { capture_output() };
     // Retain the original count at +64 for packed_write's tagged result.
     code("48894c2428488954243044894424384489442440");
     code("4585c0");
@@ -264,6 +292,28 @@ fn checked_element(slot: u64, n: u64) -> unit needs { native, stdout } {
     code("31d24883f8"); emit(n); // xor edx,edx; cmp rax,n
     code("0f93c27308"); // setae dl; jae +8
     code("488b84c4"); word(payload_offset(slot)) // mov rax,[rsp+rax*8+offset]
+}
+
+// The loop test already proved index < length for this frozen source.
+// Load option tags alongside their payloads. For slices the high word
+// stores start+1 and the invalid descriptor has no visits.
+fn visit_element(source: u64, ty: u64) -> unit needs { native, stdout } {
+    local(sub(source, 1), false, 1);
+    if is_array(ty) {
+        if is_option(array_item(ty)) {
+            code("4801c0"); // add rax,rax
+            code("488b94c4"); word(payload_offset(add(source, 1)))
+        };
+        code("488b84c4"); word(payload_offset(source))
+    } else {
+        code("488b8c24"); word(payload_offset(source));
+        if ty == 3 {
+            code("0fb60401") // movzx eax,byte [rcx+rax]
+        } else {
+            packed_base();
+            code("48c1e9204801c1410fb64409ff")
+        }
+    }
 }
 
 fn pad_value(start: u64, words: u64) -> unit needs { native, stdout } {
@@ -512,6 +562,53 @@ fn packed_base() -> unit needs { native, stdout } {
     code("4c8d0d"); relative(add(add(rva(2), 1024), argument_space()))
 }
 
+// A nested begin reports busy without changing the earlier capture.
+// Check the entire cell span before activating the writer.
+fn begin_output(slot: u64) -> unit needs { native, stdout } {
+    capture_address();
+    code("49833a00");
+    let busy = branch("0f85");
+    code("488b8c24"); word(payload_offset(slot));
+    code("41b8000040004929c8");
+    let outside = branch("0f82");
+    code("4c39c0");
+    let invalid = branch("0f87");
+    code("49c7020100000049894a084989421049c742180000000031c0");
+    result_tag(false);
+    let success = branch("e9");
+    resolve(outside); resolve(invalid);
+    native_error(22);
+    let failed = branch("e9");
+    resolve(busy);
+    native_error(16);
+    resolve(failed); resolve(success)
+}
+
+// Restore normal output even on overflow. Only the successful path
+// commits, zero-extending each saved byte to its destination cell.
+fn end_output() -> unit needs { native, stdout } {
+    capture_address();
+    code("49833a00");
+    let absent = branch("0f84");
+    code("49c70200000000498b4218493b4210");
+    let overflow = branch("0f87");
+    packed_base();
+    code("498b4a084d8d0cc931c9");
+    let loop = pc();
+    code("4839c1");
+    let done = branch("0f83");
+    code("410fb6540a20498914c948ffc1e9"); relative(loop);
+    resolve(done);
+    result_tag(false);
+    let success = branch("e9");
+    resolve(overflow);
+    native_error(27);
+    let failed = branch("e9");
+    resolve(absent);
+    native_error(9);
+    resolve(failed); resolve(success)
+}
+
 fn first_two(slot: u64) -> unit needs { native, stdout } {
     code("488b8c24"); word(add(120, mul(slot, 8)));
     code("488b9424"); word(add(120, mul(add(slot, 64), 8)))
@@ -756,13 +853,14 @@ fn block_io(op: u64, slot: u64) -> unit needs { native, stdout } {
 
 // RAX is the requested length. Check start and length before scaling,
 // then reserve length + 1 bytes including the NUL in the private arena.
-fn snapshot(slot: u64) -> unit needs { native, stdout } {
+fn snapshot(slot: u64, formatted: bool) -> unit needs { native, stdout } {
     code("488b8c24"); word(payload_offset(slot));
     code("41b8000040004929c8"); checked("0f83");
     code("4c39c0"); checked("0f86");
     packed_base();
     code("4d8d0cc94c8d15"); relative(add(add(rva(2), 1024), string_offset()));
-    code("498b0a4c8d4401014981f800008000"); checked("0f86");
+    code("498b0a4c8d4401014981f800008000");
+    let exhausted = if formatted { branch("0f87") } else { checked("0f86"); 0 };
     // R9 points to the first cell, R10 to the new stable string.
     code("4d89024d8d540a0831c9");
     let loop = pc();
@@ -772,7 +870,14 @@ fn snapshot(slot: u64) -> unit needs { native, stdout } {
     code("4881faff000000"); checked("0f86");
     code("4188140a48ffc1e9"); relative(loop);
     resolve(done);
-    code("41c6040a004c89d0")
+    code("41c6040a004c89d0");
+    if formatted {
+        result_tag(false);
+        let success = branch("e9");
+        resolve(exhausted);
+        native_error(28);
+        resolve(success)
+    }
 }
 
 // bytes_to_cells(text, start, capacity). Validate the entire span before
@@ -813,6 +918,8 @@ fn copy_text(slot: u64) -> unit needs { native, stdout } {
 // fault never returns. Route the shared writer to STDERR even after
 // redirect, and preserve the full u64 at +56 across the message writes.
 fn diagnostic(slot: u64) -> unit needs { native, stdout } {
+    // fault exits. Its stderr text must bypass an active capture.
+    if cell(USE_CAPTURE) != 0 { capture_address(); code("49c70200000000") };
     code("4889442438b9f4ffffff"); win_call(0);
     code("4889442440");
     if cell(70) != 0 { code("488905"); relative(add(host_address(), 65544)) };
@@ -1184,13 +1291,19 @@ fn lower(i: u64) -> unit needs { native, stdout } {
     if op == 85 { code("4885c00f95c00fb6c0") };
     if op == 86 || op == 87 { view_byte(op == 87, value) };
     if op >= 88 && op <= 91 { block_io(op, value) };
-    if op == 92 { snapshot(value) };
+    if op == 92 || op == 108 { snapshot(value, op == 108) };
     if op == 93 { diagnostic(value) };
     if op == 94 { whole_file(value) };
     if op == 95 { replace_stream(value) };
     if op == 96 { copy_text(value) };
     if op == 97 { redirect_reader(value) };
-    if op == 98 { query_info(value) }
+    if op == 98 { query_info(value) };
+    if op == 100 { visit_element(value, cell(add(d, 2))) };
+    if op == 106 { begin_output(value) };
+    if op == 107 { end_output() };
+    if op == 109 {
+        code("b800008000482b05"); relative(add(add(rva(2), 1024), string_offset()))
+    }
 }
 
 fn lower_range(start: u64, end: u64) -> unit needs { native, stdout } {

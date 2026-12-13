@@ -9,11 +9,13 @@ import shutil
 import struct
 import subprocess
 import sys
+import tempfile
 from itertools import product
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
-SOURCE_LIMIT = 512 * 1024
+SOURCE_LIMIT = 1024 * 1024
+PORTABLE_04 = runpy.run_path(str(HERE / "verify04.py"))
 TYPED_TESTS = HERE / "../../tests/typed"
 CONST_TESTS = HERE / "../../tests/const"
 ARRAY_TESTS = HERE / "../../tests/native-arrays"
@@ -68,10 +70,10 @@ def check_enum_dispatch(code):
 
 def check_pe(blob, uses_args, uses_stdin=False, helpers=0, cells=False, output_page=False,
              extended=False, file_read=False, redirect=False, snapshots=False, enum_dispatch=False,
-             redirect_input=False, file_info=False, value_words=8):
+             redirect_input=False, file_info=False, value_words=8, capture=False):
     files = file_read or redirect or redirect_input or file_info
     zeroed = (131072 * uses_args + 33554432 * cells + 4112 * uses_stdin + 4096 * output_page
-              + 65552 * files + 4096 * file_read + 8388616 * snapshots)
+              + 65552 * files + 4096 * file_read + 8388616 * snapshots + 4194336 * capture)
     def unpack(code, offset):
         return struct.unpack_from("<" + code, blob, offset)
 
@@ -201,7 +203,7 @@ def check_pe(blob, uses_args, uses_stdin=False, helpers=0, cells=False, output_p
             # Both WriteFile outcomes restore RSP. A short write must retry
             # from the store of NULL to the fifth Win64 argument at [rsp+32].
             writer = blob[pc:stop]
-            assert writer.count(bytes.fromhex("4883c448c3")) == 2
+            assert writer.count(bytes.fromhex("4883c448c3")) == 2 + capture
             retry = writer.index(bytes.fromhex("294424380f87")) + 6
             target = retry + 4 + unpack("i", pc + retry)[0]
             assert 0 < target < retry
@@ -1088,9 +1090,8 @@ def option_rejections(source):
     failures = OPTION_TESTS / "fail"
     for line in (failures / "expected.tsv").read_bytes().splitlines():
         name, message = line.split(b"\t")
-        # Both compilers reject these files. The Windows subset stops at
-        # borrow or export declarations before checking options.
-        if name in (b"borrow.oil", b"export.oil"):
+        # The Windows subset stops at export before checking options.
+        if name == b"export.oil":
             message = None
         yield failures / name.decode(), message
 
@@ -1168,18 +1169,14 @@ def generic_cases(folder, explicit_sources):
 
 
 def generic_rejections():
-    # Borrow, deferred service and export syntax fail before type inference.
+    # Deferred service and export syntax fail before type inference.
     yield from match_rejections(GENERIC_RECORDS, {
-        "borrow.oil": b"unknown binding", "borrow-update.oil": b"unknown binding",
         "effect.oil": b"unknown function", "export.oil": b"fn", "opaque.oil": b"operator requires u64",
     })
-    yield from match_rejections(HERE / "../../tests/parametric", {
-        "loan.oil": b"unknown binding", "loan-repeat.oil": b"unknown binding",
-        "constructor-loan.oil": b"unknown binding",
-    })
+    yield from match_rejections(HERE / "../../tests/parametric", {})
     for name, marked, reason, flags in runpy.run_path(str(GENERIC_OPTIONS / "errors.py"))["rejections"]():
         if not flags:  # --strict-borrows and --must-use are Linux-only modes here.
-            yield marked.encode(), reason.encode(), b":" if name == "some-borrow" else reason.encode()
+            yield marked.encode(), reason.encode(), reason.encode()
     for marked, reason in [
         ("record R<@A>(x:A);record A(n:u64);", "invalid type parameter"),
         ("record R<@Key>(x:Key);const Key:u64=0;", "invalid type parameter"),
@@ -1327,8 +1324,7 @@ def array_record_rejections():
 def record_option_cases(tests):
     for name, expected in PORTABLE_OPTIONS.items():
         yield (PORTABLE / f"{name}.oil").read_bytes(), expected, 0
-    # The remaining shared pass case uses borrow declarations.
-    for name in ("effects", "guards", "nested", "updates"):
+    for name in ("aliases", "effects", "guards", "nested", "updates"):
         path = RECORD_OPTIONS / f"pass/{name}.oil"
         yield path.read_bytes(), path.with_suffix(".out").read_bytes(), 0
     layouts = runpy.run_path(str(RECORD_OPTIONS / "layouts.py"))
@@ -1364,11 +1360,9 @@ def record_option_cases(tests):
 
 
 def record_option_rejections(tests):
-    # Borrowed parameters fail before the field or alias checks on PE.
     for name, source, reason in [*tests["invalid_payloads"](True), *tests["type_errors"](True),
                                  *tests["field_errors"]()]:
-        if name not in ("borrow-escape", "borrow-payload"):
-            yield source.encode(), reason.encode(), b"duplicate field" if name == "duplicate" else reason.encode()
+        yield source.encode(), reason.encode(), b"duplicate field" if name == "duplicate" else reason.encode()
     for reason, source in PORTABLE_TESTS["record_option_rejections"]():
         yield (source + tests["MAIN"]).encode(), reason.encode(), reason.encode()
     yield from match_rejections(RECORD_OPTIONS, {
@@ -1889,15 +1883,12 @@ def array_set_rejections():
 def shared_array_rejections(tests):
     for marked, message, code in tests["invalid"]():
         # --must-use is a separate Linux mode. The PE checker also stops
-        # earlier at unsupported exports and borrow statements.
+        # earlier at unsupported exports.
         if code == "discarded-result":
             continue
         if message.startswith("export requires"):
             marked = "@" + marked.replace("@", "")
             message = "fn"
-        elif message == "cannot write to slice while borrowed":
-            marked = marked.replace("@", "").replace("borrow ", "@borrow ")
-            message = "unknown binding"
         elif message == "missing effect":
             marked = marked.replace("@cell(0)", "cell(0)@")
             message = "workspace requires native"
@@ -2186,12 +2177,9 @@ def enum_cases():
 
 
 def enum_rejections():
-    # Borrowed slices are outside this subset.
     failures = VARIANT_TESTS / "fail"
     for row in (failures / "expected.tsv").read_bytes().splitlines():
         name, message = row.split(b"\t")
-        if name.startswith(b"borrow-"):
-            continue
         yield (failures / name.decode()).read_bytes(), message
     yield record_table(256) + b"enum Extra{X(u64)}fn main()->unit{}", b"too many records"
     for declaration, reason in [
@@ -2813,6 +2801,18 @@ def verify_check_json(work, run, command, sources, compiler, windows=False):
     print(f"Checked oil-pe JSON and plain diagnostics with {Path(command[-1]).name}")
 
 
+def run_wine(command, folder, env, data):
+    # A Wine service can keep an inherited stderr pipe open after the
+    # tested process exits. Retain its diagnostics in a private file and
+    # exercise the original stdin/stdout pipes for every program.
+    with tempfile.TemporaryFile(dir=folder) as errors:
+        result = subprocess.run(command, cwd=folder, env=env, input=data,
+                                stdout=subprocess.PIPE, stderr=errors, timeout=60)
+        errors.seek(0)
+        result.stderr = errors.read().removeprefix(b"ntsync: up and running.\n")
+        return result
+
+
 def verify_rebuild(folder, runners, host, wine, env, sources):
     """Use relative paths on both hosts, including non-ASCII paths under Wine."""
     work = folder / "rebuild"
@@ -2830,12 +2830,12 @@ def verify_rebuild(folder, runners, host, wine, env, sources):
     shutil.copytree(GENERIC_IMPORTS, work / "generic-imports")
 
     def run(command, status=0, data=b""):
-        result = subprocess.run(command, cwd=work, env=env, input=data,
-                                capture_output=True, timeout=60)
-        assert result.returncode == status, result
-        # Some Wine builds announce the synchronization driver on stderr.
         if command[0] == wine:
-            result.stderr = result.stderr.removeprefix(b"ntsync: up and running.\n")
+            result = run_wine(command, work, env, data)
+        else:
+            result = subprocess.run(command, cwd=work, env=env, input=data,
+                                    capture_output=True, timeout=60)
+        assert result.returncode == status, result
         return result
 
     def invoke(command, status=0, data=b"", output=b""):
@@ -2924,7 +2924,7 @@ def verify_rebuild(folder, runners, host, wine, env, sources):
     helpers = sum(len(re.findall(rb"^fn ", (work / name).read_bytes(), re.M)) for name in sources) - 1
     host_features = dict(uses_args=True, cells=True, redirect=True, snapshots=True)
     damaged = reject_damaged(compiler, uses_stdin=False, helpers=helpers, extended=True,
-                             output_page=False, file_read=True, **host_features)
+                             output_page=False, file_read=True, file_info=True, **host_features)
     damaged += reject_damaged(linux_compiler, uses_stdin=True, helpers=linux_helpers, extended=True,
                               output_page=False, redirect_input=True, file_info=True, **host_features)
     damaged += reject_damaged(io, uses_stdin=True, helpers=4, extended=False, output_page=True,
@@ -2958,6 +2958,7 @@ def verify_rebuild(folder, runners, host, wine, env, sources):
     invoke([seed, "build", "host-io.oil", "-o", "host-io"])
     host_io(["./host-io"], "linux")
     if not wine:
+        PORTABLE_04["verify"](work, runners, run, None, check_pe)
         print("SKIP Windows self-rebuild (set WINE)")
         return damaged
 
@@ -2971,6 +2972,7 @@ def verify_rebuild(folder, runners, host, wine, env, sources):
         previous = image
     rebuilt = [wine, previous]
     verify_check_json(work, run, rebuilt, sources, compiler, windows=True)
+    PORTABLE_04["verify"](work, runners, run, rebuilt, check_pe)
     invoke([*rebuilt, "build", "oil.oil", "-o", "rebuilt-linux.exe"])
     assert (work / "rebuilt-linux.exe").read_bytes() == linux_compiler
     cross = [wine, "rebuilt-linux.exe"]
@@ -3101,12 +3103,14 @@ def verify_rebuild(folder, runners, host, wine, env, sources):
 def write_bundle(folder, cases, sources, proofs, proof_errors, programs, array_errors, generic_errors,
                  option_errors, option_array_errors, array_record_errors):
     """Replay the portable cases with just cmd.exe and Windows file comparison."""
+    compare = PORTABLE_04["compare"]
     commands = [
         "@echo off",
         "setlocal EnableExtensions DisableDelayedExpansion",
         "set errorlevel=",
         'pushd "%~dp0" || exit /b 1',
         "mkdir actual || exit /b 1",
+        *PORTABLE_04["bundle_comparator"](folder),
     ]
     for name in [*sources, "oil-pe.exe", "count.exe", "word-count.oil", "words.oil",
                  "temperature.oil", "samples.oil", "guards.oil", "wildcards.oil", "protocol.exe", "private.exe",
@@ -3127,12 +3131,10 @@ def write_bundle(folder, cases, sources, proofs, proof_errors, programs, array_e
         'if not "%errorlevel%"=="0" goto failed',
         fr".\oil-pe.exe build {inputs} -o actual\stage2.exe",
         'if not "%errorlevel%"=="0" goto failed',
-        r"fc.exe oil-pe.exe actual\stage2.exe >nul",
-        "if errorlevel 1 goto failed",
+        *compare("oil-pe.exe", r"actual\stage2.exe"),
         fr".\actual\stage2.exe build {inputs} -o actual\stage3.exe",
         'if not "%errorlevel%"=="0" goto failed',
-        r"fc.exe oil-pe.exe actual\stage3.exe >nul",
-        "if errorlevel 1 goto failed",
+        *compare("oil-pe.exe", r"actual\stage3.exe"),
     ])
     before = b"fn main()->unit {\r\n  print"
     (folder / "check-error.oil").write_bytes(before + b"(0)}")
@@ -3145,26 +3147,24 @@ def write_bundle(folder, cases, sources, proofs, proof_errors, programs, array_e
             f"set test=check --json {name}",
             fr".\actual\stage3.exe check --json {paths} >actual\output.bin 2>&1",
             f'if not "%errorlevel%"=="{expected["status"]}" goto failed',
-            fr"fc.exe check-{name}.bin actual\output.bin >nul",
-            "if errorlevel 1 goto failed",
+            *compare(f"check-{name}.bin", r"actual\output.bin"),
         ])
     commands.extend([
         "set test=oil-linux",
         r".\actual\stage3.exe build oil.oil -o actual\oil-linux.exe",
         'if not "%errorlevel%"=="0" goto failed',
-        r"fc.exe oil-linux.exe actual\oil-linux.exe >nul",
-        "if errorlevel 1 goto failed",
+        *compare("oil-linux.exe", r"actual\oil-linux.exe"),
     ])
     for arch in ("x64", "arm64"):
         commands.extend([
             f"set test=linux-{arch}",
             fr".\actual\oil-linux.exe build oil.oil -o actual\linux-{arch}.bin --target linux-{arch}",
             'if not "%errorlevel%"=="0" goto failed',
-            fr"fc.exe linux-{arch}.bin actual\linux-{arch}.bin >nul",
-            "if errorlevel 1 goto failed",
+            *compare(f"linux-{arch}.bin", fr"actual\linux-{arch}.bin"),
             fr"del actual\linux-{arch}.bin",
         ])
     commands.append(r"del actual\oil-linux.exe")
+    PORTABLE_04["bundle"](folder, cases, programs, commands)
     for program in proofs:
         write_proof(folder, program)
     # The private array_with helper is visible only in its own module.
@@ -3181,8 +3181,7 @@ def write_bundle(folder, cases, sources, proofs, proof_errors, programs, array_e
             f"set test={name}",
             fr".\actual\stage3.exe build {name}.oil -o actual\{name}.exe",
             'if not "%errorlevel%"=="0" goto failed',
-            fr"fc.exe {name}.exe actual\{name}.exe >nul",
-            "if errorlevel 1 goto failed",
+            *compare(f"{name}.exe", fr"actual\{name}.exe"),
             fr"del actual\{name}.exe",
         ])
     # Recheck failures on stage three. Compare the entire diagnostic
@@ -3215,8 +3214,7 @@ def write_bundle(folder, cases, sources, proofs, proof_errors, programs, array_e
     commands.extend([
         "set test=option array and array record JSON diagnostics",
         fr'for %%F in (actual\reports.bin) do if not "%%~zF"=="{len(reports)}" goto failed',
-        r"fc.exe reports.bin actual\reports.bin >nul",
-        "if errorlevel 1 goto failed",
+        *compare("reports.bin", r"actual\reports.bin"),
         r"del actual\reports.bin",
     ])
     for paths, expected in failures:
@@ -3232,8 +3230,7 @@ def write_bundle(folder, cases, sources, proofs, proof_errors, programs, array_e
     commands.extend([
         "set test=private, unsigned, array, generic and option result diagnostics",
         fr'for %%F in (actual\errors.bin) do if not "%%~zF"=="{len(errors)}" goto failed',
-        r"fc.exe errors.bin actual\errors.bin >nul",
-        "if errorlevel 1 goto failed",
+        *compare("errors.bin", r"actual\errors.bin"),
         r"del actual\errors.bin",
         f"echo Checked {private_count} private, {len(standalone)} unsigned, "
         f"{len(array_errors)} array, {len(option_array_errors)} option array, "
@@ -3245,12 +3242,10 @@ def write_bundle(folder, cases, sources, proofs, proof_errors, programs, array_e
             f"set test={name}",
             fr".\actual\stage3.exe build {name}\main.oil -o actual\{name}.exe",
             'if not "%errorlevel%"=="0" goto failed',
-            fr"fc.exe {name}.exe actual\{name}.exe >nul",
-            "if errorlevel 1 goto failed",
+            *compare(f"{name}.exe", fr"actual\{name}.exe"),
             fr".\actual\{name}.exe >actual\output.bin",
             'if not "%errorlevel%"=="0" goto failed',
-            fr"fc.exe {name}.bin actual\output.bin >nul",
-            "if errorlevel 1 goto failed",
+            *compare(f"{name}.bin", r"actual\output.bin"),
             fr"del actual\{name}.exe",
         ])
     commands.extend([
@@ -3259,12 +3254,10 @@ def write_bundle(folder, cases, sources, proofs, proof_errors, programs, array_e
         'if not "%errorlevel%"=="0" goto failed',
         r".\actual\stage3.exe build records.oil -o actual\count.exe",
         'if not "%errorlevel%"=="2" goto failed',
-        r"fc.exe count.exe actual\count.exe >nul",
-        "if errorlevel 1 goto failed",
+        *compare("count.exe", r"actual\count.exe"),
         r'.\actual\count.exe "two words" "" three >actual\output.bin',
         'if not "%errorlevel%"=="0" goto failed',
-        r"fc.exe count.bin actual\output.bin >nul",
-        "if errorlevel 1 goto failed",
+        *compare("count.bin", r"actual\output.bin"),
         r"del actual\stage2.exe actual\stage3.exe actual\count.exe",
     ])
     for name, image, data, output, status in cases:
@@ -3274,14 +3267,12 @@ def write_bundle(folder, cases, sources, proofs, proof_errors, programs, array_e
         (folder / (name + ".exe")).write_bytes(image)
         (folder / (name + ".in")).write_bytes(data)
         (folder / (name + ".bin")).write_bytes(output)
-        # .bin makes Windows fc.exe compare raw bytes. Do not pass the
-        # test input or output through the command interpreter as text.
+        # Preserve arbitrary input and output bytes through redirection.
         commands.extend([
             f"set test={name}",
             fr".\{name}.exe{args} <{name}.in >actual\output.bin",
             f'if not "%errorlevel%"=="{status}" goto failed',
-            fr"fc.exe {name}.bin actual\output.bin >nul",
-            "if errorlevel 1 goto failed",
+            *compare(f"{name}.bin", r"actual\output.bin"),
         ])
     commands.extend([
         r"del actual\output.bin",
@@ -4204,8 +4195,7 @@ def run(folder, host, sources):
             assert not parsed.stderr, parsed.stderr
             assert parsed.stdout.count(b"RuntimeFunction {") == profile[2] + 2
         if wine:
-            result = subprocess.run([wine, artifact, *args], env=env, input=data,
-                                    capture_output=True, timeout=60)
+            result = run_wine([wine, artifact, *args], folder, env, data)
             assert (result.returncode, result.stdout) == (status, output), (index, result)
         if len(streams) == 2 and Path("/dev/full").is_char_device():
             linux_error, windows_error = streams[1]
@@ -4262,7 +4252,7 @@ def run(folder, host, sources):
                      option_array_errors, array_record_errors)
         if wine:
             replay = subprocess.run([wine, "cmd", "/d", "/c", "verify.cmd"], cwd=suite,
-                                    env=env, capture_output=True, timeout=120)
+                                    env=env, capture_output=True, timeout=300)
             message = f"Passed {len(cases)} Windows x64 cases".encode()
             assert replay.returncode == 0 and message in replay.stdout, replay
     if wine:

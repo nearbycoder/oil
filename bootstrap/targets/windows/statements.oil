@@ -1,6 +1,6 @@
-fn binding() -> unit needs { native, stdout } {
+fn binding(borrowed: bool) -> unit needs { native, stdout } {
     let name = binding_name();
-    let declared = binding_type();
+    let declared = binding_type(name, borrowed);
     let start = cell(0);
     let lo = cell(23);
     let hi = cell(24);
@@ -16,7 +16,13 @@ fn statement() -> unit needs { native, stdout } {
         enqueue(10, 0, 0);
         set(6, 1)
     } else {
-        if !loop_transfer() { require(expression() == 4, "unused value") }
+        if !loop_transfer() {
+            let ty = expression();
+            if ty != 4 && cell(22) != 0 && cell(scope()) == 3 && peek(0) == 125 {
+                require_at(false, "for requires unit", add(cell(0), 1))
+            };
+            require(ty == 4, "unused value")
+        }
     };
     if !eat(";") { require(peek(0) == 125, "expected semicolon") }
 }
@@ -83,33 +89,111 @@ fn conditional(repeat: bool) -> unit needs { native, stdout } {
     set(add(scope(), 2), forward_jump(12))
 }
 
-fn range_loop() -> unit needs { native, stdout } {
-    let name = identifier();
-    need("in"); need("range"); need("(");
+// Both forms use the current expression frame (frame zero in a statement).
+// The source is checked before either name enters scope. Keep 7 for the
+// index, 10 for the item, 11 for an optional wrapper and 12 for diagnostics.
+fn for_header() -> unit needs { native, stdout } {
+    let first = binding_name();
+    let pair = eat(",");
+    let second = if pair { binding_name() } else { 0 };
+    require_at(!pair || !same_name(first, second), "duplicate loop binding", second);
+    need("in");
+    skip();
+    let at = cell(0);
+    save(7, first);
+    if eat("range") && eat("(") {
+        require_at(!pair, "range takes one loop binding", at);
+        save(10, 0)
+    } else {
+        set(0, at);
+        if !pair { save(7, SOURCE_LIMIT) };
+        save(10, if pair { second } else { first });
+        save(12, at);
+        // Only a call immediately after 'in' selects a source type.
+        // Keep its parentheses for the ordinary expression parser.
+        let wrapper = if eat("bytes") { 3 } else { if eat("slice") { 6 } else { 0 } };
+        let open = cell(0);
+        if wrapper != 0 && eat("(") {
+            require_at(!eat(")"), "expected collection argument", at);
+            set(0, open);
+            save(11, wrapper)
+        } else { set(0, at); save(11, 0) }
+    }
+}
+
+fn for_loop() -> unit needs { native, stdout } {
+    for_header();
     let ty = expression();
     enter(3);
-    set(add(scope(), 3), range_start(name, ty));
-    set(add(scope(), 2), forward_jump(12));
+    set(add(scope(), 3), for_start(ty, add(scope(), 2)));
     need("{")
 }
 
-// Both statement and value blocks evaluate the exclusive limit once.
-// Save it in an unnamed slot immediately before the visible loop index.
-fn range_start(name: u64, ty: u64) -> u64 needs { native, stdout } {
-    require(ty == 1, "range requires u64");
-    need(")");
+// Freeze the collection after the two counter slots. Invalid views have
+// length zero. Measuring a string just once keeps iteration linear.
+fn collection_limit(ty: u64) -> u64 needs { native, stdout } {
+    let at = field(12);
+    require_at(field(11) != 3 || ty == 3, "bytes loop requires bytes", at);
+    let view = ty == 6 || ty == BORROWED;
+    require_at(field(11) != 6 || view, "slice loop requires a slice", at);
+    require_at(is_array(ty) || ty == 3 || view, "expected an array, bytes or slice", at);
+    require_at(!view || (cell(2) & 2) != 0, "missing native effect", at);
+    require(peek(0) == 123, "expected a loop body");
+    let source = add(cell(16), 2);
+    require_at(add(source, width(ty)) < 64, "too many local slots (limit 64)", field(10));
+    enqueue(9, source, ty);
+    if is_array(ty) {
+        let n = array_length(ty);
+        enqueue(4, n, 0);
+        n
+    } else {
+        if view { set(30, 1); open_loan(source) };
+        enqueue(if ty == 3 { 41 } else { 84 }, 0, 0);
+        if view { WORKSPACE_SIZE } else { 18446744073709551615 }
+    }
+}
+
+fn collection_item(ty: u64) -> unit needs { native, stdout } {
+    let name = field(10);
+    let source = cell(16);
+    for i in range(width(ty)) { set(variable(add(source, i)), SOURCE_LIMIT) };
+    set(16, add(source, width(ty)));
+    require_at(lookup(name) == 64, "shadowed binding", name);
+    if is_array(ty) { unknown() } else { bounds(0, 255) };
+    enqueue(100, source, ty);
+    bind(name, if is_array(ty) { array_item(ty) } else { 1 })
+}
+
+// The exclusive limit is saved immediately before the loop index so
+// ranges and collections can share the same increment and jump chains.
+fn for_start(ty: u64, exit: u64) -> u64 needs { native, stdout } {
+    let name = field(7);
     let limit = cell(16);
-    require(limit <= 62, "no slots for range");
+    let collection = field(10) != 0;
+    let high = if collection { collection_limit(ty) } else {
+        require(ty == 1, "range requires u64");
+        need(")");
+        require(limit <= 62, "no slots for range");
+        cell(24)
+    };
     set(variable(limit), SOURCE_LIMIT);
     enqueue(9, limit, 1);
     inc(16);
-    let high = cell(24);
     if high > 0 { bounds(0, sub(high, 1)) } else { unknown() };
     enqueue(4, 0, 0);
-    bind(name, 1);
+    if name == SOURCE_LIMIT {
+        set(variable(cell(16)), SOURCE_LIMIT);
+        enqueue(9, cell(16), 1);
+        inc(16)
+    } else {
+        require_at(!collection || lookup(name) == 64, "shadowed binding", name);
+        bind(name, 1)
+    };
     let loop = cell(3);
     enqueue(8, limit, 1);
     enqueue(32, add(limit, 1), 0);
+    set(exit, forward_jump(12));
+    if collection { collection_item(ty) };
     loop
 }
 
@@ -143,7 +227,7 @@ fn close_scope() -> unit needs { native, stdout } {
     let base = scope();
     let jump = cell(add(base, 2));
     set(6, 0);
-    set(16, cell(add(base, 1)));
+    release_scope(cell(add(base, 1)));
     let proof = add(base, 4);
     let kind = cell(base);
     if kind == 5 { restore_guard(proof, false) };
@@ -176,10 +260,11 @@ fn body() -> unit needs { native, stdout } {
             if cell(22) == 0 { set(25, 0) } else { close_scope() }
         } else {
             require(cell(6) == 0, "statement after process_exit");
-            if eat("let") { binding() } else {
+            let plain = eat("let");
+            if plain || borrow_marker() { binding(!plain) } else {
                 if eat("if") { conditional(false) } else {
                     if eat("while") { conditional(true) } else {
-                        if eat("for") { range_loop() } else {
+                        if eat("for") { for_loop() } else {
                             if eat("match") { match_statement() } else { statement() }
                         }
                     }
@@ -191,6 +276,7 @@ fn body() -> unit needs { native, stdout } {
 
 fn builtin_name() -> bool needs { native } {
     eat("print") || eat("write") ||
+    eat("capture_begin") || eat("capture_end") || eat("bytes_remaining") ||
     eat("argc") || eat("arg") || eat("is_arm64") || eat("process_exit") || eat("read_byte") || eat("emit_byte") ||
     named_operation() != 0
 }
@@ -210,14 +296,16 @@ fn invalid_constant_name() -> bool needs { native } {
 // Keep the same constant namespace when compiling shared modules whose
 // callers use additional builtins on Linux.
 fn other_builtin_name() -> bool needs { native } {
-    eat("bytes_remaining") || eat("capture_begin") || eat("capture_end") ||
-    eat("cwd") || eat("dir_read") || eat("dir_read_at") || eat("dir_release") || eat("env") ||
+    eat("cwd") || eat("dir_lock") || eat("dir_read") || eat("dir_read_at") ||
+    eat("dir_release") || eat("dir_unlock") || eat("env") ||
     eat("fault_status") || eat("file_info_at") || eat("file_read_at") ||
-    eat("file_remove_at") || eat("file_replace_at") || eat("file_write_new") || eat("file_write_new_at") ||
+    eat("file_remove_at") || eat("file_replace_at") || eat("file_replace_sync_at") ||
+    eat("file_write_new") || eat("file_write_new_at") ||
     eat("has_env") || eat("local_accept") || eat("local_close") || eat("local_connect") ||
-    eat("local_listen") || eat("local_poll") || eat("local_read") || eat("local_try_accept") ||
+    eat("local_listen") || eat("local_poll") || eat("local_read") || eat("local_try_accept") || eat("local_try_connect") ||
     eat("local_wait") || eat("local_write") || eat("loopback_listen") || eat("loopback_port") ||
-    eat("monotonic_ms") || eat("monotonic_ns") || eat("packed_dir_read") || eat("packed_dir_read_at") ||
+    eat("loopback_try_connect") || eat("monotonic_ms") || eat("monotonic_ns") ||
+    eat("packed_dir_read") || eat("packed_dir_read_at") ||
     eat("packed_dir_scan") || eat("packed_dir_select") || eat("packed_file_info_at") ||
     eat("packed_file_info_in") || eat("packed_remove") || eat("packed_usage_in") ||
     eat("pixel_capacity") || eat("pixel_load") || eat("pixel_store") || eat("print1") || eat("print3") ||
@@ -259,10 +347,14 @@ fn index_body(d: u64) -> unit needs { native, stdout } {
         skip();
         let c = peek(0);
         require(c != 256, "unterminated function body");
-        advance(1);
-        if c == 34 { string_body() };
-        if c == 123 { inc(62) };
-        if c == 125 { set(62, sub(cell(62), 1)) }
+        if interpolated() { skip_interpolation() } else { if name_char(c) {
+            while name_char(peek(0)) { advance(1) }
+        } else {
+            advance(1);
+            if c == 34 { string_body() };
+            if c == 123 { inc(62) };
+            if c == 125 { set(62, sub(cell(62), 1)) }
+        } }
     }
 }
 
@@ -311,6 +403,7 @@ fn parameters(d: u64) -> unit needs { native, stdout } {
             require(i < 16, "helper parameter limit");
             require(!reserved_name(), "reserved parameter name")
         };
+        let borrowed = !fields && borrow_marker();
         let name = identifier();
         if fields { require_at(field_index(d, name) == 8, "duplicate field", name) };
         need(":");
@@ -318,7 +411,9 @@ fn parameters(d: u64) -> unit needs { native, stdout } {
             skip();
             require_at(!same_name(cell(d), cell(0)), "recursive record layout", name)
         };
-        let ty = typename(fields);
+        let annotation = typename(fields);
+        require_at(!borrowed || annotation == 6, "borrow requires slice", name);
+        let ty = if borrowed { BORROWED } else { annotation };
         if fields {
             require_at(integer_type(ty) || ty == 2 || is_option(ty) || is_array(ty) ||
                 type_variable(ty) || option_variable(ty),
@@ -345,34 +440,42 @@ fn parameters(d: u64) -> unit needs { native, stdout } {
     }
 }
 
-// A variant accepts one plain scalar or an earlier record. Integer bounds
-// belong on record fields, whose descriptors survive a round trip.
-fn variant_type() -> u64 needs { native, stdout } {
+// A payload is either a whole parameter, a scalar or an earlier record.
+// A nullary tag uses type 4 internally and has no written parentheses.
+fn variant_type(owner: u64) -> u64 needs { native, stdout } {
     skip();
     let at = cell(0);
+    require(peek(0) != 41, "expected one variant payload type");
     let ty = if uppercase(at) {
-        let d = find_nominal(identifier());
-        require_at(d != 0, "unknown type", at);
-        require_at(cell(type_scope(d)) == 0, "invalid variant payload type", at);
-        d
+        let name = identifier();
+        let v = variable_type(name);
+        if v != 0 { v } else {
+            require_at(!same_name(cell(owner), name), "invalid variant payload type", at);
+            let d = find_nominal(name);
+            require_at(d != 0, "unknown type", at);
+            require_at(cell(type_scope(d)) == 0, "invalid variant payload type", at);
+            d
+        }
     } else { scalar_type() };
     skip();
     require_at(ty != 0 && !is_enum(ty) && width(ty) <= 7 && peek(0) != 91,
         "invalid variant payload type", at);
+    require(eat(")"), "expected one variant payload type");
     ty
 }
 
 fn variants(d: u64) -> unit needs { native, stdout } {
+    type_parameters(d);
     need("{");
+    skip();
+    require(peek(0) != 125, "empty enum");
     while !eat("}") {
         let i = arity(d);
         let name = identifier();
         require_at(uppercase(name), "variant must start with an uppercase letter", name);
         require_at(i < 8, "too many variants", name);
         require_at(field_index(d, name) == 8, "duplicate variant", name);
-        need("(");
-        let ty = variant_type();
-        need(")");
+        let ty = if eat("(") { variant_type(d) } else { 4 };
         let p = parameter(d, i);
         set(p, name); set(add(p, 1), ty);
         inc(add(d, 1));
@@ -381,7 +484,13 @@ fn variants(d: u64) -> unit needs { native, stdout } {
         skip();
         if peek(0) != 125 { need(",") }
     };
-    require(arity(d) != 0, "empty enum")
+    let names = type_scope(d);
+    for i in range(cell(names)) {
+        let used = fold j in range(arity(d)) with found = false {
+            found || parameter_type(d, j) == add(10, i)
+        };
+        require_at(used, "unused enum type parameter", cell(add(add(names, 1), i)))
+    }
 }
 
 fn nominal_declaration(variant: bool) -> unit needs { native, stdout } {
@@ -389,7 +498,10 @@ fn nominal_declaration(variant: bool) -> unit needs { native, stdout } {
     require_at(find_constant(name) == 0, "duplicate constant", name);
     require_at(uppercase(name), if variant { "expected uppercase enum name" } else { "expected uppercase record name" }, name);
     require_at(cell(65) < 256, "too many records and enums", name);
-    require_at(find_nominal(name) == 0, "duplicate record or enum", name);
+    let existing = find_nominal(name);
+    require_at(existing == 0, if is_enum(existing) && cell(type_scope(existing)) != 0 {
+        "duplicate enum name"
+    } else { "duplicate record or enum" }, name);
     let d = nominal_slot(cell(65));
     set(d, name);
     if variant {
@@ -449,30 +561,40 @@ fn resolve_signature(d: u64) -> unit needs { native, stdout } {
 
 fn helper_body(d: u64) -> unit needs { native, stdout } {
     set(TYPE_SCOPE, type_scope(d));
+    set(add(d, 5), cell(3));
     for i in range(arity(d)) {
         let name = cell(parameter(d, i));
         set(0, name);
         load_signature_range(d, i);
+        if arity(d) == 1 && parameter_type(d, i) == 6 {
+            bounds(RELATIVE_VIEW, RELATIVE_VIEW + WORKSPACE_SIZE)
+        };
+        if parameter_type(d, i) == BORROWED { open_loan(cell(16)) };
         declare(name, parameter_type(d, i))
     };
     set(0, cell(add(d, 2)));
     set(2, cell(add(d, 4)));
-    set(add(d, 5), cell(3));
     if return_type(d) == 4 {
         body()
     } else {
         need("{");
-        require_at(parse_expression(true, return_type(d)) == return_type(d),
+        let result_value = parse_expression(true, return_type(d));
+        require(result_value != BORROWED, "borrowed slice escapes block");
+        require_at(result_value == return_type(d),
             "function return type mismatch", cell(d));
         check_signature_range(d, 16, cell(d));
         end_try_block(return_type(d));
+        if (result_value == 6 || is_enum(result_value)) && cell(24) <= RELATIVE_VIEW + WORKSPACE_SIZE {
+            set(helper_view(d), cell(23));
+            set(add(helper_view(d), 1), cell(24))
+        };
         need("}")
     };
     set(2, 0);
     set(6, 0);
+    release_scope(0);
     enqueue(51, 0, return_type(d));
-    set(add(d, 6), cell(3));
-    set(16, 0)
+    set(add(d, 6), cell(3))
 }
 
 // Walk the typed call operations once, including those in dead branches
@@ -482,6 +604,99 @@ fn visit_helper(d: u64, parent: u64) -> unit needs { native } {
     set(add(d, 14), parent);
     set(add(d, 15), cell(add(d, 5)));
     set(62, d)
+}
+
+// Merge direct and forwarded writes during the existing call graph
+// walk. A helper with no workspace writes remains callable under any
+// loan, regardless of its declared effects or its declaration order.
+fn helper_writes(d: u64) -> u64 { add(HELPER_WRITES, mul(sub(d, HELPERS) / 16, 3)) }
+
+// An explicit capture may span calls. Keep the envelope of all possible
+// destinations. Internal format captures always end before returning.
+fn note_begin(lo: u64, hi: u64, capacity: u64) -> unit needs { native } {
+    if cell(BEGIN_COUNT) == 0 || lo < cell(CAPTURE_LO) { set(CAPTURE_LO, lo) };
+    if hi > cell(CAPTURE_HI) { set(CAPTURE_HI, hi) };
+    if capacity > cell(CAPACITY) { set(CAPACITY, capacity) };
+    set(BEGIN_SITE, cell(3));
+    inc(BEGIN_COUNT)
+}
+
+// A unique begin and its first straight-line end admit a smaller bound
+// when every intervening output is known. Across calls or control flow
+// retain the full capacity, including for a later end on another path.
+fn check_captures() -> unit needs { native } {
+    let limit = cell(CAPACITY);
+    let first = cell(BEGIN_SITE);
+    let count = fold i in range(cell(3)) with n = limit {
+        let d = descriptor(i);
+        let op = cell(d);
+        let size = cell(add(d, 2));
+        if op == 107 && size == 0 {
+            capture_range(i, cell(CAPTURE_LO), cell(CAPTURE_HI), n, n != limit);
+            limit
+        } else { if i == first && cell(BEGIN_COUNT) == 1 { 0 } else {
+            if n == limit || op == 50 || op == 51 || (op >= 10 && op <= 17) ||
+                op == 89 || op == 91 || op == 106 {
+                limit
+            } else {
+                let value = cell(add(d, 1));
+                let length = if op == 1 { size } else { if op == 2 || op == 3 {
+                    if value == 0 { limit } else { sub(value, 1) }
+                } else { if op == 39 { 1 } else { 0 } } };
+                if length >= sub(limit, n) { limit } else { add(n, length) }
+            }
+        } }
+    };
+}
+
+fn include_writes(d: u64, writes: u64) -> unit needs { native } {
+    let end = cell(add(writes, 1));
+    if end != 0 {
+        let row = helper_writes(d);
+        let old = cell(add(row, 1));
+        // Only a single direct write based at the first parameter
+        // can retain its relative size across this call boundary.
+        set(add(row, 2), if old == 0 && writes >= OP_WRITES { cell(add(writes, 2)) } else { 0 });
+        if old == 0 || cell(writes) < cell(row) { set(row, cell(writes)) };
+        if end > old { set(add(row, 1), end) }
+    }
+}
+
+// Check lexical lifetimes after all calls have been resolved. The two
+// marker operations have zero emitted size, even at a branch target.
+fn check_loans() -> unit needs { native, stdout } {
+    for site in range(cell(3)) {
+        let d = descriptor(site);
+        let op = cell(d);
+        if op == 101 {
+            set(add(LOAN_STACK, cell(LOAN_HEAD)), d);
+            inc(LOAN_HEAD)
+        } else { if op == 102 {
+            set(LOAN_HEAD, sub(cell(LOAN_HEAD), 1))
+        } else { if cell(LOAN_HEAD) != 0 {
+            let writes = if op == 50 { helper_writes(cell(add(d, 2))) } else { write_row(site) };
+            let size = cell(add(writes, 2));
+            let argument = cell(write_row(site));
+            let relative = op == 50 && size >= 2 && argument != 0;
+            let start = if relative { mul(sub(argument, 1), 8) } else { cell(writes) };
+            let end = if relative { write_end(start, mul(sub(size, 2), 8)) } else { cell(add(writes, 1)) };
+            if end != 0 {
+                for i in range(cell(LOAN_HEAD)) {
+                    let loan = cell(add(LOAN_STACK, i));
+                    let lo = cell(add(loan, 1));
+                    let hi = cell(add(loan, 2));
+                    if lo < hi && lo < end && start < hi {
+                        let at = cell(add(OP_SOURCES, site));
+                        require_at(op != 50 || relative, "cannot prove helper write disjoint from borrowed slice", at);
+                        require_at(op != 87, "cannot write to slice while borrowed", at);
+                        require_at(hi <= WORKSPACE_SIZE && (relative || size == 0),
+                            "cannot prove write disjoint from borrowed slice", at);
+                        require_at(false, "write overlaps borrowed slice", at)
+                    }
+                }
+            }
+        } } }
+    }
 }
 
 fn check_cycles() -> unit needs { native, stdout } {
@@ -494,6 +709,7 @@ fn check_cycles() -> unit needs { native, stdout } {
                 let n = cell(add(d, 15));
                 if n == cell(add(d, 6)) {
                     set(62, cell(add(d, 14)));
+                    if cell(62) != 2 { include_writes(cell(62), helper_writes(d)) };
                     set(add(d, 14), 1)
                 } else {
                     inc(add(d, 15));
@@ -505,8 +721,8 @@ fn check_cycles() -> unit needs { native, stdout } {
                             set(0, cell(add(OP_SOURCES, n)));
                             require(false, "recursive call cycle")
                         };
-                        if mark == 0 { visit_helper(callee, d) }
-                    }
+                        if mark == 0 { visit_helper(callee, d) } else { include_writes(d, helper_writes(callee)) }
+                    } else { include_writes(d, write_row(n)) }
                 }
             }
         }
@@ -629,10 +845,13 @@ fn parse() -> unit needs { native, stdout } {
     literal(0);
     for i in range(cell(27)) { resolve_signature(helper(i)) };
     for i in range(cell(27)) { helper_body(helper(i)) };
-    check_cycles();
     set(28, cell(3));
     set(TYPE_SCOPE, type_scope(entry));
     set(0, cell(add(entry, 2)));
     set(2, cell(add(entry, 4)));
-    body()
+    body();
+    release_scope(0);
+    if cell(BEGIN_COUNT) != 0 && cell(HAS_LOANS) != 0 { check_captures() };
+    check_cycles();
+    if cell(HAS_LOANS) != 0 { check_loans() }
 }

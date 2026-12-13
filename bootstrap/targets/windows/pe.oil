@@ -93,8 +93,12 @@ fn string_offset() -> u64 needs { native } {
     add(add(host_offset(), files), if cell(69) != 0 { 4096 } else { 0 })
 }
 
-fn zero_filled() -> u64 needs { native } {
+fn capture_offset() -> u64 needs { native } {
     add(string_offset(), if cell(71) != 0 { 8388616 } else { 0 })
+}
+
+fn zero_filled() -> u64 needs { native } {
+    add(capture_offset(), if cell(USE_CAPTURE) != 0 { 4194336 } else { 0 })
 }
 
 fn reader_slot() -> u64 needs { native } { if uses_args() { 6 } else { 3 } }

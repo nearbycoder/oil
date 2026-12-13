@@ -1,6 +1,9 @@
-// One byte per cell at 1024..525311. Leave a zero sentinel after the
-// final byte for name comparisons and anonymous local slots.
-const SOURCE_LIMIT: u64 = 512 * 1024;
+// Packed input starts at cell 1024. Leave a zero sentinel after the
+// final byte for name comparisons and anonymous local slots. file_read
+// stages unpacked bytes above the lock candidate, before PE emission.
+const SOURCE_BYTES: u64 = 8192;
+const SOURCE_LIMIT: u64 = 1024 * 1024;
+const SOURCE_TEMP: u64 = 2200000;
 const DIAGNOSTIC: u64 = 530000;
 const CHECK_JSON: u64 = 83;
 // Parser frames and nominal types occupy 535000..558959.
@@ -34,8 +37,68 @@ const OP_ADDRESSES: u64 = OP_SOURCES + OP_LIMIT;
 // nominal declaration, helper and main. Cell 84 selects the active scope.
 const TYPE_SCOPES: u64 = OP_ADDRESSES + OP_LIMIT + 1;
 const TYPE_SCOPE: u64 = 84;
+// Two cells per nominal slot identify a specialized enum's template
+// and up to four ordered nine-bit type IDs. Ordinary records retain
+// their existing scalar substitutions in the high bits of the type.
+const ENUM_INSTANCES: u64 = 1135000;
+const HELPER_VIEWS: u64 = 1136000;
+// The checker keeps a half-open byte interval for each workspace write
+// and a conservative envelope of the writes reachable from each helper.
+const LOAN_HEAD: u64 = 86;
+const HAS_LOANS: u64 = 87;
+const LOAN_STACK: u64 = 304;
+const HELPER_WRITES: u64 = 1140000;
+const OP_WRITES: u64 = 1150000;
+const WORKSPACE_SIZE: u64 = 33554432;
+const RELATIVE_VIEW: u64 = WORKSPACE_SIZE + 1;
+const BORROWED: u64 = 9;
 const IMAGE_BYTES: u64 = 2000000 * 8;
 const IMAGE_LIMIT: u64 = 16 * 1024 * 1024;
+
+// Project mode uses the same six-file PE compiler on either host.
+// Cells 88..99 hold the mode, directory length, manifest cursor, line,
+// package count, owner, root, edge/source counts, DFS head and lock sizes.
+// SHA-256 uses 128..271, file_info 368..383. All other project storage
+// lies between the operation tables and the staged image.
+const PROJECT: u64 = 88;
+const PROJECT_DIR: u64 = 89;
+const PACK_CURSOR: u64 = 90;
+const PACK_LINE: u64 = 91;
+const PACKAGE_COUNT: u64 = 92;
+const PACKAGE_OWNER: u64 = 93;
+const ROOT_PACKAGE: u64 = 94;
+const EDGE_COUNT: u64 = 95;
+const MODULE_COUNT: u64 = 96;
+const PACKAGE_HEAD: u64 = 97;
+const LOCK_SIZE: u64 = 98;
+const LOCK_CURSOR: u64 = 99;
+const PACK_OFFSET: u64 = 100;
+const CHECK_ONLY: u64 = 101;
+const PROJECT_PATH: u64 = 1400000;
+const PACK_BYTES: u64 = 1410000;
+const PACK_LIMIT: u64 = 131072;
+const PACKAGE_ROWS: u64 = 1550000;
+const PACK_EDGES: u64 = 1553000;
+const PACK_MODULES: u64 = 1556000;
+const FILE_OWNERS: u64 = 1558000;
+const LOCK_BYTES: u64 = 1560000;
+const LOCK_LIMIT: u64 = 200000;
+const LOCK_LINE: u64 = 1760000;
+
+// The function indexer balances up to 512 nested interpolation strings.
+// Body checking keeps literal spans and saved field slots on a separate
+// stack, so a nested print cannot disturb an outer call's pending text.
+const USE_CAPTURE: u64 = 102;
+const PIECE_COUNT: u64 = 103;
+const SCAN_DEPTH: u64 = 104;
+const CALL_DEPTH: u64 = 105;
+const BEGIN_COUNT: u64 = 106;
+const BEGIN_SITE: u64 = 107;
+const CAPTURE_LO: u64 = 108;
+const CAPTURE_HI: u64 = 109;
+const CAPACITY: u64 = 110;
+const SCAN_STACK: u64 = 384;
+const PIECES: u64 = 1765000;
 
 // Keep signed words outside the scalar and option (65..67) IDs.
 const I64: u64 = 68;
@@ -72,6 +135,8 @@ fn inc(i: u64) -> unit needs { native } { set(i, add(cell(i), 1)) }
 // Cells 63 and 64 count input files and path bytes respectively.
 fn source_file(i: u64) -> u64 { add(580000, mul(i, 8)) }
 
+fn source_byte(at: u64) -> u64 needs { native } { packed_get(add(SOURCE_BYTES, at)) }
+
 // Source offsets stay in input order even when imports reorder declarations.
 fn file_at(at: u64) -> u64 needs { native } {
     fold i in range(cell(63)) with found = source_file(0) {
@@ -99,7 +164,7 @@ fn append_message(s: bytes) -> unit needs { native } {
 }
 
 fn append_position(n: u64) -> unit needs { native } {
-    set(61, 100000);
+    set(61, 1000000);
     while cell(61) > n && cell(61) > 1 { set(61, cell(61) / 10) };
     while cell(61) != 0 {
         let scale = cell(61);
@@ -177,13 +242,13 @@ fn require(okay: bool, message: bytes) -> unit needs { native, stdout } {
         let file = file_at(cell(0));
         let path = cell(add(file, 1));
         let length = cell(add(file, 2));
-        let start = add(1024, cell(file));
+        let start = cell(file);
         let offset = sub(cell(0), cell(file));
         let line = fold i in range(offset) with n = 1 {
-            if cell(add(start, i)) == 10 { add(n, 1) } else { n }
+            if source_byte(add(start, i)) == 10 { add(n, 1) } else { n }
         };
         let col = fold i in range(offset) with n = 1 {
-            if cell(add(start, i)) == 10 { 1 } else { add(n, 1) }
+            if source_byte(add(start, i)) == 10 { 1 } else { add(n, 1) }
         };
         if cell(CHECK_JSON) != 0 {
             // This is terminal. Reuse the source buffer after locating the
@@ -209,7 +274,7 @@ fn require_at(okay: bool, message: bytes, at: u64) -> unit needs { native, stdou
 
 fn peek(i: u64) -> u64 needs { native } {
     let pos = add(cell(0), i);
-    if pos < cell(1) { cell(add(1024, pos)) } else { 256 }
+    if pos < cell(1) { source_byte(pos) } else { 256 }
 }
 
 fn advance(n: u64) -> unit needs { native } { set(0, add(cell(0), n)) }
@@ -286,6 +351,84 @@ fn string_body() -> unit needs { native, stdout } {
         }
     };
     advance(1)
+}
+
+fn interpolated() -> bool needs { native } { peek(0) == 102 && peek(1) == 34 }
+
+// A quoted expression may itself contain braces or another interpolated
+// string. Skip ordinary quotes without allocating literal bytes.
+fn skip_quote(at: u64) -> unit needs { native, stdout } {
+    advance(1);
+    while peek(0) != 34 {
+        require_at(peek(0) < 256 && peek(0) >= 32, "unclosed interpolation", at);
+        advance(if peek(0) == 92 { 2 } else { 1 })
+    };
+    advance(1)
+}
+
+fn skip_interpolation() -> unit needs { native, stdout } {
+    let at = cell(0);
+    advance(2);
+    set(SCAN_DEPTH, 1);
+    set(SCAN_STACK, 0);
+    while cell(SCAN_DEPTH) != 0 {
+        let row = add(SCAN_STACK, sub(cell(SCAN_DEPTH), 1));
+        if cell(row) == 0 {
+            let c = peek(0);
+            require_at(c < 256, "unclosed interpolated string", at);
+            advance(1);
+            if c == 34 { set(SCAN_DEPTH, sub(cell(SCAN_DEPTH), 1)) };
+            if c == 92 || ((c == 123 || c == 125) && peek(0) == c) {
+                advance(1)
+            } else {
+                if c == 123 { inc(row) };
+                require_at(c != 125, "use }} for a literal closing brace", sub(cell(0), 1))
+            }
+        } else {
+            skip();
+            let c = peek(0);
+            require_at(c < 256, "unclosed interpolation", at);
+            if interpolated() {
+                require(cell(SCAN_DEPTH) < 512, "nesting limit");
+                inc(SCAN_DEPTH);
+                set(add(row, 1), 0);
+                advance(2)
+            } else { if c == 34 { skip_quote(at) } else { if name_char(c) {
+                while name_char(peek(0)) { advance(1) }
+            } else {
+                if c == 123 { inc(row) };
+                if c == 125 { set(row, sub(cell(row), 1)) };
+                advance(1)
+            } } }
+        }
+    }
+}
+
+// A function called format remains callable. Only a direct f"..." argument
+// selects the builtin. Quoted text and calls inside arguments are opaque.
+fn format_arguments() -> bool needs { native, stdout } {
+    let at = cell(0);
+    set(CALL_DEPTH, 0);
+    while peek(0) != 256 {
+        skip();
+        let c = peek(0);
+        if interpolated() {
+            if cell(CALL_DEPTH) == 0 { break };
+            skip_interpolation()
+        } else { if c == 34 { skip_quote(at) } else { if name_char(c) {
+            while name_char(peek(0)) { advance(1) }
+        } else {
+            if c == 40 || c == 91 || c == 123 { inc(CALL_DEPTH) };
+            if c == 41 || c == 93 || c == 125 {
+                if cell(CALL_DEPTH) == 0 { break };
+                set(CALL_DEPTH, sub(cell(CALL_DEPTH), 1))
+            };
+            advance(1)
+        } } }
+    };
+    let found = interpolated();
+    set(0, at);
+    found
 }
 
 fn descriptor(i: u64) -> u64 { add(OPERATIONS, mul(i, 3)) }
@@ -427,14 +570,14 @@ fn field_offset(d: u64, i: u64) -> u64 needs { native } {
 }
 
 fn uppercase(name: u64) -> bool needs { native } {
-    let first = cell(add(1024, name));
+    let first = source_byte(name);
     first >= 65 && first <= 90
 }
 
 fn find_nominal(name: u64) -> u64 needs { native } {
     if uppercase(name) {
         fold i in range(cell(65)) with found = 0 {
-            if same_name(cell(nominal_slot(i)), name) { nominal_slot(i) } else { found }
+            if found == 0 && same_name(cell(nominal_slot(i)), name) { nominal_slot(i) } else { found }
         }
     } else { 0 }
 }
@@ -510,7 +653,7 @@ fn field_index(d: u64, name: u64) -> u64 needs { native } {
 }
 
 fn variant_index(d: u64) -> u64 needs { native, stdout } {
-    need(".");
+    require(eat(".") || eat("::"), "expected qualified variant");
     let name = identifier();
     let i = field_index(d, name);
     require_at(i < 8, "unknown variant", name);
@@ -530,6 +673,78 @@ fn scalar_type() -> u64 needs { native } {
         if eat("bool") { 2 } else {
             if eat("bytes") { 3 } else { if eat("slice") { 6 } else { 0 } }
         }
+    }
+}
+
+fn enum_row(d: u64) -> u64 { add(ENUM_INSTANCES, mul(sub(d, nominal_slot(0)) / 35, 2)) }
+
+fn enum_template(d: u64) -> u64 needs { native } {
+    let template = cell(enum_row(d));
+    if template == 0 { d } else { template }
+}
+
+fn enum_scale(i: u64) -> u64 {
+    if i == 0 { 1 } else { if i == 1 { 512 } else { if i == 2 { 262144 } else { 134217728 } } }
+}
+
+fn enum_argument(ty: u64, at: u64) -> u64 needs { native, stdout } {
+    let record_type = is_nominal(ty) && !is_enum(ty) && !is_instance(ty) && cell(type_scope(ty)) == 0;
+    require_at(option_scalar(ty) || ty == 6 || record_type, "invalid enum type argument", at);
+    require_at(width(ty) <= 7, "invalid variant payload type", at);
+    payload_id(ty)
+}
+
+// Each concrete enum has its own physical width. Interning it in the
+// nominal table lets calls, results and match arms reuse the ordinary
+// enum layout, including the original record's parameter ranges.
+fn enum_instance(template: u64, args: u64, at: u64) -> u64 needs { native, stdout } {
+    let found = fold i in range(cell(65)) with prior = 0 {
+        let d = nominal_slot(i);
+        let row = enum_row(d);
+        if cell(row) == template && cell(add(row, 1)) == args { d } else { prior }
+    };
+    if found != 0 { found } else {
+        require_at(cell(65) < 256, "too many nominal types (limit 256)", at);
+        let d = nominal_slot(cell(65));
+        set(enum_row(d), template); set(add(enum_row(d), 1), args);
+        set(d, cell(template)); set(add(d, 1), arity(template));
+        let widest = fold i in range(arity(template)) with words = 2 {
+            let field_type = parameter_type(template, i);
+            let ty = if type_variable(field_type) {
+                let scale = enum_scale(sub(field_type, 10));
+                let id = if scale > 0 { (args / scale) & 511 } else { 0 };
+                if id < 256 { id } else { nominal_slot(sub(id, 256)) }
+            } else { field_type };
+            let p = parameter(d, i);
+            set(p, cell(parameter(template, i))); set(add(p, 1), ty);
+            let n = add(width(ty), 1);
+            if n > words { n } else { words }
+        };
+        set(add(d, 34), ENUM_FLAG | widest);
+        inc(65);
+        d
+    }
+}
+
+fn enum_annotation(d: u64, name: u64) -> u64 needs { native, stdout } {
+    let count = cell(type_scope(d));
+    if count == 0 {
+        require(peek(0) != 60, "unexpected enum type arguments");
+        d
+    } else {
+        require_at(eat("<"), "expected enum type arguments", name);
+        let args = fold i in range(count) with packed = 0 {
+            if i != 0 { require(eat(","), "wrong enum type argument count") };
+            skip();
+            require(peek(0) != 62, "wrong enum type argument count");
+            let at = cell(0);
+            let ty = if uppercase(at) { find_nominal(identifier()) } else { scalar_type() };
+            skip();
+            require_at(peek(0) != 91, "invalid enum type argument", at);
+            packed | mul(enum_argument(ty, at), enum_scale(i))
+        };
+        require(eat(">"), "wrong enum type argument count");
+        enum_instance(d, args, name)
     }
 }
 
@@ -564,8 +779,10 @@ fn result_payload(success: bool) -> u64 needs { native, stdout } {
                 let d = find_nominal(name);
                 require_at(d != 0, "unknown type", name);
                 skip();
-                require_at(cell(type_scope(d)) == 0 || peek(0) == 60, "invalid result payload type", start);
-                record_annotation(d, start)
+                if is_enum(d) { enum_annotation(d, name) } else {
+                    require_at(cell(type_scope(d)) == 0 || peek(0) == 60, "invalid result payload type", start);
+                    record_annotation(d, start)
+                }
             }
         } else { scalar_type() }
     } };
@@ -711,7 +928,7 @@ fn typename(fields: bool) -> u64 needs { native, stdout } {
         if v != 0 { v } else {
             let d = find_nominal(name);
             require_at(d != 0, "unknown type", name);
-            record_annotation(d, 0)
+            if is_enum(d) { enum_annotation(d, name) } else { record_annotation(d, 0) }
         }
     } else {
         if eat("[") { array_annotation(fields) } else { builtin_type(fields) }
@@ -749,22 +966,31 @@ fn identifier() -> u64 needs { native, stdout } {
     start
 }
 
+// A function or local named 'borrow' remains an ordinary identifier.
+fn borrow_marker() -> bool needs { native } {
+    skip();
+    let start = cell(0);
+    if eat("borrow") {
+        skip();
+        if name_char(peek(0)) && !decimal(peek(0)) { true } else { set(0, start); false }
+    } else { false }
+}
+
 fn same_name(a: u64, b: u64) -> bool needs { native } {
     set(18, 0);
-    while name_char(cell(add(add(1024, a), cell(18)))) && cell(add(add(1024, a), cell(18))) == cell(add(add(1024, b), cell(18))) {
+    while name_char(source_byte(add(a, cell(18)))) && source_byte(add(a, cell(18))) == source_byte(add(b, cell(18))) {
         inc(18)
     };
-    !name_char(cell(add(add(1024, a), cell(18)))) && !name_char(cell(add(add(1024, b), cell(18))))
+    !name_char(source_byte(add(a, cell(18)))) && !name_char(source_byte(add(b, cell(18))))
 }
 
 // Hash the same identifier bytes for the constant and helper tables.
 // Both lookups still compare full spellings along the bucket chain.
 fn name_hash(name: u64) -> u64 needs { native } {
-    let start = add(1024, name);
     set(18, 0);
-    while name_char(cell(add(start, cell(18)))) { inc(18) };
+    while name_char(source_byte(add(name, cell(18)))) { inc(18) };
     fold i in range(cell(18)) with h = 2166136261 {
-        mul(h ^ cell(add(start, i)), 16777619)
+        mul(h ^ source_byte(add(name, i)), 16777619)
     }
 }
 
@@ -887,8 +1113,7 @@ fn extra_tag_slot(ty: u64) -> bool needs { native } {
     is_option(ty) || result_words(ty) != 0
 }
 
-fn declare(name: u64, ty: u64) -> unit needs { native, stdout } {
-    require_at(find_constant(name) == 0, "shadowed binding", name);
+fn slot_budget(name: u64, ty: u64) -> u64 needs { native, stdout } {
     let slot = cell(16);
     let end = add(slot, width(ty));
     require_at(end <= 64, "too many local slots (limit 64)", name);
@@ -901,6 +1126,13 @@ fn declare(name: u64, ty: u64) -> unit needs { native, stdout } {
         };
         require_at(add(end, tags) <= 64, "too many local slots (limit 64)", name)
     };
+    end
+}
+
+fn declare(name: u64, ty: u64) -> unit needs { native, stdout } {
+    require_at(find_constant(name) == 0, "shadowed binding", name);
+    let slot = cell(16);
+    let end = slot_budget(name, ty);
     require(lookup(name) == 64, "duplicate or shadowed local");
     set(variable(slot), name);
     set(add(variable(slot), 1), ty);
@@ -927,6 +1159,27 @@ fn bind(name: u64, ty: u64) -> unit needs { native, stdout } {
     let slot = cell(16);
     declare(name, ty);
     enqueue(9, slot, ty)
+}
+
+// Loan markers are checker-only operations. A lexical scope can open at
+// most one per allocated slot. Releasing that scope restores the outer
+// stack, including across opposing arms and early loop exits.
+fn open_loan(slot: u64) -> unit needs { native, stdout } {
+    set(HAS_LOANS, 1);
+    set(add(LOAN_STACK, slot), cell(LOAN_HEAD));
+    set(LOAN_HEAD, add(slot, 1));
+    // A parameter-relative range can be resolved by its caller only.
+    if cell(24) > WORKSPACE_SIZE {
+        enqueue(101, 0, 18446744073709551615)
+    } else { enqueue(101, cell(23), cell(24)) }
+}
+
+fn release_scope(count: u64) -> unit needs { native, stdout } {
+    while cell(LOAN_HEAD) > count {
+        enqueue(102, 0, 0);
+        set(LOAN_HEAD, cell(add(LOAN_STACK, sub(cell(LOAN_HEAD), 1))))
+    };
+    set(16, count)
 }
 
 fn bounds(lo: u64, hi: u64) -> unit needs { native } {
@@ -1068,7 +1321,9 @@ fn leaf() -> u64 needs { native, stdout } {
                 let slot = lookup(name);
                 require_at(slot < 64, "unknown binding", name);
                 let ty = cell(add(variable(slot), 1));
-                if !is_nominal(ty) { bounds(cell(add(variable(slot), 2)), cell(add(variable(slot), 3))) };
+                if !is_nominal(ty) || is_enum(ty) {
+                    bounds(cell(add(variable(slot), 2)), cell(add(variable(slot), 3)))
+                };
                 if eat(".") { project(ty, slot) } else {
                     if peek(0) == 91 { project_element(ty, slot) } else {
                         enqueue(8, slot, ty);
