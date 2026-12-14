@@ -44,7 +44,7 @@ installation, marketplace or build step is required.
 
 ```sh
 mkdir -p "$HOME/.vscode/extensions"
-ln -sT "$PWD/editors/vscode" "$HOME/.vscode/extensions/nearbycoder.oil-0.4.1"
+ln -sT "$PWD/editors/vscode" "$HOME/.vscode/extensions/nearbycoder.oil-0.4.2-dev"
 code "$PWD/bootstrap/examples/project"
 ```
 

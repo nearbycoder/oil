@@ -1,4 +1,4 @@
-Oil 0.4.1 | Self-hosted Linux compiler
+Oil 0.4.2-dev | Self-hosted Linux compiler
 
 The Linux seeds in bootstrap/SHA256SUMS include local_try_connect.
 Use the matching checkout for bootstrap/lib/web/async. For named workspace declarations

@@ -87,6 +87,9 @@ export function installation(dir, revision) {
         drivers.push({ target, file: name, bytes: data.length, sha256, url: href });
         links += `<a class="link" download href="${href}">Offline project driver</a>
           <a class="link" href="${source}bootstrap/tools/${tool}">Driver guide</a>`;
+        if (id === "macos") {
+          links += `<a class="link" href="https://github.com/nearbycoder/oil/blob/${revision}/docs/mac-apps.md">Build a Mac app</a>`;
+        }
       } else {
         links += `<a class="link" href="${source}bootstrap/targets/windows#locked-projects">Built-in project commands</a>`;
       }

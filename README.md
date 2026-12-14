@@ -19,7 +19,7 @@ works on Linux, macOS, Windows and WebAssembly.
 through negative coordinates in the browser. The [signed workspace calls](bootstrap/README.md#signed-workspace-cells)
 read and write `i64` values in the same cells as `cell` and `put_cell`.
 
-**On main** · [Build a native Mac app](docs/mac-apps.md) with a
+**[0.4.2-dev on main](docs/releases/v0.4.2-dev.md)** · [Build a native Mac app](docs/mac-apps.md) with a
 resizable window, menu bar controls and an optional Crude canvas.
 The [countdown model](bootstrap/tools/omac/mac-app/src/timer.oil) also
 runs on Linux, Windows and WebAssembly. Use the checkout's `omac` for

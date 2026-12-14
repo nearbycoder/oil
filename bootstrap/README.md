@@ -1,4 +1,4 @@
-# Freestanding Oil 0.4.1
+# Freestanding Oil 0.4.2-dev
 
 Check [the seed hashes](SHA256SUMS) before running a compiler. The
 [experimental 0.4.1 release notes](../docs/releases/v0.4.1.md) include

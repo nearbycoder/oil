@@ -1,8 +1,9 @@
 # Working with Oil 0.4
 
-Pin `v0.4.1` for the experimental release. Verify a download against the
-[release hashes](docs/releases/v0.4.1.md) or use the matching
-[checkout hashes](bootstrap/SHA256SUMS).
+Pin `v0.4.1` for the experimental release and use its
+[release hashes](docs/releases/v0.4.1.md). For
+[0.4.2-dev](docs/releases/v0.4.2-dev.md), pin the full Git revision and
+verify the [checkout hashes](bootstrap/SHA256SUMS).
 For a new Linux app, use [odriver](bootstrap/tools/odriver/README.md)
 with `new DIR --template cli`, `api` or `desktop`, then `dev DIR --checked`.
 The [browser lab](site/lab/README.md) runs the self-hosted Wasm compiler.
