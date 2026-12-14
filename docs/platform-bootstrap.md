@@ -1,5 +1,22 @@
 # Platform bootstrap checks
 
+## Mac app development after 0.4.1
+
+The [Mac app driver](mac-apps.md) at
+[`81fd199a`](https://github.com/nearbycoder/oil/commit/81fd199a47bacfc1f0299d2e4f506ea45b1c25fa)
+ran on an Apple M6 with macOS 27.3, Command Line Tools and SDK 27.2.
+The Mac seed and Linux x64 seed produced the same `omac`. Tests checked
+all four starter variants, ARM64 relocations, application launch,
+callbacks, signed coordinates, native controls and the Crude surface.
+The suite mounted a disk image and replaced a disposable installation
+through Sparkle 2.11.0. See [measurements](../bench/agent/mac-app/)
+and [remaining distribution checks](mac-apps.md#verification).
+
+The [portable model](../bootstrap/tools/omac/mac-app/src/timer.oil)
+also runs with Linux x64, emulated Linux ARM64, the Darwin adapter, Wine
+and both Wasm modes. AppKit stays on Apple silicon. The release matrix
+below describes the earlier tagged drivers.
+
 ## Oil 0.4
 
 Use [the installation replay](../bootstrap/tests/install-03/) for the

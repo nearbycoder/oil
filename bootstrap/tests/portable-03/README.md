@@ -51,6 +51,10 @@ checks. Intel Mac and the Rust reference dialect are outside the six rows.
   cases against fixed `.out` bytes. They cover malformed and overflowing
   decimal input, short writes and unchanged bytes, a full collection,
   retried I/O, a partial final word and failed clock samples.
+* On current drivers, the [Mac starter's shared model](../../tools/omac/mac-app/src/timer.oil)
+  receives a test clock. All six targets run the portable entry and its
+  three model tests without the AppKit source or any SDK. The separate
+  [installation replay](../install-03/) also checks the package locks.
 * The sole intentional change to a selected HOST-1 probe is
   `lang.option-array-field`. The verifier pins the 0.2 rejection separately
   and the current drivers build and run it. The tag also rejects the first

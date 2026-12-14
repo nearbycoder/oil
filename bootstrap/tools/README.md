@@ -1,6 +1,9 @@
 # Oil tools and freestanding commands
 
-To edit a locked application in Oil 0.3, start with [ochange](ochange/).
+To edit a locked application, start with [ochange](ochange/).
+On Apple silicon, [omac](omac/) builds freestanding programs and
+[native Mac apps](../../docs/mac-apps.md). On Linux, [odriver](odriver/)
+creates CLI, API and desktop projects.
 For other tasks, choose a [developer tool](#developer-tools), build the
 [five Linux commands](#search-files-and-process-data) or try the
 [streaming pipeline](#seven-streaming-commands). Run commands from the

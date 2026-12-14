@@ -54,6 +54,14 @@ python3 -IB bootstrap/tests/install-03/verify.py "$pages" --record "$out/receipt
   each direct compiler and locked project driver. Require matching images
   for each target and the coordinates −7 and −12 on every path,
   including standalone and runtime Wasm.
+* Generate the [Mac starter](../../../docs/mac-apps.md) with both
+  `--crude` and `--menu-bar`. Check the installed driver's API manifest,
+  both locks and the ARM64 object with its event symbol. Compare that
+  project's unmodified countdown core across the Linux, Mac and Windows
+  compilers and project drivers. Run the three tests on every native
+  driver. Both Wasm modes must also print `1498` in Node and Chromium.
+  [Native AppKit verification](../../tools/omac/#verify) separately
+  exercises the GUI and SDK commands on Apple silicon.
 * Have the Linux driver create CLI, API and Crude desktop projects.
   Check their locks independently, build and run all six project tests
   under `--checked`, execute the CLI and verify the rendered desktop

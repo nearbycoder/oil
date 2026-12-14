@@ -16,7 +16,9 @@ remain opt-in.
 On **Apple silicon**, use [the macOS seed and rebuild instructions](targets/macos/).
 The Mac compiler shares this frontend and emits signed ARM64 Mach-O files.
 It can also [reproduce both Linux seeds](targets/macos/#rebuild-the-linux-compilers-on-a-mac)
-without running Linux binaries.
+without running Linux binaries. For a [native AppKit window](../docs/mac-apps.md),
+use the checkout's [omac](tools/omac/) to emit a relocatable object and
+link it with the macOS SDK. The portable model keeps its own lock and tests.
 
 ## Linux bootstrap
 

@@ -19,6 +19,12 @@ works on Linux, macOS, Windows and WebAssembly.
 through negative coordinates in the browser. The [signed workspace calls](bootstrap/README.md#signed-workspace-cells)
 read and write `i64` values in the same cells as `cell` and `put_cell`.
 
+**On main** · [Build a native Mac app](docs/mac-apps.md) with a
+resizable window, menu bar controls and an optional Crude canvas.
+The [countdown model](bootstrap/tools/omac/mac-app/src/timer.oil) also
+runs on Linux, Windows and WebAssembly. Use the checkout's `omac` for
+this starter. The 0.4.1 download predates it.
+
 [Try stop readings](https://nearbycoder.github.io/oil/lab/?example=readings)
 in the browser. Run the [same locked project](bootstrap/examples/readings/)
 on Linux, Apple silicon or Windows x64. It uses generic enums,

@@ -8,6 +8,15 @@ with `new DIR --template cli`, `api` or `desktop`, then `dev DIR --checked`.
 The [browser lab](site/lab/README.md) runs the self-hosted Wasm compiler.
 The embedded homepage editor uses the Rust reference compiler.
 
+For a [native Mac app](docs/mac-apps.md), use a **pinned source checkout**
+that includes the AppKit driver. The published v0.4.1 driver predates these
+commands. On Apple silicon with the Command Line Tools, put the checkout's
+`bootstrap/tools/omac` on PATH, set `OMAC_REVISION` to the full trusted
+commit and run `omac doctor`. Use `omac new Timer --template mac-app`
+with optional `--menu-bar` and `--crude`. Run `omac dev Timer --checked`
+and click a button before expanding the UI. Keep one portable model with
+an injected clock. Review both locks after changing a shared file.
+
 The download manifest reports the package version and exact Git revision.
 Keep the compiler, target and flags with any diagnostic or benchmark you report.
 
@@ -208,6 +217,7 @@ The workflow below assumes the Linux checkout unless a tool lists another host.
 | Need | Use |
 | --- | --- |
 | Package an app on Linux | [oil](bootstrap/tools/oil/README.md) runs checked tests, vendors pinned local libraries and creates a distributable archive. |
+| Package an Apple silicon app | [omac](bootstrap/tools/omac/README.md) tests `Oil.pack`, checks `App.pack`, links AppKit and signs a local bundle with `omac bundle DIR --release`. Read `omac api --appkit` for the checked callback and control types. |
 | Run a shared local board | [Relay](bootstrap/examples/relay/README.md) connects a browser and a Crude desktop app to one Oil store. See the [Linux quick start](bootstrap/examples/relay/START.md) or [HTTPS deployment](bootstrap/examples/relay/deploy/README.md). |
 | Lower workspace declarations | [oextend](bootstrap/tools/oextend/README.md) lowers named workspace declarations and other extensions for older compilers. Use native syntax where the target supports it. |
 | Build an HTTP service | [oapi](bootstrap/tools/oapi/README.md) generates a client, routes, JSON codecs and OpenAPI from records. The [notebook](bootstrap/examples/notebook/README.md) includes a single-writer store. |

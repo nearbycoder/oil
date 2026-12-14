@@ -28,6 +28,25 @@ Use the separate Wasm generator for browsers. The homepage editor runs
 the Rust reference profile documented in llms-reference.txt. The separate
 lab uses the Oil compiler in Wasm runtime mode. See site/lab/README.md.
 
+Agent brief for native Mac applications on the development branch
+https://github.com/nearbycoder/oil/blob/main/docs/mac-apps.md
+Check the pinned Mac guide and omac --help first. The published v0.4.1
+driver predates mac-app. Use a trusted source commit that includes this
+template, verify bootstrap/SHA256SUMS and save the full revision and driver
+hash. Put the checkout's bootstrap/tools/omac on PATH and set OMAC_REVISION
+to that commit. On Apple silicon run omac doctor and omac api --appkit.
+Use omac new Timer --template mac-app with optional --menu-bar and --crude.
+Start with a clickable window via omac dev Timer --checked. Keep one
+portable model. Supply a deterministic clock and test actions headlessly.
+Review omac lock Timer and omac lock Timer --appkit before replacing Oil.lock
+and App.lock. Check, test and build the core with --checked. Exercise actual
+AppKit controls, keyboard, resizing and lifecycle events. Distinguish the
+driver's typed calls from project-local extensions. Keep SDK and asset
+caches private. Time compilation, linking and packaging separately with
+omac bundle Timer --release --json. For distribution, sign nested code
+inside out, notarize and staple the app and DMG, and test a signed upgrade
+from a disposable older build. Keep signing credentials in Keychain.
+
 Oil is an experimental systems programming language for coding agents.
 This guide covers the native compiler used to build Oil itself, command-line
 tools, network services and the Crude UI framework. For browser applications

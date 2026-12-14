@@ -133,6 +133,8 @@ python3 -IB bench/agent/replay.py --seed "bootstrap/seeds/oil-linux-$host"
 python3 -IB bench/agent/tasks/evaluate.py --self-test
 python3 -IB bench/agent/edit-study/study.py verify
 python3 -IB bench/agent/edit-study/test.py
+python3 -IB bench/agent/mac-app/measure.py verify bench/agent/mac-app/apple-m6.json
+python3 -IB bench/agent/mac-app/test.py
 bench/agent/perf-baseline/verify.py
 python3 -B -m unittest bench.agent.perf-baseline.test_verify bench.agent.commands-passes.test_replay
 # Full historical audits require the local v0.2.0 Git objects and a Linux x64 host.

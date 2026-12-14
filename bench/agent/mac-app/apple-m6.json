@@ -1,0 +1,1298 @@
+{
+  "bundleFlags": [
+    "--release",
+    "--checked",
+    "--json"
+  ],
+  "clang": "Apple clang version 21.0.0 (clang-2100.4.1.1)",
+  "driverSha256": "bc44316b9b9bae64bd208be59368839231a052f6ccc79a6a60a20c6008099687",
+  "machine": "Apple M6",
+  "medians": {
+    "menu-crude": {
+      "initial": {
+        "bitmapAllocations": 0,
+        "cpuMs": 18.838,
+        "cpuPercent": 0.942,
+        "framesCopied": 0,
+        "peakResidentBytes": 80379904,
+        "physicalFootprintBytes": 24347536,
+        "residentBytes": 80330752,
+        "timerEvents": 0,
+        "wallMs": 2007.292
+      },
+      "launchToDisplayMs": 161.087,
+      "second": {
+        "bitmapAllocations": 0,
+        "cpuMs": 24.967,
+        "cpuPercent": 1.243,
+        "framesCopied": 1,
+        "peakResidentBytes": 80920576,
+        "physicalFootprintBytes": 24789904,
+        "residentBytes": 80904192,
+        "timerEvents": 1,
+        "wallMs": 2008.025
+      },
+      "stagesMs": {
+        "check": 4.777,
+        "compile": 4.439,
+        "compileAndLink": 60.169,
+        "host": 1.937,
+        "link": 55.814,
+        "resources": 1.086,
+        "sdk": 2.497,
+        "sign": 16.481,
+        "test": 51.541,
+        "totalBuild": 142.493
+      },
+      "wallMs": 223.398
+    },
+    "window": {
+      "initial": {
+        "bitmapAllocations": 0,
+        "cpuMs": 15.434,
+        "cpuPercent": 0.766,
+        "framesCopied": 0,
+        "peakResidentBytes": 76136448,
+        "physicalFootprintBytes": 21103504,
+        "residentBytes": 75792384,
+        "timerEvents": 0,
+        "wallMs": 2006.882
+      },
+      "launchToDisplayMs": 140.655,
+      "second": {
+        "bitmapAllocations": 0,
+        "cpuMs": 18.734,
+        "cpuPercent": 0.93,
+        "framesCopied": 0,
+        "peakResidentBytes": 76251136,
+        "physicalFootprintBytes": 21349288,
+        "residentBytes": 76120064,
+        "timerEvents": 1,
+        "wallMs": 2015.429
+      },
+      "stagesMs": {
+        "check": 4.334,
+        "compile": 4.134,
+        "compileAndLink": 59.49,
+        "host": 1.973,
+        "link": 55.494,
+        "resources": 1.013,
+        "sdk": 2.482,
+        "sign": 16.539,
+        "test": 53.68,
+        "totalBuild": 143.369
+      },
+      "wallMs": 224.504
+    }
+  },
+  "profileFlags": [
+    "--press",
+    "2",
+    "--seconds",
+    "2",
+    "--json"
+  ],
+  "projects": {
+    "menu-crude": {
+      "flags": [
+        "--menu-bar",
+        "--crude"
+      ],
+      "locks": {
+        "App.lock": "9b80adae617a076146187f0e8f5debd7d967f5312447b8aadb81cff539269feb",
+        "Oil.lock": "0cd097e424243913c00ae62b87ed2acbb6c2f273856810d9b48f90f15aab69c2"
+      }
+    },
+    "window": {
+      "flags": [],
+      "locks": {
+        "App.lock": "f21b95278a95d9c3e17a4c96f2bcba9e7d826766cebd29234984ddae00b479c5",
+        "Oil.lock": "0cd097e424243913c00ae62b87ed2acbb6c2f273856810d9b48f90f15aab69c2"
+      }
+    }
+  },
+  "python": "3.9.6",
+  "revision": "81fd199a47bacfc1f0299d2e4f506ea45b1c25fa",
+  "rows": [
+    {
+      "cache": {
+        "host": false,
+        "icon": false,
+        "sdk": false
+      },
+      "executableBytes": 100464,
+      "executableSha256": "2b512cae9118339dd35a24071b2c7fc9742161890105c683bd14cb87fe413920",
+      "index": 0,
+      "kind": "first",
+      "milliseconds": {
+        "check": 4.111,
+        "compile": 4.109,
+        "host": 223.249,
+        "link": 55.203,
+        "resources": 123.083,
+        "sdk": 25.461,
+        "sign": 16.688,
+        "test": 50.19,
+        "totalBuild": 506.317
+      },
+      "objectSha256": "2f3da1adbd567b9e86a8137fe6369235fb561c8b0c094196dd3bb28064c15905",
+      "variant": "window",
+      "wallMs": 587.021
+    },
+    {
+      "cache": {
+        "host": false,
+        "icon": false,
+        "sdk": false
+      },
+      "executableBytes": 100480,
+      "executableSha256": "f3237ae8d2fb3f213e2fd2dfca84f4ec92790092c26cc21a477653b84dc2f0e3",
+      "index": 0,
+      "kind": "first",
+      "milliseconds": {
+        "check": 4.66,
+        "compile": 4.527,
+        "host": 222.195,
+        "link": 55.587,
+        "resources": 122.373,
+        "sdk": 26.336,
+        "sign": 16.134,
+        "test": 51.353,
+        "totalBuild": 507.423
+      },
+      "objectSha256": "9be2fc82d3de5366f93d6f4ae05bb4e76771ca93b13e492e6b6e4fa8908144aa",
+      "variant": "menu-crude",
+      "wallMs": 587.729
+    },
+    {
+      "cache": {
+        "host": true,
+        "icon": true,
+        "sdk": true
+      },
+      "executableBytes": 100480,
+      "executableSha256": "f3237ae8d2fb3f213e2fd2dfca84f4ec92790092c26cc21a477653b84dc2f0e3",
+      "index": 1,
+      "kind": "repeat",
+      "milliseconds": {
+        "check": 4.765,
+        "compile": 4.349,
+        "host": 1.982,
+        "link": 55.02,
+        "resources": 1.021,
+        "sdk": 2.469,
+        "sign": 16.574,
+        "test": 50.998,
+        "totalBuild": 140.935
+      },
+      "objectSha256": "9be2fc82d3de5366f93d6f4ae05bb4e76771ca93b13e492e6b6e4fa8908144aa",
+      "variant": "menu-crude",
+      "wallMs": 221.788
+    },
+    {
+      "cache": {
+        "host": true,
+        "icon": true,
+        "sdk": true
+      },
+      "executableBytes": 100464,
+      "executableSha256": "2b512cae9118339dd35a24071b2c7fc9742161890105c683bd14cb87fe413920",
+      "index": 1,
+      "kind": "repeat",
+      "milliseconds": {
+        "check": 4.224,
+        "compile": 4.053,
+        "host": 1.868,
+        "link": 55.37,
+        "resources": 0.994,
+        "sdk": 2.427,
+        "sign": 17.925,
+        "test": 51.43,
+        "totalBuild": 142.106
+      },
+      "objectSha256": "2f3da1adbd567b9e86a8137fe6369235fb561c8b0c094196dd3bb28064c15905",
+      "variant": "window",
+      "wallMs": 222.762
+    },
+    {
+      "cache": {
+        "host": true,
+        "icon": true,
+        "sdk": true
+      },
+      "executableBytes": 100464,
+      "executableSha256": "2b512cae9118339dd35a24071b2c7fc9742161890105c683bd14cb87fe413920",
+      "index": 2,
+      "kind": "repeat",
+      "milliseconds": {
+        "check": 4.518,
+        "compile": 4.245,
+        "host": 1.973,
+        "link": 56.409,
+        "resources": 1.052,
+        "sdk": 2.542,
+        "sign": 16.125,
+        "test": 54.346,
+        "totalBuild": 145.034
+      },
+      "objectSha256": "2f3da1adbd567b9e86a8137fe6369235fb561c8b0c094196dd3bb28064c15905",
+      "variant": "window",
+      "wallMs": 226.056
+    },
+    {
+      "cache": {
+        "host": true,
+        "icon": true,
+        "sdk": true
+      },
+      "executableBytes": 100480,
+      "executableSha256": "f3237ae8d2fb3f213e2fd2dfca84f4ec92790092c26cc21a477653b84dc2f0e3",
+      "index": 2,
+      "kind": "repeat",
+      "milliseconds": {
+        "check": 4.984,
+        "compile": 4.377,
+        "host": 1.954,
+        "link": 55.416,
+        "resources": 1.099,
+        "sdk": 2.394,
+        "sign": 16.481,
+        "test": 55.753,
+        "totalBuild": 146.269
+      },
+      "objectSha256": "9be2fc82d3de5366f93d6f4ae05bb4e76771ca93b13e492e6b6e4fa8908144aa",
+      "variant": "menu-crude",
+      "wallMs": 226.892
+    },
+    {
+      "cache": {
+        "host": true,
+        "icon": true,
+        "sdk": true
+      },
+      "executableBytes": 100480,
+      "executableSha256": "f3237ae8d2fb3f213e2fd2dfca84f4ec92790092c26cc21a477653b84dc2f0e3",
+      "index": 3,
+      "kind": "repeat",
+      "milliseconds": {
+        "check": 4.614,
+        "compile": 4.435,
+        "host": 1.936,
+        "link": 56.733,
+        "resources": 1.083,
+        "sdk": 2.497,
+        "sign": 16.524,
+        "test": 50.498,
+        "totalBuild": 142.113
+      },
+      "objectSha256": "9be2fc82d3de5366f93d6f4ae05bb4e76771ca93b13e492e6b6e4fa8908144aa",
+      "variant": "menu-crude",
+      "wallMs": 222.599
+    },
+    {
+      "cache": {
+        "host": true,
+        "icon": true,
+        "sdk": true
+      },
+      "executableBytes": 100464,
+      "executableSha256": "2b512cae9118339dd35a24071b2c7fc9742161890105c683bd14cb87fe413920",
+      "index": 3,
+      "kind": "repeat",
+      "milliseconds": {
+        "check": 4.214,
+        "compile": 3.877,
+        "host": 2.487,
+        "link": 55.709,
+        "resources": 1.026,
+        "sdk": 2.249,
+        "sign": 16.634,
+        "test": 51.303,
+        "totalBuild": 141.296
+      },
+      "objectSha256": "2f3da1adbd567b9e86a8137fe6369235fb561c8b0c094196dd3bb28064c15905",
+      "variant": "window",
+      "wallMs": 222.841
+    },
+    {
+      "cache": {
+        "host": true,
+        "icon": true,
+        "sdk": true
+      },
+      "executableBytes": 100464,
+      "executableSha256": "2b512cae9118339dd35a24071b2c7fc9742161890105c683bd14cb87fe413920",
+      "index": 4,
+      "kind": "repeat",
+      "milliseconds": {
+        "check": 4.596,
+        "compile": 4.196,
+        "host": 2.11,
+        "link": 56.007,
+        "resources": 1.013,
+        "sdk": 2.447,
+        "sign": 16.58,
+        "test": 54.799,
+        "totalBuild": 145.57
+      },
+      "objectSha256": "2f3da1adbd567b9e86a8137fe6369235fb561c8b0c094196dd3bb28064c15905",
+      "variant": "window",
+      "wallMs": 226.362
+    },
+    {
+      "cache": {
+        "host": true,
+        "icon": true,
+        "sdk": true
+      },
+      "executableBytes": 100480,
+      "executableSha256": "f3237ae8d2fb3f213e2fd2dfca84f4ec92790092c26cc21a477653b84dc2f0e3",
+      "index": 4,
+      "kind": "repeat",
+      "milliseconds": {
+        "check": 4.821,
+        "compile": 4.682,
+        "host": 1.889,
+        "link": 56.138,
+        "resources": 1.093,
+        "sdk": 2.516,
+        "sign": 16.983,
+        "test": 53.631,
+        "totalBuild": 145.578
+      },
+      "objectSha256": "9be2fc82d3de5366f93d6f4ae05bb4e76771ca93b13e492e6b6e4fa8908144aa",
+      "variant": "menu-crude",
+      "wallMs": 226.399
+    },
+    {
+      "cache": {
+        "host": true,
+        "icon": true,
+        "sdk": true
+      },
+      "executableBytes": 100480,
+      "executableSha256": "f3237ae8d2fb3f213e2fd2dfca84f4ec92790092c26cc21a477653b84dc2f0e3",
+      "index": 5,
+      "kind": "repeat",
+      "milliseconds": {
+        "check": 4.735,
+        "compile": 4.351,
+        "host": 1.776,
+        "link": 55.114,
+        "resources": 1.079,
+        "sdk": 2.543,
+        "sign": 16.782,
+        "test": 51.541,
+        "totalBuild": 141.682
+      },
+      "objectSha256": "9be2fc82d3de5366f93d6f4ae05bb4e76771ca93b13e492e6b6e4fa8908144aa",
+      "variant": "menu-crude",
+      "wallMs": 222.482
+    },
+    {
+      "cache": {
+        "host": true,
+        "icon": true,
+        "sdk": true
+      },
+      "executableBytes": 100464,
+      "executableSha256": "2b512cae9118339dd35a24071b2c7fc9742161890105c683bd14cb87fe413920",
+      "index": 5,
+      "kind": "repeat",
+      "milliseconds": {
+        "check": 4.369,
+        "compile": 4.137,
+        "host": 1.91,
+        "link": 55.25,
+        "resources": 0.989,
+        "sdk": 2.489,
+        "sign": 16.53,
+        "test": 53.767,
+        "totalBuild": 143.369
+      },
+      "objectSha256": "2f3da1adbd567b9e86a8137fe6369235fb561c8b0c094196dd3bb28064c15905",
+      "variant": "window",
+      "wallMs": 224.504
+    },
+    {
+      "cache": {
+        "host": true,
+        "icon": true,
+        "sdk": true
+      },
+      "executableBytes": 100464,
+      "executableSha256": "2b512cae9118339dd35a24071b2c7fc9742161890105c683bd14cb87fe413920",
+      "index": 6,
+      "kind": "repeat",
+      "milliseconds": {
+        "check": 4.433,
+        "compile": 4.134,
+        "host": 1.985,
+        "link": 56.823,
+        "resources": 1.011,
+        "sdk": 2.433,
+        "sign": 16.591,
+        "test": 54.254,
+        "totalBuild": 145.42
+      },
+      "objectSha256": "2f3da1adbd567b9e86a8137fe6369235fb561c8b0c094196dd3bb28064c15905",
+      "variant": "window",
+      "wallMs": 225.943
+    },
+    {
+      "cache": {
+        "host": true,
+        "icon": true,
+        "sdk": true
+      },
+      "executableBytes": 100480,
+      "executableSha256": "f3237ae8d2fb3f213e2fd2dfca84f4ec92790092c26cc21a477653b84dc2f0e3",
+      "index": 6,
+      "kind": "repeat",
+      "milliseconds": {
+        "check": 5.013,
+        "compile": 4.786,
+        "host": 1.875,
+        "link": 55.039,
+        "resources": 1.111,
+        "sdk": 2.264,
+        "sign": 16.339,
+        "test": 55.978,
+        "totalBuild": 146.221
+      },
+      "objectSha256": "9be2fc82d3de5366f93d6f4ae05bb4e76771ca93b13e492e6b6e4fa8908144aa",
+      "variant": "menu-crude",
+      "wallMs": 226.676
+    },
+    {
+      "cache": {
+        "host": true,
+        "icon": true,
+        "sdk": true
+      },
+      "executableBytes": 100480,
+      "executableSha256": "f3237ae8d2fb3f213e2fd2dfca84f4ec92790092c26cc21a477653b84dc2f0e3",
+      "index": 7,
+      "kind": "repeat",
+      "milliseconds": {
+        "check": 4.836,
+        "compile": 4.662,
+        "host": 1.832,
+        "link": 55.481,
+        "resources": 1.058,
+        "sdk": 2.345,
+        "sign": 16.164,
+        "test": 52.489,
+        "totalBuild": 142.699
+      },
+      "objectSha256": "9be2fc82d3de5366f93d6f4ae05bb4e76771ca93b13e492e6b6e4fa8908144aa",
+      "variant": "menu-crude",
+      "wallMs": 223.398
+    },
+    {
+      "cache": {
+        "host": true,
+        "icon": true,
+        "sdk": true
+      },
+      "executableBytes": 100464,
+      "executableSha256": "2b512cae9118339dd35a24071b2c7fc9742161890105c683bd14cb87fe413920",
+      "index": 7,
+      "kind": "repeat",
+      "milliseconds": {
+        "check": 4.301,
+        "compile": 4.027,
+        "host": 2.097,
+        "link": 54.971,
+        "resources": 0.97,
+        "sdk": 2.454,
+        "sign": 16.539,
+        "test": 54.135,
+        "totalBuild": 143.363
+      },
+      "objectSha256": "2f3da1adbd567b9e86a8137fe6369235fb561c8b0c094196dd3bb28064c15905",
+      "variant": "window",
+      "wallMs": 224.176
+    },
+    {
+      "cache": {
+        "host": true,
+        "icon": true,
+        "sdk": true
+      },
+      "executableBytes": 100464,
+      "executableSha256": "2b512cae9118339dd35a24071b2c7fc9742161890105c683bd14cb87fe413920",
+      "index": 8,
+      "kind": "repeat",
+      "milliseconds": {
+        "check": 4.758,
+        "compile": 4.361,
+        "host": 2.256,
+        "link": 54.82,
+        "resources": 1.21,
+        "sdk": 3.095,
+        "sign": 16.314,
+        "test": 48.447,
+        "totalBuild": 139.208
+      },
+      "objectSha256": "2f3da1adbd567b9e86a8137fe6369235fb561c8b0c094196dd3bb28064c15905",
+      "variant": "window",
+      "wallMs": 220.351
+    },
+    {
+      "cache": {
+        "host": true,
+        "icon": true,
+        "sdk": true
+      },
+      "executableBytes": 100480,
+      "executableSha256": "f3237ae8d2fb3f213e2fd2dfca84f4ec92790092c26cc21a477653b84dc2f0e3",
+      "index": 8,
+      "kind": "repeat",
+      "milliseconds": {
+        "check": 4.811,
+        "compile": 4.355,
+        "host": 2.11,
+        "link": 55.814,
+        "resources": 1.07,
+        "sdk": 2.827,
+        "sign": 16.54,
+        "test": 45.427,
+        "totalBuild": 136.749
+      },
+      "objectSha256": "9be2fc82d3de5366f93d6f4ae05bb4e76771ca93b13e492e6b6e4fa8908144aa",
+      "variant": "menu-crude",
+      "wallMs": 217.523
+    },
+    {
+      "cache": {
+        "host": true,
+        "icon": true,
+        "sdk": true
+      },
+      "executableBytes": 100480,
+      "executableSha256": "f3237ae8d2fb3f213e2fd2dfca84f4ec92790092c26cc21a477653b84dc2f0e3",
+      "index": 9,
+      "kind": "repeat",
+      "milliseconds": {
+        "check": 4.767,
+        "compile": 4.41,
+        "host": 2.071,
+        "link": 54.957,
+        "resources": 1.086,
+        "sdk": 2.863,
+        "sign": 16.611,
+        "test": 45.37,
+        "totalBuild": 135.962
+      },
+      "objectSha256": "9be2fc82d3de5366f93d6f4ae05bb4e76771ca93b13e492e6b6e4fa8908144aa",
+      "variant": "menu-crude",
+      "wallMs": 216.971
+    },
+    {
+      "cache": {
+        "host": true,
+        "icon": true,
+        "sdk": true
+      },
+      "executableBytes": 100464,
+      "executableSha256": "2b512cae9118339dd35a24071b2c7fc9742161890105c683bd14cb87fe413920",
+      "index": 9,
+      "kind": "repeat",
+      "milliseconds": {
+        "check": 4.191,
+        "compile": 4.188,
+        "host": 2.043,
+        "link": 55.302,
+        "resources": 0.983,
+        "sdk": 2.974,
+        "sign": 43.643,
+        "test": 48.062,
+        "totalBuild": 165.214
+      },
+      "objectSha256": "2f3da1adbd567b9e86a8137fe6369235fb561c8b0c094196dd3bb28064c15905",
+      "variant": "window",
+      "wallMs": 246.226
+    },
+    {
+      "cache": {
+        "host": true,
+        "icon": true,
+        "sdk": true
+      },
+      "executableBytes": 100464,
+      "executableSha256": "2b512cae9118339dd35a24071b2c7fc9742161890105c683bd14cb87fe413920",
+      "index": 10,
+      "kind": "repeat",
+      "milliseconds": {
+        "check": 4.309,
+        "compile": 4.091,
+        "host": 1.864,
+        "link": 55.389,
+        "resources": 1.038,
+        "sdk": 3.231,
+        "sign": 16.375,
+        "test": 45.004,
+        "totalBuild": 135.093
+      },
+      "objectSha256": "2f3da1adbd567b9e86a8137fe6369235fb561c8b0c094196dd3bb28064c15905",
+      "variant": "window",
+      "wallMs": 223.476
+    },
+    {
+      "cache": {
+        "host": true,
+        "icon": true,
+        "sdk": true
+      },
+      "executableBytes": 100480,
+      "executableSha256": "f3237ae8d2fb3f213e2fd2dfca84f4ec92790092c26cc21a477653b84dc2f0e3",
+      "index": 10,
+      "kind": "repeat",
+      "milliseconds": {
+        "check": 4.771,
+        "compile": 4.378,
+        "host": 2.251,
+        "link": 55.466,
+        "resources": 1.17,
+        "sdk": 3.094,
+        "sign": 16.448,
+        "test": 49.212,
+        "totalBuild": 140.607
+      },
+      "objectSha256": "9be2fc82d3de5366f93d6f4ae05bb4e76771ca93b13e492e6b6e4fa8908144aa",
+      "variant": "menu-crude",
+      "wallMs": 221.909
+    },
+    {
+      "cache": {
+        "host": true,
+        "icon": true,
+        "sdk": true
+      },
+      "executableBytes": 100480,
+      "executableSha256": "f3237ae8d2fb3f213e2fd2dfca84f4ec92790092c26cc21a477653b84dc2f0e3",
+      "index": 11,
+      "kind": "repeat",
+      "milliseconds": {
+        "check": 4.777,
+        "compile": 4.563,
+        "host": 2.114,
+        "link": 56.36,
+        "resources": 1.099,
+        "sdk": 2.826,
+        "sign": 16.636,
+        "test": 44.201,
+        "totalBuild": 136.405
+      },
+      "objectSha256": "9be2fc82d3de5366f93d6f4ae05bb4e76771ca93b13e492e6b6e4fa8908144aa",
+      "variant": "menu-crude",
+      "wallMs": 217.198
+    },
+    {
+      "cache": {
+        "host": true,
+        "icon": true,
+        "sdk": true
+      },
+      "executableBytes": 100464,
+      "executableSha256": "2b512cae9118339dd35a24071b2c7fc9742161890105c683bd14cb87fe413920",
+      "index": 11,
+      "kind": "repeat",
+      "milliseconds": {
+        "check": 4.078,
+        "compile": 3.965,
+        "host": 1.876,
+        "link": 55.494,
+        "resources": 1.018,
+        "sdk": 3.045,
+        "sign": 16.261,
+        "test": 47.435,
+        "totalBuild": 136.954
+      },
+      "objectSha256": "2f3da1adbd567b9e86a8137fe6369235fb561c8b0c094196dd3bb28064c15905",
+      "variant": "window",
+      "wallMs": 217.515
+    },
+    {
+      "cache": {
+        "host": true,
+        "icon": true,
+        "sdk": true
+      },
+      "executableBytes": 100464,
+      "executableSha256": "2b512cae9118339dd35a24071b2c7fc9742161890105c683bd14cb87fe413920",
+      "index": 12,
+      "kind": "repeat",
+      "milliseconds": {
+        "check": 4.334,
+        "compile": 4.091,
+        "host": 1.881,
+        "link": 55.269,
+        "resources": 1.038,
+        "sdk": 2.141,
+        "sign": 16.378,
+        "test": 53.446,
+        "totalBuild": 142.371
+      },
+      "objectSha256": "2f3da1adbd567b9e86a8137fe6369235fb561c8b0c094196dd3bb28064c15905",
+      "variant": "window",
+      "wallMs": 223.033
+    },
+    {
+      "cache": {
+        "host": true,
+        "icon": true,
+        "sdk": true
+      },
+      "executableBytes": 100480,
+      "executableSha256": "f3237ae8d2fb3f213e2fd2dfca84f4ec92790092c26cc21a477653b84dc2f0e3",
+      "index": 12,
+      "kind": "repeat",
+      "milliseconds": {
+        "check": 4.999,
+        "compile": 4.608,
+        "host": 1.937,
+        "link": 57.043,
+        "resources": 1.107,
+        "sdk": 2.48,
+        "sign": 16.4,
+        "test": 52.181,
+        "totalBuild": 144.514
+      },
+      "objectSha256": "9be2fc82d3de5366f93d6f4ae05bb4e76771ca93b13e492e6b6e4fa8908144aa",
+      "variant": "menu-crude",
+      "wallMs": 225.667
+    },
+    {
+      "cache": {
+        "host": true,
+        "icon": true,
+        "sdk": true
+      },
+      "executableBytes": 100480,
+      "executableSha256": "f3237ae8d2fb3f213e2fd2dfca84f4ec92790092c26cc21a477653b84dc2f0e3",
+      "index": 13,
+      "kind": "repeat",
+      "milliseconds": {
+        "check": 5.037,
+        "compile": 4.439,
+        "host": 1.899,
+        "link": 56.178,
+        "resources": 1.095,
+        "sdk": 2.253,
+        "sign": 16.294,
+        "test": 55.751,
+        "totalBuild": 146.809
+      },
+      "objectSha256": "9be2fc82d3de5366f93d6f4ae05bb4e76771ca93b13e492e6b6e4fa8908144aa",
+      "variant": "menu-crude",
+      "wallMs": 227.536
+    },
+    {
+      "cache": {
+        "host": true,
+        "icon": true,
+        "sdk": true
+      },
+      "executableBytes": 100464,
+      "executableSha256": "2b512cae9118339dd35a24071b2c7fc9742161890105c683bd14cb87fe413920",
+      "index": 13,
+      "kind": "repeat",
+      "milliseconds": {
+        "check": 4.557,
+        "compile": 4.28,
+        "host": 2.045,
+        "link": 63.142,
+        "resources": 1.092,
+        "sdk": 2.362,
+        "sign": 17.136,
+        "test": 53.73,
+        "totalBuild": 152.303
+      },
+      "objectSha256": "2f3da1adbd567b9e86a8137fe6369235fb561c8b0c094196dd3bb28064c15905",
+      "variant": "window",
+      "wallMs": 234.82
+    },
+    {
+      "cache": {
+        "host": true,
+        "icon": true,
+        "sdk": true
+      },
+      "executableBytes": 100464,
+      "executableSha256": "2b512cae9118339dd35a24071b2c7fc9742161890105c683bd14cb87fe413920",
+      "index": 14,
+      "kind": "repeat",
+      "milliseconds": {
+        "check": 4.155,
+        "compile": 4.099,
+        "host": 1.959,
+        "link": 56.387,
+        "resources": 1.006,
+        "sdk": 2.482,
+        "sign": 16.029,
+        "test": 53.68,
+        "totalBuild": 143.617
+      },
+      "objectSha256": "2f3da1adbd567b9e86a8137fe6369235fb561c8b0c094196dd3bb28064c15905",
+      "variant": "window",
+      "wallMs": 224.634
+    },
+    {
+      "cache": {
+        "host": true,
+        "icon": true,
+        "sdk": true
+      },
+      "executableBytes": 100480,
+      "executableSha256": "f3237ae8d2fb3f213e2fd2dfca84f4ec92790092c26cc21a477653b84dc2f0e3",
+      "index": 14,
+      "kind": "repeat",
+      "milliseconds": {
+        "check": 4.766,
+        "compile": 4.536,
+        "host": 1.893,
+        "link": 56.418,
+        "resources": 1.083,
+        "sdk": 2.554,
+        "sign": 16.082,
+        "test": 52.008,
+        "totalBuild": 143.168
+      },
+      "objectSha256": "9be2fc82d3de5366f93d6f4ae05bb4e76771ca93b13e492e6b6e4fa8908144aa",
+      "variant": "menu-crude",
+      "wallMs": 223.919
+    },
+    {
+      "cache": {
+        "host": true,
+        "icon": true,
+        "sdk": true
+      },
+      "executableBytes": 100480,
+      "executableSha256": "f3237ae8d2fb3f213e2fd2dfca84f4ec92790092c26cc21a477653b84dc2f0e3",
+      "index": 15,
+      "kind": "repeat",
+      "milliseconds": {
+        "check": 4.694,
+        "compile": 4.535,
+        "host": 1.975,
+        "link": 56.299,
+        "resources": 1.086,
+        "sdk": 2.373,
+        "sign": 16.425,
+        "test": 51.233,
+        "totalBuild": 142.493
+      },
+      "objectSha256": "9be2fc82d3de5366f93d6f4ae05bb4e76771ca93b13e492e6b6e4fa8908144aa",
+      "variant": "menu-crude",
+      "wallMs": 223.839
+    },
+    {
+      "cache": {
+        "host": true,
+        "icon": true,
+        "sdk": true
+      },
+      "executableBytes": 100464,
+      "executableSha256": "2b512cae9118339dd35a24071b2c7fc9742161890105c683bd14cb87fe413920",
+      "index": 15,
+      "kind": "repeat",
+      "milliseconds": {
+        "check": 4.483,
+        "compile": 4.235,
+        "host": 1.903,
+        "link": 56.82,
+        "resources": 1.012,
+        "sdk": 2.495,
+        "sign": 16.697,
+        "test": 53.89,
+        "totalBuild": 145.393
+      },
+      "objectSha256": "2f3da1adbd567b9e86a8137fe6369235fb561c8b0c094196dd3bb28064c15905",
+      "variant": "window",
+      "wallMs": 226.368
+    },
+    {
+      "cache": {
+        "host": false,
+        "icon": true,
+        "sdk": true
+      },
+      "executableBytes": 101264,
+      "executableSha256": "a6914b2f037cd29c23ccb5abefd81d5fc10d0fab159a4e7e2834d97ba8b11fd1",
+      "index": 0,
+      "kind": "profile",
+      "milliseconds": {
+        "check": 4.169,
+        "compile": 3.972,
+        "host": 230.039,
+        "link": 56.287,
+        "resources": 0.964,
+        "sdk": 2.357,
+        "sign": 16.503,
+        "test": 51.069,
+        "totalBuild": 369.241
+      },
+      "objectSha256": "2f3da1adbd567b9e86a8137fe6369235fb561c8b0c094196dd3bb28064c15905",
+      "profile": {
+        "button": 2,
+        "initial": {
+          "bitmapAllocations": 0,
+          "cpuMs": 15.434000000000003,
+          "cpuPercent": 0.7664602224488778,
+          "framesCopied": 0,
+          "peakResidentBytes": 76070912,
+          "physicalFootprintBytes": 21103504,
+          "residentBytes": 75792384,
+          "timerEvents": 0,
+          "wallMs": 2013.6726666241884
+        },
+        "launchBitmaps": 0,
+        "launchFrames": 0,
+        "launchToDisplayMs": 140.655,
+        "second": {
+          "bitmapAllocations": 0,
+          "cpuMs": 17.836000000000006,
+          "cpuPercent": 0.8849730413838017,
+          "framesCopied": 0,
+          "peakResidentBytes": 76218368,
+          "physicalFootprintBytes": 21349264,
+          "residentBytes": 76120064,
+          "timerEvents": 1,
+          "wallMs": 2015.4286250472069
+        }
+      },
+      "variant": "window",
+      "wallMs": 4786.155
+    },
+    {
+      "cache": {
+        "host": false,
+        "icon": true,
+        "sdk": true
+      },
+      "executableBytes": 117696,
+      "executableSha256": "8ce6bb9adb4a8bfdb9e04382ac2c251e1bd9cfb49b2cd6fe3622cb540ea1d81e",
+      "index": 0,
+      "kind": "profile",
+      "milliseconds": {
+        "check": 4.933,
+        "compile": 4.652,
+        "host": 232.518,
+        "link": 57.081,
+        "resources": 1.166,
+        "sdk": 2.588,
+        "sign": 16.597,
+        "test": 60.919,
+        "totalBuild": 384.338
+      },
+      "objectSha256": "9be2fc82d3de5366f93d6f4ae05bb4e76771ca93b13e492e6b6e4fa8908144aa",
+      "profile": {
+        "button": 2,
+        "initial": {
+          "bitmapAllocations": 0,
+          "cpuMs": 18.682000000000006,
+          "cpuPercent": 0.9277148095921713,
+          "framesCopied": 0,
+          "peakResidentBytes": 80216064,
+          "physicalFootprintBytes": 24232848,
+          "residentBytes": 71106560,
+          "timerEvents": 0,
+          "wallMs": 2013.765416573733
+        },
+        "launchBitmaps": 1,
+        "launchFrames": 1,
+        "launchToDisplayMs": 154.706,
+        "second": {
+          "bitmapAllocations": 0,
+          "cpuMs": 28.276999999999997,
+          "cpuPercent": 1.4051543775304316,
+          "framesCopied": 1,
+          "peakResidentBytes": 80216064,
+          "physicalFootprintBytes": 24675216,
+          "residentBytes": 74301440,
+          "timerEvents": 1,
+          "wallMs": 2012.3767503537238
+        }
+      },
+      "variant": "menu-crude",
+      "wallMs": 4834.104
+    },
+    {
+      "cache": {
+        "host": true,
+        "icon": true,
+        "sdk": true
+      },
+      "executableBytes": 117696,
+      "executableSha256": "8ce6bb9adb4a8bfdb9e04382ac2c251e1bd9cfb49b2cd6fe3622cb540ea1d81e",
+      "index": 1,
+      "kind": "profile",
+      "milliseconds": {
+        "check": 4.883,
+        "compile": 4.508,
+        "host": 1.987,
+        "link": 58.912,
+        "resources": 1.127,
+        "sdk": 2.941,
+        "sign": 17.399,
+        "test": 51.642,
+        "totalBuild": 147.312
+      },
+      "objectSha256": "9be2fc82d3de5366f93d6f4ae05bb4e76771ca93b13e492e6b6e4fa8908144aa",
+      "profile": {
+        "button": 2,
+        "initial": {
+          "bitmapAllocations": 0,
+          "cpuMs": 19.109,
+          "cpuPercent": 0.9519792027996786,
+          "framesCopied": 0,
+          "peakResidentBytes": 80543744,
+          "physicalFootprintBytes": 24593320,
+          "residentBytes": 80527360,
+          "timerEvents": 0,
+          "wallMs": 2007.2917500510812
+        },
+        "launchBitmaps": 1,
+        "launchFrames": 1,
+        "launchToDisplayMs": 162.108,
+        "second": {
+          "bitmapAllocations": 0,
+          "cpuMs": 24.421000000000014,
+          "cpuPercent": 1.2204747493556345,
+          "framesCopied": 1,
+          "peakResidentBytes": 81117184,
+          "physicalFootprintBytes": 25035688,
+          "residentBytes": 81100800,
+          "timerEvents": 1,
+          "wallMs": 2000.9426670148969
+        }
+      },
+      "variant": "menu-crude",
+      "wallMs": 4560.478
+    },
+    {
+      "cache": {
+        "host": true,
+        "icon": true,
+        "sdk": true
+      },
+      "executableBytes": 101264,
+      "executableSha256": "a6914b2f037cd29c23ccb5abefd81d5fc10d0fab159a4e7e2834d97ba8b11fd1",
+      "index": 1,
+      "kind": "profile",
+      "milliseconds": {
+        "check": 4.529,
+        "compile": 3.931,
+        "host": 2.219,
+        "link": 58.594,
+        "resources": 1.714,
+        "sdk": 4.706,
+        "sign": 16.472,
+        "test": 47.844,
+        "totalBuild": 144.079
+      },
+      "objectSha256": "2f3da1adbd567b9e86a8137fe6369235fb561c8b0c094196dd3bb28064c15905",
+      "profile": {
+        "button": 2,
+        "initial": {
+          "bitmapAllocations": 0,
+          "cpuMs": 17.310000000000006,
+          "cpuPercent": 0.8639689390277172,
+          "framesCopied": 0,
+          "peakResidentBytes": 76300288,
+          "physicalFootprintBytes": 21087120,
+          "residentBytes": 73613312,
+          "timerEvents": 0,
+          "wallMs": 2003.5442500375211
+        },
+        "launchBitmaps": 0,
+        "launchFrames": 0,
+        "launchToDisplayMs": 148.093,
+        "second": {
+          "bitmapAllocations": 0,
+          "cpuMs": 18.734,
+          "cpuPercent": 0.9297048618583136,
+          "framesCopied": 0,
+          "peakResidentBytes": 76300288,
+          "physicalFootprintBytes": 21382032,
+          "residentBytes": 73990144,
+          "timerEvents": 1,
+          "wallMs": 2015.04808338359
+        }
+      },
+      "variant": "window",
+      "wallMs": 4502.708
+    },
+    {
+      "cache": {
+        "host": true,
+        "icon": true,
+        "sdk": true
+      },
+      "executableBytes": 101264,
+      "executableSha256": "a6914b2f037cd29c23ccb5abefd81d5fc10d0fab159a4e7e2834d97ba8b11fd1",
+      "index": 2,
+      "kind": "profile",
+      "milliseconds": {
+        "check": 4.541,
+        "compile": 4.228,
+        "host": 1.92,
+        "link": 63.847,
+        "resources": 1.026,
+        "sdk": 2.605,
+        "sign": 18.037,
+        "test": 56.266,
+        "totalBuild": 156.364
+      },
+      "objectSha256": "2f3da1adbd567b9e86a8137fe6369235fb561c8b0c094196dd3bb28064c15905",
+      "profile": {
+        "button": 2,
+        "initial": {
+          "bitmapAllocations": 0,
+          "cpuMs": 14.064000000000007,
+          "cpuPercent": 0.7007887610254216,
+          "framesCopied": 0,
+          "peakResidentBytes": 76136448,
+          "physicalFootprintBytes": 21119912,
+          "residentBytes": 75841536,
+          "timerEvents": 0,
+          "wallMs": 2006.8815001286566
+        },
+        "launchBitmaps": 0,
+        "launchFrames": 0,
+        "launchToDisplayMs": 136.872,
+        "second": {
+          "bitmapAllocations": 0,
+          "cpuMs": 20.616999999999997,
+          "cpuPercent": 1.0226450630827741,
+          "framesCopied": 0,
+          "peakResidentBytes": 76251136,
+          "physicalFootprintBytes": 21349288,
+          "residentBytes": 76152832,
+          "timerEvents": 1,
+          "wallMs": 2016.0464998334646
+        }
+      },
+      "variant": "window",
+      "wallMs": 4471.498
+    },
+    {
+      "cache": {
+        "host": true,
+        "icon": true,
+        "sdk": true
+      },
+      "executableBytes": 117696,
+      "executableSha256": "8ce6bb9adb4a8bfdb9e04382ac2c251e1bd9cfb49b2cd6fe3622cb540ea1d81e",
+      "index": 2,
+      "kind": "profile",
+      "milliseconds": {
+        "check": 4.692,
+        "compile": 4.359,
+        "host": 1.914,
+        "link": 57.987,
+        "resources": 1.103,
+        "sdk": 2.656,
+        "sign": 17.204,
+        "test": 51.954,
+        "totalBuild": 145.724
+      },
+      "objectSha256": "9be2fc82d3de5366f93d6f4ae05bb4e76771ca93b13e492e6b6e4fa8908144aa",
+      "profile": {
+        "button": 2,
+        "initial": {
+          "bitmapAllocations": 0,
+          "cpuMs": 18.837999999999994,
+          "cpuPercent": 0.9418603240236209,
+          "framesCopied": 0,
+          "peakResidentBytes": 80379904,
+          "physicalFootprintBytes": 24347536,
+          "residentBytes": 80330752,
+          "timerEvents": 0,
+          "wallMs": 2000.0842502340674
+        },
+        "launchBitmaps": 1,
+        "launchFrames": 1,
+        "launchToDisplayMs": 161.087,
+        "second": {
+          "bitmapAllocations": 0,
+          "cpuMs": 24.967000000000002,
+          "cpuPercent": 1.2433608075626952,
+          "framesCopied": 1,
+          "peakResidentBytes": 80920576,
+          "physicalFootprintBytes": 24789904,
+          "residentBytes": 80904192,
+          "timerEvents": 1,
+          "wallMs": 2008.0253332853317
+        }
+      },
+      "variant": "menu-crude",
+      "wallMs": 4474.654
+    },
+    {
+      "cache": {
+        "host": true,
+        "icon": true,
+        "sdk": true
+      },
+      "diskImageSha256": "9906536d365de16e30681e8f68a5dac1966365d757adf48634e51a79dabcbd9f",
+      "executableBytes": 100464,
+      "executableSha256": "2b512cae9118339dd35a24071b2c7fc9742161890105c683bd14cb87fe413920",
+      "index": 0,
+      "kind": "image",
+      "milliseconds": {
+        "check": 4.605,
+        "compile": 4.062,
+        "diskImage": 9918.521,
+        "host": 2.335,
+        "link": 62.155,
+        "resources": 0.998,
+        "sdk": 2.865,
+        "sign": 16.638,
+        "test": 47.285,
+        "totalBuild": 10071.191
+      },
+      "objectSha256": "2f3da1adbd567b9e86a8137fe6369235fb561c8b0c094196dd3bb28064c15905",
+      "variant": "window",
+      "wallMs": 10184.919
+    },
+    {
+      "cache": {
+        "host": true,
+        "icon": true,
+        "sdk": true
+      },
+      "diskImageSha256": "7344a95b8ca96550f269e04d35bd9c5cbae4039d524a5e9e633306fef4d0e4ca",
+      "executableBytes": 100480,
+      "executableSha256": "f3237ae8d2fb3f213e2fd2dfca84f4ec92790092c26cc21a477653b84dc2f0e3",
+      "index": 0,
+      "kind": "image",
+      "milliseconds": {
+        "check": 4.991,
+        "compile": 4.679,
+        "diskImage": 9671.262,
+        "host": 2.27,
+        "link": 57.888,
+        "resources": 1.092,
+        "sdk": 2.502,
+        "sign": 16.601,
+        "test": 53.452,
+        "totalBuild": 9826.305
+      },
+      "objectSha256": "9be2fc82d3de5366f93d6f4ae05bb4e76771ca93b13e492e6b6e4fa8908144aa",
+      "variant": "menu-crude",
+      "wallMs": 9936.463
+    }
+  ],
+  "schema": "oil.mac.measure.v1",
+  "sdk": {
+    "build": "26B118",
+    "version": "27.2",
+    "xcode": false
+  },
+  "system": "27.3",
+  "target": "macos-arm64"
+}

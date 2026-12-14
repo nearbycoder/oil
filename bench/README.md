@@ -1,5 +1,9 @@
 # Oil benchmark lab
 
+The [Mac app timings](agent/mac-app/) separate checked Oil compilation,
+AppKit linking, signing and disk packaging. They also record hidden
+window launch, CPU and memory for a plain starter and a Crude variant.
+
 Start with the [Oil v0.3.0 command comparisons](agent/commands-passes/v0.3.0/)
 for the five strictly checked self-hosted commands, verified outputs and
 disk launch-order results. See also the [Apple silicon pairs](agent/apple-tools/v0.3.0/),

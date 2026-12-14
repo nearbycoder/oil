@@ -8,9 +8,15 @@ connect the acceptance plan to the verifiers.
 
 ## Work after 0.4
 
-- Test the [Mac project driver](../bootstrap/tools/omac/) and
-  [Windows project commands](../bootstrap/targets/windows/#locked-projects)
-  on hardware. Record the OS and tool revisions. Keep Intel Mac experimental.
+- [Native Mac apps](mac-apps.md) now have a checked ARM64 object backend,
+  a typed AppKit host, a starter and a bundle workflow on main. The
+  [hardware run](platform-bootstrap.md#mac-app-development-after-041)
+  exercised native controls and a disposable update. Next, verify full
+  Xcode icon builds, Developer ID distribution, sleep and accessibility
+  on a range of macOS versions. Keep the [model](../bootstrap/tools/omac/mac-app/src/)
+  portable and expand the typed interface as real apps need new controls.
+- Test the [Windows project commands](../bootstrap/targets/windows/#locked-projects)
+  on hardware. Record OS and tool revisions. Keep Intel Mac experimental.
 - Extend [checked lifetime analysis](../bootstrap/tests/ownership-model/)
   beyond bounded helper summaries and explicit region APIs. Check deferred
   cleanup inside callbacks and bring block cleanup to more targets.

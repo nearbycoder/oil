@@ -2,9 +2,31 @@
 
 Build and run locked Oil projects offline on Apple silicon. The installed
 `omac` executable contains the [Mac compiler](../../targets/macos/),
-[opack](../opack/) resolver, two starters and a test generator. It emits
-ad hoc signed ARM64 Mach-O files. You can copy the driver away from the
-checkout. It needs no separate compiler, SDK, shell, network or cache.
+[opack](../opack/) resolver, starters and a test generator. It emits
+ad hoc signed ARM64 Mach-O files and relocatable objects. You can copy
+the driver away from the checkout. Freestanding projects need no separate
+compiler, SDK, shell, network or cache.
+
+## Start a native Mac app
+
+Use the [Mac app guide](../../../docs/mac-apps.md) with a checkout that
+includes `mac-app`. The published 0.4.1 driver supports `cli` and `peek`.
+On Apple silicon with Command Line Tools, run from the checkout root
+in a native shell with a fresh `Focus` path.
+
+```sh
+export PATH="$PWD/bootstrap/tools/omac:$PATH"
+export OMAC_REVISION="$(git rev-parse HEAD)"
+omac doctor
+omac new Focus --template mac-app --menu-bar --crude
+omac dev Focus --checked
+```
+
+Press Space to start. Command-Q exits. Omit either optional flag for
+a simpler window. The starter's [portable model](mac-app/src/timer.oil)
+is shared by two locked targets. Use `omac test Focus --checked` for the
+model and `omac check Focus --appkit --checked` for the UI. Only the SDK
+commands require macOS developer tools and system Python 3.9+.
 
 ## Start a project on a Mac
 
@@ -38,18 +60,27 @@ paths are relative to the caller. The target is always `macos-arm64`.
 
 | Command | Behavior |
 | --- | --- |
-| `omac new DIR --template NAME` | Create a locked greeting (`cli`) or file reader (`peek`) in a fresh directory. |
-| `omac lock DIR` | Print a candidate SHA-256 lock, ignoring the old lock. |
-| `omac check DIR [--checked]` | Print the Mac compiler's `oil.check.v1` JSON with `--json --all` and project-relative source paths. |
+| `omac new DIR --template NAME` | Create `cli`, `peek` or `mac-app` in a fresh directory. Only `mac-app` accepts `--menu-bar` and `--crude`. |
+| `omac lock DIR [--appkit]` | Print a candidate SHA-256 lock, ignoring the old lock. |
+| `omac check DIR [--appkit] [--checked]` | Print the Mac compiler's `oil.check.v1` JSON with `--json --all` and project-relative source paths. |
+| `omac object DIR [--appkit] [--checked] -o NEW.o` | Write a relocatable ARM64 Mach-O object for Apple's linker. |
+| `omac api --appkit` | Print the supported Oil signatures and event numbers as JSON. |
+| `omac runtime --appkit` | Print the matching Objective-C host for a manual link. |
+| `omac doctor` | Check Apple silicon and the SDK, test a new model and link the window. |
+| `omac dev DIR --checked` | Run tests, build a checked app and launch it. |
+| `omac profile DIR --press ID` | Measure a hidden window before and after activating a button. |
+| `omac bundle DIR --release [--dmg]` | Test and package a local app, optionally with a disk image. See the [distribution options](../../../docs/mac-apps.md#distribution). |
 | `omac build DIR [--checked] -o NEW` | Write a new signed application. |
 | `omac run DIR [--checked] [-- ARGS...]` | Build and launch the application on Apple silicon. |
 | `omac test DIR [--checked]` | Build and run the test suite on Apple silicon. |
 | `omac test DIR [--checked] -o NEW` | Write a signed, freestanding test runner for later execution. |
 
-All four compilation commands verify the manifest and every source against
-`Oil.lock`. They enable `--must-use --strict-borrows`. Add
+The compiler verifies the manifest and every source against
+`Oil.lock`. With `--appkit` it reads `App.pack` and `App.lock` instead.
+Direct compilation enables `--must-use --strict-borrows`. Add
 [`--checked`](../../tests/helper-lifetimes/) after the directory to reject
 tracked writes when the compiler cannot prove they miss a live loan.
+The SDK commands always use `--checked` and verify both targets.
 
 Edit the project in a trusted, stable directory. To update the lock,
 write a fresh candidate and review the diff before replacing anything.
@@ -114,8 +145,9 @@ sha256sum "$out/omac" "$out/counter" "$out/tests"
 Transfer the three Mach-O files to a trusted Apple silicon Mac. Verify
 the digests and executable permissions there. The counter prints
 `Remaining stock: 12` and the runner reports three passes. The Linux
-driver can create either starter with `new`. Direct `run` and `test`
-without `-o` require Apple silicon.
+driver can create all starters with `new`, check the AppKit target and
+emit the same object and runtime. Direct `run` and `test` without `-o`
+require Apple silicon. Link AppKit on the Mac.
 
 ## Packages, tests and process status
 
@@ -168,6 +200,9 @@ Run `bootstrap/tools/omac/verify.sh` from the checkout root. On a Mac,
 the verifier checks signatures with `codesign` and runs the native driver,
 applications and test suites. The [full Mac verification](../../targets/macos/#verification)
 includes this workflow and stages its sources in the portable test bundle.
+Set `OMAC_TEST_UI=1` and `OMAC_TEST_PACKAGE=1` in a graphical Mac session
+for native controls and disk image checks. See the [test matrix](../../../docs/mac-apps.md#verification)
+for the optional disposable Sparkle upgrade.
 
 On Linux the verifier compares signed files with the Darwin cross-compiler.
 On x64, set `QEMU_AARCH64` to an absolute qemu-aarch64 path to also run

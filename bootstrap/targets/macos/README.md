@@ -6,6 +6,17 @@ load commands, symbols, SHA-256 hashes and an embedded ad hoc signature.
 Building an executable requires no SDK, external linker or signing tool.
 The same sources also build a cross-compiler on Linux x64 or ARM64.
 
+## Native Mac apps
+
+For a resizable window, menu bar popover, floating panel or Crude view,
+follow [Build a native Mac app](../../../docs/mac-apps.md). The development
+version of [omac](../../tools/omac/) adds a separate
+[object writer](object.oil) and [typed AppKit interface](appkit/).
+Linux x64, Linux ARM64 and Apple silicon can emit a relocatable
+`MH_OBJECT`. Link AppKit with the macOS SDK on Apple silicon. Freestanding
+executables still use the existing signed Mach-O backend. The published
+0.4.1 seed and driver retain their original command sets.
+
 ## Start a locked project
 
 The [omac project driver](../../tools/omac/) combines this compiler with
