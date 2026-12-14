@@ -1,7 +1,7 @@
-# Freestanding Oil 0.4.2-dev
+# Freestanding Oil 0.4.2
 
 Check [the seed hashes](SHA256SUMS) before running a compiler. The
-[experimental 0.4.1 release notes](../docs/releases/v0.4.1.md) include
+[experimental 0.4.2 release notes](../docs/releases/v0.4.2.md) include
 the Windows compiler and all project drivers. The [release checks](../docs/oil-0.4.md)
 and [platform matrix](../docs/platform-bootstrap.md) describe the evidence
 for each target. This guide uses the Linux driver. Check the
@@ -17,7 +17,7 @@ On **Apple silicon**, use [the macOS seed and rebuild instructions](targets/maco
 The Mac compiler shares this frontend and emits signed ARM64 Mach-O files.
 It can also [reproduce both Linux seeds](targets/macos/#rebuild-the-linux-compilers-on-a-mac)
 without running Linux binaries. For a [native AppKit window](../docs/mac-apps.md),
-use the checkout's [omac](tools/omac/) to emit a relocatable object and
+use [omac](tools/omac/) to emit a relocatable object and
 link it with the macOS SDK. The portable model keeps its own lock and tests.
 
 ## Linux bootstrap

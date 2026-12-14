@@ -1,6 +1,6 @@
 # What Oil needs for general-purpose development
 
-Start with the [Oil 0.4 release](releases/v0.4.1.md), the
+Start with the [Oil 0.4 release](releases/v0.4.2.md), the
 [platform matrix](platform-bootstrap.md) and the
 [200 compiler probes](../bootstrap/agent/capabilities/). The self-hosted
 compilers can build a [portable readings project](../bootstrap/examples/readings/)

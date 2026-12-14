@@ -8,7 +8,10 @@ client reconnect. A stale edit must leave the committed board intact.
 
 ## Release evidence
 
-Start with the [0.4.1 notes and hashes](releases/v0.4.1.md) for
+Start with the [0.4.2 notes and hashes](releases/v0.4.2.md) for the
+[Mac app driver](mac-apps.md). The [Apple silicon run](platform-bootstrap.md#mac-apps-in-042)
+covers native launch, the SDK link, AppKit events, disk packaging and
+a disposable upgrade. Use the [0.4.1 notes](releases/v0.4.1.md) for
 [signed workspace cells](../bootstrap/README.md#signed-workspace-cells).
 The [0.4.0 notes](releases/v0.4.0.md) retain the original release hashes.
 Use the revision from each download manifest to select the matching

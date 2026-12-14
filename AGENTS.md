@@ -1,22 +1,21 @@
 # Working with Oil 0.4
 
-Pin `v0.4.1` for the experimental release and use its
-[release hashes](docs/releases/v0.4.1.md). For
-[0.4.2-dev](docs/releases/v0.4.2-dev.md), pin the full Git revision and
-verify the [checkout hashes](bootstrap/SHA256SUMS).
+Pin `v0.4.2` for the experimental release. Verify a download against the
+[release hashes](docs/releases/v0.4.2.md) or use the matching
+[checkout hashes](bootstrap/SHA256SUMS).
 For a new Linux app, use [odriver](bootstrap/tools/odriver/README.md)
 with `new DIR --template cli`, `api` or `desktop`, then `dev DIR --checked`.
 The [browser lab](site/lab/README.md) runs the self-hosted Wasm compiler.
 The embedded homepage editor uses the Rust reference compiler.
 
-For a [native Mac app](docs/mac-apps.md), use a **pinned source checkout**
-that includes the AppKit driver. The published v0.4.1 driver predates these
-commands. On Apple silicon with the Command Line Tools, put the checkout's
-`bootstrap/tools/omac` on PATH, set `OMAC_REVISION` to the full trusted
-commit and run `omac doctor`. Use `omac new Timer --template mac-app`
-with optional `--menu-bar` and `--crude`. Run `omac dev Timer --checked`
-and click a button before expanding the UI. Keep one portable model with
-an injected clock. Review both locks after changing a shared file.
+For a [native Mac app](docs/mac-apps.md), use the verified Apple silicon
+`omac` from v0.4.2 or the matching source checkout. In a checkout put
+`bootstrap/tools/omac` on PATH and set `OMAC_REVISION` to the full pinned
+commit. With Command Line Tools installed, run `omac doctor` and
+`omac new Timer --template mac-app` with optional `--menu-bar` and
+`--crude`. Run `omac dev Timer --checked` and click a button before
+expanding the UI. Keep one portable model with an injected clock. Review
+both locks after changing a shared file.
 
 The download manifest reports the package version and exact Git revision.
 Keep the compiler, target and flags with any diagnostic or benchmark you report.
@@ -353,6 +352,6 @@ After changing the compiler, check self-rebuilds, refresh the
 [builtin inventory](bootstrap/agent/README.md) and test successes and
 rejections. Identify which target programs actually ran. Keep benchmark
 inputs, checked outputs, repetitions and regressions with each comparison.
-See the [0.4 release notes](docs/releases/v0.4.1.md) for verified cases
+See the [0.4 release notes](docs/releases/v0.4.2.md) for verified cases
 and open limits. The [blind agent study](bench/agent/external/README.md)
 is deferred. Replay results alone cannot establish agent efficiency.

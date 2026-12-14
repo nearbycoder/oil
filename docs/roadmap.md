@@ -1,6 +1,6 @@
 # Oil roadmap and implementation record
 
-[Oil v0.4.1](releases/v0.4.1.md) is an experimental release. Try
+[Oil v0.4.2](releases/v0.4.2.md) is an experimental release. Try
 [one portable project](../bootstrap/examples/readings/) or follow
 [Relay](../bootstrap/examples/relay/) from a local board to a shared
 desktop and browser deployment. The [release checks](oil-0.4.md)
@@ -9,8 +9,8 @@ connect the acceptance plan to the verifiers.
 ## Work after 0.4
 
 - [Native Mac apps](mac-apps.md) now have a checked ARM64 object backend,
-  a typed AppKit host, a starter and a bundle workflow on main. The
-  [hardware run](platform-bootstrap.md#mac-app-development-after-041)
+  a typed AppKit host, a starter and a bundle workflow in 0.4.2. The
+  [hardware run](platform-bootstrap.md#mac-apps-in-042)
   exercised native controls and a disposable update. Next, verify full
   Xcode icon builds, Developer ID distribution, sleep and accessibility
   on a range of macOS versions. Keep the [model](../bootstrap/tools/omac/mac-app/src/)

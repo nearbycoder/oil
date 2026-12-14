@@ -5,36 +5,29 @@ a clickable AppKit app on Apple silicon. Start with a timer, replace its
 model and keep the same build commands. A developer account is optional
 for local builds.
 
-**Use a source checkout for this feature.** The v0.4.1 download predates
-`mac-app`. The following revision includes the new driver and uses the
-unchanged v0.4.1 seeds. In an existing checkout, use a matching commit
-that includes this guide. Keep your project outside the Oil tree.
+Use the **[Oil v0.4.2](releases/v0.4.2.md) project driver** for this
+feature. It includes the compiler, templates and SDK host. The older
+v0.4.1 driver predates `mac-app`.
 
 ## First window
 
-Use a native arm64 shell on macOS with Git, Bash and Apple Command Line
+Use a native arm64 shell on macOS with Apple Command Line
 Tools or Xcode. The SDK commands use Apple's `/usr/bin/python3` (3.9+)
 and the macOS SDK. If developer tools are missing, run
 `xcode-select --install` and finish setup first. Apps target macOS 13+
 on Apple silicon.
 
 From a new working directory, run the following commands in one shell.
+They verify the [Apple silicon driver](https://nearbycoder.github.io/oil/drivers.json)
+before making it executable. The PATH change lasts for this shell.
 
 ```sh
-export OMAC_REVISION=81fd199a47bacfc1f0299d2e4f506ea45b1c25fa
-git clone https://github.com/nearbycoder/oil.git
-git -C oil checkout --detach "$OMAC_REVISION"
-(cd oil/bootstrap && shasum -a 256 -c SHA256SUMS)
-export PATH="$PWD/oil/bootstrap/tools/omac:$PATH"
-omac --help
+mkdir oil-tools &&
+curl -fsSL 'https://nearbycoder.github.io/oil/omac-macos-arm64?v=bc44316b9b9b' -o oil-tools/omac &&
+echo 'bc44316b9b9bae64bd208be59368839231a052f6ccc79a6a60a20c6008099687  oil-tools/omac' | shasum -a 256 -c - &&
+chmod +x oil-tools/omac &&
+export PATH="$PWD/oil-tools:$PATH" &&
 omac doctor
-```
-
-Check that the hashes passed and `--help` lists `mac-app`. At the pinned
-revision `doctor` should report this Apple silicon driver SHA-256.
-
-```text
-bc44316b9b9bae64bd208be59368839231a052f6ccc79a6a60a20c6008099687
 ```
 
 `doctor` checks architecture, Rosetta, developer tools and SDK paths.
@@ -60,6 +53,21 @@ includes a software progress bar and a pinned copy of the
 [Crude surface](https://github.com/nearbycoder/crude/tree/0e61360fae4a4cb845b005137bd0601c4970cc6f).
 The driver verifies the source and license at build time and carries the
 license into the app. Generating a project never clones a UI repository.
+
+### Build the driver from source
+
+For a pinned checkout instead of a download, use Git and Bash. The
+launcher checks the compiler inputs against the tag's commit, builds
+the driver on first use and caches it outside the checkout. Keep your
+app outside the Oil tree. Continue with `omac new` above.
+
+```sh
+git clone --branch v0.4.2 https://github.com/nearbycoder/oil.git
+export OMAC_REVISION="$(git -C oil rev-parse 'v0.4.2^{commit}')"
+(cd oil/bootstrap && shasum -a 256 -c SHA256SUMS)
+export PATH="$PWD/oil/bootstrap/tools/omac:$PATH"
+omac doctor
+```
 
 ## What to edit
 

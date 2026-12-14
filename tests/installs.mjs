@@ -103,6 +103,12 @@ for (const driver of projects.drivers) {
   assert.ok(read("SHA256SUMS").includes(hash + "  " + driver.file));
   assert.equal(driver.url, "https://nearbycoder.github.io/oil/" + driver.file + "?v=" + hash.slice(0, 12));
   assert.ok(site.includes(`href="${driver.url}"`));
+  if (tool === "omac") {
+    const guide = readFileSync(new URL("../docs/mac-apps.md", import.meta.url), "utf8");
+    assert.ok(guide.includes(`curl -fsSL '${driver.url}' -o oil-tools/omac`));
+    assert.ok(guide.includes(`'${hash}  oil-tools/omac' | shasum -a 256 -c -`));
+    assert.ok(guide.includes(`git clone --branch v${manifest.version} https://github.com/nearbycoder/oil.git`));
+  }
 }
 assert.equal(manifest.example, "fn main() -> unit needs { stdout } { print(42) }");
 for (const [id, file] of Object.entries({

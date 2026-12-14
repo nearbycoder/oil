@@ -9,7 +9,7 @@ The same sources also build a cross-compiler on Linux x64 or ARM64.
 ## Native Mac apps
 
 For a resizable window, menu bar popover, floating panel or Crude view,
-follow [Build a native Mac app](../../../docs/mac-apps.md). The development
+follow [Build a native Mac app](../../../docs/mac-apps.md). The 0.4.2
 version of [omac](../../tools/omac/) adds a separate
 [object writer](object.oil) and [typed AppKit interface](appkit/).
 Linux x64, Linux ARM64 and Apple silicon can emit a relocatable

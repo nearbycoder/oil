@@ -9,8 +9,8 @@ compiler, SDK, shell, network or cache.
 
 ## Start a native Mac app
 
-Use the [Mac app guide](../../../docs/mac-apps.md) with a checkout that
-includes `mac-app`. The published 0.4.1 driver supports `cli` and `peek`.
+The [Mac app guide](../../../docs/mac-apps.md) covers both the 0.4.2
+download and source builds. The older 0.4.1 driver supports `cli` and `peek`.
 On Apple silicon with Command Line Tools, run from the checkout root
 in a native shell with a fresh `Focus` path.
 

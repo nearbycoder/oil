@@ -99,7 +99,7 @@ tools and online acquisition separately.
 | --- | --- | --- |
 | Linux x64 | Native ELF | Compiler and standalone [odriver](../../tools/odriver/). Both emitted and in-memory test suites run. Direct launch uses `memfd_create` and `execveat`. |
 | Linux ARM64 | QEMU user mode | Same downloads for ARM64. Run `odriver test . -o NEW` and execute that ELF with QEMU. No in-memory launch claim. |
-| Apple silicon | [Darwin adapter](../../targets/macos/verify_shared.py) under QEMU | Verify Mach-O layout, load commands and ad hoc signatures for both the compiler and omac, then execute ARM64 instructions with Linux I/O. Darwin startup and hardware remain untested. |
+| Apple silicon | [Darwin adapter](../../targets/macos/verify_shared.py) under QEMU | Verify Mach-O layout, load commands and ad hoc signatures for both the compiler and omac, then execute ARM64 instructions with Linux I/O. The [hardware suite](../../tools/omac/#verify) tests Darwin startup separately. |
 | Windows x64 | Wine with a fresh private prefix per install | Inspect PE import tables. Use the [console compiler and its project commands](../../targets/windows/README.md#locked-projects) with Win32 file handles. No Windows hardware run. |
 | Wasm | Node and headless Chromium with a local file and private profile | Build the [separate generator](../../targets/wasm/) with the staged x64 compiler and three checkout sources. Run standalone and `--runtime` modules. Each imports only `oil.emit_byte`. |
 

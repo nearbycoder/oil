@@ -13,17 +13,16 @@ locate the problem, edit the source and rerun the affected tests. Oil is
 experimental. The [platform matrix](docs/platform-bootstrap.md) shows what
 works on Linux, macOS, Windows and WebAssembly.
 
-[Release notes](docs/releases/v0.4.1.md) · [Live playground](https://nearbycoder.github.io/oil/) · [Language reference](docs/language.md) · [Agent guide](AGENTS.md) · [Benchmark lab](bench/README.md) · [Language gaps](docs/language-gaps.md) · [Roadmap](docs/roadmap.md)
+[Release notes](docs/releases/v0.4.2.md) · [Live playground](https://nearbycoder.github.io/oil/) · [Language reference](docs/language.md) · [Agent guide](AGENTS.md) · [Benchmark lab](bench/README.md) · [Language gaps](docs/language-gaps.md) · [Roadmap](docs/roadmap.md)
 
-**[Oil 0.4.1](docs/releases/v0.4.1.md)** · [Rotate a point](https://nearbycoder.github.io/oil/lab/?example=turn)
+**[Oil 0.4.2](docs/releases/v0.4.2.md)** · [Build a native Mac app](docs/mac-apps.md)
+with a resizable window, menu bar controls and an optional Crude canvas.
+The [countdown model](bootstrap/tools/omac/mac-app/src/timer.oil) also
+runs on Linux, Windows and WebAssembly.
+
+[Rotate a point](https://nearbycoder.github.io/oil/lab/?example=turn)
 through negative coordinates in the browser. The [signed workspace calls](bootstrap/README.md#signed-workspace-cells)
 read and write `i64` values in the same cells as `cell` and `put_cell`.
-
-**[0.4.2-dev on main](docs/releases/v0.4.2-dev.md)** · [Build a native Mac app](docs/mac-apps.md) with a
-resizable window, menu bar controls and an optional Crude canvas.
-The [countdown model](bootstrap/tools/omac/mac-app/src/timer.oil) also
-runs on Linux, Windows and WebAssembly. Use the checkout's `omac` for
-this starter. The 0.4.1 download predates it.
 
 [Try stop readings](https://nearbycoder.github.io/oil/lab/?example=readings)
 in the browser. Run the [same locked project](bootstrap/examples/readings/)
@@ -49,7 +48,7 @@ To edit together on one machine, [start a room](bootstrap/examples/transit/sync/
 
 [Walk through a checked edit](bootstrap/tools/ochange/) to ask about
 one symbol, inspect its callers, review a patch, test a private copy and
-roll back the change. The [release notes](docs/releases/v0.4.1.md) list
+roll back the change. The [release notes](docs/releases/v0.4.2.md) list
 hashes and limits for four compilers and three project drivers.
 
 ```oil

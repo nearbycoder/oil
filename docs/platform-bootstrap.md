@@ -1,6 +1,6 @@
 # Platform bootstrap checks
 
-## Mac app development after 0.4.1
+## Mac apps in 0.4.2
 
 The [Mac app driver](mac-apps.md) at
 [`81fd199a`](https://github.com/nearbycoder/oil/commit/81fd199a47bacfc1f0299d2e4f506ea45b1c25fa)
@@ -14,10 +14,10 @@ and [remaining distribution checks](mac-apps.md#verification).
 
 The [portable model](../bootstrap/tools/omac/mac-app/src/timer.oil)
 also runs with Linux x64, emulated Linux ARM64, the Darwin adapter, Wine
-and both Wasm modes. AppKit stays on Apple silicon. The release matrix
-below describes the earlier tagged drivers.
+and both Wasm modes. AppKit stays on Apple silicon. The matrix below
+describes the earlier 0.4.0 and 0.4.1 checks.
 
-## Oil 0.4
+## Oil 0.4.0 and 0.4.1
 
 Use [the installation replay](../bootstrap/tests/install-03/) for the
 exact revision in `install.json` and `drivers.json`. It rebuilds all seven
@@ -30,7 +30,7 @@ also checks a broken edit, a failing test and a repair.
 | --- | --- | --- |
 | Linux x64 | ELF seed and [odriver](../bootstrap/tools/odriver/) | Native Linux. The driver can execute a suite directly or emit a runner. |
 | Linux ARM64 | ELF seed and odriver | QEMU user mode. Run the emitted suite under QEMU. Each Linux compiler reproduced both Linux seeds. |
-| Apple silicon | Mach-O seed and [omac](../bootstrap/tools/omac/) | ARM64 instructions under QEMU via the Linux syscall adapter. Checked layouts, ad hoc signatures and emitted runners. Native Darwin process launch is unverified. |
+| Apple silicon | Mach-O seed and [omac](../bootstrap/tools/omac/) | ARM64 instructions under QEMU via the Linux syscall adapter. Checked layouts, ad hoc signatures and emitted runners. This replay used the adapter. See the 0.4.2 hardware run above. |
 | Windows x64 | [PE console compiler](../bootstrap/targets/windows/#locked-projects) with `project` commands | Wine on Linux with a private prefix. No Unix checking flags or hardware run. |
 | WebAssembly | [Oil generator](../bootstrap/targets/wasm/) in standalone and runtime modes | Node and Chromium. The [browser lab](../site/lab/) runs the compiler itself as a Wasm module. |
 | Intel Mac | Experimental [x64 target](../bootstrap/targets/macos-x64/) | Linux adapter only. No downloadable compiler. |
