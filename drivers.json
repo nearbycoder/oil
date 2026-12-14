@@ -1,28 +1,28 @@
 {
   "schema": "oil.drivers.v1",
-  "version": "0.4.0",
-  "revision": "a15497e62a596ec8f9421b6c8d6f4c73f26507cd",
+  "version": "0.4.1",
+  "revision": "7189b22fe68e30addb504f85f376efbdb45e35ec",
   "drivers": [
     {
       "target": "linux-x64",
       "file": "odriver-linux-x64",
-      "bytes": 570637,
-      "sha256": "b0394a65802fb899ee102a2a193d455c749eb1a2263d8c931ea3590037e762bc",
-      "url": "https://nearbycoder.github.io/oil/odriver-linux-x64?v=b0394a65802f"
+      "bytes": 571229,
+      "sha256": "85c098a1e9ef17db02bf3e085bf5a9c9f11801f43a2b8b7acfbba47d95f7b22e",
+      "url": "https://nearbycoder.github.io/oil/odriver-linux-x64?v=85c098a1e9ef"
     },
     {
       "target": "linux-arm64",
       "file": "odriver-linux-arm64",
-      "bytes": 626832,
-      "sha256": "b715151b69092769123f093e15edb5d795afdd204e98754a09acfa517612b21f",
-      "url": "https://nearbycoder.github.io/oil/odriver-linux-arm64?v=b715151b6909"
+      "bytes": 627464,
+      "sha256": "d4bf15bb5a28702d9b6edcf72cfc7d2f6c8345fbd0e4803b568fc66deb5f6576",
+      "url": "https://nearbycoder.github.io/oil/odriver-linux-arm64?v=d4bf15bb5a28"
     },
     {
       "target": "macos-arm64",
       "file": "omac-macos-arm64",
       "bytes": 380048,
-      "sha256": "c815ca089dda6f3fc3dd15017252ed92502fdf17f81745c976823ce4610d9eae",
-      "url": "https://nearbycoder.github.io/oil/omac-macos-arm64?v=c815ca089dda"
+      "sha256": "7f9325d83b5afa0755d966a3d139617412588255649676b55797fee60353352b",
+      "url": "https://nearbycoder.github.io/oil/omac-macos-arm64?v=7f9325d83b5a"
     }
   ]
 }

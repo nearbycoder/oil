@@ -1,5 +1,5 @@
 // One worker per stage, terminated by the page even on a trap or timeout.
-import { compile } from "./host.mjs?v=a15497e62a59";
+import { compile } from "./host.mjs?v=7189b22fe68e";
 
 function execute(bytes, input) {
   const program = new WebAssembly.Module(bytes);
@@ -23,7 +23,7 @@ function execute(bytes, input) {
   const pixels = cells + 32 * 1024 * 1024;
   const size = memory?.buffer.byteLength ?? 0;
   if (size >= pixels && input !== undefined)
-    new DataView(memory.buffer, cells).setBigUint64(0, BigInt(input), true);
+    new DataView(memory.buffer, cells).setBigInt64(0, BigInt(input), true);
   main();
   const frame = size >= pixels + 64 * 1024 * 1024
     ? new Uint8ClampedArray(memory.buffer, pixels, 128 * 96 * 4).slice()

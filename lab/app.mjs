@@ -1,6 +1,6 @@
-import { gutter, highlight } from "../view.mjs?v=a15497e62a59";
-import { examples } from "./examples.mjs?v=a15497e62a59";
-import { explain, locate, prefixFor, search, stage } from "./lab.mjs?v=a15497e62a59";
+import { gutter, highlight } from "../view.mjs?v=7189b22fe68e";
+import { examples } from "./examples.mjs?v=7189b22fe68e";
+import { explain, locate, prefixFor, search, stage } from "./lab.mjs?v=7189b22fe68e";
 
 const $ = selector => document.querySelector(selector);
 const editor = $("#source");
@@ -11,7 +11,7 @@ const frame = $("#frame");
 const stdout = $("#stdout");
 const message = $("#message");
 const runButton = $("#run");
-const repo = "https://github.com/nearbycoder/oil/blob/a15497e62a596ec8f9421b6c8d6f4c73f26507cd/bootstrap/";
+const repo = "https://github.com/nearbycoder/oil/blob/7189b22fe68e30addb504f85f376efbdb45e35ec/bootstrap/";
 const drafts = new Map();
 const maxBytes = 32768;
 let example, modules, compiler, controller, delay, position, image;
@@ -168,6 +168,8 @@ function select(id) {
   $("#input").hidden = !example.control;
   if (example.control) {
     $("#input label").textContent = example.control;
+    slider.min = example.min ?? 0;
+    slider.max = example.max ?? 100;
     $("output").value = slider.value = example.initial;
   }
   const files = $("#files");
@@ -241,8 +243,8 @@ async function start() {
     picker.append(options);
   }
   [compiler, modules] = await Promise.all([
-    fetchAsset("./compiler.wasm?v=a15497e62a59").then(response => response.arrayBuffer()).then(bytes => WebAssembly.compile(bytes)),
-    fetchAsset("./modules.json?v=a15497e62a59").then(response => response.json()),
+    fetchAsset("./compiler.wasm?v=7189b22fe68e").then(response => response.arrayBuffer()).then(bytes => WebAssembly.compile(bytes)),
+    fetchAsset("./modules.json?v=7189b22fe68e").then(response => response.json()),
   ]);
   for (const control of [picker, editor, runButton, $("#reset"), $("#save"), ...document.querySelectorAll("#results button")])
     control.disabled = false;
@@ -286,7 +288,7 @@ function resultRow(item) {
 }
 
 async function library() {
-  const items = await (await fetchAsset("./library.json?v=a15497e62a59")).json();
+  const items = await (await fetchAsset("./library.json?v=7189b22fe68e")).json();
   const query = $("#search"), group = $("#group"), available = $("#available");
   for (const name of [...new Set(items.map(item => item.group))].sort())
     group.append(new Option(name, name));

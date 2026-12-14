@@ -7,6 +7,11 @@ uses a separate language profile.
 
 - Start with [Hello, Oil](https://nearbycoder.github.io/oil/lab/?example=hello).
   Edit the source for an automatic check. Run with Ctrl+Enter or ⌘+Enter.
+- [Quarter turn](https://nearbycoder.github.io/oil/lab/?example=turn) moves
+  an orange point through negative and positive x coordinates. The mint
+  point shows `(-y, x)` with positive y pointing down. The slider writes
+  a signed word to cell 0 before each run. Try `cell_i64` and
+  `put_cell_i64` in the editor or run the [small CLI example](../../bootstrap/tests/signed-native/coordinates.oil).
 - [Stop readings](https://nearbycoder.github.io/oil/lab/?example=readings)
   uses generic enums, a collection loop and interpolated output. The source
   matches the [portable project](../../bootstrap/examples/readings/).
