@@ -1,0 +1,113 @@
+// Crude software surface. Coordinates, dimensions and RGB channels are
+// unsigned integers. The workspace belongs to the current application.
+fn plus(a: u64, b: u64) -> u64 {
+    sat_add(a, b)
+}
+
+fn minus(a: u64, b: u64) -> u64 {
+    sat_sub(a, b)
+}
+
+fn times(a: u64, b: u64) -> u64 {
+    wrap_mul(a, b)
+}
+
+fn minimum(a: u64, b: u64) -> u64 {
+    if a < b {
+        a
+    } else {
+        b
+    }
+}
+
+fn distance(a: u64, b: u64) -> u64 {
+    if a > b {
+        minus(a, b)
+    } else {
+        minus(b, a)
+    }
+}
+
+fn rgb(r: u64, g: u64, b: u64) -> u64 {
+    times(r & 255, 65536) | times(g & 255, 256) | (b & 255)
+}
+
+fn set_cell(i: u64, x: u64) -> unit needs { native } {
+    let ignored = put_cell(i, x);
+}
+
+fn ensure(condition: bool, message: bytes) -> unit needs { native } {
+    if !condition {
+        let ignored = fault(message, 0);
+    }
+}
+
+fn width() -> u64 needs { native } {
+    cell(0)
+}
+
+fn height() -> u64 needs { native } {
+    cell(1)
+}
+
+fn pixel_index(x: u64, y: u64) -> u64 needs { native } {
+    plus(65536, plus(times(width(), y), x))
+}
+
+// Physical samples for scan converters and offscreen layers. A layer
+// starts at its logical cell address and offsets count physical pixels.
+fn raster_scale() -> u64 needs { native } { 1 }
+
+fn raster_read(base: u64, offset: u64) -> u64 needs { native } {
+    cell(plus(base, offset))
+}
+
+fn raster_write(base: u64, offset: u64, ink: u64) -> unit needs { native } {
+    set_cell(plus(base, offset), ink)
+}
+
+fn pixel(x: u64, y: u64, color: u64) -> unit needs { native } {
+    if x < width() && y < height() {
+        set_cell(pixel_index(x, y), color)
+    }
+}
+
+fn surface(w: u64, h: u64, background: u64) -> unit needs { native } {
+    ensure(w > 0 && h > 0 && w <= 2048 && h <= 2016, "invalid surface");
+    set_cell(0, w);
+    set_cell(1, h);
+    for i in range(times(w, h)) {
+        let stored = put_cell(plus(65536, i), background);
+    }
+}
+
+fn outside(part: u64, extent: u64, r: u64) -> u64 {
+    minus(r, minimum(part, minus(minus(extent, 1), part)))
+}
+
+fn panel(x: u64, y: u64, w: u64, h: u64, r: u64, color: u64) -> unit needs { native } {
+    let radius = minimum(r, minimum(w, h) / 2);
+    let cols = minimum(w, minus(width(), x));
+    let rr = times(radius, radius);
+    for j in range(minimum(h, minus(height(), y))) {
+        // The two corners have the same inset. Clip the span only after
+        // finding it so a truncated right edge keeps its original shape.
+        let dy = outside(j, h, radius);
+        let inset = if dy == 0 { 0 } else {
+            let yy = times(dy, dy);
+            fold k in range(minimum(radius, cols)) with left = 0 {
+                let dx = minus(radius, k);
+                if plus(times(dx, dx), yy) > rr { plus(left, 1) } else { left }
+            }
+        };
+        let row = pixel_index(plus(x, inset), plus(y, j));
+        for i in range(minus(minimum(cols, minus(w, inset)), inset)) {
+            let stored = put_cell(plus(row, i), color);
+        }
+    }
+}
+
+fn circle(cx: u64, cy: u64, r: u64, color: u64) -> unit needs { native } {
+    let d = plus(times(r, 2), 1);
+    panel(minus(cx, r), minus(cy, r), d, d, r, color)
+}

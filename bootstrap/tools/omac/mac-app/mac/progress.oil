@@ -1,0 +1,5 @@
+// Replace these three functions to draw a custom progress indicator, or
+// create the project with --crude to include a software-rendered one.
+fn progress_create() -> unit needs { native } {}
+fn progress_place(x: i64, y: i64) -> unit needs { native } {}
+fn progress_paint(s: Countdown) -> unit needs { native } {}

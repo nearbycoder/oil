@@ -1,0 +1,11 @@
+{
+  "fill": {
+    "linear-gradient": ["srgb:0.15,0.48,0.96,1", "srgb:0.08,0.20,0.55,1"],
+    "orientation": {"start": {"x": 0.5, "y": 0}, "stop": {"x": 0.5, "y": 1}}
+  },
+  "groups": [{
+    "layers": [{"image-name": "Dial.svg", "name": "Dial"}],
+    "shadow": {"kind": "layer-color", "opacity": 0.25}
+  }],
+  "supported-platforms": {"squares": "shared"}
+}

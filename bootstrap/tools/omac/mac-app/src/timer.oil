@@ -1,0 +1,53 @@
+// The shared model takes a monotonic clock in milliseconds. There is no
+// GUI, timer, mutable workspace or platform dependency in this file.
+record Countdown(remaining: u64, sampled: u64, running: bool, duration: u64);
+
+fn timer_length(minutes: u64) -> Countdown {
+    let value = if minutes >= 1 && minutes <= 60 { minutes } else { 25 };
+    let ms = wrap_mul(value, 60000);
+    Countdown(ms, 0, false, ms)
+}
+
+fn timer_reset() -> Countdown { timer_length(25) }
+
+fn timer_at(state: Countdown, now: u64) -> Countdown {
+    if !state.running || now <= state.sampled { state } else {
+        let elapsed = sat_sub(now, state.sampled);
+        let left = sat_sub(state.remaining, elapsed);
+        Countdown(remaining: left, sampled: now, running: left != 0, ..state)
+    }
+}
+
+fn timer_toggle(state: Countdown, now: u64) -> Countdown {
+    let current = timer_at(state, now);
+    if state.running { Countdown(running: false, ..current) } else {
+        let next = if current.remaining == 0 { Countdown(remaining: current.duration, ..current) } else { current };
+        Countdown(sampled: now, running: true, ..next)
+    }
+}
+
+fn timer_seconds(state: Countdown) -> u64 {
+    sat_add(state.remaining / 1000, if state.remaining % 1000 == 0 { 0 } else { 1 })
+}
+
+fn test_pause_resume() -> bool {
+    let started = timer_toggle(timer_reset(), 100);
+    let paused = timer_toggle(started, 1600);
+    let resumed = timer_toggle(timer_at(paused, 10000), 12000);
+    !paused.running && paused.remaining == 1498500 &&
+        timer_seconds(timer_at(resumed, 12500)) == 1498
+}
+
+fn test_late_tick() -> bool {
+    let done = timer_at(timer_toggle(timer_length(5), 10), 2000000);
+    let again = timer_toggle(done, 2001000);
+    done.remaining == 0 && !done.running && again.running && timer_seconds(again) == 300 &&
+        timer_seconds(timer_length(0)) == 1500 && timer_seconds(timer_length(61)) == 1500 &&
+        timer_seconds(timer_length(1)) == 60 && timer_seconds(timer_length(60)) == 3600
+}
+
+fn test_injected_clock() -> bool {
+    let first = timer_at(Countdown(1001, 12, true, 60000), 11);
+    first.sampled == 12 && timer_seconds(first) == 2 &&
+        timer_seconds(timer_at(first, 13)) == 1 && timer_seconds(timer_at(first, 1013)) == 0
+}

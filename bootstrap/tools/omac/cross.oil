@@ -1,3 +1,6 @@
 // The Linux host can create and compile projects for Apple silicon.
 fn omac_native() -> bool { false }
+fn omac_tools() -> unit needs { native, stderr } {
+    abort_new("SDK commands require Apple silicon. Cross-compile with object DIR --appkit -o NEW.", "")
+}
 fn omac_launch(size: u64, skip: u64) -> unit needs { native } { process_exit(2) }

@@ -309,6 +309,9 @@ class Driver:
         self.diagnostics()
         self.large()
         self.starter()
+        from app_tests import verify_objects
+        verify_objects(self)
+        print("Checked all four mac-app variants, separate locks, Mach-O relocations and typed AppKit imports")
 
 
 def selfhost(tmp, runner, mac):
@@ -358,6 +361,8 @@ def verify(tmp):
     selfhost(tmp, runner, mac)
     print("Reproduced omac byte for byte with the Darwin seed under the Linux ARM64 adapter")
     Driver(tmp / "adapted", mac, compiler, runner).verify()
+    for obj in (tmp / "cross").glob("*.o"):
+        expect(obj.read_bytes(), (tmp / "adapted" / obj.name).read_bytes())
     print("Ran Darwin omac and its signed apps, tests and CLI starter with the Linux ARM64 adapter")
 
 

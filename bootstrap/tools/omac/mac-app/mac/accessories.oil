@@ -1,0 +1,5 @@
+// Create a starter with --menu-bar for a popover and a floating panel.
+fn accessories_create() -> unit needs { native } {}
+fn session_minutes() -> u64 needs { native } { 25 }
+fn accessories_present(s: Countdown) -> unit needs { native } {}
+fn accessories_toggle(kind: u64, control: u64) -> bool needs { native } { false }

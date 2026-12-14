@@ -36,6 +36,8 @@ DEMO = "fn main() -> unit needs { stdout } { print(42) }"
 READINGS = BOOT / "examples/readings"
 READOUT = b"Stop 0: 42 waiting\nStop 1: closed\nStop 2: 0 waiting\n"
 COORDINATES = BOOT / "tests/signed-native/coordinates.oil"
+FOCUS = BOOT / "tools/omac/mac-app"
+FOCUS_FILES = ["Oil.pack", "src/timer.oil", "src/main.oil"]
 TURN = b"-7\n-12\n"
 VERSION = tomllib.loads((ROOT / "Cargo.toml").read_text())["package"]["version"]
 
@@ -349,6 +351,49 @@ def readings(host):
     assert host.call(program=image) == READOUT
 
 
+def focus_lock():
+    return b"".join(f'{identity(FOCUS / p)["sha256"]}  {p}\n'.encode() for p in FOCUS_FILES)
+
+
+def focus(host):
+    """Run the same locked timer on every native driver. Only omac sees the UI."""
+    root = host.work / "focus"
+    pin = focus_lock()
+    if host.tool == "omac":
+        assert not host.call("new", "focus", "--template", "mac-app", "--menu-bar", "--crude")
+        assert (root / "Oil.lock").read_bytes() == pin
+        ui = host.call("lock", "focus", "--appkit")
+        assert ui == (root / "App.lock").read_bytes()
+        assert b"  vendor/crude/surface.oil\n" in ui and b"  mac/accessories.oil\n" in ui
+        assert json.loads(host.call("api", "--appkit"))["schema"] == "oil.mac.api.v1"
+        report = json.loads(host.call("check", "focus", "--appkit", "--checked"))
+        assert report["ok"] and not host.call("object", "focus", "--appkit", "--checked", "-o", "focus.o")
+        obj = host.images["focus.o"] = (host.work / "focus.o").read_bytes()
+        assert obj[:8] == bytes.fromhex("cffaedfe0c000001") and obj[12:16] == b"\x01\0\0\0"
+        assert report["imageBytes"] == len(obj) and b"_oil_mac_v1_event\0" in obj
+    else:
+        (root / "src").mkdir(parents=True)
+        for name in FOCUS_FILES:
+            shutil.copyfile(FOCUS / name, root / name)
+        (root / "Oil.lock").write_bytes(pin)
+    flags = [] if host.target == WIN else ["--checked"]
+    image = "countdown" + host.suffix
+    if host.project:
+        assert host.call("lock", "focus") == pin
+        assert json.loads(host.call("check", "focus", *flags))["ok"]
+        assert not host.call("build", "focus", *flags, "-o", image)
+        host.inspect(image)
+        suite = "countdown-tests" + host.suffix
+        assert not host.call("test", "focus", *flags, "-o", suite)
+        host.inspect(suite)
+        tests = json.loads(host.call(program=suite))
+        assert tests["ok"] and tests["passed"] == 3 and not tests["failed"]
+    else:
+        host.build("countdown", ["focus/" + name for name in FOCUS_FILES[1:]], flags)
+    host.locks["countdown"] = identity_bytes(pin)
+    assert host.call(program=image) == b"1498\n"
+
+
 def coordinates(host):
     # Both direct and locked compilers must carry the signed registrations.
     root = host.work / "point"
@@ -371,6 +416,7 @@ def coordinates(host):
 
 
 def driver(host):
+    focus(host)
     coordinates(host)
     readings(host)
     templates = {MAC: ("cli", "peek"), WIN: ()}
@@ -416,6 +462,7 @@ def compiler(host, row):
     host.build("hello", [], [], demo=row)
     assert host.call(program="hello" + host.suffix) == b"42\n"
     host.call("test", ".", status=2, error=["usage"])
+    focus(host)
     coordinates(host)
     readings(host)
     flags = [] if host.target == WIN else STRICT
@@ -452,6 +499,14 @@ def modules(host, chrome):
         shutil.copyfile(BOOT / "targets/wasm" / name, host.work / name)
     host.build("oil-wasm", sources, STRICT)
     expected = {}
+    host.locks["countdown"] = identity_bytes(focus_lock())
+    for name in FOCUS_FILES[1:]:
+        shutil.copyfile(FOCUS / name, host.work / Path(name).name)
+    for mode, flags in [("standalone", []), ("runtime", ["--runtime"])]:
+        image = f"{mode}-countdown.wasm"
+        assert not host.call(*flags, "--locations", "timer.oil", "main.oil", "-o", image, program="oil-wasm")
+        host.images[image] = (host.work / image).read_bytes()
+        expected[image] = "1498\n"
     for stem, source, output_bytes in [("stops", READINGS / "src/main.oil", READOUT),
                                        ("turn", COORDINATES, TURN)]:
         path = stem + ".oil"
@@ -527,7 +582,7 @@ def install(target, emulator, chrome, downloads, compilers):
                 host.finish()
     if auxiliary in tools:
         assert results["oil"]["locks"] == results[auxiliary]["locks"]
-        for state in ("stops", "turn", "original", "failing", "fixed"):
+        for state in ("countdown", "stops", "turn", "original", "failing", "fixed"):
             name = state + (".exe" if target == WIN else "")
             assert images["oil"][name] == images[auxiliary][name], (target, state)
     return results, images

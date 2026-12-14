@@ -1,0 +1,47 @@
+fn mac_event(kind: u64, id: u64, x: i64, y: i64, now: u64) -> unit needs { native, args, env, stdout } {
+    if kind == 1 {
+        mac_place(id, x, y, 302, 41);
+        if mac_x(id) != x || mac_y(id) != y || mac_width(id) != 302 || mac_height(id) != 41 {
+            process_exit(8)
+        };
+        if mac_scale_16() != 24 || !mac_focus(id) || mac_focus(0) { process_exit(9) };
+        if !mac_pixels(3, 84, 1, 1) || now != 18446744073709551615 { process_exit(10) };
+        mac_status(10, "Menu", 200, 152);
+        mac_keep_alive(true);
+        mac_slider(13, "Volume", 2, 4294967295, 50);
+        mac_set_value(13, 129);
+        if mac_value(13) != 129 { process_exit(16) };
+        mac_panel(20, "Mini", 120, 64);
+        mac_field(21, "Task");
+        mac_attach(21, 20);
+        mac_show(20, true);
+        if !mac_visible(20) || mac_input_size(21) != 4 { process_exit(11) };
+        let saved = put_cell(85, 65);
+        let first = bytes_from_cells(85, 1);
+        let task = mac_input(21);
+        let last = bytes_from_cells(85, 1);
+        if bytes_remaining() != 8388599 || !equal(first, "A") || !equal(task, "task") || !equal(last, "A") {
+            process_exit(12)
+        };
+        print(arg(0));
+        print(env("OIL_TEST_VALUE"));
+        print(now)
+    };
+    if kind == 2 {
+        let saved = put_cell(84, now);
+        print(x);
+        print(y)
+    };
+    if kind == 3 { process_exit(37) };
+    if kind == 4 { let bad = cell(now); }
+}
+fn main() -> unit needs { native, args, env, stdout } {
+    mac_window("Oil app", 412, 240);
+    mac_label(5, "Label", 23, true);
+    mac_button(6, "Reset", "r");
+    mac_text(5, "Ready");
+    mac_clock(5, 5400);
+    mac_canvas(3, "Canvas");
+    mac_timer(123);
+    mac_enable(6, false)
+}

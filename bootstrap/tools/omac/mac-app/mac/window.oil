@@ -1,0 +1,83 @@
+// Numeric IDs stay in the Oil application. Zero names the content view.
+// Frames are signed points from the top left. The host owns all controls.
+const CLOCK: u64 = 1;
+const TOGGLE: u64 = 2;
+const RESET: u64 = 3;
+const STATUS: u64 = 4;
+
+private fn load_timer() -> Countdown needs { native } {
+    Countdown(cell(80), cell(81), cell(82) != 0, cell(83))
+}
+
+private fn save_timer(s: Countdown) -> unit needs { native } {
+    let remaining = put_cell(80, s.remaining);
+    let sampled = put_cell(81, s.sampled);
+    let running = put_cell(82, if s.running { 1 } else { 0 });
+    let duration = put_cell(83, s.duration);
+}
+
+private fn layout(w: i64, h: i64) -> unit needs { native } {
+    if w >= 360 && w <= 16384 && h >= 248 && h <= 16384 {
+        let x = w / 2;
+        let y = h / 2;
+        mac_place(STATUS, 0, y - 92, w, 24);
+        mac_place(CLOCK, 0, y - 68, w, 86);
+        mac_place(TOGGLE, x - 128, y + 54, 124, 36);
+        mac_place(RESET, x + 4, y + 54, 124, 36);
+        progress_place(x - 124, y + 26)
+    }
+}
+
+private fn present(next: Countdown, force: bool) -> unit needs { native } {
+    let previous = load_timer();
+    save_timer(next);
+    let changed = force || previous.running != next.running;
+    if changed || timer_seconds(next) != timer_seconds(previous) {
+        accessories_present(next)
+    };
+    if force || timer_seconds(next) != timer_seconds(previous) {
+        mac_clock(CLOCK, timer_seconds(next));
+        progress_paint(next)
+    };
+    // Wake for the next displayed second, accounting for late ticks.
+    if next.running {
+        let delay = wrap_add(sat_sub(next.remaining, 1) % 1000, 1);
+        mac_timer(if delay < 10 { 10 } else { delay })
+    } else { if changed { mac_timer(0) } };
+    if changed {
+        mac_text(TOGGLE, if next.running { "Pause" } else { "Start" });
+        mac_text(STATUS, if next.running { "Focusing" } else {
+            if next.remaining == 0 { "Time for a break" } else {
+                if next.remaining == next.duration { "Focus session" } else { "Paused" }
+            }
+        })
+    }
+}
+
+// The driver checks the entire callback signature. now is monotonic ms.
+// See omac api --appkit for the full list of events.
+fn mac_event(kind: u64, control: u64, x: i64, y: i64, now: u64) -> unit needs { native } {
+    if kind == 1 {
+        mac_label(STATUS, "", 15, false);
+        mac_label(CLOCK, "", 66, true);
+        mac_button(TOGGLE, "Start", " ");
+        mac_button(RESET, "Reset", "r");
+        progress_create();
+        accessories_create();
+        layout(x, y);
+        present(timer_reset(), true)
+    };
+    if (kind == 2 && control == RESET) || kind == 10 {
+        present(timer_length(session_minutes()), true)
+    };
+    if (kind == 2 && control == TOGGLE) || accessories_toggle(kind, control) {
+        present(timer_toggle(load_timer(), now), false)
+    };
+    if kind == 3 || kind == 5 || kind == 12 { present(timer_at(load_timer(), now), false) };
+    if kind == 4 { layout(x, y) };
+    if kind == 7 || kind == 11 { mac_timer(0) }
+}
+
+fn main() -> unit needs { native } {
+    mac_window("Focus", 420, 272)
+}

@@ -1,0 +1,84 @@
+// All three views render the same Countdown. Only the main handler
+// changes the model. The field submits a UTF-8 task name on Return.
+const MENU: u64 = 10;
+const MENU_CLOCK: u64 = 11;
+const MENU_TOGGLE: u64 = 12;
+const TASK: u64 = 13;
+const MINI_BUTTON: u64 = 14;
+const MINUTES: u64 = 15;
+const OPEN_WINDOW: u64 = 16;
+const QUIT: u64 = 17;
+const MINI: u64 = 20;
+const MINI_TASK: u64 = 21;
+const MINI_CLOCK: u64 = 22;
+const MINI_TOGGLE: u64 = 23;
+
+fn accessories_create() -> unit needs { native } {
+    mac_status(MENU, "Focus", 256, 212);
+    mac_keep_alive(true);
+    mac_label(MENU_CLOCK, "", 38, true);
+    mac_attach(MENU_CLOCK, MENU);
+    mac_place(MENU_CLOCK, 12, 8, 232, 48);
+    mac_slider(MINUTES, "Duration in minutes", 1, 60, 25);
+    mac_attach(MINUTES, MENU);
+    mac_place(MINUTES, 16, 56, 224, 24);
+    mac_field(TASK, "Task name for mini timer");
+    mac_attach(TASK, MENU);
+    mac_place(TASK, 16, 90, 224, 24);
+    mac_button(MENU_TOGGLE, "Start", "");
+    mac_attach(MENU_TOGGLE, MENU);
+    mac_place(MENU_TOGGLE, 10, 124, 116, 36);
+    mac_button(MINI_BUTTON, "Mini timer", "");
+    mac_attach(MINI_BUTTON, MENU);
+    mac_place(MINI_BUTTON, 130, 124, 116, 36);
+    mac_button(OPEN_WINDOW, "Window", "");
+    mac_attach(OPEN_WINDOW, MENU);
+    mac_place(OPEN_WINDOW, 10, 162, 116, 36);
+    mac_button(QUIT, "Quit", "");
+    mac_attach(QUIT, MENU);
+    mac_place(QUIT, 130, 162, 116, 36);
+
+    mac_panel(MINI, "Focus", 224, 88);
+    mac_label(MINI_TASK, "Focus session", 13, false);
+    mac_attach(MINI_TASK, MINI);
+    mac_place(MINI_TASK, 8, 4, 208, 24);
+    mac_label(MINI_CLOCK, "", 34, true);
+    mac_attach(MINI_CLOCK, MINI);
+    mac_place(MINI_CLOCK, 8, 30, 116, 44);
+    mac_button(MINI_TOGGLE, "Start", "");
+    mac_attach(MINI_TOGGLE, MINI);
+    mac_place(MINI_TOGGLE, 126, 36, 90, 36)
+}
+
+fn session_minutes() -> u64 needs { native } { mac_value(MINUTES) }
+
+fn accessories_present(s: Countdown) -> unit needs { native } {
+    let seconds = timer_seconds(s);
+    mac_clock(MENU, seconds);
+    mac_clock(MENU_CLOCK, seconds);
+    mac_clock(MINI_CLOCK, seconds);
+    let action = if s.running { "Pause" } else { "Start" };
+    mac_text(MENU_TOGGLE, action);
+    mac_text(MINI_TOGGLE, action)
+}
+
+fn accessories_toggle(kind: u64, control: u64) -> bool needs { native } {
+    if kind == 9 && control == TASK {
+        let n = mac_input_size(TASK);
+        if n <= 256 && n < bytes_remaining() {
+            mac_text(MINI_TASK, if n == 0 { "Focus session" } else { mac_input(TASK) });
+            mac_show(MENU, false);
+            mac_show(MINI, true)
+        } else { mac_text(TASK, "Use a shorter name") }
+    };
+    if kind == 2 && control == MINI_BUTTON {
+        mac_show(MENU, false);
+        mac_show(MINI, !mac_visible(MINI))
+    };
+    if kind == 2 && control == OPEN_WINDOW {
+        mac_show(MENU, false);
+        mac_show(0, true)
+    };
+    if kind == 2 && control == QUIT { mac_close() };
+    kind == 2 && (control == MENU_TOGGLE || control == MINI_TOGGLE)
+}

@@ -1,0 +1,5 @@
+// The same model runs headlessly on Linux, macOS, Windows and Wasm.
+fn main() -> unit needs { stdout } {
+    let started = timer_toggle(timer_reset(), 500);
+    print(timer_seconds(timer_at(started, 2500)))
+}

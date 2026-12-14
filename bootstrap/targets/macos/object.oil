@@ -1,0 +1,182 @@
+// Relocatable macos-arm64 output for omac. The signed, SDK-free compiler
+// still uses darwin_image. Both paths consume the same checked instructions.
+// After the two ADR tables (2200000..2229999), reserve 2230000 for a
+// relocation count, 2230001..2230128 for 64 pairs, then two callback PCs.
+fn object_reloc(symbol: u64, flags: u64) -> unit needs { native, args, stdout } {
+    let n = cell(2230000);
+    must(n < 64, "too many Mac object relocations");
+    put(2230001, mul(n, 2), sub(pc(), 1024));
+    put(2230002, mul(n, 2), symbol | mul(flags, 16777216));
+    inc(2230000)
+}
+
+fn object_base() -> unit needs { native, args, stdout } {
+    // The linker places the zero-fill section. Do not assume it is
+    // reachable by ADR, even for a tiny application.
+    object_reloc(0, 61); // ARM64_RELOC_PAGE21, extern, 4 bytes, PC-relative
+    code("18000090"); // adrp x24, _oil_workspace@PAGE
+    object_reloc(0, 76); // ARM64_RELOC_PAGEOFF12, extern, 4 bytes
+    code("18030091") // add x24, x24, _oil_workspace@PAGEOFF
+}
+
+fn object_branch(symbol: u64, call: bool) -> unit needs { native, args, stdout } {
+    object_reloc(symbol, 45); // ARM64_RELOC_BRANCH26
+    word(if call { 2483027968 } else { 335544320 })
+}
+
+// The signature generator supplies only fixed, SDK-checked prototypes.
+// Use the normal indexed i64 tables for signed context, including literals.
+fn object_import(id: u64, name: bytes, signature: u64, count: u64, result: u64,
+                 loads: bytes, convert: bytes) -> unit needs { native, args, stdout } {
+    let d = fnbase(cell(6));
+    let leftover = fold i in range(count) with digits = signature {
+        if digits % 10 == 7 { let indexed = parameter_digit(8); };
+        digits / 10
+    };
+    let inferred = builtin_type(name, signature, result, 1, pc());
+    put(d, 5, count);
+    code(loads);
+    if len(convert) == 0 {
+        object_branch(id, false)
+    } else {
+        code("fd7bbfa9fd030091"); // keep fp, lr across the foreign call
+        object_branch(id, true);
+        code(convert);
+        code("fd7bc1a8c0035fd6")
+    }
+}
+
+fn object_entry(app: bool) -> unit needs { native, args, stdout } {
+    // Replace the seed's single ADR placeholder with a local subroutine.
+    // darwin_entry saved LR before this slot. The private 32-byte prefix
+    // restores argv and envp on re-entry without consuming any Oil cells.
+    link(cell(54), pc(), true);
+    object_base();
+    code("196b00a91b0b00f918830091c0035fd6");
+    if app {
+        // Configure in Oil main first. Its entire frame (including any
+        // loans and on_exit work) is gone before AppKit enters its loop.
+        link(cell(15), pc(), true);
+        code("fd7bbfa9fd030091");
+        set(15, branch(true));
+        code("fd7bc1a8");
+        object_branch(3, false); // _oil_mac_v1_run
+        // Process termination from a callback follows the common Darwin
+        // exit epilogue into this exit(status) trap, never an outer frame.
+        code("300080d2011000d4000020d4");
+        set(2230129, sub(pc(), 1024));
+        code("fd7bbfa9fd030091f353bfa9"); // fp/lr, x19/x20
+        code("5effff10"); // adr x30, .-24 (exit trap)
+        code("fd7bbfa9fb73bfa9f96bbfa9f763bfa9f55bbfa9");
+        code("fc030091160080d2170080d2"); // x28 = sp, no redirection or capture
+        object_base();
+        code("196b40a91b0b40f918830091");
+        // event(kind, control, x, y, monotonic_ms). Save each register
+        // in one Oil stack slot, keeping SP 16-byte aligned throughout.
+        code("e00f1ff8e10f1ff8e20f1ff8e30f1ff8e40f1ff8");
+        set(2230130, branch(true));
+        code("9f030091f55bc1a8f763c1a8f96bc1a8fb73c1a8");
+        code("ff430091f353c1a8fd7bc1a8c0035fd6");
+        appkit_imports()
+    }
+}
+
+fn object_callback() -> unit needs { native, args, stdout } {
+    // A file-private helper in a different module must never become the
+    // framework's entry point, regardless of declaration or build order.
+    let d = fold i in range(sub(cell(6), cell(29))) with found = 0 {
+        let candidate = fnbase(add(i, cell(29)));
+        let name = cell(candidate);
+        if is_at(name, "mac_event") && !private_helper(name) { candidate } else { found }
+    };
+    let message = "expected public mac_event(u64, u64, i64, i64, u64) -> unit needs { native }";
+    require(d != 0, message, 0);
+    let t = cell(d);
+    let first = range_signature(d) / 281474976710656;
+    // A narrowed integer or a generic declaration would let the caller
+    // skip proofs made at ordinary Oil call sites.
+    require(is_at(add(t, 1), "(") && !constrained(d) &&
+        getn(d, 2) == 11771 && getn(d, 3) == 4 && (getn(d, 4) & 1) != 0 &&
+        (getn(d, 5) & 8191) == 5 && first != 0 &&
+        getn(539000, first) == 8 && getn(539001, first) == 8, message, sub(pos(t), 10000));
+    // The application event loop is an implicit call from main. Preserve
+    // Oil's ordinary effect ceiling for file, argument and stream access.
+    let caps = getn(by_label("main"), 4);
+    require((getn(d, 4) & caps) == getn(d, 4),
+        "declare mac_event effects on main", sub(pos(t), 10000));
+    link(cell(2230130), getn(d, 1), true)
+}
+
+fn object_name(i: u64) -> bytes {
+    if i == 0 { "_oil_workspace" } else {
+        if i == 1 { "_main" } else {
+            if i == 2 { "_oil_mac_v1_event" } else { appkit_symbol(sub(i, 3)) }
+        }
+    }
+}
+
+fn object_section(name: bytes, group: bytes, address: u64, size: u64, offset: u64,
+                  relocation: u64, count: u64, flags: u64) -> unit needs { native } {
+    field(name, 16); field(group, 16);
+    mach_quad(address); mach_quad(size);
+    mach_word(offset); mach_word(4);
+    mach_word(relocation); mach_word(count);
+    mach_word(flags); advance(12)
+}
+
+// __text and its trailing literal pool form a single atom. Every local
+// branch and ADR stays valid under movement and -dead_strip. No absolute
+// addresses, SDK files, timestamps, signatures or paths in MH_OBJECT.
+fn darwin_object(app: bool) -> unit needs { native } {
+    let bytes_used = add(sub(pc(), 1024), cell(50));
+    let text = mul(add(bytes_used, 15) / 16, 16);
+    let bss = add(46137408, if cell(45) != 0 { 67108864 } else { 0 });
+    let count = cell(2230000);
+    let relocs = add(1024, text);
+    let symbols = add(relocs, mul(count, 8));
+    let defined = if app { 3 } else { 2 };
+    let imports = if app { appkit_symbol_count() } else { 0 };
+    let total = add(defined, imports);
+    let names = add(symbols, mul(total, 16));
+    let strings = fold i in range(total) with n = 1 { add(n, add(len(object_name(i)), 1)) };
+    let padded = mul(add(strings, 7) / 8, 8);
+    for i in range(1024) { put(200000, i, 0) };
+    set(64, 0);
+    mach_word(4277009103); mach_word(16777228); mach_word(0); mach_word(1);
+    mach_word(4); mach_word(360); mach_quad(0);
+    segment("", 0, add(text, bss), 1024, text, 7, 2);
+    object_section("__text", "__TEXT", 0, text, 1024, relocs, count, 1024);
+    object_section("__bss", "__DATA", text, bss, 0, 0, 0, 1);
+    mach_word(50); mach_word(24); mach_word(1); mach_word(851968); mach_quad(0); // macOS 13
+    mach_word(2); mach_word(24); mach_word(symbols); mach_word(total);
+    mach_word(names); mach_word(padded);
+    mach_word(11); mach_word(80); mach_word(0); mach_word(1);
+    mach_word(1); mach_word(sub(defined, 1)); mach_word(defined); mach_word(imports);
+    advance(48);
+    layout_check(mach_pos() == 392, "Mac object commands");
+    set(64, 1024);
+    for i in range(sub(pc(), 1024) / 4) {
+        let pair = getn(2000128, i / 2);
+        mach_word(if i % 2 == 0 { pair } else { pair / 4294967296 })
+    };
+    for i in range(cell(50)) { octet(getn(3000000, i)) };
+    for i in range(sub(text, bytes_used)) { octet(0) };
+    layout_check(mach_pos() == relocs, "Mac object sections");
+    for i in range(count) {
+        let row = add(2230001, mul(sub(sub(count, i), 1), 2));
+        mach_word(cell(row)); mach_word(getn(row, 1))
+    };
+    layout_check(mach_pos() == symbols, "Mac object relocations");
+    let end = fold i in range(total) with offset = 1 {
+        mach_word(offset);
+        // Local N_SECT (__bss), external N_SECT (__text), then N_UNDF.
+        mach_word(if i == 0 { 526 } else { if i < defined { 271 } else { 1 } });
+        mach_quad(if i == 0 { text } else { if i == 2 { cell(2230129) } else { 0 } });
+        add(offset, add(len(object_name(i)), 1))
+    };
+    layout_check(mach_pos() == names, "Mac object symbols");
+    octet(0);
+    for i in range(total) { field(object_name(i), add(len(object_name(i)), 1)) };
+    for i in range(sub(padded, strings)) { octet(0) };
+    layout_check(mach_pos() == add(names, padded), "Mac object names")
+}

@@ -8,6 +8,11 @@ fn omac_register() -> unit needs { native, args, stdout } {
     builtin("omac_chmod", 3, 1, 17, "", "013880d2f00180d2011000d4");
     builtin("omac_unlink", 3, 1, 17, "", "500180d2011000d4");
     builtin("omac_rmdir", 3, 1, 17, "", "301180d2011000d4");
+    // execve(tool, [tool, flags, embedded program, original argv..., NULL],
+    // envp). x26 excludes argv[0]. Only this driver can enter the SDK
+    // helper. Its caller bounds argc and won't reuse the workspace.
+    builtin("omac_sdk_exec", 333, 1, 281, "",
+        "000300f9010700f9020b00f909630091ea031baa4b0b00914c8540f82c8500f86b0500f1a1ffff54e10318aae20319aa700780d2011000d4");
     // posix_spawn(&pid, path, NULL, argv + skip, envp). x27 and x25
     // hold the original argv and envp. The last consumed argument becomes
     // argv[0], which is excluded by Oil's argc() and arg(). Load the

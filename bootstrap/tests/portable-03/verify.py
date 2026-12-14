@@ -126,6 +126,15 @@ def cases(matrix, release, target, old):
     else:
         yield example("map")
         yield example("migrate")
+        # omac's native UI lives in a second target. All starters must
+        # keep the same Oil.pack model and tests portable.
+        starter = BOOT / "tools/omac/mac-app/src"
+        model = snapshot(starter / "timer.oil")
+        yield "mac-app-core", {"timer.oil": model, "main.oil": snapshot(starter / "main.oil")}, b"1498\n", None, b""
+        tests = (b"fn main() -> unit needs { stdout } {\n"
+                 b"    if test_pause_resume() && test_late_tick() && test_injected_clock() { print(3) }\n"
+                 b"}\n")
+        yield "mac-app-tests", {"timer.oil": model, "tests.oil": tests}, b"3\n", None, b""
         files = inputs("bad-layout", "map", "collection")
         byte = files["bad-layout.oil"].index(b"portable_empty();") + len(b"portable_empty()")
         issue = point(files, "bad-layout.oil", byte, "wasm.binding-type" if wasm else "check",

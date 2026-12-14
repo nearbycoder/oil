@@ -1,0 +1,4 @@
+#!/usr/bin/env bash
+# Checkout launcher. The built driver can be copied and used on its own.
+set -euo pipefail
+exec python3 -IB "$(dirname -- "$0")/checkout.py" "$@"

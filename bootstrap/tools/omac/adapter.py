@@ -59,6 +59,7 @@ def router(tmp, runner):
         10: [0xD2800002, *at, 0xD2800468, 0xD4000001],  # unlinkat
         15: [0xAA0103E2, *at, 0xD28006A8, 0xD4000001],  # fchmodat
         20: [0xD2801588, 0xD4000001],  # getpid
+        59: [0x928004A0],  # no Apple SDK on Linux, return -ENOSYS for execve
         136: [0xAA0103E2, *at, 0xD2800448, 0xD4000001],  # mkdirat
         137: [0xD2804002, *at, 0xD2800468, 0xD4000001],  # unlinkat(AT_REMOVEDIR)
         244: spawn,

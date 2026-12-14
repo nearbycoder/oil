@@ -1,28 +1,51 @@
 fn main() -> unit needs { native, args, env, fs, stdout, stderr } {
-    let usage = "usage: omac check DIR [--checked] | build DIR [--checked] -o NEW | test DIR [--checked] [-o NEW] | run DIR [--checked] [-- ARGS...] | lock DIR | new DIR --template cli|peek\n";
+    let usage = "usage: omac check DIR [--appkit] [--checked] | build DIR [--checked] -o NEW | object DIR [--appkit] [--checked] -o NEW | test DIR [--checked] [-o NEW] | run DIR [--checked] [-- ARGS...] | lock DIR [--appkit] | new DIR --template cli|peek|mac-app [--crude] [--menu-bar] | api|runtime --appkit | doctor | dev|profile|bundle DIR [OPTIONS]\n";
     let command = arg(0);
     if argc() == 1 && equal(command, "--help") {
         write(usage);
         print("Target macos-arm64. Check, build, run and test verify Oil.lock.");
         print("Checks include --must-use --strict-borrows. Add --checked for stronger checks.");
         print("lock prints a candidate Oil.lock. test -o writes a signed test runner.");
+        print("object writes a relocatable ARM64 Mach-O. --appkit selects App.pack and App.lock.");
         print("new creates a locked greeting (cli) or binary file reader (peek).");
+        print("new DIR --template mac-app [--crude] [--menu-bar] creates a shared model and a native window.");
+        print("Use --menu-bar for a popover and floating panel. api --appkit lists types and events.");
+        print("On Apple silicon with the Mac SDK, try doctor, dev DIR --checked or bundle DIR --release.");
+        print("runtime --appkit prints the matching SDK source for manual linking.");
         if !omac_native() { print("Linux cross driver. Use build or test -o. Run and test without -o require Apple silicon.") };
         process_exit(0)
     };
-    let new = argc() == 4 && equal(command, "new") && equal(arg(2), "--template") &&
-        (equal(arg(3), "cli") || equal(arg(3), "peek"));
+    if argc() == 2 && equal(command, "runtime") && equal(arg(1), "--appkit") {
+        omac_runtime();
+        process_exit(0)
+    };
+    if argc() == 2 && equal(command, "api") && equal(arg(1), "--appkit") {
+        omac_api();
+        process_exit(0)
+    };
+    if equal(command, "doctor") || equal(command, "dev") || equal(command, "profile") || equal(command, "bundle") {
+        omac_tools();
+        process_exit(2)
+    };
+    let crude = (equal(arg(4), "--crude") || equal(arg(5), "--crude")) && equal(arg(3), "mac-app");
+    let menu = (equal(arg(4), "--menu-bar") || equal(arg(5), "--menu-bar")) && equal(arg(3), "mac-app");
+    let arity = if crude && menu { 6 } else { if crude || menu { 5 } else { 4 } };
+    let new = argc() == arity && equal(command, "new") && equal(arg(2), "--template") &&
+        (equal(arg(3), "cli") || equal(arg(3), "peek") || equal(arg(3), "mac-app"));
     let check = equal(command, "check");
     let build = equal(command, "build");
+    let object = equal(command, "object");
     let test = equal(command, "test");
     let launch = equal(command, "run");
     let lock = equal(command, "lock");
-    let checked = equal(arg(2), "--checked");
-    let next = if checked { 3 } else { 2 };
+    let app = (lock || object || check) && equal(arg(2), "--appkit");
+    let flags = if app { 3 } else { 2 };
+    let checked = equal(arg(flags), "--checked");
+    let next = if checked { wrap_add(flags, 1) } else { flags };
     let output = argc() == wrap_add(next, 2) && equal(arg(next), "-o") && len(arg(wrap_add(next, 1))) != 0;
     let args = equal(arg(next), "--");
-    if !(new || (lock && argc() == 2) || ((check || test) && argc() == next) ||
-        ((build || test) && output) || (launch && (argc() == next || args))) {
+    if !(new || (lock && argc() == flags) || ((check || test) && argc() == next) ||
+        ((build || object || test) && output) || (launch && (argc() == next || args))) {
         let _discard_usage = write_error(usage);
         process_exit(2)
     };
@@ -30,9 +53,9 @@ fn main() -> unit needs { native, args, env, fs, stdout, stderr } {
         let _discard_message = write_error("omac: requires Apple silicon. Cross-build with build or test -o NEW.\n");
         process_exit(2)
     };
-    if new { driver_new(arg(1), arg(3)); process_exit(0) };
-    let count = driver_pack(arg(1), lock, false, "", false);
+    if new { driver_new(arg(1), arg(3), crude, menu); process_exit(0) };
+    let count = driver_pack(arg(1), lock, false, "", false, app);
     let options = DriverOptions(check: check, test: test, dev: false, checked: checked,
         output: if output { wrap_add(next, 1) } else { 0 }, skip: if args { wrap_add(next, 1) } else { next });
-    driver_compile(count, options)
+    driver_compile(count, options, object || app, app)
 }

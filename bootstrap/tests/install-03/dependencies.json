@@ -16,7 +16,9 @@
       "tools": ["oil", "omac"],
       "loader": "/usr/lib/dyld",
       "libraries": ["/usr/lib/libSystem.B.dylib"],
-      "facilities": ["Mach-O ARM64", "argv", "stdio", "memory", "Darwin file I/O", "exclusive file creation", "fstatat64", "mkdir for project templates", "dup2"]
+      "facilities": ["Mach-O ARM64", "argv", "stdio", "memory", "Darwin file I/O", "exclusive file creation", "fstatat64", "mkdir for project templates", "dup2"],
+      "appKitBuildOnly": ["Apple silicon", "macOS 13+", "Xcode Command Line Tools or Xcode", "/usr/bin/python3 3.9+", "Apple SDK", "clang", "ld", "codesign", "sips and iconutil or actool for the starter icon"],
+      "appKitRuntime": ["macOS 13+", "AppKit", "logged-in desktop"]
     },
     "windows-x64": {
       "tools": ["oil.exe"],

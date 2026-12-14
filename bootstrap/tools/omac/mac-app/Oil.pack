@@ -1,0 +1,4 @@
+root timer
+package timer
+  source src/timer.oil
+  source src/main.oil

@@ -1,0 +1,6 @@
+root focus
+package focus
+  source src/timer.oil
+  source mac/progress.oil
+  source mac/accessories.oil
+  source mac/window.oil

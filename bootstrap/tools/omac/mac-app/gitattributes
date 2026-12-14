@@ -1,0 +1,3 @@
+# GitHub Linguist has no Oil grammar yet. Borrow Rust's highlighting for
+# shared syntax without reporting Oil sources as Rust in language statistics.
+*.oil linguist-language=Rust -linguist-detectable

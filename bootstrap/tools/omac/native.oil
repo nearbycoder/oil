@@ -1,5 +1,11 @@
 fn omac_native() -> bool { true }
 
+fn omac_tools() -> unit needs { native, args, env, fs, stderr } {
+    if argc() > 512 { abort_new("too many SDK arguments", "") };
+    let error = omac_sdk_exec("/usr/bin/python3", "-IBc", app_tools());
+    let failed = fault("omac: cannot start SDK tools, install Command Line Tools, errno", error);
+}
+
 // The image already occupies cells 200000 and up. Reuse an earlier
 // range for the temporary path only after signing the complete image.
 private fn temporary(base: bytes, attempt: u64) -> bytes needs { native, fs, stdout } {

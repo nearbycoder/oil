@@ -1,0 +1,10 @@
+root focus
+package crude
+  source vendor/crude/surface.oil
+
+package focus
+  dep crude
+  source src/timer.oil
+  source mac/progress.oil
+  source mac/accessories.oil
+  source mac/window.oil
