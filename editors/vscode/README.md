@@ -8,6 +8,24 @@ against `bootstrap/SHA256SUMS`. It reads the matching checkout's
 for diagnostics. F2 prepares a checked rename for VS Code to apply.
 F5 explicitly launches the application under local GDB.
 
+## Highlighting on GitHub
+
+VS Code loads the [Oil TextMate grammar](oil.tmLanguage.json). GitHub
+uses [Linguist overrides](https://github.com/github-linguist/linguist/blob/main/docs/overrides.md)
+and its own catalog of grammars. Until that catalog includes Oil, this
+repository's [`.gitattributes`](../../.gitattributes) borrows the Rust
+grammar for shared syntax such as `fn`, `let`, comments and strings.
+GitHub can label these files Rust and leave Oil-specific words like
+`needs` uncolored. The second attribute excludes the files from the
+language breakdown so their bytes do not inflate Rust's share.
+
+To use the same fallback in an Oil project, add this line to the
+repository's root `.gitattributes` and commit it.
+
+```gitattributes
+*.oil linguist-language=Rust -linguist-detectable
+```
+
 ## Try it
 
 Use a trusted checkout with its seeds, Python 3.8+, Bash and an executable
