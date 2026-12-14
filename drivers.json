@@ -1,7 +1,7 @@
 {
   "schema": "oil.drivers.v1",
-  "version": "0.4.1",
-  "revision": "7189b22fe68e30addb504f85f376efbdb45e35ec",
+  "version": "0.4.2",
+  "revision": "19422db59d8602dc89de0fc9cdcff7ef168e0325",
   "drivers": [
     {
       "target": "linux-x64",
@@ -20,9 +20,9 @@
     {
       "target": "macos-arm64",
       "file": "omac-macos-arm64",
-      "bytes": 380048,
-      "sha256": "7f9325d83b5afa0755d966a3d139617412588255649676b55797fee60353352b",
-      "url": "https://nearbycoder.github.io/oil/omac-macos-arm64?v=7f9325d83b5a"
+      "bytes": 462608,
+      "sha256": "bc44316b9b9bae64bd208be59368839231a052f6ccc79a6a60a20c6008099687",
+      "url": "https://nearbycoder.github.io/oil/omac-macos-arm64?v=bc44316b9b9b"
     }
   ]
 }

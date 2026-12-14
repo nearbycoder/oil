@@ -1,4 +1,4 @@
-Oil 0.4.1 | Self-hosted Linux compiler
+Oil 0.4.2 | Self-hosted Linux compiler
 
 The Linux seeds in bootstrap/SHA256SUMS include local_try_connect.
 Use the matching checkout for bootstrap/lib/web/async. For named workspace declarations
@@ -9,9 +9,9 @@ See bootstrap/examples/notebook/README.md for the typed API and storage demo.
 Use bootstrap/examples/relay/START.md for a shared desktop and browser board.
 Try bootstrap/examples/readings/README.md first for a portable locked app.
 
-Pin v0.4.1 for the experimental release. Verify the exact revision and
+Pin v0.4.2 for the experimental release. Verify the exact revision and
 per-target SHA-256 in the download manifest. Release notes and limits
-https://github.com/nearbycoder/oil/blob/v0.4.1/docs/releases/v0.4.1.md
+https://github.com/nearbycoder/oil/blob/v0.4.2/docs/releases/v0.4.2.md
 
 Start with AGENTS.md for project workflows and other targets.
 https://nearbycoder.github.io/oil/#start installs a native compiler locally.
@@ -27,6 +27,24 @@ from oil-demo. Windows reports one error. Omit --all, --detail and Linux flags.
 Use the separate Wasm generator for browsers. The homepage editor runs
 the Rust reference profile documented in llms-reference.txt. The separate
 lab uses the Oil compiler in Wasm runtime mode. See site/lab/README.md.
+
+Agent brief for native Mac applications
+https://github.com/nearbycoder/oil/blob/v0.4.2/docs/mac-apps.md
+Check the pinned Mac guide and omac --help first. Verify the v0.4.2 driver
+hash in drivers.json or build from a trusted checkout with the matching
+bootstrap/SHA256SUMS. In a checkout put bootstrap/tools/omac on PATH and
+set OMAC_REVISION to the full revision. Run omac doctor and omac api --appkit.
+Use omac new Timer --template mac-app with optional --menu-bar and --crude.
+Start with a clickable window via omac dev Timer --checked. Keep one
+portable model. Supply a deterministic clock and test actions headlessly.
+Review omac lock Timer and omac lock Timer --appkit before replacing Oil.lock
+and App.lock. Check, test and build the core with --checked. Exercise actual
+AppKit controls, keyboard, resizing and lifecycle events. Distinguish the
+driver's typed calls from project-local extensions. Keep SDK and asset
+caches private. Time compilation, linking and packaging separately with
+omac bundle Timer --release --json. For distribution, sign nested code
+inside out, notarize and staple the app and DMG, and test a signed upgrade
+from a disposable older build. Keep signing credentials in Keychain.
 
 Oil is an experimental systems programming language for coding agents.
 This guide covers the native compiler used to build Oil itself, command-line
