@@ -27,6 +27,12 @@ from oil-demo. Windows reports one error. Omit --all, --detail and Linux flags.
 Use the separate Wasm generator for browsers. The homepage editor runs
 the Rust reference profile documented in llms-reference.txt. The separate
 lab uses the Oil compiler in Wasm runtime mode. See site/lab/README.md.
+For C, C++ or Python callers, the reference CLI built from current source
+offers --target object and --target header. Check targets.object.abi in
+its describe output for oil.c.v1. For export native fn with byte inputs,
+require targets.object.borrowedBytes to be true. The self-hosted seeds
+and the v0.4.2 release lack those targets. See docs/native-objects.md
+in that checkout.
 
 Agent brief for native Mac applications
 https://github.com/nearbycoder/oil/blob/v0.4.2/docs/mac-apps.md

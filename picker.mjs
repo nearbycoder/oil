@@ -1,4 +1,4 @@
-import { escapeHTML } from "./view.mjs?v=19422db59d86";
+import { escapeHTML } from "./view.mjs?v=2fbdd86077aa";
 const glyphs = {
   "Wall time (ms)": "M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0Zm-9-5v5l4 2",
   "CPU time (ms)":
@@ -11,6 +11,8 @@ const glyphs = {
   "Byte hash": "M10 3 6 21M18 3l-4 18M4 9h17M3 15h17",
   "Typed failures": "M12 2 3 6v6c0 5 9 10 9 10s9-5 9-10V6zM8 12l3 3 5-6",
   Records: "M4 4h16v16H4zM4 10h16M10 10v10",
+  "Camera name": "M3 6h12v12H3zM15 10l6-3v10l-6-3",
+  "Shot cut": "M3 6h18v12H3zM14 3v18M6 9h1m3 0h1m6 0h1M6 15h1m3 0h1m6 0h1",
   "Bounds error": "M8 3H4v18h4M16 3h4v18h-4M12 8v5m0 3v.5",
 };
 function labelMarkup(label) {

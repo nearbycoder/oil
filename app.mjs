@@ -1,6 +1,7 @@
-import { initRaces } from "./replay.mjs?v=19422db59d86";
-import { picker } from "./picker.mjs?v=19422db59d86";
-import { samples } from "./samples.mjs?v=19422db59d86";
+import { initRaces } from "./replay.mjs?v=2fbdd86077aa";
+import { picker } from "./picker.mjs?v=2fbdd86077aa";
+import { samples, cut, camera } from "./samples.mjs?v=2fbdd86077aa";
+import { cutControl } from "./cut.mjs?v=2fbdd86077aa";
 const $ = (id) => document.getElementById(id);
 const platforms = [...document.querySelectorAll(".install .runs button")].map(b => b.id);
 switchRun(platforms, (index) => {
@@ -31,8 +32,10 @@ const example = picker(
   samples.map(([label]) => label),
   load,
 );
-import { gutter, highlight, checked, measurement } from "./view.mjs?v=19422db59d86";
+import { gutter, highlight, checked, measurement } from "./view.mjs?v=2fbdd86077aa";
+const syncCut = cutControl($, run);
 function color() {
+  syncCut(samples[example()]);
   document.querySelector(".gutter").textContent = gutter(editor.value);
   $("color").innerHTML = highlight(editor.value);
   scrollCode();
@@ -86,7 +89,7 @@ function resetWorker() {
 function run(action = "eval", initial = false) {
   if (timer) resetWorker();
   const loading = !worker;
-  if (loading) worker = new Worker("./worker.mjs?v=19422db59d86", { type: "module" });
+  if (loading) worker = new Worker("./worker.mjs?v=2fbdd86077aa", { type: "module" });
   if (!initial) $("status").textContent = "Checking…";
   const fail = (message) => {
     resetWorker();
@@ -170,13 +173,17 @@ editor.onkeydown = (e) => {
 };
 if (!navigator.platform.includes("Mac"))
   document.querySelector("kbd").textContent = "Ctrl ↵";
-if (editor.defaultValue === samples[0][2]) {
+const requestedExample = new URLSearchParams(location.search).get("example");
+if (requestedExample === "cut" || requestedExample === "camera") {
+  example.restore(samples.indexOf(requestedExample === "cut" ? cut : camera));
+  load();
+} else if (editor.defaultValue === samples[0][2]) {
   editor.value = editor.defaultValue;
   run("eval", true);
 } else load();
-import { metrics, laboratory, chartCsv, chartControls, pipeRounds, commandSuite } from "./charts.mjs?v=19422db59d86";
-import { suites, requestedStudy } from "./studies.mjs?v=19422db59d86";
-import { onDemand } from "./requests.mjs?v=19422db59d86";
+import { metrics, laboratory, chartCsv, chartControls, pipeRounds, commandSuite } from "./charts.mjs?v=2fbdd86077aa";
+import { suites, requestedStudy } from "./studies.mjs?v=2fbdd86077aa";
+import { onDemand } from "./requests.mjs?v=2fbdd86077aa";
 
 function benchmarks() {
   let study,
@@ -341,7 +348,7 @@ function benchmarks() {
   }
 }
 benchmarks();
-import { compiler } from "./charts.mjs?v=19422db59d86";
+import { compiler } from "./charts.mjs?v=2fbdd86077aa";
 async function loadData(url) {
   const response = await fetch(url);
   if (!response.ok) throw new Error("Cannot load " + url);
@@ -389,7 +396,7 @@ appleLosses.onclick = () => {
 for (const group of document.querySelectorAll("#inputs-run-view .runs"))
   switchPanels([...group.querySelectorAll("button")].map(button => button.id));
 const loadInputs = onDemand(async () => {
-  const [module, data] = await Promise.all([import("./inputs.mjs?v=19422db59d86"), loadData("./command-inputs.json?v=19422db59d86")]);
+  const [module, data] = await Promise.all([import("./inputs.mjs?v=2fbdd86077aa"), loadData("./command-inputs.json?v=2fbdd86077aa")]);
   return module.inputPlots(data);
 }, {
   pending() {
@@ -425,7 +432,7 @@ function reviewGroup() {
   return revision === "combined" ? baseline : revision + "-" + baseline;
 }
 const loadReview = onDemand(async () => {
-  const [module, data] = await Promise.all([import("./signed.mjs?v=19422db59d86"), loadData("./signed-cost.json?v=19422db59d86")]);
+  const [module, data] = await Promise.all([import("./signed.mjs?v=2fbdd86077aa"), loadData("./signed-cost.json?v=2fbdd86077aa")]);
   return module.signedPlots(data);
 }, {
   pending() {
@@ -494,14 +501,14 @@ switchRun(["pure-checks", "hosted-checks"], (hosted) => {
     ? "Oil frontends with C engines. Each case compares stdout and exit status against a native command. Coverage is selective."
     : pureScope;
   $("case-results").href = hosted
-    ? "./conformance.json?v=19422db59d86"
-    : "./standalone-x64.json?v=19422db59d86";
+    ? "./conformance.json?v=2fbdd86077aa"
+    : "./standalone-x64.json?v=2fbdd86077aa";
   $("arm-results").hidden = !!hosted;
 });
 const sources = [
-  "./compiler.json?v=19422db59d86",
-  "./previous-compiler.json?v=19422db59d86",
-  "./initial-compiler.json?v=19422db59d86",
+  "./compiler.json?v=2fbdd86077aa",
+  "./previous-compiler.json?v=2fbdd86077aa",
+  "./initial-compiler.json?v=2fbdd86077aa",
 ];
 const speedButtons = ["speed", "prior", "initial"];
 const firstPlot = $("latency").innerHTML;

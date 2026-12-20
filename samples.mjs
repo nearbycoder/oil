@@ -1,3 +1,36 @@
+export const cut = [
+  "Shot cut",
+  "Moving the cut from frame 186 to 201 extends the chase by half a second at 30 fps. Both camera moves change, so Oil returns 132 frames. Drag to either end to see an empty shot return 0.",
+  `const CUT: u64 = 201;
+fn demo() -> u64 {
+    if valid_cut(96, CUT, 228) {
+        dirty_frames(96, 228)
+    } else { 0 }
+}
+
+export fn valid_cut(first: u64, next: u64, end: u64) -> bool {
+    first < next && next < end
+}
+
+export fn dirty_frames(first: u64, end: u64) -> u64 {
+    if end > first { end - first } else { 0 }
+}`,
+];
+
+export const camera = [
+  "Camera name",
+  'Change "chase" to "wheel" or another name. The native caller supplies a pointer and a byte count. In this editor Oil evaluates the same function directly.',
+  `export native fn camera_id(name: bytes) -> u8[0..=2] {
+    if equal(name, "chase") { 1 } else {
+        if equal(name, "wheel") { 2 } else { 0 }
+    }
+}
+
+fn demo() -> u64 {
+    camera_id("chase")
+}`,
+];
+
 export const samples = [
   [
     "Safe division",
@@ -61,6 +94,8 @@ fn demo() -> Stats {
     }
 }`,
   ],
+  camera,
+  cut,
   [
     "Bounds error",
     "This example fails on purpose. Change the index to 2 and run it again.",

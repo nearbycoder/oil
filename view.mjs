@@ -18,11 +18,11 @@ export function highlight(text) {
       ? "comment"
       : word.startsWith('"')
         ? "str"
-        : /^(record|try|match|fn|if|else|let|in|with|fold|for|export|needs)$/.test(
+        : /^(const|record|try|match|fn|if|else|let|in|with|fold|for|export|native|needs)$/.test(
               word,
             )
           ? "kw"
-          : /^(result|u64|bytes|bool|unit)$/.test(word)
+          : /^(result|u8|u16|u32|u64|bytes|bool|unit)$/.test(word)
             ? "ty"
             : /^\d|^(true|false)$/.test(word)
               ? "num"

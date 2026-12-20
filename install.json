@@ -1,7 +1,7 @@
 {
   "schema": "oil.install.v1",
   "version": "0.4.2",
-  "revision": "19422db59d8602dc89de0fc9cdcff7ef168e0325",
+  "revision": "2fbdd86077aa9b63f2be40ed3d52da05ed051a82",
   "example": "fn main() -> unit needs { stdout } { print(42) }",
   "artifacts": [
     {
@@ -10,7 +10,7 @@
       "url": "https://nearbycoder.github.io/oil/oil-linux-x64?v=ee79df98689d",
       "bytes": 388421,
       "sha256": "ee79df98689d133a20e9be9d9286f53f1cb88963f507df6a37ca8c20c84bee5d",
-      "documentation": "https://github.com/nearbycoder/oil/tree/19422db59d8602dc89de0fc9cdcff7ef168e0325/bootstrap",
+      "documentation": "https://github.com/nearbycoder/oil/tree/2fbdd86077aa9b63f2be40ed3d52da05ed051a82/bootstrap",
       "checkArgs": [
         "check",
         "--json",
@@ -29,7 +29,7 @@
       "url": "https://nearbycoder.github.io/oil/oil-linux-arm64?v=67bb22780461",
       "bytes": 431424,
       "sha256": "67bb2278046107ebb39e93e3903dfdf19019d781c4aaef7da3eb3c35a148b394",
-      "documentation": "https://github.com/nearbycoder/oil/tree/19422db59d8602dc89de0fc9cdcff7ef168e0325/bootstrap",
+      "documentation": "https://github.com/nearbycoder/oil/tree/2fbdd86077aa9b63f2be40ed3d52da05ed051a82/bootstrap",
       "checkArgs": [
         "check",
         "--json",
@@ -48,7 +48,7 @@
       "url": "https://nearbycoder.github.io/oil/oil-macos-arm64?v=937d9ee06765",
       "bytes": 347024,
       "sha256": "937d9ee067654bb854ce71bd009936d1d529afaa8ec43c6295d3317817de2514",
-      "documentation": "https://github.com/nearbycoder/oil/tree/19422db59d8602dc89de0fc9cdcff7ef168e0325/bootstrap/targets/macos",
+      "documentation": "https://github.com/nearbycoder/oil/tree/2fbdd86077aa9b63f2be40ed3d52da05ed051a82/bootstrap/targets/macos",
       "checkArgs": [
         "check",
         "--json",
@@ -67,7 +67,7 @@
       "url": "https://nearbycoder.github.io/oil/oil-windows-x64.exe?v=14dd9e313037",
       "bytes": 367104,
       "sha256": "14dd9e313037774487196f83102922789add01a49980343ac82d8490e8b34291",
-      "documentation": "https://github.com/nearbycoder/oil/tree/19422db59d8602dc89de0fc9cdcff7ef168e0325/bootstrap/targets/windows",
+      "documentation": "https://github.com/nearbycoder/oil/tree/2fbdd86077aa9b63f2be40ed3d52da05ed051a82/bootstrap/targets/windows",
       "checkArgs": [
         "check",
         "--json",

@@ -78,6 +78,28 @@ OUT". For WebAssembly add "--target wasm" and export pure functions with
 unrestricted u64 parameters and numeric or bool returns. Use JS BigInt for
 i64, BigInt.asUintN(64, result) for unsigned results and 0/1 for bool.
 
+To call Oil from C, C++ or Python, build this reference CLI from source.
+Confirm describe reports targets.object.abi = oil.c.v1. Save the checkout
+revision. These targets postdate the v0.4.2 tag and require the CLI.
+Run check and test on examples/cut.oil. From the same sources run
+"oil build examples/cut.oil -o cut.h --target header" and
+"oil build examples/cut.oil -o cut.o --target object" with fresh outputs.
+Each pure export fn NAME becomes oil_NAME with unrestricted uint64_t
+inputs and a uint64_t return, including 0/1 for bool. Validate host
+values before converting to unsigned integers. The object is position
+independent. The caller provides main or links a shared library.
+Omit --host and --lib. See docs/native-objects.md for both workflows.
+
+For byte inputs, check targets.object.borrowedBytes is true and write
+"export native fn camera_id(name: bytes) -> u8 { ... }". Each bytes input
+becomes const uint8_t * followed by size_t in the same parameter position.
+Supply a readable buffer for the whole call with its exact length in bytes.
+Arbitrary bytes, embedded zeroes and (NULL, 0) are valid. The wrapper returns
+zero for a detected invalid span. The return range must include zero or be
+bool. The host is responsible for pointer validity and allocation size.
+These declarations have nativeExport=true and stay out of the Wasm export
+table. An ordinary export fn still takes only unrestricted u64 inputs.
+
 For repeated checking, start "oil serve". Send one JSON object per line,
 e.g. {"id":1,"source":"fn id(x: u64) -> u64 { x }","summary":true}.
 The response echoes id and reports reused definitions. Omit summary to get
