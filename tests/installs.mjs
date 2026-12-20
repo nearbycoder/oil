@@ -17,6 +17,13 @@ const commands = (id) => {
     .replaceAll("&gt;", ">").replaceAll("&lt;", "<").replaceAll("&amp;", "&");
 };
 assert.match(commands("reference"), /cargo build --release --locked/);
+assert.equal(spawnSync("sh", ["-n"], {input: commands("reference")}).status, 0);
+assert.ok(commands("reference").includes('--target object -o "$out/cut.o"'));
+assert.ok(commands("reference").includes('--target header -o "$out/cut.h"'));
+assert.ok(commands("reference").includes('examples/cut.c "$out/cut.o"'));
+assert.ok(site.includes('href="?example=cut#playground"'));
+assert.ok(site.includes('href="?example=camera#playground"'));
+assert.ok(site.includes('href="?platform=reference#start"'));
 assert.match(read("AGENTS.md"), /https:\/\/github.com\/nearbycoder\/oil\/blob\/[a-f0-9]{40}\/docs\/platform-bootstrap.md/);
 for (const [, link] of read("AGENTS.md").matchAll(/\]\(([^)]+)\)/g)) {
   if (["llms.txt", "llms-reference.txt"].includes(link)) {
@@ -45,6 +52,7 @@ for (const profile of ["llms.txt", "llms-reference.txt"])
 const editor = JSON.parse(readFileSync(new URL("../editors/vscode/package.json", import.meta.url), "utf8"));
 assert.equal(editor.version, manifest.version);
 assert.ok(commands("reference").includes(`git checkout --detach ${manifest.revision}`));
+assert.ok(site.includes(`href="https://github.com/nearbycoder/oil/blob/${manifest.revision}/docs/native-objects.md"`));
 assert.equal(manifest.revision, read("version.txt").trim());
 assert.ok(site.includes(`href="./install.json?v=${manifest.revision.slice(0, 12)}"`));
 assert.equal(manifest.artifacts.length, 4);

@@ -50,6 +50,14 @@ On a failed JSON check, expect `checkErrorExit` and stop before building.
 | `wasm`, `wasm-runtime` | [Wasm](../../targets/wasm/) checks while building, so `checkArgs` is null. Validate the module with the selected mode's imports. |
 | `rust` | The [reference CLI](../../../llms-reference.txt) takes `check FILE --json`. A failed check exits 1. Use `describe` for its own builtins. |
 
+For the [Rust reference compiler's C interface](../../../docs/native-objects.md),
+use `drivers.rust.nativeExports.objectArgs` and `headerArgs` with the same
+source and distinct output paths. Confirm the actual compiler reports
+`targets.object.abi` matching the profile's `nativeExports.abi` under
+`oil describe`. For byte arguments, also check `nativeExports.borrowedBytes`
+and `targets.object.borrowedBytes` are both true. These targets first
+appear in source after v0.4.2.
+
 For Linux and Apple silicon, the argument arrays enable `--must-use` and
 `--strict-borrows`. Insert at most one flag from `checkModes` after
 `--json` for more diagnostics. Other drivers omit these safety flags.

@@ -151,6 +151,7 @@ pub struct Function {
     pub name: String,
     pub private: bool,
     pub export: bool,
+    pub native_export: bool,
     pub external: bool,
     pub params: Vec<(String, Type)>,
     pub ret: Type,
@@ -730,6 +731,7 @@ impl<'a> Parser<'a> {
     fn function(&mut self, file: usize) -> Result<Function> {
         let start = self.i;
         let export = self.eat("export");
+        let native_export = export && self.eat("native");
         let private = !export && self.eat("private");
         let external = !export && !private && self.eat("extern");
         self.need("fn")?;
@@ -786,6 +788,7 @@ impl<'a> Parser<'a> {
             file,
             private,
             export,
+            native_export,
             external,
             name,
             params,

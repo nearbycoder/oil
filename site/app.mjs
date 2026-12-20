@@ -1,6 +1,7 @@
 import { initRaces } from "./replay.mjs";
 import { picker } from "./picker.mjs";
-import { samples } from "./samples.mjs";
+import { samples, cut, camera } from "./samples.mjs";
+import { cutControl } from "./cut.mjs";
 const $ = (id) => document.getElementById(id);
 const platforms = [...document.querySelectorAll(".install .runs button")].map(b => b.id);
 switchRun(platforms, (index) => {
@@ -32,7 +33,9 @@ const example = picker(
   load,
 );
 import { gutter, highlight, checked, measurement } from "./view.mjs";
+const syncCut = cutControl($, run);
 function color() {
+  syncCut(samples[example()]);
   document.querySelector(".gutter").textContent = gutter(editor.value);
   $("color").innerHTML = highlight(editor.value);
   scrollCode();
@@ -170,7 +173,11 @@ editor.onkeydown = (e) => {
 };
 if (!navigator.platform.includes("Mac"))
   document.querySelector("kbd").textContent = "Ctrl ↵";
-if (editor.defaultValue === samples[0][2]) {
+const requestedExample = new URLSearchParams(location.search).get("example");
+if (requestedExample === "cut" || requestedExample === "camera") {
+  example.restore(samples.indexOf(requestedExample === "cut" ? cut : camera));
+  load();
+} else if (editor.defaultValue === samples[0][2]) {
   editor.value = editor.defaultValue;
   run("eval", true);
 } else load();

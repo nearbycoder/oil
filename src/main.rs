@@ -1,4 +1,5 @@
 mod project;
+use oil_lang::emit::Target;
 use oil_lang::{check, describe, diagnostic, emit, eval, format, report, report_parsed, syntax};
 use project::Project;
 use serde_json::{Value, json};
@@ -20,12 +21,14 @@ const HELP: &str = concat!(
   oil test SOURCE [--json]                  run pure test_* functions
   oil eval SOURCE FN [ARGS...]              evaluate a pure function directly
   oil run SOURCE [-- ARGS...]               build and run a native program
-  oil build SOURCE -o FILE [--target wasm]   emit native code or a Wasm module
-      [--host FILE] [--lib NAME]             link trusted native support code
+  oil build SOURCE -o FILE [--target KIND]   native executable (default), wasm, object or header
+      [--host FILE] [--lib NAME]             link trusted native support into a native executable
   oil describe                              print the language contract as JSON
   oil serve                                 check JSON requests, one per line
 
-SOURCE may be - for stdin. Native main() returns unit or a status in u64[0..=255]."
+SOURCE may be - for stdin. Native main() returns unit or a status in u64[0..=255].
+Use export fn for wasm, a position-independent C object or its matching C/C++ header.
+Use export native fn for the C interface only, including borrowed bytes parameters."
 );
 
 fn serve() -> io::Result<()> {
@@ -49,9 +52,22 @@ fn host(err: io::Error) -> Error {
     Error::new(0, "E060", err.to_string())
 }
 
-fn build(fs: &Module, wasm: bool, dest: &Path, header: Option<&Path>, libs: &[&str]) -> Result<()> {
+fn build(
+    fs: &Module,
+    target: Target,
+    dest: &Path,
+    header: Option<&Path>,
+    libs: &[&str],
+) -> Result<()> {
+    if target != Target::Native && (header.is_some() || !libs.is_empty()) {
+        return Err(Error::new(
+            0,
+            "E091",
+            "--host and --lib require a native executable",
+        ));
+    }
     let code = header.map(fs::read_to_string).transpose().map_err(host)?;
-    let output = emit::generate_with_host(fs, wasm, code.as_deref())?;
+    let output = emit::generate_target(fs, target, code.as_deref())?;
     if !libs.is_empty() && header.is_none() {
         return Err(Error::new(0, "E091", "--lib requires --host"));
     }
@@ -75,6 +91,10 @@ fn build(fs: &Module, wasm: bool, dest: &Path, header: Option<&Path>, libs: &[&s
         .tempdir_in(dir)
         .map_err(host)?;
     let file = temp.path().join("program");
+    if target == Target::Header {
+        fs::write(&file, output.source).map_err(host)?;
+        return fs::rename(file, dest).map_err(host);
+    }
     let mut cmd = Command::new("clang");
     cmd.args([
         "-O3",
@@ -86,7 +106,9 @@ fn build(fs: &Module, wasm: bool, dest: &Path, header: Option<&Path>, libs: &[&s
         cmd.arg("-iquote")
             .arg(header.canonicalize().map_err(host)?.parent().unwrap());
     }
-    if wasm {
+    if target == Target::Object {
+        cmd.args(["-fPIC", "-c"]);
+    } else if target == Target::Wasm {
         cmd.args([
             "--target=wasm32",
             "-nostdlib",
@@ -118,7 +140,7 @@ fn build(fs: &Module, wasm: bool, dest: &Path, header: Option<&Path>, libs: &[&s
         .unwrap()
         .write_all(output.source.as_bytes());
     if !child.wait().map_err(host)?.success() {
-        let help = if wasm {
+        let help = if target == Target::Wasm {
             "Check that Clang supports wasm32 and wasm-ld is on PATH."
         } else if output.json {
             "Check Clang and install the yyjson development library."
@@ -200,7 +222,7 @@ fn command(cmd: &str, project: &Project, args: &[String]) -> Result<u8> {
         "run" if args.is_empty() || args[0] == "--" => {
             let dir = tempfile::tempdir().map_err(host)?;
             let output = dir.path().join("run");
-            build(&fs, false, &output, None, &[])?;
+            build(&fs, Target::Native, &output, None, &[])?;
             let status = Command::new(output)
                 .args(args.iter().skip(1))
                 .status()
@@ -209,7 +231,7 @@ fn command(cmd: &str, project: &Project, args: &[String]) -> Result<u8> {
         }
         "build" => {
             let mut output = None;
-            let mut wasm = false;
+            let mut target = None;
             let mut header = None;
             let mut libs = vec![];
             for pair in args.chunks(2) {
@@ -217,8 +239,15 @@ fn command(cmd: &str, project: &Project, args: &[String]) -> Result<u8> {
                     [k, v] if k == "--host" && header.is_none() => header = Some(Path::new(v)),
                     [k, v] if k == "--lib" => libs.push(v.as_str()),
                     [k, v] if k == "-o" && output.is_none() => output = Some(PathBuf::from(v)),
-                    [k, v] if k == "--target" && v == "wasm" => wasm = true,
-                    [k, v] if k == "--target" && v == "native" => wasm = false,
+                    [k, v] if k == "--target" && target.is_none() => {
+                        target = Some(match v.as_str() {
+                            "native" => Target::Native,
+                            "wasm" => Target::Wasm,
+                            "object" => Target::Object,
+                            "header" => Target::Header,
+                            _ => return Err(Error::new(0, "E000", HELP)),
+                        })
+                    }
                     _ => return Err(Error::new(0, "E000", HELP)),
                 }
             }
@@ -231,7 +260,13 @@ fn command(cmd: &str, project: &Project, args: &[String]) -> Result<u8> {
                     "output would overwrite the source file",
                 ));
             }
-            build(&fs, wasm, &output, header, &libs)?;
+            build(
+                &fs,
+                target.unwrap_or(Target::Native),
+                &output,
+                header,
+                &libs,
+            )?;
         }
         _ => return Err(Error::new(0, "E000", HELP)),
     }

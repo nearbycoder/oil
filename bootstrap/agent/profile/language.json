@@ -351,6 +351,13 @@
     },
     "rust": {
       "dialect": "reference",
+      "nativeExports": {
+        "abi": "oil.c.v1",
+        "prefix": "oil_",
+        "borrowedBytes": true,
+        "objectArgs": ["build", "{source}", "--target", "object", "-o", "{output}"],
+        "headerArgs": ["build", "{source}", "--target", "header", "-o", "{output}"]
+      },
       "genericFunctions": false,
       "collectionLoops": null,
       "formatInterpolation": false,

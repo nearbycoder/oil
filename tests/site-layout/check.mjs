@@ -16,6 +16,8 @@ const { chromium } = createRequire(import.meta.url)("playwright");
 const origin = "https://oil.invalid";
 const views = [
   ["", [".hero h1", ".hero .actions", ".highlights"]],
+  ["?example=cut#playground", ["#playground h2", "#example button", "#cut-number", "#chase-frames"]],
+  ["?example=camera#playground", ["#playground h2", "#example button", "#run"]],
   ["#relay", ["#relay-title", "#relay .button", "#relay .link"]],
   ["#crossing", ["#crossing-title", ".crossing .button", ".crossing-details .link"]],
   ["#benchmarks", ["#benchmarks h2", "#suite > button", "#command-title", "#latest-peers-view .line"]],
@@ -23,10 +25,48 @@ const views = [
   // prerendered rows, but fetches its data before enabling the controls.
   ["?suite=pure#benchmarks", ["#benchmarks h2", "#suite > button", "#scope", "#chart .line"]],
   ["?suite=apple#benchmarks", ["#benchmarks h2", "#suite > button", "#apple-title", "#apple-descriptors"]],
-  ...["macos", "windows"].map(id => [
+  ...["macos", "windows", "reference"].map(id => [
     `?platform=${id}#start`, ["#start h2", `#${id}[aria-pressed=true]`, `#commands-${id}`],
   ]),
 ];
+
+async function checkShotCut(page) {
+  const slider = page.locator("#cut-frame");
+  assert.equal(await slider.inputValue(), "201");
+  assert.equal(await page.textContent("#value"), "132");
+  assert.match(await slider.getAttribute("aria-valuetext"), /chase 105 frames, wheel 27 frames/);
+  await slider.press("Home");
+  await page.waitForFunction(() => document.querySelector("#value").textContent === "0");
+  assert.equal(await page.textContent("#chase-frames"), "0f");
+  await slider.press("ArrowRight");
+  await page.waitForFunction(() => document.querySelector("#value").textContent === "132");
+  assert.match(await page.inputValue("#source"), /const CUT: u64 = 97;/);
+  assert.equal(await page.textContent("#wheel-frames"), "131f");
+  for (const id of ["#cut-control", "#objects"]) {
+    const fits = await page.locator(id).evaluate(el => el.scrollWidth <= el.clientWidth + 1);
+    assert.ok(fits, id + " should fit the viewport");
+  }
+  for (const link of await page.locator("#objects a").all()) {
+    await link.click({ trial: true });
+    const box = await link.boundingBox();
+    assert.ok(box && box.height >= 44 && box.x >= 0 && box.x + box.width <= page.viewportSize().width);
+  }
+}
+
+async function checkCamera(page) {
+  assert.equal(await page.textContent("#value"), "1");
+  assert.equal(await page.locator("#cut-control").isVisible(), false);
+  const original = await page.inputValue("#source");
+  assert.match(original, /export native fn camera_id/);
+  for (const [name, expected] of [["wheel", "2"], ["wheel\\u0000", "0"]]) {
+    await page.fill("#source", original.replace('camera_id("chase")', `camera_id("${name}")`));
+    await page.click("#run");
+    await page.waitForFunction(value => document.querySelector("#value").textContent === value, expected);
+  }
+  await page.click("#agent");
+  const result = JSON.parse(await page.textContent("#value"));
+  assert.equal(result.definitions[0].nativeExport, true);
+}
 
 async function checkAppleRuns(page) {
   const study = page.locator("#apple-study");
@@ -229,6 +269,8 @@ async function measure(context, url, selectors) {
     assert.match(await page.textContent("#status"), /Checked/);
   }
   if (url.includes("?suite=apple")) await checkAppleRuns(page);
+  if (url.includes("?example=cut")) await checkShotCut(page);
+  if (url.includes("?example=camera")) await checkCamera(page);
   assert.deepEqual(errors, []);
 }
 

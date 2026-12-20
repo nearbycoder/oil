@@ -11,9 +11,10 @@ fn ty(t: Type) -> String {
         Type::Unit => "o_unit",
         Type::Entry => "o_entry",
         Type::Outcome => "o_result",
-        Type::Optional(OptionPayload::Number(..)) => "oil_option_num",
-        Type::Optional(OptionPayload::Bool) => "oil_option_bool",
-        Type::Optional(OptionPayload::Bytes) => "oil_option_bytes",
+        // Reserve oil_* for exported symbols and o_* for native helpers.
+        Type::Optional(OptionPayload::Number(..)) => "row_option_num",
+        Type::Optional(OptionPayload::Bool) => "row_option_bool",
+        Type::Optional(OptionPayload::Bytes) => "row_option_bytes",
         Type::Json => "o_json",
         Type::Request => "o_http_request_t",
         Type::Response => "o_http_response_t",
@@ -25,28 +26,100 @@ pub struct Output {
     pub json: bool,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Target {
+    Native,
+    Wasm,
+    Object,
+    Header,
+}
+
+// Keep the private o_num, o_bool and o_bytes representations behind wrappers.
+// In particular, unsigned long long need not be the platform's uint64_t.
+fn c_exports(fs: &Module, header: bool) -> String {
+    let mut out = String::new();
+    if header {
+        out.push_str("/* Oil C ABI v1. Byte spans must be readable throughout the call. */\n#pragma once\n#include <stdint.h>\n#include <stddef.h>\n#ifdef __cplusplus\nextern \"C\" {\n#endif\n");
+    }
+    for f in fs.iter().filter(|f| f.export) {
+        let mut params = Vec::new();
+        let mut args = Vec::new();
+        let mut guards = String::new();
+        for (name, t) in &f.params {
+            if *t == Type::Bytes {
+                // Use disjoint prefixes so a subsequent parameter named
+                // "text_len" cannot collide with the length of "text".
+                params.push(format!("const uint8_t *arg_{name}"));
+                params.push(format!("size_t len_{name}"));
+                // The caller owns the storage. Reject impossible spans before
+                // entering Oil and give empty spans a valid base for slicing.
+                writeln!(guards, "if (len_{name} && (!arg_{name} || len_{name} > PTRDIFF_MAX || (uintptr_t)arg_{name} > UINTPTR_MAX - len_{name})) return 0;").unwrap();
+                args.push(format!("len_{name} ? (o_bytes){{ (const unsigned char *)arg_{name}, len_{name} }} : O_BYTES(\"\")"));
+            } else {
+                params.push(format!("uint64_t arg_{name}"));
+                args.push(format!("arg_{name}"));
+            }
+        }
+        if params.is_empty() {
+            params.push("void".to_string());
+        }
+        write!(out, "uint64_t oil_{}({})", f.name, params.join(", ")).unwrap();
+        if header {
+            out.push_str(";\n");
+        } else {
+            writeln!(
+                out,
+                " {{\n{guards}return f_{}({});\n}}",
+                f.symbol(),
+                args.join(", ")
+            )
+            .unwrap();
+        }
+    }
+    if header {
+        out.push_str("#ifdef __cplusplus\n}\n#endif\n");
+    }
+    out
+}
+
 pub fn generate(fs: &Module, wasm: bool) -> Result<Output> {
     generate_with_host(fs, wasm, None)
 }
 pub fn generate_with_host(fs: &Module, wasm: bool, host: Option<&str>) -> Result<Output> {
+    generate_target(fs, if wasm { Target::Wasm } else { Target::Native }, host)
+}
+
+pub fn generate_target(fs: &Module, target: Target, host: Option<&str>) -> Result<Output> {
     let emit_types = crate::check::check_for_emit(fs)?;
-    if wasm && host.is_some() {
+    let executable = target == Target::Native;
+    if !executable && host.is_some() {
         return Err(Error::new(
             0,
             "E091",
-            "native headers cannot be used for Wasm",
+            "host headers require a native executable",
         ));
     }
-    if !wasm && host.is_none() && fs.iter().any(|f| f.external) {
+    if executable && host.is_none() && fs.iter().any(|f| f.external) {
         return Err(Error::new(
             0,
             "E091",
             "native declarations require an explicit host header",
         ));
     }
-    if wasm {
-        if !fs.iter().any(|f| f.export) {
-            return Err(Error::new(0, "E050", "Wasm needs at least one 'export fn'"));
+    if !executable {
+        if !fs
+            .iter()
+            .any(|f| f.export && (target != Target::Wasm || !f.native_export))
+        {
+            return Err(Error::new(
+                0,
+                "E050",
+                if target == Target::Wasm {
+                    "Wasm needs at least one 'export fn'"
+                } else {
+                    "C output needs at least one 'export fn' or 'export native fn'"
+                },
+            ));
         }
     } else if !fs.iter().any(|f| f.name == "main") {
         return Err(Error::new(
@@ -54,6 +127,12 @@ pub fn generate_with_host(fs: &Module, wasm: bool, host: Option<&str>) -> Result
             "E050",
             "native executables need a main function",
         ));
+    }
+    if target == Target::Header {
+        return Ok(Output {
+            source: c_exports(fs, true),
+            json: false,
+        });
     }
     let mut c = Emitter {
         emit_types,
@@ -95,7 +174,7 @@ pub fn generate_with_host(fs: &Module, wasm: bool, host: Option<&str>) -> Result
     }
     let mut bodies = String::new();
     for f in fs.iter() {
-        if wasm
+        if !executable
             && (!f.needs.is_empty()
                 || f.params
                     .iter()
@@ -124,7 +203,7 @@ pub fn generate_with_host(fs: &Module, wasm: bool, host: Option<&str>) -> Result
             writeln!(prototypes, "_Static_assert(__builtin_types_compatible_p(__typeof__(&o_{}), {} (*)({types})), \"Oil host signature mismatch for {}\");",f.name,ty(f.ret),f.name).unwrap();
             continue;
         }
-        let attr = if wasm && f.export {
+        let attr = if target == Target::Wasm && f.export && !f.native_export {
             format!("__attribute__((export_name(\"{}\")))", f.name)
         } else {
             "static".into()
@@ -135,12 +214,14 @@ pub fn generate_with_host(fs: &Module, wasm: bool, host: Option<&str>) -> Result
         writeln!(bodies, "{signature} {{ return {}; }}", c.expr(&f.body)).unwrap();
     }
     let mut source = String::new();
-    if !wasm {
+    if executable {
         source.push_str("#define _GNU_SOURCE\n#include <dirent.h>\n#include <errno.h>\n#include <fcntl.h>\n#include <stdint.h>\n#include <stdio.h>\n#include <stdlib.h>\n#include <string.h>\n#include <sys/stat.h>\n#include <unistd.h>\n");
+    } else if target == Target::Object {
+        source.push_str("#include <stdint.h>\n#include <string.h>\n");
     }
     source.push_str(include_str!("../runtime/core.h"));
     source.push_str(include_str!("../runtime/http_types.h"));
-    if !wasm {
+    if executable {
         if c.json {
             source.push_str("#define O_JSON\n")
         }
@@ -185,7 +266,10 @@ static void oil_save_input(o_lines *it) {
     }
     source.push_str(&prototypes);
     source.push_str(&bodies);
-    if !wasm {
+    if target == Target::Object {
+        source.push_str(&c_exports(fs, false));
+    }
+    if executable {
         source.push_str("int main(int argc, char **argv) { o_arg_count = argc > 0 ? argc - 1 : 0; o_args = argv; static char buf[65536]; setvbuf(stdout,buf,_IOFBF,sizeof buf); int status = (int)f_main(); o_lines_end(&oil_unread); if (fflush(stdout) || ferror(stdout)) o_fail(\"stdout write failed\"); return status; }\n")
     }
     Ok(Output {

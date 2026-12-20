@@ -47,6 +47,17 @@ Stop on a failed check. Save the report with the compiler revision.
 | Browser | [Oil Wasm generator](bootstrap/targets/wasm/README.md) | Standalone and `--runtime` have different memory, input and host contracts. Validate the generated module with its intended imports. |
 | Rust CLI or playground | `target/release/oil` or the web editor | [Reference guide](llms-reference.txt). Use this profile for `describe`, `run`, `eval` and the reference formatter. |
 
+For [C, C++ or Python callers](docs/native-objects.md), build the reference
+CLI from a checkout with object support. Check `target/release/oil describe`
+for `profile` equal to `reference` and `targets.object.abi` equal to `oil.c.v1`.
+For `export native fn` with byte inputs, also require
+`targets.object.borrowedBytes` to be `true`. Pass a read-only buffer
+and its exact byte count for each span. Keep the buffer alive for the call.
+Record the checkout revision. The package version alone is insufficient.
+Generate `--target header` and `--target object` from the same checked
+sources. These CLI targets are outside the v0.4.2 release and the native
+compiler downloads.
+
 The Linux driver emits Linux ELF for either CPU. Put `--target linux-arm64`
 or `--target linux-x64` **after** `-o NEW`. Use the separate drivers for
 other platforms. The [platform matrix](docs/platform-bootstrap.md) records

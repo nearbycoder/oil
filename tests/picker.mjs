@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { getEventListeners } from "node:events";
 import { metrics } from "../site/charts.mjs";
 import { picker, pickerTrigger } from "../site/picker.mjs";
-import { samples } from "../site/samples.mjs";
+import { samples, cut } from "../site/samples.mjs";
 
 // Model only the DOM operations the picker uses. EventTarget provides real
 // cancellation and AbortSignal handling. Rectangles are supplied by each test.
@@ -146,6 +146,7 @@ const example = mount(
   true,
 );
 const metric = mount("metric", "Metric", metrics, false);
+const bounds = samples.findIndex(([name]) => name === "Bounds error");
 
 // A preview never changes the committed value. Enter commits once and Escape
 // restores the previous value, even after cycling through matching examples.
@@ -158,29 +159,31 @@ const metric = mount("metric", "Metric", metrics, false);
   assert.equal(key("b"), true);
   check(2);
   key("B");
-  check(5);
+  check(bounds);
   key("b");
   check(2);
   key("o");
-  check(5);
+  check(bounds);
   assert.equal(selected(), 0);
   assert.equal(key("Enter"), true);
   check();
-  assert.equal(selected(), 5);
+  assert.equal(selected(), bounds);
   assert.equal(trigger.querySelector("span").textContent, "Bounds error");
   assert.equal(
     trigger.querySelector("path").getAttribute("d"),
-    options[5].querySelector("path").getAttribute("d"),
+    options[bounds].querySelector("path").getAttribute("d"),
   );
   assert.equal(document.activeElement, trigger);
   key("Enter", { repeat: true });
   check();
   key("Enter");
-  check(5);
+  check(bounds);
   key("ArrowDown");
   check(0);
   key("ArrowUp");
-  check(5);
+  check(bounds);
+  key("ArrowUp");
+  check(samples.indexOf(cut));
   key("Home");
   check(0);
   assert.equal(key("Escape"), true);
@@ -192,10 +195,10 @@ const metric = mount("metric", "Metric", metrics, false);
   key("r", {}, 800);
   check(4);
   key("End");
-  check(5);
+  check(bounds);
   key(" ");
   check();
-  assert.deepEqual(changes, [5]);
+  assert.deepEqual(changes, [bounds]);
 }
 
 // Outside pointerdown, Tab, focus changes and window blur dismiss without
@@ -206,7 +209,7 @@ const metric = mount("metric", "Metric", metrics, false);
   const calls = trigger.focusCalls;
   dispatch(document, "pointerdown", trigger);
   assert.equal(dispatch(trigger, "mousedown").defaultPrevented, true);
-  check(5);
+  check(bounds);
   assert.equal(
     dispatch(document, "pointerdown", metric.trigger).defaultPrevented,
     false,
@@ -255,7 +258,7 @@ const metric = mount("metric", "Metric", metrics, false);
   assert.equal(layer.style.width, "216px");
   trigger.rect = rect(620, 520);
   dispatch(window, "scroll");
-  assert.equal(layer.style.top, "237px");
+  assert.equal(layer.style.top, 520 - list.offsetHeight - 7 + "px");
   assert.equal(layer.style.left, "576px");
   document.documentElement.clientHeight = 240;
   trigger.rect = rect(300, 120, 250);

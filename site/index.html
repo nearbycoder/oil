@@ -162,6 +162,7 @@
         </div>
         <div class="playground-profiles">
           <p>This editor runs the Rust reference compiler.</p>
+          <a href="#objects" class="link">Call Oil from C <svg aria-hidden="true" class="down"><use href="#arrow" /></svg></a>
           <a href="./lab/?example=turn" class="link">Try signed cells <svg aria-hidden="true"><use href="#arrow" /></svg></a>
           <a href="./lab/#library" class="link">Search the library <svg aria-hidden="true"><use href="#arrow" /></svg></a>
         </div>
@@ -181,6 +182,16 @@
             <button id="run" class="gold">
               <svg><use href="#play" /></svg>Run <kbd>⌘ ↵</kbd>
             </button>
+          </div>
+          <div id="cut-control" hidden>
+            <label for="cut-frame">Cut at frame <span id="cut-number">201</span></label>
+            <div class="cut-track">
+              <div aria-hidden="true">
+                <span>Chase <b id="chase-frames"></b></span>
+                <span>Wheel <b id="wheel-frames"></b></span>
+              </div>
+              <input type="range" id="cut-frame" min="96" max="228" value="201" />
+            </div>
           </div>
           <div class="panes">
             <div class="edit">
@@ -213,6 +224,23 @@
           </div>
         </div>
         <p id="hint"></p>
+        <aside id="objects" aria-labelledby="object-title">
+          <div>
+            <h3 id="object-title">Call Oil from C or C++</h3>
+            <p>
+              Check a film cut or look up a camera name, then link those functions
+              into your editor. The Rust reference CLI builds a native object with
+              <code>--target object</code> and a matching C header with
+              <code>--target header</code>.
+            </p>
+          </div>
+          <div class="object-links">
+            <a class="link" href="?example=cut#playground">Move a cut <svg aria-hidden="true"><use href="#play" /></svg></a>
+            <a class="link" href="?example=camera#playground">Match a camera name <svg aria-hidden="true"><use href="#play" /></svg></a>
+            <a class="link" href="?platform=reference#start">Build from source <svg aria-hidden="true"><use href="#arrow" /></svg></a>
+            <a class="link" href="https://github.com/nearbycoder/oil/blob/main/docs/native-objects.md">C and Python guide <svg aria-hidden="true"><use href="#out" /></svg></a>
+          </div>
+        </aside>
       </section>
       <section id="relay" class="wrap block showcase" aria-labelledby="relay-title">
         <div>
@@ -1800,11 +1828,11 @@
           <div class="intro">
             <h2>Get started</h2>
             <p>
-              Choose your platform for <a class="link" href="https://github.com/nearbycoder/oil/blob/main/docs/releases/v0.4.2.md">Oil v0.4.2</a>
-              and paste the commands in a writable
-              folder. They verify the native compiler, create a new
-              <code>oil-demo</code> folder and run a program that prints
-              <code>42</code>. Your system PATH stays unchanged.
+              Choose a platform to try <a class="link" href="https://github.com/nearbycoder/oil/blob/main/docs/releases/v0.4.2.md">Oil v0.4.2</a>.
+              Paste the commands in a writable folder to verify the native
+              download and print <code>42</code> from a new <code>oil-demo</code>
+              folder. Choose Reference to build the Rust compiler from the
+              source revision used on this page.
             </p>
             <img
               class="droplet"
@@ -1833,6 +1861,11 @@
               <a class="link" href="./drivers.json">Linux and Mac drivers</a>.
               See the <a class="link" href="./llms.txt">Linux compiler guide</a>
               and <a class="link" href="./builtins.json">builtin signatures</a>.
+            </p>
+            <p class="fine">
+              To <a class="link" href="#objects">link Oil into your app</a>,
+              use the Reference commands with Git, Cargo and Clang.
+              The v0.4.2 downloads do not include these CLI targets.
             </p>
           </div>
         </div>

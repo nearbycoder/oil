@@ -19,8 +19,17 @@ pub fn describe() -> Value {
         .collect::<Vec<_>>();
     json!({
         "schema":"oil.language.v1", "version":env!("CARGO_PKG_VERSION"),
+        "targets": {
+            "native": {"entry": "main", "default": true},
+            "wasm": {"entry": "export fn"},
+            "object": {"entries": ["export fn", "export native fn"], "abi": "oil.c.v1", "prefix": "oil_",
+                       "scalar": "uint64_t", "returns": "uint64_t", "boolean": [0,1], "pic": true,
+                       "borrowedBytes": true, "byteArgs": ["const uint8_t *","size_t"], "invalidSpan": 0},
+            "header": {"entries": ["export fn", "export native fn"], "abi": "oil.c.v1", "languages": ["C","C++"]}
+        },
         "builtins": ops,
         "special":[
+            "An export fn takes unrestricted u64 values. An export native fn may also borrow bytes for the duration of a C call. Both are pure and return numeric values or bool. If bytes are present the return range must include zero. Only export fn creates a Wasm export.",
             "private fn declares a function visible only in its source file. Only private functions in different files may share a name. main cannot be private.",
             "print(bytes|u64|bool) -> unit needs { stdout }",
             "write(bytes|u64|bool) -> unit needs { stdout }",
@@ -101,7 +110,7 @@ pub fn report_parsed(
                         .iter()
                         .map(|(n, t)| json!({"name":n,"type":fs.type_name(*t)}))
                         .collect::<Vec<_>>();
-                    json!({"name":f.name,"byte":f.at,"private":f.private,"export":f.export,"external":f.external,"params":params,
+                    json!({"name":f.name,"byte":f.at,"private":f.private,"export":f.export,"nativeExport":f.native_export,"external":f.external,"params":params,
                     "returns":fs.type_name(f.ret),"needs":f.needs,"calls":f.calls,
                     "hash":checked.hashes[f.symbol().as_ref()].to_hex().as_str()})
                 })

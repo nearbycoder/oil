@@ -132,18 +132,35 @@ fn check_module(fs: &Module, cache: &mut Cache, emit_types: Option<&EmitTypes>) 
         }
         if f.export
             && (!f.needs.is_empty()
-                || f.params.iter().any(|p| p.1 != U64)
+                || f.params
+                    .iter()
+                    .any(|p| p.1 != U64 && !(f.native_export && p.1 == Bytes))
                 || !matches!(f.ret.expanded(), Num(..) | Bool)
                 || f.name == "memory")
         {
             return Err(Error::new(
                 f.at,
                 "E012",
-                "exports must be pure, take unrestricted u64 inputs and return a number or bool",
+                if f.native_export {
+                    "native exports must be pure, take unrestricted u64 or bytes inputs and return a number or bool"
+                } else {
+                    "exports must be pure, take unrestricted u64 inputs and return a number or bool"
+                },
             )
             .hint(
                 "Validate host inputs inside the function. The export name 'memory' is reserved.",
             ));
+        }
+        if f.native_export
+            && f.params.iter().any(|p| p.1 == Bytes)
+            && !matches!(f.ret.expanded(), Num(0, _) | Bool)
+        {
+            return Err(Error::new(
+                f.at,
+                "E012",
+                "native exports with bytes must allow zero as a result",
+            )
+            .hint("An invalid byte span returns zero before entering Oil. Use bool or a numeric range starting at zero."));
         }
     }
     let mut checked = Checked {

@@ -1,0 +1,42 @@
+// The cut is the first frame of the second shot. Keep both shots nonempty.
+export fn valid_cut(first: u64, next: u64, end: u64) -> bool {
+    first < next && next < end
+}
+
+// Both shots animate over their own duration. Recompute the pair [first, end).
+export fn dirty_frames(first: u64, end: u64) -> u64 {
+    if end > first {
+        end - first
+    } else {
+        0
+    }
+}
+
+// Only the native interface accepts byte arguments. Unknown names map to 0.
+export native fn camera_id(name: bytes) -> u8[0..=2] {
+    if equal(name, "chase") {
+        1
+    } else {
+        if equal(name, "wheel") {
+            2
+        } else {
+            0
+        }
+    }
+}
+
+fn test_camera_name() -> bool {
+    camera_id("chase") == 1 && camera_id("wheel") == 2 && camera_id("wheel\u0000") == 0
+}
+
+fn test_extend_chase() -> bool {
+    valid_cut(96, 201, 228) && dirty_frames(96, 228) == 132
+}
+
+fn test_empty_shots() -> bool {
+    !valid_cut(96, 96, 228) && !valid_cut(96, 228, 228)
+}
+
+fn test_reversed_and_empty_ranges() -> bool {
+    dirty_frames(228, 96) == 0 && dirty_frames(96, 96) == 0
+}

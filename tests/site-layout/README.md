@@ -14,13 +14,17 @@ node tests/site-layout/check.mjs out/pages.XXXXXX
 The runner opens a fresh offline context per case and fulfills requests from
 the staged Pages directory. It rejects other origins and missing files. Each
 case loads the URL once, then measures an actual reload with caching disabled.
-Both 1440×900 desktop and 390×844 mobile emulation cover eight views.
+Both 1440×900 desktop and 390×844 mobile emulation cover eleven views.
 At 320×640 the two app sections get an extra pass. The initial viewport
 contains the title, description and primary action. All three sizes check
 button contrast and touch target size, then scroll to every secondary
 action and hit test the visible link.
 
 * `/oil/` checks the hero heading, actions and measurement strip.
+* `/oil/?example=cut#playground` checks the shot cut slider, keyboard edits,
+  compiler output and touch targets for the native object guide.
+* `/oil/?example=camera#playground` checks camera names with and without
+  an embedded zero byte, plus the native export flag in the agent report.
 * `/oil/#relay` and `/oil/#crossing` check the app previews and setup actions.
 * `/oil/#benchmarks` checks the default suite picker, headings and first row
   of the latest command comparison. The build includes these results in HTML.
@@ -29,7 +33,8 @@ action and hit test the visible link.
 * `/oil/?suite=apple#benchmarks` checks the title and version controls.
   After measuring the reload, it exercises all eight charts, the download
   links, row counts and the filter for slower and inconclusive results.
-* `/oil/?platform=macos#start` and `/oil/?platform=windows#start` check
+* `/oil/?platform=macos#start`, `/oil/?platform=windows#start` and
+  `/oil/?platform=reference#start` check
   the requested platform, pressed button and visible install commands.
 
 Fonts, data (including the playground worker's Wasm) and images stay pending

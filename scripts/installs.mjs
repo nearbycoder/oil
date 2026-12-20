@@ -55,7 +55,7 @@ export function installation(dir, revision) {
     ["arm64", "Linux ARM64", "oil-linux-arm64", "Linux ARM64 · ELF", "bootstrap"],
     ["macos", "macOS", "oil-macos-arm64", "Apple silicon · ARM64 Mach-O", "bootstrap/targets/macos"],
     ["windows", "Windows", "oil-windows-x64.exe", "Windows x64 · PE console subset", "bootstrap/targets/windows"],
-    ["reference", "Reference", null, "Rust reference compiler · Git and Cargo required", "src"],
+    ["reference", "Reference", null, "Rust reference compiler · Git, Cargo and Clang required", "src"],
   ];
   const tabs = [], panels = [], artifacts = [], drivers = [];
   for (const [id, label, file, target, docs] of platforms) {
@@ -102,10 +102,17 @@ export function installation(dir, revision) {
         "cd oil &&",
         `git checkout --detach ${revision} &&`,
         "cargo build --release --locked &&",
-        "./target/release/oil run examples/flight.oil &&",
-        "./target/release/oil check examples/server.oil --json",
+        'out=$(mktemp -d) &&',
+        "oil=./target/release/oil &&",
+        '"$oil" test examples/cut.oil --json &&',
+        '"$oil" build examples/cut.oil --target header -o "$out/cut.h" &&',
+        '"$oil" build examples/cut.oil --target object -o "$out/cut.o" &&',
+        'clang -std=c11 -I"$out" examples/cut.c "$out/cut.o" -o "$out/demo" &&',
+        '"$out/demo"',
       ].join("\n");
-      links = '<a class="link" href="./llms-reference.txt">Reference guide</a>';
+      links = `<a class="link" href="./llms-reference.txt">Reference guide</a>
+        <a class="link" href="https://github.com/nearbycoder/oil/blob/${revision}/docs/native-objects.md">C, C++ and Python</a>`;
+      next = '<p class="fine">The C program should print <code>132</code>, the number of frames in the two shots. <a class="link" href="?example=cut#playground">Try moving the cut</a>.</p>';
     }
     tabs.push(`<button id="${id}" aria-controls="setup-${id}" aria-pressed="${id === "x64"}">${label}</button>`);
     panels.push(`<div id="setup-${id}" role="region" aria-labelledby="${id}"${id === "x64" ? "" : " hidden"}>
