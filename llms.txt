@@ -247,6 +247,9 @@ For binary32 include bootstrap/lib/float32/float32.oil. A u32 holds
 the bit pattern. Use f32_from_u64(1) for numeric one. Add exact.oil
 for conversions that reject precision loss and native.oil for optional
 scalar arithmetic. See bootstrap/lib/float32/README.md.
+The Rust reference CLI has a separate arithmetic module at lib/float32.oil
+in current source. Its import, export and object targets are described
+in llms-reference.txt and docs/native-objects.md. Try lib/camera.oil.
 
 Declare const as u64 with optional bounds. Initializers and unsigned range endpoints
 accept decimal literals, earlier constants, parentheses and + - * / % & | ^.

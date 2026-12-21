@@ -2,20 +2,20 @@
   font-family: DM Sans;
   font-weight: 100 1000;
   font-display: optional;
-  src: url(./dm-sans.woff2?v=ce828869e7f1) format("woff2");
+  src: url(./dm-sans.woff2?v=8d619073d4ea) format("woff2");
 }
 @font-face {
   font-family: Instrument Serif;
   font-weight: 400;
   font-style: italic;
   font-display: optional;
-  src: url(./instrument-serif.woff2?v=ce828869e7f1) format("woff2");
+  src: url(./instrument-serif.woff2?v=8d619073d4ea) format("woff2");
 }
 @font-face {
   font-family: Geist Mono;
   font-weight: 100 900;
   font-display: optional;
-  src: url(./geist-mono.woff2?v=ce828869e7f1) format("woff2");
+  src: url(./geist-mono.woff2?v=8d619073d4ea) format("woff2");
 }
 :root {
   color-scheme: dark;
@@ -279,7 +279,7 @@ footer {
     linear-gradient(to top, var(--bg), transparent 15%),
     linear-gradient(90deg, #070707 1%, #07070748 41%, transparent 67%),
     linear-gradient(180deg, #07070766, transparent 20%),
-    url(./current.webp?v=ce828869e7f1) calc(50% + clamp(0px, 30vw - 370px, 135px)) center/cover
+    url(./current.webp?v=8d619073d4ea) calc(50% + clamp(0px, 30vw - 370px, 135px)) center/cover
       no-repeat;
 }
 .release,
@@ -754,6 +754,7 @@ textarea::selection {
   color: var(--gold);
   margin-right: 9px;
 }
+#ease-control,
 #cut-control {
   display: grid;
   grid-template-columns: auto minmax(0, 1fr);
@@ -761,6 +762,44 @@ textarea::selection {
   gap: 6px 32px;
   padding: 16px 24px 6px;
   border-bottom: 1px solid var(--line);
+}
+#ease-control {
+  grid-template-columns: minmax(15rem, auto) minmax(0, 1fr);
+  padding-block: 8px 18px;
+}
+#ease-control :is(label, span) {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 8px;
+}
+#ease-percent,
+#ease-value {
+  font: 500 14px var(--mono);
+  color: var(--gold);
+}
+#ease-time {
+  width: 100%;
+  height: 44px;
+  margin: 0;
+  accent-color: var(--gold);
+}
+#ease-value {
+  color: var(--mint);
+  min-width: 10ch;
+  text-align: right;
+}
+.ease-track {
+  margin-inline: 8px;
+  background: var(--edge);
+}
+.ease-track,
+#ease-travel {
+  height: 8px;
+  border-radius: 4px;
+}
+#ease-travel {
+  background: var(--mint);
 }
 #cut-number,
 .cut-track {
@@ -896,11 +935,19 @@ textarea::selection {
 }
 @media (max-width: 700px) {
   #objects,
+  #ease-control,
   #cut-control {
     grid-template-columns: minmax(0, 1fr);
   }
+  #ease-control,
   #cut-control {
     padding-inline: 16px;
+  }
+  #ease-control {
+    padding-block: 14px 22px;
+  }
+  .ease-track {
+    margin-top: 10px;
   }
   .object-links .link {
     border-bottom: 1px solid var(--line);
@@ -2004,7 +2051,7 @@ footer a:last-child {
     display: block;
     background:
       linear-gradient(#070707, transparent 30%, transparent 83%, var(--bg)),
-      url(./current.webp?v=ce828869e7f1) right 48%/141% auto no-repeat;
+      url(./current.webp?v=8d619073d4ea) right 48%/141% auto no-repeat;
     height: clamp(210px, 55vw, 335px);
     margin-top: 10px;
     z-index: -1;

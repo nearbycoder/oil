@@ -109,6 +109,26 @@ final two arguments. A uint64_t status of 1 means success. On rejection
 the call returns 0 and leaves the record untouched. Record fields may
 exclude zero. Keep the generated header and object in sync.
 
+For binary32, check targets.object.binary32 in describe. The reference
+module lib/float32.oil represents IEEE 754 bits as u32. Place a copy
+beside your source and add "use float32;" at the top. Oil arithmetic
+operators still work on integers. Call f32_native_add, f32_native_sub,
+f32_native_mul or f32_native_div with encoded values. For numeric one
+use F32_ONE. Check u64 inputs fit u32 and guard nonfinite values when
+needed. C callers pass and receive the bit patterns in uint64_t.
+"oil eval lib/camera.oil camera_ease 1048576000" prints 1042284544.
+The evaluator and Wasm use the integer implementation. Object builds
+can use guarded SSE2 on Linux x86-64 with Clang for matching definitions.
+See docs/native-objects.md for the camera example and fallback rules.
+
+On Linux, targets.object.separateSections=true means --target object
+uses -ffunction-sections and -fdata-sections automatically. A C or C++
+host can add -Wl,--gc-sections at the final link. If targets.native.gcSections
+is true, targets.native.gcSectionsFlag gives the executable build option.
+Use "oil build app.oil -o out/app --gc-sections" to opt in. Omit the flag
+for run, header, object and Wasm. Default executable linking is unchanged.
+Explicitly retain sections used only through dynamic registration.
+
 For repeated checking, start "oil serve". Send one JSON object per line,
 e.g. {"id":1,"source":"fn id(x: u64) -> u64 { x }","summary":true}.
 The response echoes id and reports reused definitions. Omit summary to get
@@ -149,7 +169,8 @@ Each option takes two even when absent. Embedded tags count toward the
 limits of 16 parameter words and 64 live slots.
 
 A CLI file may start with use math; to include sibling math.oil. Ordinary names are shared. Use private fn for a helper scoped to one file.
-Private names can repeat across files. The browser and stdin never resolve files.
+Private names can repeat across files. The browser and stdin cannot read
+sibling files. The easing playground supplies its own float32.oil module.
 The reference test runner includes private test_* functions. The native
 oproject runner excludes them.
 Native argc() counts arguments after the executable name. arg(i) is zero-based, returning empty bytes if absent. Both need args. Pass values with oil run FILE -- ARGS.

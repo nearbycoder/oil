@@ -1,7 +1,7 @@
 {
   "schema": "oil.drivers.v1",
   "version": "0.4.2",
-  "revision": "ce828869e7f1461d92f6573fb3c59bae286118e8",
+  "revision": "8d619073d4ea267705195121b307b5116b51d9e2",
   "drivers": [
     {
       "target": "linux-x64",

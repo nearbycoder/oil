@@ -5,21 +5,21 @@
       "bytes": 264601,
       "file": "relay-linux-x64.tar.gz",
       "previewSha256": "9e4055c636a31805ac4aee372905af78f9fd983a847473c5718c48828b18da36",
-      "sha256": "276de95c7c460b80305bbd7a6e16aa4d7b2efafb2cbc9c0db666c1d489fe3ede",
+      "sha256": "6c8f8b4626f70d64dae67e54d741f12e56a310b55a260229ec8e6e9a4248b45b",
       "target": "linux-x64"
     },
     {
-      "bytes": 262155,
+      "bytes": 262161,
       "file": "relay-linux-arm64.tar.gz",
       "previewSha256": "9e4055c636a31805ac4aee372905af78f9fd983a847473c5718c48828b18da36",
-      "sha256": "b7b3a744e8a96a1ba066d74179378899bce6f5295d8dd7eea22333158db8aa02",
+      "sha256": "552b041d59278e32bc5b37753f11dba72f8d08729a6298b2959d018c05fef0bd",
       "target": "linux-arm64"
     }
   ],
   "flags": [
     "--checked"
   ],
-  "revision": "ce828869e7f1461d92f6573fb3c59bae286118e8",
+  "revision": "8d619073d4ea267705195121b307b5116b51d9e2",
   "schema": "oil.relay.v1",
   "version": "0.4.2"
 }

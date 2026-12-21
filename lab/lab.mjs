@@ -55,7 +55,7 @@ export function search(items, query, group, available) {
 export function stage(data, signal, timeout = data.compiler ? 3000 : 2000) {
   return new Promise((resolve, reject) => {
     signal.throwIfAborted();
-    const worker = new Worker(new URL("./worker.mjs?v=ce828869e7f1", import.meta.url), { type: "module" });
+    const worker = new Worker(new URL("./worker.mjs?v=8d619073d4ea", import.meta.url), { type: "module" });
     function finish(callback, value) {
       clearTimeout(timer);
       signal.removeEventListener("abort", abort);

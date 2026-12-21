@@ -1,4 +1,4 @@
-import { escapeHTML } from "./view.mjs?v=ce828869e7f1";
+import { escapeHTML } from "./view.mjs?v=8d619073d4ea";
 const glyphs = {
   "Wall time (ms)": "M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0Zm-9-5v5l4 2",
   "CPU time (ms)":
@@ -12,6 +12,7 @@ const glyphs = {
   "Typed failures": "M12 2 3 6v6c0 5 9 10 9 10s9-5 9-10V6zM8 12l3 3 5-6",
   Records: "M4 4h16v16H4zM4 10h16M10 10v10",
   "Camera name": "M3 6h12v12H3zM15 10l6-3v10l-6-3",
+  "Camera ease": "M3 4v17h18M6 17c10 0 3-12 15-12",
   Surface: "M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0ZM7 12a5 5 0 0 1 5-5M4 16q8-6 16 0",
   "Shot cut": "M3 6h18v12H3zM14 3v18M6 9h1m3 0h1m6 0h1M6 15h1m3 0h1m6 0h1",
   "Bounds error": "M8 3H4v18h4M16 3h4v18h-4M12 8v5m0 3v.5",
