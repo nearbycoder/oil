@@ -20,11 +20,16 @@ pub fn describe() -> Value {
     json!({
         "schema":"oil.language.v1", "version":env!("CARGO_PKG_VERSION"),
         "targets": {
-            "native": {"entry": "main", "default": true},
+            "native": {"entry": "main", "default": true, "gcSections": cfg!(target_os = "linux"),
+                       "gcSectionsFlag": cfg!(target_os = "linux").then_some("--gc-sections")},
             "wasm": {"entry": "export fn"},
             "object": {"entries": ["export fn", "export native fn"], "abi": "oil.c.v1", "prefix": "oil_",
                        "scalar": "uint64_t", "returns": "uint64_t", "boolean": [0,1], "pic": true,
+                       "separateSections": cfg!(target_os = "linux"),
                        "borrowedBytes": true, "byteArgs": ["const uint8_t *","size_t"], "invalidSpan": 0,
+                       "binary32": {"module": "lib/float32.oil", "representation": "u32",
+                           "nativeForwarders": ["f32_native_add", "f32_native_sub", "f32_native_mul", "f32_native_div"],
+                           "hardware": "clang-linux-x86_64-sse2", "fallback": "integer"},
                        "recordResults": true, "record": {"typePrefix": "oilc_result_", "fieldPrefix": "field_",
                            "fieldType": "uint64_t", "order": "declaration", "size": "exactBytes",
                            "success": 1, "failure": 0}},

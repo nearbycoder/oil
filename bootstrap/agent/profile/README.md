@@ -60,6 +60,22 @@ result, check `nativeExports.recordResults` and `targets.object.recordResults`
 are both true. Generate a fresh header for the exact layout. These targets first
 appear in source after v0.4.2.
 
+For binary32, compare `drivers.rust.nativeExports.binary32` with
+`targets.object.binary32`. The fields identify the checked
+[arithmetic module](../../../lib/float32.oil), its `u32` bit representation,
+the four recognized forwarders and their integer fallback. The hardware
+field identifies a supported configuration. Actual use depends on the
+checked definitions, target and [caller's floating-point environment](../../../docs/native-objects.md#when-objects-use-hardware).
+See the [camera example](../../../lib/camera.oil) for a scalar export.
+
+On Linux, `drivers.rust.linuxBuild.objectSeparateSections` describes object
+builds with separate function and data sections. Confirm
+`targets.object.separateSections` in the running CLI. For an executable,
+use `linuxBuild.nativeGcSectionsFlag` only if `targets.native.gcSections`
+is true and `targets.native.gcSectionsFlag` agrees. Enabling this option
+allows the linker to discard unreferenced sections. Keep the default when
+a host relies on symbols that are only looked up dynamically.
+
 For Linux and Apple silicon, the argument arrays enable `--must-use` and
 `--strict-borrows`. Insert at most one flag from `checkModes` after
 `--json` for more diagnostics. Other drivers omit these safety flags.

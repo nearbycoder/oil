@@ -20,7 +20,7 @@ export function highlight(text) {
       ? "comment"
       : word.startsWith('"')
         ? "str"
-        : /^(const|record|try|match|fn|if|else|let|in|with|fold|for|export|native|needs)$/.test(
+        : /^(use|const|record|try|match|fn|if|else|let|in|with|fold|for|export|native|needs)$/.test(
               word,
             )
           ? "kw"

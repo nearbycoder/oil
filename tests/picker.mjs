@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { getEventListeners } from "node:events";
 import { metrics } from "../site/charts.mjs";
 import { picker, pickerTrigger } from "../site/picker.mjs";
-import { samples, cut, surface } from "../site/samples.mjs";
+import { samples, cut, surface, easing } from "../site/samples.mjs";
 
 // Model only the DOM operations the picker uses. EventTarget provides real
 // cancellation and AbortSignal handling. Rectangles are supplied by each test.
@@ -186,6 +186,8 @@ const bounds = samples.findIndex(([name]) => name === "Bounds error");
   check(samples.indexOf(cut));
   key("ArrowUp");
   check(samples.indexOf(surface));
+  key("ArrowUp");
+  check(samples.indexOf(easing));
   key("Home");
   check(0);
   assert.equal(key("Escape"), true);

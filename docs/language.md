@@ -3,8 +3,9 @@
 Oil is an experimental systems programming language designed for coding
 agents. This guide covers the **Rust reference compiler** (`target/release/oil`)
 and the playground in [v0.4.2](releases/v0.4.2.md). The [native object
-and header targets](native-objects.md) and `export native fn` syntax
-are later additions in this checkout. The [self-hosted lab](../site/lab/) and
+and header targets](native-objects.md), `export native fn` syntax and
+[binary32 library](#binary32-arithmetic) are later additions in this
+checkout. The [self-hosted lab](../site/lab/) and
 [platform matrix](platform-bootstrap.md) describe the other compilers.
 
 The reference profile supports concrete option fields and immutable
@@ -94,6 +95,28 @@ From lowest to highest precedence, binary operators group as `||`, `&&`, `== !=`
 - `while condition { body }` tests a boolean before each iteration, so the body can run zero times. The body and the loop both return `unit`. The checker applies the condition's true-branch facts inside the body and checks effects in both parts, even when the condition is `false`. Write a semicolon after the loop if another expression follows. Bindings are immutable, so a pure condition that returns `true` will stay true. The checker does not prove termination.
 - A `for` body returns unit. A `fold` body produces a new value of the accumulator type. A numerical accumulator widens to all of `u64` before the first iteration is checked, so facts about the initial value cannot leak into later iterations. Boolean, record, option and enum states also work. Only `range` and `bytes` folds can carry `option<bytes>`, including inside a record. Ranges exclude the upper limit. Byte iteration yields 0 through 255.
 
+## Binary32 arithmetic
+
+The [reference module](../lib/float32.oil) represents each IEEE 754
+binary32 value by its 32 bits in a `u32`. Copy the module beside the
+entry file and write `use float32;` at the top. Ordinary Oil arithmetic
+operators still act on integers. The value `F32_ONE` encodes 1.0, while
+the bit pattern `1` encodes the smallest positive subnormal.
+
+For addition, subtraction, multiplication and division, call
+`f32_native_add`, `f32_native_sub`, `f32_native_mul` and `f32_native_div`.
+Each call rounds to nearest with ties to even. Arithmetic quiets the
+first NaN operand and keeps its sign and payload. An invalid operation
+without a NaN input produces `F32_NAN`. Compare with `f32_cmp`, which
+treats the two zeros as equal and returns `F32_UNORDERED` for a NaN.
+
+The evaluator, Wasm and reference CLI executable builds use integer
+arithmetic for these functions. [Object builds](native-objects.md#ease-a-camera-move)
+can use guarded scalar instructions. The [camera example](../lib/camera.oil)
+checks that a host argument fits `u32` and uses `f32_is_finite` before
+interpolating. The separate [self-hosted library](../bootstrap/lib/float32/)
+includes integer conversion helpers for that profile.
+
 ## Loop control
 
 `break` exits the nearest enclosing `for` or `while` body. `continue` skips the rest of the iteration. A `for` advances to the next item without evaluating the source again. A `while` tests its entire condition again. Both statements work inside `if` and `match` arms.
@@ -116,7 +139,7 @@ The checker reports `E025` for a missing target, a jump across a `fold` or a jum
 
 ## Records, imports and results
 
-`use math;` loads the sibling file `math.oil` in CLI file mode. Put imports first, then constant, record and enum declarations, then functions. Ordinary names are shared. A `private fn` is visible only in its source file and can share a name with another file's private helper. Cycles and symlink imports are rejected. Repeated imports contribute definitions once. Standard input, the playground and `serve` have no import resolver. `fmt` prints only the entry file. Use `fmt FILE --check` to verify its formatting without writing files.
+`use math;` loads the sibling file `math.oil` in CLI file mode. Put imports first, then constant, record and enum declarations, then functions. Ordinary names are shared. A `private fn` is visible only in its source file and can share a name with another file's private helper. Cycles and symlink imports are rejected. Repeated imports contribute definitions once. Standard input, the playground and `serve` cannot load sibling files from disk. The [camera easing example](https://nearbycoder.github.io/oil/?example=easing#playground) supplies its own copy of `float32.oil`. `fmt` prints only the entry file. Use `fmt FILE --check` to verify its formatting without writing files.
 
 `record Point(x: u64, y: u64);` declares a nominal, immutable type. Names begin with an uppercase letter. Specify at least one field, each an unsigned integer, boolean or scalar option. Construct with `Point(x: 3, y: 4)` or `Point(y: 4, x: 3)` and access a field with `p.x`. Arguments run once in written order. Without a base, name every field exactly once or use the positional form `Point(3, 4)`.
 
@@ -254,6 +277,11 @@ A line, entry, parsed value or derived view lives through its loop iteration. Re
 - With `targets.object.recordResults` set to `true`, only `export native fn` can [return a record to a C caller](native-objects.md#return-a-material-record). Its fields must be unsigned numbers, including checked ranges, or booleans. Each occupies one `uint64_t` in declaration order. The wrapper appends an output pointer and size, returns 1 on success and leaves the output unchanged on rejection. The separate status allows fields with ranges that exclude zero.
 - Wasm builds require at least one `export fn`. Exports are pure, accept unrestricted `u64` and return numbers or booleans. The name `memory` is reserved. Imports are unnecessary. JavaScript uses BigInt for i64, `BigInt.asUintN(64, value)` to recover unsigned results and numeric 0/1 for booleans. Native main can coexist in the same module.
 - `oil eval` checks a pure function's inputs and interprets the tree directly. It accepts bytes from UTF-8 command arguments, booleans and decimal integers. The evaluator used by `oil eval`, `oil test` and the playground allows one million expression visits and 256 nested visits per invocation. Each `while` condition and body evaluation counts toward this budget. Exceeding it reports `E070`. Compiled native and Wasm programs have no corresponding limit.
+
+The Linux reference CLI can [discard unused sections](native-objects.md#linux-section-cleanup)
+in an executable with `oil build app.oil -o out/app --gc-sections`. This
+is opt-in. Linux object builds automatically separate functions and
+data into sections for the host linker.
 
 ## Agent protocol
 

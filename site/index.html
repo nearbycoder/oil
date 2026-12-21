@@ -207,6 +207,12 @@
               </div>
             </div>
           </div>
+          <div id="ease-control" hidden>
+            <label for="ease-time">Shot time <b id="ease-percent"></b></label>
+            <input type="range" id="ease-time" min="0" max="100" value="25" />
+            <span>Camera position <output id="ease-value" for="ease-time"></output></span>
+            <div class="ease-track" aria-hidden="true"><div id="ease-travel"></div></div>
+          </div>
           <div class="panes">
             <div class="edit">
               <div class="gutter" aria-hidden="true"></div>
@@ -238,18 +244,26 @@
           </div>
         </div>
         <p id="hint"></p>
+        <p id="ease-files" hidden>
+          Save the editor code as <code>camera.oil</code> beside
+          <a class="link" href="./float32.oil" download="float32.oil">float32.oil</a>.
+          This example loads that library for <code>use float32;</code>.
+          <a class="link" href="https://github.com/nearbycoder/oil/blob/main/docs/native-objects.md#ease-a-camera-move">Run it from C or Python</a>
+        </p>
         <aside id="objects" aria-labelledby="object-title">
           <div>
             <h3 id="object-title">Call Oil from C or C++</h3>
             <p>
-              Give Oil a material name and get color, roughness and a metallic
-              flag in one record. Try the function in this editor, then call it
-              from your renderer. Build the Rust reference CLI from source to
+              Ease a camera move with the <code>float32</code> library or look
+              up a material’s color, roughness and metallic flag in one call.
+              Try the functions here, then call them from your renderer.
+              Build the Rust reference CLI from source to
               generate a native object with <code>--target object</code> and
               a matching C header with <code>--target header</code>.
             </p>
           </div>
           <div class="object-links">
+            <a class="link" href="?example=easing#playground">Ease a camera move <svg aria-hidden="true"><use href="#play" /></svg></a>
             <a class="link" href="?example=surface#playground">Preview a material <svg aria-hidden="true"><use href="#play" /></svg></a>
             <a class="link" href="?example=cut#playground">Move a cut <svg aria-hidden="true"><use href="#play" /></svg></a>
             <a class="link" href="?example=camera#playground">Match a camera name <svg aria-hidden="true"><use href="#play" /></svg></a>
@@ -1881,7 +1895,8 @@
             <p class="fine">
               To <a class="link" href="#objects">link Oil into your app</a>,
               build the current Reference source with Git, Cargo and Clang.
-              The v0.4.2 downloads do not include these CLI targets.
+              The v0.4.2 downloads do not include these CLI targets or the
+              Reference compiler’s binary32 object support.
             </p>
           </div>
         </div>

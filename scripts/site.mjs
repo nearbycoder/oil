@@ -1,6 +1,6 @@
 // Include a readable first frame even on slow connections. Version every
 // local import, fetch, worker and stylesheet together on each deployment.
-import { readFileSync, writeFileSync, readdirSync } from "node:fs";
+import { readFileSync, writeFileSync, readdirSync, copyFileSync } from "node:fs";
 import { createHash } from "node:crypto";
 import { resolve } from "node:path";
 import assert from "node:assert/strict";
@@ -56,6 +56,7 @@ const inputs = commandInputs();
 inputPlots(inputs); // Validate all optional charts before publishing the compact data.
 writeFileSync(resolve(dir, "command-inputs.json"), JSON.stringify(inputs));
 const install = installation(dir, revision);
+copyFileSync(new URL("../lib/float32.oil", import.meta.url), resolve(dir, "float32.oil"));
 const files = readdirSync(dir);
 const archive = suites[0];
 assert.equal(archive.id, "pure");
@@ -245,7 +246,7 @@ for (const name of files.filter((f) => /\.(html|mjs|css)$/.test(f))) {
     assert.doesNotMatch(text, /<(?:select|meter)\b/i);
   }
   text = text.replace(
-    /\.\/([\w.-]+\.(?:mjs|wasm|json|css|svg|webp|png|txt|md|woff2))(?=["')])/g,
+    /\.\/([\w.-]+\.(?:mjs|wasm|oil|json|css|svg|webp|png|txt|md|woff2))(?=["')])/g,
     (path, file) => {
       assert.ok(
         files.includes(file),
@@ -309,6 +310,11 @@ for (const [from, to] of [
   ["app.mjs", "cut.mjs"],
   ["app.mjs", "surface.mjs"],
   ["surface.mjs", "samples.mjs"],
+  ["app.mjs", "easing.mjs"],
+  ["easing.mjs", "samples.mjs"],
+  ["worker.mjs", "float32.mjs"],
+  ["worker.mjs", "float32.oil"],
+  ["index.html", "float32.oil"],
   ...suites.map(({ file }) => ["studies.mjs", file.slice(2)]),
   ["index.html", "droplet.webp"],
   ["index.html", "relay.png"],

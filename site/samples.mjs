@@ -31,6 +31,32 @@ fn demo() -> u64 {
 }`,
 ];
 
+export const easing = [
+  "Camera ease",
+  "Drag to set the shot time. Oil computes the camera position with the integer implementation of binary32. Output shows the raw bits as a decimal integer.",
+  `use float32;
+const TWO: u64 = 1073741824;
+const THREE: u64 = 1077936128;
+fn demo() -> u32 {
+    camera_ease(1048576000)
+}
+
+export fn camera_ease(bits: u64) -> u32 {
+    if bits > 4294967295 || !f32_is_finite(bits) || f32_cmp(bits, 0) != F32_GREATER {
+        0
+    } else {
+        if f32_cmp(bits, F32_ONE) != F32_LESS {
+            F32_ONE
+        } else {
+            // Smoothstep follows u * u * (3 - 2 * u).
+            let square = f32_native_mul(bits, bits);
+            let twice = f32_native_mul(TWO, bits);
+            f32_native_mul(square, f32_native_sub(THREE, twice))
+        }
+    }
+}`,
+];
+
 export const surface = [
   "Surface",
   'Choose a finish or edit the color values and run again. Oil checks each channel against 0–255 and roughness against 0–1000. An unknown name gives neutral gray.',
@@ -120,6 +146,7 @@ fn demo() -> Stats {
 }`,
   ],
   camera,
+  easing,
   surface,
   cut,
   [

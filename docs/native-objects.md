@@ -11,8 +11,8 @@ left. [Try matching a camera name](https://nearbycoder.github.io/oil/?example=ca
 to see how an editor can turn text into a checked camera ID. Then
 compile the [Oil functions](../examples/cut.oil) locally and
 call the same machine code in a native editor and a Python tool. Each
-call runs in the caller's process. To return several fields at once,
-[try a material lookup](#return-a-material-record).
+call runs in the caller's process. You can also [return a material
+record](#return-a-material-record) or [ease a camera move](#ease-a-camera-move).
 
 ## Build the example on Linux
 
@@ -152,6 +152,79 @@ The evaluator prints the record as JSON. Each caller prints
 `blue` followed by a zero byte selects gray and that a rejected call
 leaves the previous result intact.
 
+## Ease a camera move
+
+[Move the camera in the playground](https://nearbycoder.github.io/oil/?example=easing#playground).
+At one quarter of the shot's duration, the camera has covered 15.625%
+of its path. The [Oil function](../lib/camera.oil) uses the smoothstep
+curve `u * u * (3 - 2 * u)` to start and finish at rest. It clamps finite
+progress to the interval [0, 1]. NaNs, infinities and arguments wider
+than 32 bits return the starting position.
+
+The [binary32 library](language.md#binary32-arithmetic) represents
+single-precision values as `u32` bit patterns. The [C and C++ caller](../examples/float32.c)
+copies the bits with `memcpy`. The [Python caller](../examples/float32.py)
+uses `struct.pack` and `struct.unpack`. Both pass the encoded number
+through the ordinary `uint64_t` interface. A floating-point value of
+0.25 travels as 1048576000 and 0.15625 returns as 1042284544.
+
+Use the [reference CLI from this checkout](#build-the-example-on-linux).
+In `oil describe`, check that `targets.object.binary32.module` names
+`lib/float32.oil` and `representation` is `u32`. The example imports
+[float32.oil](../lib/float32.oil) from the same directory. From the
+repository root, run these commands.
+
+```sh
+set -eu
+oil=./target/release/oil
+src=lib/camera.oil
+out=$(mktemp -d)
+"$oil" check "$src" --json
+"$oil" test "$src" --json
+"$oil" eval "$src" camera_ease 1048576000
+"$oil" build "$src" -o "$out/camera.h" --target header
+"$oil" build "$src" -o "$out/camera.o" --target object
+cc -std=c11 -Wall -Wextra -Werror -I"$out" examples/float32.c "$out/camera.o" -o "$out/demo"
+"$out/demo"
+cp examples/float32.c "$out/camera.cpp"
+c++ -std=c++17 -Wall -Wextra -Werror "$out/camera.cpp" "$out/camera.o" -o "$out/demo-cpp"
+"$out/demo-cpp"
+cc -shared "$out/camera.o" -o "$out/libcamera.so"
+python3 -B examples/float32.py "$out/libcamera.so"
+```
+
+The evaluator prints `1042284544` and all three callers print `0.15625`.
+To check the same export with Node.js, Clang's wasm32 target and
+`wasm-ld`, continue in the same shell. The Wasm call returns
+`1042284544n`.
+
+```sh
+"$oil" build "$src" -o "$out/camera.wasm" --target wasm
+node -e '
+  const bytes = require("node:fs").readFileSync(process.argv[1]);
+  const { exports: camera } = new WebAssembly.Instance(new WebAssembly.Module(bytes));
+  console.log(camera.camera_ease(1048576000n));
+' "$out/camera.wasm"
+```
+
+### When objects use hardware
+
+In `targets.object.binary32`, the `hardware` field names the supported
+path `clang-linux-x86_64-sse2`. The `fallback` field names the portable
+implementation `integer`. These fields describe compiler capabilities.
+
+On Linux x86-64 with Clang and SSE2, the object compiler recognizes
+`f32_native_add`, `f32_native_sub`, `f32_native_mul` and `f32_native_div`
+when the checked functions and their dependencies match the shipped
+definitions. Changing the implementation makes that operation follow
+the edited Oil code. A matching name alone is insufficient.
+
+The hardware path requires round-to-nearest with ties to even, gradual
+underflow and masked floating-point traps. It restores the caller's
+sticky exception flags. NaN results go through the integer implementation
+to retain the library's payload rules. Other environments, the evaluator
+and Wasm use integer arithmetic. The C interface stays the same.
+
 ## The oil.c.v1 contract
 
 | Oil source | C interface |
@@ -223,3 +296,29 @@ Generate both files from the same source revision and compiler. Rebuild
 the pair when a signature or imported module changes. Link the object on
 a compatible architecture and operating system. Run the actual host as a
 final check, since Oil cannot verify a hand-written foreign declaration.
+
+### Linux section cleanup
+
+On Linux, the reference CLI passes `-ffunction-sections` and
+`-fdata-sections` automatically for `--target object`. Check
+`targets.object.separateSections` in `oil describe`. The object still
+provides all exports. A C or C++ caller can add `-Wl,--gc-sections`
+at the final link to discard unreachable sections. Shared libraries
+retain publicly visible exports by default.
+
+For an Oil executable, check that `targets.native.gcSections` is
+`true` and `targets.native.gcSectionsFlag` is `--gc-sections`. The
+following Linux build opts in to both compiler flags and the linker
+option. It prints `96`.
+
+```sh
+out=$(mktemp -d)
+./target/release/oil build examples/flight.oil -o "$out/flight" --gc-sections
+"$out/flight"
+```
+
+Default executable linking is unchanged. Only a Linux reference CLI
+executable build accepts the Oil flag. Omit it for `run`, header, object
+and Wasm. If a host discovers functions by name or scans a registration
+table, its linker may need explicit retention rules for those symbols or
+sections. Exercise that lookup in the linked program.

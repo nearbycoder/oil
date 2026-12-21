@@ -30,6 +30,129 @@ fn reject(cmd: &mut Command, expected: &str) {
 }
 
 #[test]
+fn section_collection_is_an_option_only_on_linux_native_builds() {
+    let d = tempdir().unwrap();
+    let src = d.path().join("program.oil");
+    let out = d.path().join("old");
+    fs::write(&src, "export fn value()->u64{42} fn main()->unit{}").unwrap();
+    fs::write(&out, b"prior output").unwrap();
+    for target in ["header", "object", "wasm", "native"] {
+        if target == "native" && cfg!(target_os = "linux") {
+            continue;
+        }
+        reject(
+            build(&src, target, &out).arg("--gc-sections"),
+            "requires a Linux native executable",
+        );
+    }
+    reject(
+        build(&src, "native", &out).args(["--gc-sections", "--gc-sections"]),
+        "duplicate --gc-sections",
+    );
+    reject(
+        Command::new(OIL).arg("run").arg(&src).arg("--gc-sections"),
+        "E000",
+    );
+    assert_eq!(fs::read(&out).unwrap(), b"prior output");
+
+    let desc: Value = serde_json::from_slice(&run(Command::new(OIL).arg("describe"))).unwrap();
+    let profile: Value =
+        serde_json::from_str(include_str!("../bootstrap/agent/profile/language.json")).unwrap();
+    let linux = &profile["drivers"]["rust"]["linuxBuild"];
+    let native = &desc["targets"]["native"];
+    let object = &desc["targets"]["object"];
+    assert_eq!(native["gcSections"], cfg!(target_os = "linux"));
+    assert_eq!(object["separateSections"], cfg!(target_os = "linux"));
+    if cfg!(target_os = "linux") {
+        assert_eq!(linux["objectSeparateSections"], object["separateSections"]);
+        assert_eq!(linux["nativeGcSectionsFlag"], native["gcSectionsFlag"]);
+        assert_eq!(native["gcSectionsFlag"], "--gc-sections");
+    } else {
+        assert!(native["gcSectionsFlag"].is_null());
+    }
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn linux_object_consumers_choose_which_exports_to_keep() {
+    let d = tempdir().unwrap();
+    let src = d.path().join("module.oil");
+    let obj = d.path().join("module.o");
+    fs::write(
+        &src,
+        "export fn needed()->u64{42} export native fn other()->u64{13}",
+    )
+    .unwrap();
+    run(&mut build(&src, "object", &obj));
+    let sections = run(Command::new("objdump").arg("-h").arg(&obj));
+    let sections = std::str::from_utf8(&sections).unwrap();
+    assert!(sections.contains(".text.oil_needed") && sections.contains(".text.oil_other"));
+    let lib = d.path().join("module.so");
+    run(Command::new("clang")
+        .args(["-shared", "-Wl,-z,defs"])
+        .arg(&obj)
+        .arg("-o")
+        .arg(&lib));
+    let symbols = run(Command::new("nm").args(["-D", "--defined-only"]).arg(lib));
+    let symbols = std::str::from_utf8(&symbols).unwrap();
+    assert!(symbols.contains("oil_needed") && symbols.contains("oil_other"));
+    let main = d.path().join("main.c");
+    fs::write(&main, "#include <stdint.h>\nuint64_t oil_needed(void);\nint main(void){return oil_needed()!=42;}\n").unwrap();
+    let exe = d.path().join("client");
+    run(Command::new("clang")
+        .arg("-Wl,--gc-sections")
+        .arg(main)
+        .arg(obj)
+        .arg("-o")
+        .arg(&exe));
+    run(&mut Command::new(&exe));
+    let symbols = run(Command::new("nm").arg("--defined-only").arg(exe));
+    let symbols = std::str::from_utf8(&symbols).unwrap();
+    assert!(symbols.contains("oil_needed") && !symbols.contains("oil_other"));
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn opt_in_link_keeps_host_constructors_and_default_link_stays_unchanged() {
+    let d = tempdir().unwrap();
+    let src = d.path().join("app.oil");
+    let header = d.path().join("helpers.h");
+    fs::write(&src, "extern fn value()->u64 needs{native}; fn main()->unit needs{native,stdout}{print(value())}").unwrap();
+    fs::write(
+        &header,
+        r#"
+        volatile o_num installed;
+        volatile o_num extra_data = 17;
+        o_num extra_function(void) { return extra_data; }
+        __attribute__((constructor)) static void on_load(void) { installed = 42; }
+        static o_num o_value(void) { return installed; }
+    "#,
+    )
+    .unwrap();
+    for (name, flags) in [
+        ("default", vec![]),
+        ("implicit", vec!["--gc-sections"]),
+        ("explicit", vec!["--target", "native", "--gc-sections"]),
+    ] {
+        let exe = d.path().join(name);
+        run(Command::new(OIL)
+            .arg("build")
+            .arg(&src)
+            .args(flags)
+            .arg("--host")
+            .arg(&header)
+            .args(["--lib", "m", "-o"])
+            .arg(&exe));
+        assert_eq!(run(&mut Command::new(&exe)), b"42\n");
+        let symbols = run(Command::new("nm").arg("--defined-only").arg(exe));
+        let symbols = std::str::from_utf8(&symbols).unwrap();
+        assert_eq!(symbols.contains("extra_function"), name == "default");
+        assert_eq!(symbols.contains("extra_data"), name == "default");
+        assert!(symbols.contains("installed"));
+    }
+}
+
+#[test]
 fn caller_owns_main_and_only_declared_exports_cross_the_boundary() {
     let d = tempdir().unwrap();
     let src = d.path().join("project.oil");
@@ -532,7 +655,14 @@ fn profile_commands_link_the_documented_examples() {
     assert_eq!(exports["prefix"], "oil_");
     assert_eq!(exports["borrowedBytes"], true);
     assert_eq!(exports["recordResults"], true);
-    for k in ["abi", "prefix", "borrowedBytes", "recordResults"] {
+    assert_eq!(exports["binary32"]["module"], "lib/float32.oil");
+    for k in [
+        "abi",
+        "prefix",
+        "borrowedBytes",
+        "recordResults",
+        "binary32",
+    ] {
         assert_eq!(desc["targets"]["object"][k], exports[k]);
     }
     assert_eq!(desc["targets"]["object"]["pic"], true);
@@ -543,22 +673,29 @@ fn profile_commands_link_the_documented_examples() {
         "oilc_result_"
     );
     assert_eq!(desc["targets"]["object"]["record"]["fieldPrefix"], "field_");
-    check_example(exports, "cut", b"132\n");
-    check_example(exports, "surface", b"24 80 143 260 1\n");
+    check_example(exports, "examples/cut.oil", "cut", b"132\n");
+    check_example(
+        exports,
+        "examples/surface.oil",
+        "surface",
+        b"24 80 143 260 1\n",
+    );
+    check_example(exports, "lib/camera.oil", "float32", b"0.15625\n");
 }
 
-fn check_example(exports: &Value, example: &str, expected: &[u8]) {
+fn check_example(exports: &Value, source: &str, caller: &str, expected: &[u8]) {
     let d = tempdir().unwrap();
-    let src = Path::new("examples").join(example);
-    let oil = src.with_extension("oil");
+    let src = Path::new("examples").join(caller);
+    let oil = Path::new(source);
+    let example = oil.file_stem().unwrap().to_str().unwrap();
     let object = d.path().join(format!("{example}.o"));
     let header = d.path().join(format!("{example}.h"));
-    run(Command::new(OIL).arg("test").arg(&oil));
+    run(Command::new(OIL).arg("test").arg(oil));
     for (key, path) in [("objectArgs", &object), ("headerArgs", &header)] {
         let mut cmd = Command::new(OIL);
         for arg in exports[key].as_array().unwrap() {
             cmd.arg(match arg.as_str().unwrap() {
-                "{source}" => &oil,
+                "{source}" => oil,
                 "{output}" => path,
                 other => Path::new(other),
             });

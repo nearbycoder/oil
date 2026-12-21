@@ -26,10 +26,25 @@ for (const line of [
   'build examples/surface.oil --target header -o "$out/surface.h"',
   'build examples/surface.oil --target object -o "$out/surface.o"',
   'clang -std=c11 -I"$out" examples/surface.c "$out/surface.o" -o "$out/material"',
-  '"$out/material"',
+  '"$out/material" &&',
+  'test lib/camera.oil --json',
+  'build lib/camera.oil --target header -o "$out/camera.h"',
+  'build lib/camera.oil --target object -o "$out/camera.o"',
+  'clang -std=c11 -I"$out" examples/float32.c "$out/camera.o" -o "$out/camera"',
+  '"$out/camera"',
 ]) assert.ok(commands("reference").includes(line), line);
 assert.ok(site.includes("24 80 143 260 1"));
 assert.ok(site.includes("targets.object.recordResults"));
+assert.ok(site.includes("0.15625"));
+assert.ok(site.includes("targets.object.binary32.module"));
+const [downloadPanels, referencePanel] = site.split('id="setup-reference"');
+assert.doesNotMatch(downloadPanels, /--gc-sections/);
+assert.doesNotMatch(commands("reference"), /--gc-sections/);
+assert.ok(referencePanel.includes("On Linux, Reference objects use separate function and data sections."));
+assert.ok(referencePanel.includes("<code>-Wl,--gc-sections</code>"));
+assert.ok(referencePanel.includes("<code>oil build app.oil -o out/app --gc-sections</code>"));
+assert.equal(read("float32.oil"), readFileSync(new URL("../lib/float32.oil", import.meta.url), "utf8"));
+assert.ok(site.includes('href="?example=easing#playground"'));
 assert.ok(site.includes('href="?example=surface#playground"'));
 assert.ok(site.includes('href="?example=cut#playground"'));
 assert.ok(site.includes('href="?example=camera#playground"'));
@@ -64,6 +79,9 @@ assert.equal(editor.version, manifest.version);
 assert.ok(commands("reference").includes(`git checkout --detach ${manifest.revision}`));
 assert.ok(site.includes(`href="https://github.com/nearbycoder/oil/blob/${manifest.revision}/docs/native-objects.md"`));
 assert.ok(site.includes(`href="https://github.com/nearbycoder/oil/blob/${manifest.revision}/docs/native-objects.md#return-a-material-record"`));
+assert.ok(site.includes(`href="https://github.com/nearbycoder/oil/blob/${manifest.revision}/docs/native-objects.md#ease-a-camera-move"`));
+for (const asset of [site, read("worker.mjs")])
+  assert.ok(asset.includes(`"./float32.oil?v=${manifest.revision.slice(0, 12)}"`));
 assert.equal(manifest.revision, read("version.txt").trim());
 assert.ok(site.includes(`href="./install.json?v=${manifest.revision.slice(0, 12)}"`));
 assert.equal(manifest.artifacts.length, 4);

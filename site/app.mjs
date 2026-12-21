@@ -1,8 +1,9 @@
 import { initRaces } from "./replay.mjs";
 import { picker } from "./picker.mjs";
-import { samples, cut, camera, surface } from "./samples.mjs";
+import { samples, cut, camera, surface, easing } from "./samples.mjs";
 import { cutControl } from "./cut.mjs";
 import { surfaceControl } from "./surface.mjs";
+import { easingControl } from "./easing.mjs";
 const $ = (id) => document.getElementById(id);
 const platforms = [...document.querySelectorAll(".install .runs button")].map(b => b.id);
 switchRun(platforms, (index) => {
@@ -36,6 +37,7 @@ const example = picker(
 import { gutter, highlight, checked, measurement } from "./view.mjs";
 const syncCut = cutControl($, run);
 const syncSurface = surfaceControl($, run);
+const syncEasing = easingControl($, run);
 function color() {
   syncCut(samples[example()]);
   document.querySelector(".gutter").textContent = gutter(editor.value);
@@ -53,6 +55,7 @@ let worker,
   json = false;
 function show() {
   syncSurface(samples[example()], latest);
+  syncEasing(samples[example()], latest);
   $("agent").setAttribute("aria-pressed", json);
   $("output").setAttribute("aria-pressed", !json);
   const err = latest?.diagnostics?.[0];
@@ -91,8 +94,9 @@ function resetWorker() {
 }
 function run(action = "eval", initial = false) {
   if (timer) resetWorker();
-  const loading = !worker;
-  if (loading) worker = new Worker("./worker.mjs", { type: "module" });
+  const withEasing = samples[example()] === easing;
+  const loading = !worker || withEasing;
+  if (!worker) worker = new Worker("./worker.mjs", { type: "module" });
   if (!initial) $("status").textContent = "Checking…";
   const fail = (message) => {
     resetWorker();
@@ -103,7 +107,7 @@ function run(action = "eval", initial = false) {
     () => fail("Time limit reached. Try a smaller program."),
     4000,
   );
-  // On the first run the worker has to fetch and instantiate the compiler.
+  // Allow time to fetch the compiler and the optional camera library.
   timer = loading
     ? setTimeout(() => fail("Oil took too long to load. Run again to retry."), 30000)
     : executionTimer();
@@ -126,7 +130,7 @@ function run(action = "eval", initial = false) {
     latest = data;
     show();
   };
-  worker.postMessage({ source: editor.value, action, notifyLoaded: loading });
+  worker.postMessage({ source: editor.value, action, withEasing, notifyLoaded: loading });
 }
 function load() {
   const [, hint, source] = samples[example()];
@@ -177,7 +181,7 @@ editor.onkeydown = (e) => {
 if (!navigator.platform.includes("Mac"))
   document.querySelector("kbd").textContent = "Ctrl ↵";
 const requestedExample = new URLSearchParams(location.search).get("example");
-const requestedIndex = samples.indexOf({ cut, camera, surface }[requestedExample]);
+const requestedIndex = samples.indexOf({ cut, camera, surface, easing }[requestedExample]);
 if (requestedIndex >= 0) {
   example.restore(requestedIndex);
   load();

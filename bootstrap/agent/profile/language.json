@@ -351,11 +351,22 @@
     },
     "rust": {
       "dialect": "reference",
+      "linuxBuild": {
+        "objectSeparateSections": true,
+        "nativeGcSectionsFlag": "--gc-sections"
+      },
       "nativeExports": {
         "abi": "oil.c.v1",
         "prefix": "oil_",
         "borrowedBytes": true,
         "recordResults": true,
+        "binary32": {
+          "module": "lib/float32.oil",
+          "representation": "u32",
+          "nativeForwarders": ["f32_native_add", "f32_native_sub", "f32_native_mul", "f32_native_div"],
+          "hardware": "clang-linux-x86_64-sse2",
+          "fallback": "integer"
+        },
         "objectArgs": ["build", "{source}", "--target", "object", "-o", "{output}"],
         "headerArgs": ["build", "{source}", "--target", "header", "-o", "{output}"]
       },

@@ -63,6 +63,20 @@ Generate `--target header` and `--target object` from the same checked
 sources. These CLI targets are outside the v0.4.2 release and the native
 compiler downloads.
 
+For [binary32 camera easing](docs/native-objects.md#ease-a-camera-move),
+check `targets.object.binary32.module` for `lib/float32.oil`. Put that
+module beside your Oil file and import it with `use float32;`. The
+reference library carries IEEE 754 bits in `u32`. Validate the width of
+each `u64` input and check finiteness if your application requires it.
+Compare output bits from `eval` with those from the linked object.
+
+For [Linux section cleanup](docs/native-objects.md#linux-section-cleanup),
+check `targets.native.gcSections` in the reference CLI's `describe` output.
+When true, use `targets.native.gcSectionsFlag` to opt in on an executable
+build. Linux object builds already use separate sections. The final host
+link decides which sections to keep. Test dynamically discovered symbols
+and registration tables after linking.
+
 The Linux driver emits Linux ELF for either CPU. Put `--target linux-arm64`
 or `--target linux-x64` **after** `-o NEW`. Use the separate drivers for
 other platforms. The [platform matrix](docs/platform-bootstrap.md) records

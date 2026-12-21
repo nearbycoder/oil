@@ -1,3 +1,4 @@
+mod binary32;
 use crate::syntax::*;
 use std::{collections::BTreeMap, fmt::Write};
 
@@ -50,7 +51,7 @@ fn result_type(out: &mut String, name: &str, record: &Record) -> String {
 
 // Keep the private o_num, o_bool and o_bytes representations behind wrappers.
 // In particular, unsigned long long need not be the platform's uint64_t.
-fn c_exports(fs: &Module, header: bool) -> String {
+fn c_exports(fs: &Module, header: bool, binary: &binary32::Plan) -> String {
     let mut out = String::new();
     if header {
         out.push_str("/* Oil C ABI v1. Byte spans must be readable throughout the call. */\n#pragma once\n#include <stdint.h>\n#include <stddef.h>\n#ifdef __cplusplus\nextern \"C\" {\n#endif\n");
@@ -99,7 +100,26 @@ fn c_exports(fs: &Module, header: bool) -> String {
         if header {
             out.push_str(";\n");
         } else {
-            let call = format!("f_{}({})", f.symbol(), args.join(", "));
+            let args = args.join(", ");
+            let symbol = f.symbol();
+            let mut call = format!("f_{symbol}({args})");
+            if binary.path(f) != binary32::Path::Integer {
+                // One environment check around the entire computation, including
+                // folds and private callees. Restore flags before publishing output.
+                call = format!(
+                    "({{ {} answer;
+#ifdef O_BINARY32_SSE
+    unsigned saved = _mm_getcsr();
+    if (o_binary32_default(saved)) {{
+        answer = b32_{symbol}({args});
+        _mm_setcsr(saved);
+    }} else
+#endif
+    {{ answer = {call}; }}
+    answer; }})",
+                    ty(f.ret)
+                );
+            }
             write!(out, " {{\n{guards}").unwrap();
             if let Some((_, row)) = record {
                 // Evaluate once, then widen each output. The private record
@@ -168,15 +188,23 @@ pub fn generate_target(fs: &Module, target: Target, host: Option<&str>) -> Resul
     }
     if target == Target::Header {
         return Ok(Output {
-            source: c_exports(fs, true),
+            source: c_exports(fs, true, &binary32::Plan::default()),
             json: false,
         });
     }
+    let functions = fs.iter().filter(|f| !f.external).collect();
+    let binary = if target == Target::Object {
+        binary32::Plan::new(fs, &functions)
+    } else {
+        binary32::Plan::default()
+    };
+    let binary_active = binary.active();
     let mut c = Emitter {
         emit_types,
         records: &fs.records,
         enums: &fs.enums,
-        functions: fs.iter().filter(|f| !f.external).collect(),
+        functions,
+        binary: None,
         file: 0,
         json: false,
         serial: 0,
@@ -241,8 +269,12 @@ pub fn generate_target(fs: &Module, target: Target, host: Option<&str>) -> Resul
             writeln!(prototypes, "_Static_assert(__builtin_types_compatible_p(__typeof__(&o_{}), {} (*)({types})), \"Oil host signature mismatch for {}\");",f.name,ty(f.ret),f.name).unwrap();
             continue;
         }
+        let path = binary.path(f);
         let attr = if target == Target::Wasm && f.export && !f.native_export {
             format!("__attribute__((export_name(\"{}\")))", f.name)
+        } else if binary_active && path.arithmetic() {
+            // Keep the integer recovery path out of an inlined arithmetic loop.
+            "static O_BINARY32_RECOVERY".into()
         } else {
             "static".into()
         };
@@ -250,6 +282,9 @@ pub fn generate_target(fs: &Module, target: Target, host: Option<&str>) -> Resul
         writeln!(prototypes, "{signature};").unwrap();
         c.file = f.file;
         writeln!(bodies, "{signature} {{ return {}; }}", c.expr(&f.body)).unwrap();
+        if binary_active && path != binary32::Path::Integer {
+            binary.emit(&mut c, f, &params, &mut prototypes, &mut bodies);
+        }
     }
     let mut source = String::new();
     if executable {
@@ -259,6 +294,9 @@ pub fn generate_target(fs: &Module, target: Target, host: Option<&str>) -> Resul
     }
     source.push_str(include_str!("../runtime/core.h"));
     source.push_str(include_str!("../runtime/http_types.h"));
+    if binary_active {
+        source.push_str(include_str!("../runtime/binary32.h"));
+    }
     if executable {
         if c.json {
             source.push_str("#define O_JSON\n")
@@ -305,7 +343,7 @@ static void oil_save_input(o_lines *it) {
     source.push_str(&prototypes);
     source.push_str(&bodies);
     if target == Target::Object {
-        source.push_str(&c_exports(fs, false));
+        source.push_str(&c_exports(fs, false, &binary));
     }
     if executable {
         source.push_str("int main(int argc, char **argv) { o_arg_count = argc > 0 ? argc - 1 : 0; o_args = argv; static char buf[65536]; setvbuf(stdout,buf,_IOFBF,sizeof buf); int status = (int)f_main(); o_lines_end(&oil_unread); if (fflush(stdout) || ferror(stdout)) o_fail(\"stdout write failed\"); return status; }\n")
@@ -321,6 +359,7 @@ struct Emitter<'a> {
     records: &'a [Record],
     enums: &'a [EnumDef],
     functions: Defs<'a>,
+    binary: Option<(&'a binary32::Plan, bool)>,
     file: usize,
     json: bool,
     serial: usize,
@@ -534,7 +573,12 @@ impl Emitter<'_> {
                     self.json = true
                 }
                 let target = if let Some(f) = self.functions.get(self.file, name) {
-                    format!("f_{}", f.symbol())
+                    let prefix = match self.binary {
+                        Some((_, true)) => "raw",
+                        Some((p, false)) if p.path(f) != binary32::Path::Integer => "b32",
+                        _ => "f",
+                    };
+                    format!("{prefix}_{}", f.symbol())
                 } else {
                     format!("o_{name}")
                 };

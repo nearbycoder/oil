@@ -23,6 +23,7 @@ const HELP: &str = concat!(
   oil run SOURCE [-- ARGS...]               build and run a native program
   oil build SOURCE -o FILE [--target KIND]   native executable (default), wasm, object or header
       [--host FILE] [--lib NAME]             link trusted native support into a native executable
+      [--gc-sections]                       discard unused sections linking a Linux executable
   oil describe                              print the language contract as JSON
   oil serve                                 check JSON requests, one per line
 
@@ -59,7 +60,15 @@ fn build(
     dest: &Path,
     header: Option<&Path>,
     libs: &[&str],
+    gc_sections: bool,
 ) -> Result<()> {
+    if gc_sections && (target != Target::Native || !cfg!(target_os = "linux")) {
+        return Err(Error::new(
+            0,
+            "E091",
+            "--gc-sections requires a Linux native executable",
+        ));
+    }
     if target != Target::Native && (header.is_some() || !libs.is_empty()) {
         return Err(Error::new(
             0,
@@ -106,6 +115,14 @@ fn build(
     if let Some(header) = header {
         cmd.arg("-iquote")
             .arg(header.canonicalize().map_err(host)?.parent().unwrap());
+    }
+    // A Linux object may feed several different hosts. Let each final link
+    // choose which exports to retain. Native executables must explicitly opt in.
+    if gc_sections || (target == Target::Object && cfg!(target_os = "linux")) {
+        cmd.args(["-ffunction-sections", "-fdata-sections"]);
+    }
+    if gc_sections {
+        cmd.arg("-Wl,--gc-sections");
     }
     if target == Target::Object {
         cmd.args(["-fPIC", "-c"]);
@@ -223,7 +240,7 @@ fn command(cmd: &str, project: &Project, args: &[String]) -> Result<u8> {
         "run" if args.is_empty() || args[0] == "--" => {
             let dir = tempfile::tempdir().map_err(host)?;
             let output = dir.path().join("run");
-            build(&fs, Target::Native, &output, None, &[])?;
+            build(&fs, Target::Native, &output, None, &[], false)?;
             let status = Command::new(output)
                 .args(args.iter().skip(1))
                 .status()
@@ -235,12 +252,22 @@ fn command(cmd: &str, project: &Project, args: &[String]) -> Result<u8> {
             let mut target = None;
             let mut header = None;
             let mut libs = vec![];
-            for pair in args.chunks(2) {
-                match pair {
-                    [k, v] if k == "--host" && header.is_none() => header = Some(Path::new(v)),
-                    [k, v] if k == "--lib" => libs.push(v.as_str()),
-                    [k, v] if k == "-o" && output.is_none() => output = Some(PathBuf::from(v)),
-                    [k, v] if k == "--target" && target.is_none() => {
+            let mut gc_sections = false;
+            let mut options = args.iter();
+            while let Some(key) = options.next() {
+                if key == "--gc-sections" {
+                    if gc_sections {
+                        return Err(Error::new(0, "E000", "duplicate --gc-sections"));
+                    }
+                    gc_sections = true;
+                    continue;
+                }
+                let v = options.next().ok_or_else(|| Error::new(0, "E000", HELP))?;
+                match key.as_str() {
+                    "--host" if header.is_none() => header = Some(Path::new(v)),
+                    "--lib" => libs.push(v.as_str()),
+                    "-o" if output.is_none() => output = Some(PathBuf::from(v)),
+                    "--target" if target.is_none() => {
                         target = Some(match v.as_str() {
                             "native" => Target::Native,
                             "wasm" => Target::Wasm,
@@ -267,6 +294,7 @@ fn command(cmd: &str, project: &Project, args: &[String]) -> Result<u8> {
                 &output,
                 header,
                 &libs,
+                gc_sections,
             )?;
         }
         _ => return Err(Error::new(0, "E000", HELP)),

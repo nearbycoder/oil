@@ -21,6 +21,8 @@ The [countdown model](bootstrap/tools/omac/mac-app/src/timer.oil) also
 runs on Linux, Windows and WebAssembly.
 
 **From source** · [Call Oil from C, C++ or Python](docs/native-objects.md).
+[Ease a camera move](https://nearbycoder.github.io/oil/?example=easing#playground)
+with [binary32 arithmetic](docs/native-objects.md#ease-a-camera-move).
 [Look up a material](https://nearbycoder.github.io/oil/?example=surface#playground)
 and get its color, roughness and metallic flag in one call.
 [Move a film cut](https://nearbycoder.github.io/oil/?example=cut#playground)
@@ -192,6 +194,7 @@ The pure call prints `128`. The native simulation prints `96`. The host assertio
 
 | Start here | What it demonstrates |
 |---|---|
+| [Camera easing](lib/camera.oil) | Use the [binary32 library](lib/float32.oil) to smooth a camera move. [Pass the same bits](docs/native-objects.md#ease-a-camera-move) through [C or C++](examples/float32.c), [Python](examples/float32.py) and Wasm. |
 | [Material lookup](examples/surface.oil) | [Return a record](docs/native-objects.md#return-a-material-record) to a [C or C++](examples/surface.c) or [Python](examples/surface.py) caller. Check `targets.object.recordResults` in the reference CLI's `describe` output. |
 | [Timeline cut](examples/cut.oil) | [Generate a header and link an object](docs/native-objects.md) to share three pure functions between [C or C++](examples/cut.c) and [Python](examples/cut.py). Use a checkout whose reference compiler reports `targets.object.abi` as `oil.c.v1` and `targets.object.borrowedBytes` as `true`. |
 | [Game update](examples/flight.oil) | Refined coordinates, bounded speed, modular arithmetic and a 60-frame simulation |

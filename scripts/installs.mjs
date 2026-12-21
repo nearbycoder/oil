@@ -113,7 +113,12 @@ export function installation(dir, revision) {
         '"$oil" build examples/surface.oil --target header -o "$out/surface.h" &&',
         '"$oil" build examples/surface.oil --target object -o "$out/surface.o" &&',
         'clang -std=c11 -I"$out" examples/surface.c "$out/surface.o" -o "$out/material" &&',
-        '"$out/material"',
+        '"$out/material" &&',
+        '"$oil" test lib/camera.oil --json &&',
+        '"$oil" build lib/camera.oil --target header -o "$out/camera.h" &&',
+        '"$oil" build lib/camera.oil --target object -o "$out/camera.o" &&',
+        'clang -std=c11 -I"$out" examples/float32.c "$out/camera.o" -o "$out/camera" &&',
+        '"$out/camera"',
       ].join("\n");
       links = `<a class="link" href="./llms-reference.txt">Reference guide</a>
         <a class="link" href="https://github.com/nearbycoder/oil/blob/${revision}/docs/native-objects.md">C, C++ and Python</a>`;
@@ -122,8 +127,21 @@ export function installation(dir, revision) {
         <code>24 80 143 260 1</code> for the <a class="link" href="?example=surface#playground">blue material</a>.
         Its <a class="link" href="https://github.com/nearbycoder/oil/blob/${revision}/docs/native-objects.md#return-a-material-record">generated record</a>
         holds red, green, blue, roughness in thousandths and a metallic flag.</p>
+        <p class="fine">A quarter of the way through the shot,
+        the <a class="link" href="?example=easing#playground">camera</a> has traveled
+        <code>0.15625</code> of its path. The third program prints that position.
+        The <a class="link" href="https://github.com/nearbycoder/oil/blob/${revision}/docs/native-objects.md#ease-a-camera-move">binary32 example</a>
+        uses integer arithmetic in the browser. Native objects built with Clang on
+        Linux x86-64 can use SSE2 for verified library operations under default
+        floating-point settings.</p>
+        <p class="fine">On Linux, Reference objects use separate function and data sections.
+        Pass <code>-Wl,--gc-sections</code> when linking your host to discard unused sections.
+        Oil accepts its own flag only for native Linux executable builds, as in
+        <code>oil build app.oil -o out/app --gc-sections</code>.
+        Default linking stays unchanged.</p>
         <p class="fine">To verify this build, run <code>./target/release/oil describe</code> and look for
-        <code>targets.object.recordResults</code> set to <code>true</code>.</p>`;
+        <code>targets.object.recordResults</code> set to <code>true</code> and
+        <code>targets.object.binary32.module</code> set to <code>lib/float32.oil</code>.</p>`;
     }
     tabs.push(`<button id="${id}" aria-controls="setup-${id}" aria-pressed="${id === "x64"}">${label}</button>`);
     panels.push(`<div id="setup-${id}" role="region" aria-labelledby="${id}"${id === "x64" ? "" : " hidden"}>

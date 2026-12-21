@@ -18,6 +18,7 @@ const views = [
   ["", [".hero h1", ".hero .actions", ".highlights"]],
   ["?example=cut#playground", ["#playground h2", "#example button", "#cut-number", "#chase-frames"]],
   ["?example=camera#playground", ["#playground h2", "#example button", "#run"]],
+  ["?example=easing#playground", ["#playground h2", "#example button", "#ease-percent", "#ease-value"]],
   ["?example=surface#playground", ["#playground h2", "#example button", "#surface-control button"]],
   ["#relay", ["#relay-title", "#relay .button", "#relay .link"]],
   ["#crossing", ["#crossing-title", ".crossing .button", ".crossing-details .link"]],
@@ -67,6 +68,33 @@ async function checkCamera(page) {
   await page.click("#agent");
   const result = JSON.parse(await page.textContent("#value"));
   assert.equal(result.definitions[0].nativeExport, true);
+}
+
+async function checkEasing(page) {
+  const slider = page.locator("#ease-time");
+  assert.ok((await slider.boundingBox()).height >= 44);
+  assert.ok(await page.locator("#ease-control").evaluate(el => el.scrollWidth <= el.clientWidth + 1));
+  assert.equal(await slider.inputValue(), "25");
+  assert.equal(await page.textContent("#value"), "1042284544");
+  assert.equal(await page.textContent("#ease-value"), "0.15625");
+  await slider.press("End");
+  await page.waitForFunction(() => document.querySelector("#value").textContent === "1065353216");
+  assert.equal(await page.textContent("#ease-value"), "1");
+  const code = await page.inputValue("#source");
+  await page.fill("#source", code.replace("camera_ease(1065353216)", "camera_ease( 1061158912 )"));
+  await page.click("#format");
+  await page.waitForFunction(() => document.querySelector("#ease-value").textContent === "0.84375");
+  assert.equal(await slider.inputValue(), "75");
+  const formatted = await page.inputValue("#source");
+  assert.match(formatted, /^use float32;/);
+  assert.match(formatted, /camera_ease\(1061158912\)/);
+  assert.doesNotMatch(formatted, /fn f32_native_mul/);
+  await page.fill("#source", formatted.replace("1061158912", "false"));
+  await page.click("#run");
+  await page.waitForFunction(() => document.querySelector("#status").textContent === "Execution stopped");
+  assert.match(await page.textContent("#value"), /Line 5, column 17/);
+  assert.equal(await page.textContent("#ease-value"), "—");
+  assert.ok(await slider.isDisabled());
 }
 
 async function checkSurface(page) {
@@ -176,7 +204,7 @@ async function measure(context, url, selectors) {
     const name = file === "" ? "index.html" : file;
     if (target.origin !== origin || request.method() !== "GET" || !files.has(name))
       return route.abort("blockedbyclient");
-    const kind = /\.(json|wasm)$/.test(name) ? "data" : request.resourceType();
+    const kind = /\.(json|wasm|oil)$/.test(name) ? "data" : request.resourceType();
     if (gates.has(kind)) {
       held.add(name);
       await gates.get(kind).promise;
@@ -246,6 +274,7 @@ async function measure(context, url, selectors) {
     });
   }
   assert.deepEqual(errors, []);
+  assert.equal(held.has("float32.oil"), url.includes("?example=easing"));
   const shifts = await page.evaluate(() => window.readShifts());
   const score = cls(shifts);
   console.log(`CLS ${score}, ${shifts.length} shift entries, max box change ${delta}px${changed}`);
@@ -299,6 +328,7 @@ async function measure(context, url, selectors) {
   if (url.includes("?suite=apple")) await checkAppleRuns(page);
   if (url.includes("?example=cut")) await checkShotCut(page);
   if (url.includes("?example=camera")) await checkCamera(page);
+  if (url.includes("?example=easing")) await checkEasing(page);
   if (url.includes("?example=surface")) await checkSurface(page);
   assert.deepEqual(errors, []);
 }

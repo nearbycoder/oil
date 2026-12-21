@@ -1,0 +1,36 @@
+use float32;
+// Camera progress u is an IEEE 754 binary32 bit pattern.
+// A frame outside the shot holds the nearest endpoint.
+const TWO: u64 = 1073741824;
+const THREE: u64 = 1077936128;
+export fn camera_ease(bits: u64) -> u32 {
+    if bits > 4294967295 || !f32_is_finite(bits) || f32_cmp(bits, 0) != F32_GREATER {
+        0
+    } else {
+        if f32_cmp(bits, F32_ONE) != F32_LESS {
+            F32_ONE
+        } else {
+            // Smoothstep follows u * u * (3 - 2 * u).
+            let square = f32_native_mul(bits, bits);
+            let twice = f32_native_mul(TWO, bits);
+            f32_native_mul(square, f32_native_sub(THREE, twice))
+        }
+    }
+}
+
+fn test_quarters() -> bool {
+    // 0.25 -> 0.15625, 0.5 -> 0.5, 0.75 -> 0.84375.
+    camera_ease(1048576000) == 1042284544 && camera_ease(1056964608) == 1056964608 && camera_ease(1061158912) == 1062731776
+}
+
+fn test_endpoints() -> bool {
+    camera_ease(0) == 0 && camera_ease(F32_SIGN) == 0 && camera_ease(F32_ONE) == F32_ONE
+}
+
+fn test_clamp() -> bool {
+    camera_ease(f32_neg(F32_ONE)) == 0 && camera_ease(TWO) == F32_ONE
+}
+
+fn test_invalid() -> bool {
+    camera_ease(F32_NAN) == 0 && camera_ease(F32_INFINITY) == 0 && camera_ease(4294967296 + F32_ONE) == 0
+}

@@ -754,6 +754,7 @@ textarea::selection {
   color: var(--gold);
   margin-right: 9px;
 }
+#ease-control,
 #cut-control {
   display: grid;
   grid-template-columns: auto minmax(0, 1fr);
@@ -761,6 +762,44 @@ textarea::selection {
   gap: 6px 32px;
   padding: 16px 24px 6px;
   border-bottom: 1px solid var(--line);
+}
+#ease-control {
+  grid-template-columns: minmax(15rem, auto) minmax(0, 1fr);
+  padding-block: 8px 18px;
+}
+#ease-control :is(label, span) {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 8px;
+}
+#ease-percent,
+#ease-value {
+  font: 500 14px var(--mono);
+  color: var(--gold);
+}
+#ease-time {
+  width: 100%;
+  height: 44px;
+  margin: 0;
+  accent-color: var(--gold);
+}
+#ease-value {
+  color: var(--mint);
+  min-width: 10ch;
+  text-align: right;
+}
+.ease-track {
+  margin-inline: 8px;
+  background: var(--edge);
+}
+.ease-track,
+#ease-travel {
+  height: 8px;
+  border-radius: 4px;
+}
+#ease-travel {
+  background: var(--mint);
 }
 #cut-number,
 .cut-track {
@@ -896,11 +935,19 @@ textarea::selection {
 }
 @media (max-width: 700px) {
   #objects,
+  #ease-control,
   #cut-control {
     grid-template-columns: minmax(0, 1fr);
   }
+  #ease-control,
   #cut-control {
     padding-inline: 16px;
+  }
+  #ease-control {
+    padding-block: 14px 22px;
+  }
+  .ease-track {
+    margin-top: 10px;
   }
   .object-links .link {
     border-bottom: 1px solid var(--line);

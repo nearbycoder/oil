@@ -1,6 +1,8 @@
 import { createEngine } from "../site/engine.mjs";
 import { cutControl } from "../site/cut.mjs";
 import { surfaceControl } from "../site/surface.mjs";
+import { easingControl } from "../site/easing.mjs";
+import { cameraRequest } from "../site/float32.mjs";
 import { highlight } from "../site/view.mjs";
 import { readFile } from "node:fs/promises";
 import assert from "node:assert/strict";
@@ -22,9 +24,11 @@ assert.equal(
   "油",
 );
 assert.throws(() => invoke({ source: " ".repeat(131073) }), /128 KiB/);
-import { samples, cut, camera, surface } from "../site/samples.mjs";
+import { samples, cut, camera, surface, easing } from "../site/samples.mjs";
+const library = await readFile(new URL("../lib/float32.oil", import.meta.url), "utf8");
+const runCamera = (source, action = "eval") => cameraRequest(invoke, { source, action }, () => library);
 for (const [label, , source] of samples) {
-  const result = invoke({ source, action: "eval" });
+  const result = label === easing[0] ? await runCamera(source) : invoke({ source, action: "eval" });
   if (label === "Bounds error")
     assert.equal(result.diagnostics[0].code, "E042");
   else assert.equal(result.ok, true, JSON.stringify(result));
@@ -168,3 +172,84 @@ assert.ok(buttons.every(b => b.disabled));
 assert.equal($("surface-color").style.backgroundColor, "");
 syncSurface(camera, null);
 assert.equal($("surface-control").hidden, true);
+
+// The editor uses the real module and export. Its control only converts
+// between the human-readable slider and decimal binary32 bit patterns.
+const cameraFile = await readFile(new URL("../lib/camera.oil", import.meta.url), "utf8");
+assert.ok(cameraFile.includes(easing[2].slice(easing[2].indexOf("export fn camera_ease"))));
+assert.ok(highlight(easing[2]).startsWith('<span class="kw">use</span>'));
+const time = Object.assign($("ease-time"), {
+  setAttribute: slider.setAttribute,
+  removeAttribute: slider.removeAttribute,
+});
+$("ease-travel").style = {};
+async function runEasing() {
+  result = await runCamera($("source").value);
+  syncEasing(easing, result);
+}
+const syncEasing = easingControl($, runEasing);
+$("source").oninput = () => syncEasing(easing, null);
+$("source").value = easing[2];
+await runEasing();
+assert.equal($("ease-files").hidden, false);
+assert.equal($("ease-control").hidden, false);
+assert.equal($("ease-percent").textContent, "25%");
+assert.equal(time["aria-valuetext"], "25% of the shot");
+assert.equal($("ease-travel").style.width, "15.625%");
+assert.equal(result.definitions.find(d => d.name === "demo").byte, easing[2].indexOf("demo"));
+const imported = result.definitions.find(d => d.name === "f32_sign_bit");
+assert.equal(imported.file, "float32.oil");
+assert.equal(imported.byte, library.indexOf("f32_sign_bit"));
+for (const [percent, input, output, position] of [
+  [0, 0, 0, 0],
+  [25, 1048576000, 1042284544, 0.15625],
+  [50, 1056964608, 1056964608, 0.5],
+  [75, 1061158912, 1062731776, 0.84375],
+  [100, 1065353216, 1065353216, 1],
+]) {
+  result = null;
+  time.value = String(percent);
+  time.oninput();
+  assert.equal(result, null);
+  assert.equal($("ease-value").textContent, "—");
+  assert.ok($("source").value.includes("camera_ease(" + input + ")"));
+  await time.onchange();
+  assert.equal(result.output, String(output));
+  assert.equal($("ease-value").textContent, position);
+}
+const edited = easing[2].replace("let square = f32_native_mul(bits, bits);", "let square=bits;");
+const formatted = (await runCamera(edited, "format")).output;
+assert.ok(formatted.startsWith("use float32;\n"));
+assert.ok(formatted.includes("let square = bits;"));
+assert.ok(!formatted.includes("fn f32_native_mul"));
+$("source").value = formatted;
+time.value = "25";
+time.oninput();
+await time.onchange();
+assert.equal($("ease-value").textContent, 0.625);
+const invalid = "// 油\n" + easing[2].replace("1048576000", "false");
+$("source").value = invalid;
+await runEasing();
+assert.equal(time.disabled, true);
+assert.equal($("ease-value").textContent, "—");
+const error = result.diagnostics[0];
+assert.equal(error.line, 6);
+assert.equal(error.column, 17);
+assert.equal(error.byte, Buffer.byteLength(invalid.slice(0, invalid.indexOf("false"))));
+const partial = easing[2].trimEnd().slice(0, -1) + "// 🎥";
+const eof = (await runCamera(partial)).diagnostics[0];
+assert.equal(eof.byte, Buffer.byteLength(partial));
+assert.equal(eof.column, 5);
+const custom = await runCamera("use float32;\nrecord Frame(index: u32);\nfn demo() -> u32 { F32_ONE }");
+assert.deepEqual(custom.records[0], { name: "Frame", fields: [{ name: "index", type: "u32" }] });
+$("source").value = "fn demo() -> u64 { 42 }";
+await runEasing();
+assert.equal(result.output, "42");
+assert.equal($("ease-value").textContent, "—");
+for (const source of ["use other;\n" + easing[2], easing[2].replace("use float32;", "")]) {
+  const report = await cameraRequest(invoke, { source, action: "eval" }, () => assert.fail("unexpected import"));
+  assert.equal(report.ok, false);
+}
+syncEasing(surface);
+assert.equal($("ease-control").hidden, true);
+assert.equal($("ease-files").hidden, true);

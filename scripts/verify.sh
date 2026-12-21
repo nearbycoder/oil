@@ -10,7 +10,7 @@ cargo test --locked
 cargo build --locked --release
 python3 scripts/compare-language.py
 oil=target/release/oil
-for file in examples/*.oil examples/modules/*.oil bench/programs/*.oil; do
+for file in lib/*.oil examples/*.oil examples/modules/*.oil bench/programs/*.oil; do
     "$oil" check "$file" --json >/dev/null
     "$oil" fmt "$file" --check
 done
