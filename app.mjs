@@ -1,7 +1,8 @@
-import { initRaces } from "./replay.mjs?v=2fbdd86077aa";
-import { picker } from "./picker.mjs?v=2fbdd86077aa";
-import { samples, cut, camera } from "./samples.mjs?v=2fbdd86077aa";
-import { cutControl } from "./cut.mjs?v=2fbdd86077aa";
+import { initRaces } from "./replay.mjs?v=ce828869e7f1";
+import { picker } from "./picker.mjs?v=ce828869e7f1";
+import { samples, cut, camera, surface } from "./samples.mjs?v=ce828869e7f1";
+import { cutControl } from "./cut.mjs?v=ce828869e7f1";
+import { surfaceControl } from "./surface.mjs?v=ce828869e7f1";
 const $ = (id) => document.getElementById(id);
 const platforms = [...document.querySelectorAll(".install .runs button")].map(b => b.id);
 switchRun(platforms, (index) => {
@@ -32,8 +33,9 @@ const example = picker(
   samples.map(([label]) => label),
   load,
 );
-import { gutter, highlight, checked, measurement } from "./view.mjs?v=2fbdd86077aa";
+import { gutter, highlight, checked, measurement } from "./view.mjs?v=ce828869e7f1";
 const syncCut = cutControl($, run);
+const syncSurface = surfaceControl($, run);
 function color() {
   syncCut(samples[example()]);
   document.querySelector(".gutter").textContent = gutter(editor.value);
@@ -50,6 +52,7 @@ let worker,
   latest,
   json = false;
 function show() {
+  syncSurface(samples[example()], latest);
   $("agent").setAttribute("aria-pressed", json);
   $("output").setAttribute("aria-pressed", !json);
   const err = latest?.diagnostics?.[0];
@@ -89,7 +92,7 @@ function resetWorker() {
 function run(action = "eval", initial = false) {
   if (timer) resetWorker();
   const loading = !worker;
-  if (loading) worker = new Worker("./worker.mjs?v=2fbdd86077aa", { type: "module" });
+  if (loading) worker = new Worker("./worker.mjs?v=ce828869e7f1", { type: "module" });
   if (!initial) $("status").textContent = "Checking…";
   const fail = (message) => {
     resetWorker();
@@ -174,16 +177,17 @@ editor.onkeydown = (e) => {
 if (!navigator.platform.includes("Mac"))
   document.querySelector("kbd").textContent = "Ctrl ↵";
 const requestedExample = new URLSearchParams(location.search).get("example");
-if (requestedExample === "cut" || requestedExample === "camera") {
-  example.restore(samples.indexOf(requestedExample === "cut" ? cut : camera));
+const requestedIndex = samples.indexOf({ cut, camera, surface }[requestedExample]);
+if (requestedIndex >= 0) {
+  example.restore(requestedIndex);
   load();
 } else if (editor.defaultValue === samples[0][2]) {
   editor.value = editor.defaultValue;
   run("eval", true);
 } else load();
-import { metrics, laboratory, chartCsv, chartControls, pipeRounds, commandSuite } from "./charts.mjs?v=2fbdd86077aa";
-import { suites, requestedStudy } from "./studies.mjs?v=2fbdd86077aa";
-import { onDemand } from "./requests.mjs?v=2fbdd86077aa";
+import { metrics, laboratory, chartCsv, chartControls, pipeRounds, commandSuite } from "./charts.mjs?v=ce828869e7f1";
+import { suites, requestedStudy } from "./studies.mjs?v=ce828869e7f1";
+import { onDemand } from "./requests.mjs?v=ce828869e7f1";
 
 function benchmarks() {
   let study,
@@ -348,7 +352,7 @@ function benchmarks() {
   }
 }
 benchmarks();
-import { compiler } from "./charts.mjs?v=2fbdd86077aa";
+import { compiler } from "./charts.mjs?v=ce828869e7f1";
 async function loadData(url) {
   const response = await fetch(url);
   if (!response.ok) throw new Error("Cannot load " + url);
@@ -396,7 +400,7 @@ appleLosses.onclick = () => {
 for (const group of document.querySelectorAll("#inputs-run-view .runs"))
   switchPanels([...group.querySelectorAll("button")].map(button => button.id));
 const loadInputs = onDemand(async () => {
-  const [module, data] = await Promise.all([import("./inputs.mjs?v=2fbdd86077aa"), loadData("./command-inputs.json?v=2fbdd86077aa")]);
+  const [module, data] = await Promise.all([import("./inputs.mjs?v=ce828869e7f1"), loadData("./command-inputs.json?v=ce828869e7f1")]);
   return module.inputPlots(data);
 }, {
   pending() {
@@ -432,7 +436,7 @@ function reviewGroup() {
   return revision === "combined" ? baseline : revision + "-" + baseline;
 }
 const loadReview = onDemand(async () => {
-  const [module, data] = await Promise.all([import("./signed.mjs?v=2fbdd86077aa"), loadData("./signed-cost.json?v=2fbdd86077aa")]);
+  const [module, data] = await Promise.all([import("./signed.mjs?v=ce828869e7f1"), loadData("./signed-cost.json?v=ce828869e7f1")]);
   return module.signedPlots(data);
 }, {
   pending() {
@@ -501,14 +505,14 @@ switchRun(["pure-checks", "hosted-checks"], (hosted) => {
     ? "Oil frontends with C engines. Each case compares stdout and exit status against a native command. Coverage is selective."
     : pureScope;
   $("case-results").href = hosted
-    ? "./conformance.json?v=2fbdd86077aa"
-    : "./standalone-x64.json?v=2fbdd86077aa";
+    ? "./conformance.json?v=ce828869e7f1"
+    : "./standalone-x64.json?v=ce828869e7f1";
   $("arm-results").hidden = !!hosted;
 });
 const sources = [
-  "./compiler.json?v=2fbdd86077aa",
-  "./previous-compiler.json?v=2fbdd86077aa",
-  "./initial-compiler.json?v=2fbdd86077aa",
+  "./compiler.json?v=ce828869e7f1",
+  "./previous-compiler.json?v=ce828869e7f1",
+  "./initial-compiler.json?v=ce828869e7f1",
 ];
 const speedButtons = ["speed", "prior", "initial"];
 const firstPlot = $("latency").innerHTML;

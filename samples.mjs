@@ -31,6 +31,31 @@ fn demo() -> u64 {
 }`,
 ];
 
+export const surface = [
+  "Surface",
+  'Choose a finish or edit the color values and run again. Oil checks each channel against 0–255 and roughness against 0–1000. An unknown name gives neutral gray.',
+  `record Surface(
+    red: u8, green: u8, blue: u8,
+    roughness: u16[0..=1000], metallic: bool
+);
+
+fn demo() -> Surface {
+    surface("blue")
+}
+
+export native fn surface(name: bytes) -> Surface {
+    if equal(name, "blue") {
+        Surface(24, 80, 143, 260, true)
+    } else {
+        if equal(name, "chrome") {
+            Surface(242, 245, 250, 25, true)
+        } else {
+            Surface(128, 128, 128, 500, false)
+        }
+    }
+}`,
+];
+
 export const samples = [
   [
     "Safe division",
@@ -95,6 +120,7 @@ fn demo() -> Stats {
 }`,
   ],
   camera,
+  surface,
   cut,
   [
     "Bounds error",

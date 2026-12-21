@@ -95,10 +95,19 @@ For byte inputs, check targets.object.borrowedBytes is true and write
 becomes const uint8_t * followed by size_t in the same parameter position.
 Supply a readable buffer for the whole call with its exact length in bytes.
 Arbitrary bytes, embedded zeroes and (NULL, 0) are valid. The wrapper returns
-zero for a detected invalid span. The return range must include zero or be
-bool. The host is responsible for pointer validity and allocation size.
+zero for a detected invalid span. A scalar return range must include zero
+or be bool. The host is responsible for pointer validity and allocation size.
 These declarations have nativeExport=true and stay out of the Wasm export
 table. An ordinary export fn still takes only unrestricted u64 inputs.
+
+If targets.object.recordResults is true, an export native fn can return a
+flat record of unsigned integers and bools. See examples/surface.oil.
+For NAME the header declares oilc_result_NAME with uint64_t field_FIELD
+members in declaration order. Bool uses 0 or 1. Pass a pointer to a
+dedicated, aligned, writable instance and sizeof that instance as the
+final two arguments. A uint64_t status of 1 means success. On rejection
+the call returns 0 and leaves the record untouched. Record fields may
+exclude zero. Keep the generated header and object in sync.
 
 For repeated checking, start "oil serve". Send one JSON object per line,
 e.g. {"id":1,"source":"fn id(x: u64) -> u64 { x }","summary":true}.

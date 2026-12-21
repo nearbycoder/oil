@@ -2,20 +2,20 @@
   font-family: DM Sans;
   font-weight: 100 1000;
   font-display: optional;
-  src: url(./dm-sans.woff2?v=2fbdd86077aa) format("woff2");
+  src: url(./dm-sans.woff2?v=ce828869e7f1) format("woff2");
 }
 @font-face {
   font-family: Instrument Serif;
   font-weight: 400;
   font-style: italic;
   font-display: optional;
-  src: url(./instrument-serif.woff2?v=2fbdd86077aa) format("woff2");
+  src: url(./instrument-serif.woff2?v=ce828869e7f1) format("woff2");
 }
 @font-face {
   font-family: Geist Mono;
   font-weight: 100 900;
   font-display: optional;
-  src: url(./geist-mono.woff2?v=2fbdd86077aa) format("woff2");
+  src: url(./geist-mono.woff2?v=ce828869e7f1) format("woff2");
 }
 :root {
   color-scheme: dark;
@@ -279,7 +279,7 @@ footer {
     linear-gradient(to top, var(--bg), transparent 15%),
     linear-gradient(90deg, #070707 1%, #07070748 41%, transparent 67%),
     linear-gradient(180deg, #07070766, transparent 20%),
-    url(./current.webp?v=2fbdd86077aa) calc(50% + clamp(0px, 30vw - 370px, 135px)) center/cover
+    url(./current.webp?v=ce828869e7f1) calc(50% + clamp(0px, 30vw - 370px, 135px)) center/cover
       no-repeat;
 }
 .release,
@@ -815,6 +815,56 @@ textarea::selection {
 @media (forced-colors: active) {
   #cut-frame {
     appearance: auto;
+  }
+}
+#surface-control {
+  display: flex;
+  align-items: center;
+  gap: 12px 32px;
+  padding: 14px 18px;
+  border-bottom: 1px solid var(--line);
+}
+#surface-control button {
+  min-height: 44px;
+}
+#surface-control button:disabled {
+  opacity: 0.6;
+}
+.surface-preview {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  color: var(--sub);
+  font-size: 14px;
+  line-height: 1.5;
+}
+#surface-color {
+  flex: 0 0 42px;
+  height: 42px;
+  border-radius: 10px;
+  box-shadow: inset 0 0 0 1px #ffffff35;
+}
+#surface-hex {
+  display: block;
+  font: 500 14px/1.5 var(--mono);
+  color: var(--text);
+}
+@media (max-width: 750px) {
+  #surface-control {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    padding-inline: 12px;
+  }
+  #surface-control .runs {
+    width: 100%;
+  }
+  #surface-control button {
+    flex: 1;
+    padding-inline: 4px;
+  }
+  .surface-preview {
+    font-size: 13px;
+    gap: 9px;
   }
 }
 #objects {
@@ -1729,6 +1779,9 @@ textarea::selection {
 .install .fine .link {
   display: inline;
 }
+.install .fine code {
+  overflow-wrap: anywhere;
+}
 .resources {
   padding-top: 32px;
   justify-content: space-between;
@@ -1951,7 +2004,7 @@ footer a:last-child {
     display: block;
     background:
       linear-gradient(#070707, transparent 30%, transparent 83%, var(--bg)),
-      url(./current.webp?v=2fbdd86077aa) right 48%/141% auto no-repeat;
+      url(./current.webp?v=ce828869e7f1) right 48%/141% auto no-repeat;
     height: clamp(210px, 55vw, 335px);
     margin-top: 10px;
     z-index: -1;

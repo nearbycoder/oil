@@ -1,4 +1,4 @@
-import { cut } from "./samples.mjs?v=2fbdd86077aa";
+import { cut } from "./samples.mjs?v=ce828869e7f1";
 
 // Change only the example's CUT literal. Preserve formatting and edits
 // to the exported functions. Oil still decides whether the cut is valid.
