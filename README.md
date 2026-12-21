@@ -21,11 +21,11 @@ The [countdown model](bootstrap/tools/omac/mac-app/src/timer.oil) also
 runs on Linux, Windows and WebAssembly.
 
 **From source** · [Call Oil from C, C++ or Python](docs/native-objects.md).
+[Look up a material](https://nearbycoder.github.io/oil/?example=surface#playground)
+and get its color, roughness and metallic flag in one call.
 [Move a film cut](https://nearbycoder.github.io/oil/?example=cut#playground)
-and check which frames need new camera poses, or
-[match a camera name](https://nearbycoder.github.io/oil/?example=camera#playground)
-using a borrowed byte buffer. The
-reference compiler can generate a C header and a position-independent
+or [match a camera name](https://nearbycoder.github.io/oil/?example=camera#playground).
+The reference compiler can generate a C header and a position-independent
 object from the same Oil functions.
 
 [Rotate a point](https://nearbycoder.github.io/oil/lab/?example=turn)
@@ -192,6 +192,7 @@ The pure call prints `128`. The native simulation prints `96`. The host assertio
 
 | Start here | What it demonstrates |
 |---|---|
+| [Material lookup](examples/surface.oil) | [Return a record](docs/native-objects.md#return-a-material-record) to a [C or C++](examples/surface.c) or [Python](examples/surface.py) caller. Check `targets.object.recordResults` in the reference CLI's `describe` output. |
 | [Timeline cut](examples/cut.oil) | [Generate a header and link an object](docs/native-objects.md) to share three pure functions between [C or C++](examples/cut.c) and [Python](examples/cut.py). Use a checkout whose reference compiler reports `targets.object.abi` as `oil.c.v1` and `targets.object.borrowedBytes` as `true`. |
 | [Game update](examples/flight.oil) | Refined coordinates, bounded speed, modular arithmetic and a 60-frame simulation |
 | [Native HTTP server](examples/http.oil) | Run `target/release/oil run examples/http.oil` and open [localhost](http://127.0.0.1:3000/). See the [HTTP guide](docs/http.md). |

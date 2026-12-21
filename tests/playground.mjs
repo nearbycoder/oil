@@ -1,5 +1,7 @@
 import { createEngine } from "../site/engine.mjs";
 import { cutControl } from "../site/cut.mjs";
+import { surfaceControl } from "../site/surface.mjs";
+import { highlight } from "../site/view.mjs";
 import { readFile } from "node:fs/promises";
 import assert from "node:assert/strict";
 const invoke = await createEngine(
@@ -20,7 +22,7 @@ assert.equal(
   "油",
 );
 assert.throws(() => invoke({ source: " ".repeat(131073) }), /128 KiB/);
-import { samples, cut, camera } from "../site/samples.mjs";
+import { samples, cut, camera, surface } from "../site/samples.mjs";
 for (const [label, , source] of samples) {
   const result = invoke({ source, action: "eval" });
   if (label === "Bounds error")
@@ -111,3 +113,58 @@ syncCut(cut);
 assert.equal(slider.disabled, false);
 syncCut(samples[0]);
 assert.equal($("cut-control").hidden, true);
+
+const material = await readFile(new URL("../examples/surface.oil", import.meta.url), "utf8");
+assert.deepEqual(nativeLookup(surface[2]), nativeLookup(material));
+assert.deepEqual(invoke({source: surface[2]}).records, invoke({source: material}).records);
+const marked = highlight(surface[2]);
+for (const type of ["Surface", "u8", "u16", "bool", "bytes"]) {
+  assert.ok(marked.includes(`<span class="ty">${type}</span>`), type);
+}
+const buttons = ["blue", "chrome", "other"].map(value => ({
+  value, setAttribute(name, state) { this[name] = String(state); },
+}));
+$("surface-control").querySelectorAll = () => buttons;
+$("surface-color").style = {};
+function runSurface() {
+  result = invoke({ source: $("source").value, action: "eval" });
+  syncSurface(surface, result);
+}
+const syncSurface = surfaceControl($, runSurface);
+$("source").oninput = () => syncSurface(surface, null);
+$("source").value = surface[2];
+runSurface();
+assert.equal($("surface-control").hidden, false);
+assert.equal(buttons[0]["aria-pressed"], "true");
+assert.equal($("surface-hex").textContent, "#18508F");
+const lookup = result.definitions.find(d => d.name === "surface");
+assert.equal(lookup.nativeExport, true);
+assert.equal(lookup.returns, "Surface");
+for (const [button, color, red, green, blue, roughness, metallic] of [
+  [buttons[1], "#F2F5FA", 242, 245, 250, 25, true],
+  [buttons[2], "#808080", 128, 128, 128, 500, false],
+  [buttons[0], "#18508F", 24, 80, 143, 260, true],
+]) {
+  button.onclick();
+  assert.deepEqual(JSON.parse(result.output), {red, green, blue, roughness, metallic});
+  assert.equal($("surface-color").style.backgroundColor, color);
+  assert.ok($("surface-finish").textContent.includes((roughness / 1000).toFixed(3)));
+  assert.deepEqual(buttons.filter(b => b["aria-pressed"] === "true"), [button]);
+}
+// Keep hand-edited lookup code and clear the swatch on stale or invalid results.
+$("source").value = invoke({source: surface[2], action: "format"}).output
+  .replace("24, 80, 143", "255, 0, 0");
+$("source").oninput();
+assert.equal($("surface-color").style.backgroundColor, "");
+buttons[0].onclick();
+assert.equal($("surface-hex").textContent, "#FF0000");
+$("source").value = $("source").value.replace("260, true", "1001, true");
+runSurface();
+assert.equal(result.ok, false);
+assert.equal($("surface-color").style.backgroundColor, "");
+$("source").value = 'fn demo() -> bytes { "test" }';
+runSurface();
+assert.ok(buttons.every(b => b.disabled));
+assert.equal($("surface-color").style.backgroundColor, "");
+syncSurface(camera, null);
+assert.equal($("surface-control").hidden, true);

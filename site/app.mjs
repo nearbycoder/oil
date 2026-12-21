@@ -1,7 +1,8 @@
 import { initRaces } from "./replay.mjs";
 import { picker } from "./picker.mjs";
-import { samples, cut, camera } from "./samples.mjs";
+import { samples, cut, camera, surface } from "./samples.mjs";
 import { cutControl } from "./cut.mjs";
+import { surfaceControl } from "./surface.mjs";
 const $ = (id) => document.getElementById(id);
 const platforms = [...document.querySelectorAll(".install .runs button")].map(b => b.id);
 switchRun(platforms, (index) => {
@@ -34,6 +35,7 @@ const example = picker(
 );
 import { gutter, highlight, checked, measurement } from "./view.mjs";
 const syncCut = cutControl($, run);
+const syncSurface = surfaceControl($, run);
 function color() {
   syncCut(samples[example()]);
   document.querySelector(".gutter").textContent = gutter(editor.value);
@@ -50,6 +52,7 @@ let worker,
   latest,
   json = false;
 function show() {
+  syncSurface(samples[example()], latest);
   $("agent").setAttribute("aria-pressed", json);
   $("output").setAttribute("aria-pressed", !json);
   const err = latest?.diagnostics?.[0];
@@ -174,8 +177,9 @@ editor.onkeydown = (e) => {
 if (!navigator.platform.includes("Mac"))
   document.querySelector("kbd").textContent = "Ctrl ↵";
 const requestedExample = new URLSearchParams(location.search).get("example");
-if (requestedExample === "cut" || requestedExample === "camera") {
-  example.restore(samples.indexOf(requestedExample === "cut" ? cut : camera));
+const requestedIndex = samples.indexOf({ cut, camera, surface }[requestedExample]);
+if (requestedIndex >= 0) {
+  example.restore(requestedIndex);
   load();
 } else if (editor.defaultValue === samples[0][2]) {
   editor.value = editor.defaultValue;

@@ -24,12 +24,16 @@ pub fn describe() -> Value {
             "wasm": {"entry": "export fn"},
             "object": {"entries": ["export fn", "export native fn"], "abi": "oil.c.v1", "prefix": "oil_",
                        "scalar": "uint64_t", "returns": "uint64_t", "boolean": [0,1], "pic": true,
-                       "borrowedBytes": true, "byteArgs": ["const uint8_t *","size_t"], "invalidSpan": 0},
-            "header": {"entries": ["export fn", "export native fn"], "abi": "oil.c.v1", "languages": ["C","C++"]}
+                       "borrowedBytes": true, "byteArgs": ["const uint8_t *","size_t"], "invalidSpan": 0,
+                       "recordResults": true, "record": {"typePrefix": "oilc_result_", "fieldPrefix": "field_",
+                           "fieldType": "uint64_t", "order": "declaration", "size": "exactBytes",
+                           "success": 1, "failure": 0}},
+            "header": {"entries": ["export fn", "export native fn"], "abi": "oil.c.v1", "languages": ["C","C++"], "recordResults": true}
         },
         "builtins": ops,
         "special":[
-            "An export fn takes unrestricted u64 values. An export native fn may also borrow bytes for the duration of a C call. Both are pure and return numeric values or bool. If bytes are present the return range must include zero. Only export fn creates a Wasm export.",
+            "An export fn takes unrestricted u64 values and returns a number or bool. An export native fn may also borrow bytes for the duration of a C call. With byte inputs a scalar return range must include zero. Both are pure. Only export fn creates a Wasm export.",
+            "An export native fn may return a flat record of unsigned integers and booleans. Append a separate writable oilc_result_NAME pointer and its exact size in bytes. The C function returns 1 after writing the result, or 0 without writing on a detected invalid argument.",
             "private fn declares a function visible only in its source file. Only private functions in different files may share a name. main cannot be private.",
             "print(bytes|u64|bool) -> unit needs { stdout }",
             "write(bytes|u64|bool) -> unit needs { stdout }",

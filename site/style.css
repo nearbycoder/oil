@@ -817,6 +817,56 @@ textarea::selection {
     appearance: auto;
   }
 }
+#surface-control {
+  display: flex;
+  align-items: center;
+  gap: 12px 32px;
+  padding: 14px 18px;
+  border-bottom: 1px solid var(--line);
+}
+#surface-control button {
+  min-height: 44px;
+}
+#surface-control button:disabled {
+  opacity: 0.6;
+}
+.surface-preview {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  color: var(--sub);
+  font-size: 14px;
+  line-height: 1.5;
+}
+#surface-color {
+  flex: 0 0 42px;
+  height: 42px;
+  border-radius: 10px;
+  box-shadow: inset 0 0 0 1px #ffffff35;
+}
+#surface-hex {
+  display: block;
+  font: 500 14px/1.5 var(--mono);
+  color: var(--text);
+}
+@media (max-width: 750px) {
+  #surface-control {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    padding-inline: 12px;
+  }
+  #surface-control .runs {
+    width: 100%;
+  }
+  #surface-control button {
+    flex: 1;
+    padding-inline: 4px;
+  }
+  .surface-preview {
+    font-size: 13px;
+    gap: 9px;
+  }
+}
 #objects {
   margin-top: 30px;
   border-top: 1px solid var(--line);
@@ -1728,6 +1778,9 @@ textarea::selection {
 }
 .install .fine .link {
   display: inline;
+}
+.install .fine code {
+  overflow-wrap: anywhere;
 }
 .resources {
   padding-top: 32px;

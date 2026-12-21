@@ -55,7 +55,9 @@ use `drivers.rust.nativeExports.objectArgs` and `headerArgs` with the same
 source and distinct output paths. Confirm the actual compiler reports
 `targets.object.abi` matching the profile's `nativeExports.abi` under
 `oil describe`. For byte arguments, also check `nativeExports.borrowedBytes`
-and `targets.object.borrowedBytes` are both true. These targets first
+and `targets.object.borrowedBytes` are both true. For a flat numeric record
+result, check `nativeExports.recordResults` and `targets.object.recordResults`
+are both true. Generate a fresh header for the exact layout. These targets first
 appear in source after v0.4.2.
 
 For Linux and Apple silicon, the argument arrays enable `--must-use` and

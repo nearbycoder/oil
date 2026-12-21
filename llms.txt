@@ -30,9 +30,11 @@ lab uses the Oil compiler in Wasm runtime mode. See site/lab/README.md.
 For C, C++ or Python callers, the reference CLI built from current source
 offers --target object and --target header. Check targets.object.abi in
 its describe output for oil.c.v1. For export native fn with byte inputs,
-require targets.object.borrowedBytes to be true. The self-hosted seeds
-and the v0.4.2 release lack those targets. See docs/native-objects.md
-in that checkout.
+require targets.object.borrowedBytes to be true. For flat record results,
+require targets.object.recordResults to be true. The checkout profile
+lists this under drivers.rust.nativeExports.recordResults. The self-hosted
+seeds and the v0.4.2 release lack those targets. See docs/native-objects.md
+and examples/surface.oil in that checkout.
 
 Agent brief for native Mac applications
 https://github.com/nearbycoder/oil/blob/v0.4.2/docs/mac-apps.md

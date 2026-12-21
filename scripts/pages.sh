@@ -2,7 +2,9 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 cargo build --locked --release --lib --target wasm32-unknown-unknown
-node tests/playground.mjs
+# Test and stage the same compiler Cargo just built, including isolated builds.
+wasm="${CARGO_TARGET_DIR:-target}/wasm32-unknown-unknown/release/oil_lang.wasm"
+node tests/playground.mjs "$wasm"
 node tests/charts.mjs
 node tests/apple.mjs
 node tests/array-reads.mjs
@@ -16,7 +18,7 @@ scripts/native-downloads.sh "$dir"
 if [[ ${OIL_RELAY_DOWNLOADS:-0} == 1 ]]; then
   python3 -IB bootstrap/examples/relay/downloads.py "$dir/relay"
 fi
-cp target/wasm32-unknown-unknown/release/oil_lang.wasm "$dir/oil.wasm"
+cp "$wasm" "$dir/oil.wasm"
 cp AGENTS.md llms.txt llms-reference.txt bootstrap/agent/builtins.json assets/icon.svg "$dir/"
 sed '/<rect /d' assets/wordmark.svg > "$dir/logo.svg"
 cp bench/results/previous-*.json bench/results/initial-*.json "$dir/"

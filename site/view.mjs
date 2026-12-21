@@ -8,6 +8,8 @@ export function gutter(text) {
 }
 export function highlight(text) {
   const re = /\/\/[^\n]*|"(?:\\.|[^"\\])*"|[a-zA-Z_]\w*|\d+/g;
+  const records = new Set();
+  let declaring = false;
   let html = "",
     start = 0;
   for (const m of text.matchAll(re)) {
@@ -22,13 +24,17 @@ export function highlight(text) {
               word,
             )
           ? "kw"
-          : /^(result|u8|u16|u32|u64|bytes|bool|unit)$/.test(word)
+          : declaring || records.has(word) || /^(result|u8|u16|u32|u64|bytes|bool|unit)$/.test(word)
             ? "ty"
             : /^\d|^(true|false)$/.test(word)
               ? "num"
               : text[start] === "("
                 ? "fn"
                 : "";
+    if (cls !== "comment") {
+      if (declaring) records.add(word);
+      declaring = word === "record";
+    }
     html += '<span class="' + cls + '">' + escapeHTML(word) + "</span>";
   }
   return html + escapeHTML(text.slice(start)) + "\n";

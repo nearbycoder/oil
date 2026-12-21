@@ -108,11 +108,22 @@ export function installation(dir, revision) {
         '"$oil" build examples/cut.oil --target header -o "$out/cut.h" &&',
         '"$oil" build examples/cut.oil --target object -o "$out/cut.o" &&',
         'clang -std=c11 -I"$out" examples/cut.c "$out/cut.o" -o "$out/demo" &&',
-        '"$out/demo"',
+        '"$out/demo" &&',
+        '"$oil" test examples/surface.oil --json &&',
+        '"$oil" build examples/surface.oil --target header -o "$out/surface.h" &&',
+        '"$oil" build examples/surface.oil --target object -o "$out/surface.o" &&',
+        'clang -std=c11 -I"$out" examples/surface.c "$out/surface.o" -o "$out/material" &&',
+        '"$out/material"',
       ].join("\n");
       links = `<a class="link" href="./llms-reference.txt">Reference guide</a>
         <a class="link" href="https://github.com/nearbycoder/oil/blob/${revision}/docs/native-objects.md">C, C++ and Python</a>`;
-      next = '<p class="fine">The C program should print <code>132</code>, the number of frames in the two shots. <a class="link" href="?example=cut#playground">Try moving the cut</a>.</p>';
+      next = `<p class="fine">The first C program prints <code>132</code> frames for the
+        <a class="link" href="?example=cut#playground">shot cut</a>. The second prints
+        <code>24 80 143 260 1</code> for the <a class="link" href="?example=surface#playground">blue material</a>.
+        Its <a class="link" href="https://github.com/nearbycoder/oil/blob/${revision}/docs/native-objects.md#return-a-material-record">generated record</a>
+        holds red, green, blue, roughness in thousandths and a metallic flag.</p>
+        <p class="fine">To verify this build, run <code>./target/release/oil describe</code> and look for
+        <code>targets.object.recordResults</code> set to <code>true</code>.</p>`;
     }
     tabs.push(`<button id="${id}" aria-controls="setup-${id}" aria-pressed="${id === "x64"}">${label}</button>`);
     panels.push(`<div id="setup-${id}" role="region" aria-labelledby="${id}"${id === "x64" ? "" : " hidden"}>

@@ -14,7 +14,7 @@ node tests/site-layout/check.mjs out/pages.XXXXXX
 The runner opens a fresh offline context per case and fulfills requests from
 the staged Pages directory. It rejects other origins and missing files. Each
 case loads the URL once, then measures an actual reload with caching disabled.
-Both 1440×900 desktop and 390×844 mobile emulation cover eleven views.
+Both 1440×900 desktop and 390×844 mobile emulation cover twelve views.
 At 320×640 the two app sections get an extra pass. The initial viewport
 contains the title, description and primary action. All three sizes check
 button contrast and touch target size, then scroll to every secondary
@@ -25,6 +25,8 @@ action and hit test the visible link.
   compiler output and touch targets for the native object guide.
 * `/oil/?example=camera#playground` checks camera names with and without
   an embedded zero byte, plus the native export flag in the agent report.
+* `/oil/?example=surface#playground` checks the three material buttons, color
+  swatch, record fields and rejection of roughness outside its declared range.
 * `/oil/#relay` and `/oil/#crossing` check the app previews and setup actions.
 * `/oil/#benchmarks` checks the default suite picker, headings and first row
   of the latest command comparison. The build includes these results in HTML.

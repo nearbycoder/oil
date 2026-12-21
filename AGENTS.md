@@ -53,6 +53,11 @@ for `profile` equal to `reference` and `targets.object.abi` equal to `oil.c.v1`.
 For `export native fn` with byte inputs, also require
 `targets.object.borrowedBytes` to be `true`. Pass a read-only buffer
 and its exact byte count for each span. Keep the buffer alive for the call.
+For [record results](docs/native-objects.md#return-a-material-record),
+require `targets.object.recordResults` to be `true`. The checkout profile
+lists this under `drivers.rust.nativeExports.recordResults`. Allocate the
+generated `oilc_result_NAME` type and pass its address and exact size.
+Read the fields only on a return of 1.
 Record the checkout revision. The package version alone is insufficient.
 Generate `--target header` and `--target object` from the same checked
 sources. These CLI targets are outside the v0.4.2 release and the native

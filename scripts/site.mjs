@@ -307,6 +307,8 @@ for (const [from, to] of [
   ["app.mjs", "studies.mjs"],
   ["app.mjs", "requests.mjs"],
   ["app.mjs", "cut.mjs"],
+  ["app.mjs", "surface.mjs"],
+  ["surface.mjs", "samples.mjs"],
   ...suites.map(({ file }) => ["studies.mjs", file.slice(2)]),
   ["index.html", "droplet.webp"],
   ["index.html", "relay.png"],

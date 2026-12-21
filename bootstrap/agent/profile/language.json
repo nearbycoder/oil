@@ -355,6 +355,7 @@
         "abi": "oil.c.v1",
         "prefix": "oil_",
         "borrowedBytes": true,
+        "recordResults": true,
         "objectArgs": ["build", "{source}", "--target", "object", "-o", "{output}"],
         "headerArgs": ["build", "{source}", "--target", "header", "-o", "{output}"]
       },

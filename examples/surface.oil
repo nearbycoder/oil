@@ -1,0 +1,28 @@
+// Color channels are bytes. Roughness uses thousandths.
+record Surface(red: u8, green: u8, blue: u8, roughness: u16[0..=1000], metallic: bool);
+export native fn surface(name: bytes) -> Surface {
+    if equal(name, "blue") {
+        Surface(24, 80, 143, 260, true)
+    } else {
+        if equal(name, "chrome") {
+            Surface(242, 245, 250, 25, true)
+        } else {
+            Surface(128, 128, 128, 500, false)
+        }
+    }
+}
+
+fn test_blue() -> bool {
+    let color = surface("blue");
+    color.red == 24 && color.green == 80 && color.blue == 143 && color.roughness == 260 && color.metallic
+}
+
+fn test_chrome() -> bool {
+    let color = surface("chrome");
+    color.red == 242 && color.green == 245 && color.blue == 250 && color.roughness == 25 && color.metallic
+}
+
+fn test_unknown() -> bool {
+    let color = surface("blue\u0000");
+    color.red == 128 && color.green == 128 && color.blue == 128 && color.roughness == 500 && !color.metallic
+}

@@ -193,6 +193,20 @@
               <input type="range" id="cut-frame" min="96" max="228" value="201" />
             </div>
           </div>
+          <div id="surface-control" hidden>
+            <div class="runs" role="group" aria-label="Material name">
+              <button type="button" value="blue">Blue</button>
+              <button type="button" value="chrome">Chrome</button>
+              <button type="button" value="other">Other</button>
+            </div>
+            <div class="surface-preview">
+              <span id="surface-color" aria-hidden="true"></span>
+              <div>
+                <b id="surface-hex"></b>
+                <span id="surface-finish"></span>
+              </div>
+            </div>
+          </div>
           <div class="panes">
             <div class="edit">
               <div class="gutter" aria-hidden="true"></div>
@@ -228,13 +242,15 @@
           <div>
             <h3 id="object-title">Call Oil from C or C++</h3>
             <p>
-              Check a film cut or look up a camera name, then link those functions
-              into your editor. The Rust reference CLI builds a native object with
-              <code>--target object</code> and a matching C header with
-              <code>--target header</code>.
+              Give Oil a material name and get color, roughness and a metallic
+              flag in one record. Try the function in this editor, then call it
+              from your renderer. Build the Rust reference CLI from source to
+              generate a native object with <code>--target object</code> and
+              a matching C header with <code>--target header</code>.
             </p>
           </div>
           <div class="object-links">
+            <a class="link" href="?example=surface#playground">Preview a material <svg aria-hidden="true"><use href="#play" /></svg></a>
             <a class="link" href="?example=cut#playground">Move a cut <svg aria-hidden="true"><use href="#play" /></svg></a>
             <a class="link" href="?example=camera#playground">Match a camera name <svg aria-hidden="true"><use href="#play" /></svg></a>
             <a class="link" href="?platform=reference#start">Build from source <svg aria-hidden="true"><use href="#arrow" /></svg></a>
@@ -1864,7 +1880,7 @@
             </p>
             <p class="fine">
               To <a class="link" href="#objects">link Oil into your app</a>,
-              use the Reference commands with Git, Cargo and Clang.
+              build the current Reference source with Git, Cargo and Clang.
               The v0.4.2 downloads do not include these CLI targets.
             </p>
           </div>

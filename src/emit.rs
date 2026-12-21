@@ -34,6 +34,20 @@ pub enum Target {
     Header,
 }
 
+// Share one declaration between the object and the header. A separate C type
+// per symbol avoids collisions between modules that both declare e.g. Point.
+// Keep this prefix disjoint from every oil_NAME function, including names
+// beginning with "result_". Field names may be keywords in either C or C++.
+fn result_type(out: &mut String, name: &str, record: &Record) -> String {
+    let tag = format!("oilc_result_{name}");
+    writeln!(out, "typedef struct {tag} {{").unwrap();
+    for (field, _) in &record.fields {
+        writeln!(out, "    uint64_t field_{field};").unwrap();
+    }
+    writeln!(out, "}} {tag};").unwrap();
+    tag
+}
+
 // Keep the private o_num, o_bool and o_bytes representations behind wrappers.
 // In particular, unsigned long long need not be the platform's uint64_t.
 fn c_exports(fs: &Module, header: bool) -> String {
@@ -45,6 +59,17 @@ fn c_exports(fs: &Module, header: bool) -> String {
         let mut params = Vec::new();
         let mut args = Vec::new();
         let mut guards = String::new();
+        let record = if let Type::Record(id) = f.ret {
+            let row = &fs.records[id];
+            if header {
+                out.push_str("/* Pass separate writable storage and its exact sizeof. Returns 1 on success, 0 without writing on invalid spans or storage parameters. */\n");
+            }
+            let tag = result_type(&mut out, &f.name, row);
+            writeln!(guards, "if (!result || result_size != sizeof(*result) || (uintptr_t)result % _Alignof({tag}) || (uintptr_t)result > UINTPTR_MAX - sizeof(*result)) return 0;").unwrap();
+            Some((tag, row))
+        } else {
+            None
+        };
         for (name, t) in &f.params {
             if *t == Type::Bytes {
                 // Use disjoint prefixes so a subsequent parameter named
@@ -54,26 +79,39 @@ fn c_exports(fs: &Module, header: bool) -> String {
                 // The caller owns the storage. Reject impossible spans before
                 // entering Oil and give empty spans a valid base for slicing.
                 writeln!(guards, "if (len_{name} && (!arg_{name} || len_{name} > PTRDIFF_MAX || (uintptr_t)arg_{name} > UINTPTR_MAX - len_{name})) return 0;").unwrap();
+                if record.is_some() {
+                    // Both ends are representable after the preceding guards.
+                    writeln!(guards, "if (len_{name} && (uintptr_t)arg_{name} < (uintptr_t)result + sizeof(*result) && (uintptr_t)result < (uintptr_t)arg_{name} + len_{name}) return 0;").unwrap();
+                }
                 args.push(format!("len_{name} ? (o_bytes){{ (const unsigned char *)arg_{name}, len_{name} }} : O_BYTES(\"\")"));
             } else {
                 params.push(format!("uint64_t arg_{name}"));
                 args.push(format!("arg_{name}"));
             }
         }
-        if params.is_empty() {
+        if let Some((tag, _)) = &record {
+            params.push(format!("{tag} *result"));
+            params.push("size_t result_size".into());
+        } else if params.is_empty() {
             params.push("void".to_string());
         }
         write!(out, "uint64_t oil_{}({})", f.name, params.join(", ")).unwrap();
         if header {
             out.push_str(";\n");
         } else {
-            writeln!(
-                out,
-                " {{\n{guards}return f_{}({});\n}}",
-                f.symbol(),
-                args.join(", ")
-            )
-            .unwrap();
+            let call = format!("f_{}({})", f.symbol(), args.join(", "));
+            write!(out, " {{\n{guards}").unwrap();
+            if let Some((_, row)) = record {
+                // Evaluate once, then widen each output. The private record
+                // may contain one-byte booleans and target-specific padding.
+                writeln!(out, "{} value = {call};", ty(f.ret)).unwrap();
+                for (field, _) in &row.fields {
+                    writeln!(out, "result->field_{field} = value.m_{field};").unwrap();
+                }
+                out.push_str("return 1;\n}\n");
+            } else {
+                writeln!(out, "return {call};\n}}").unwrap();
+            }
         }
     }
     if header {

@@ -18,6 +18,7 @@ const views = [
   ["", [".hero h1", ".hero .actions", ".highlights"]],
   ["?example=cut#playground", ["#playground h2", "#example button", "#cut-number", "#chase-frames"]],
   ["?example=camera#playground", ["#playground h2", "#example button", "#run"]],
+  ["?example=surface#playground", ["#playground h2", "#example button", "#surface-control button"]],
   ["#relay", ["#relay-title", "#relay .button", "#relay .link"]],
   ["#crossing", ["#crossing-title", ".crossing .button", ".crossing-details .link"]],
   ["#benchmarks", ["#benchmarks h2", "#suite > button", "#command-title", "#latest-peers-view .line"]],
@@ -66,6 +67,33 @@ async function checkCamera(page) {
   await page.click("#agent");
   const result = JSON.parse(await page.textContent("#value"));
   assert.equal(result.definitions[0].nativeExport, true);
+}
+
+async function checkSurface(page) {
+  const control = page.locator("#surface-control");
+  assert.ok(await control.evaluate(el => el.scrollWidth <= el.clientWidth + 1));
+  assert.equal(await page.textContent("#surface-hex"), "#18508F");
+  assert.equal(await page.locator("#cut-control").isVisible(), false);
+  for (const [name, hex, roughness, metallic] of [
+    ["chrome", "#F2F5FA", 25, true], ["other", "#808080", 500, false], ["blue", "#18508F", 260, true],
+  ]) {
+    const button = control.locator(`button[value="${name}"]`);
+    assert.ok((await button.boundingBox()).height >= 44);
+    await button.click();
+    await page.waitForFunction(color => document.querySelector("#surface-hex").textContent === color, hex);
+    assert.equal(await button.getAttribute("aria-pressed"), "true");
+    assert.ok((await page.inputValue("#source")).includes(`surface("${name}")`));
+    const record = JSON.parse(await page.textContent("#value"));
+    assert.equal(record.roughness, roughness);
+    assert.equal(record.metallic, metallic);
+  }
+  await page.click("#agent");
+  const report = JSON.parse(await page.textContent("#value"));
+  assert.equal(report.definitions.find(d => d.name === "surface").nativeExport, true);
+  await page.fill("#source", (await page.inputValue("#source")).replace("260, true", "1001, true"));
+  await page.click("#run");
+  await page.waitForFunction(() => document.querySelector("#status").textContent === "Execution stopped");
+  assert.equal(await page.textContent("#surface-hex"), "—");
 }
 
 async function checkAppleRuns(page) {
@@ -271,6 +299,7 @@ async function measure(context, url, selectors) {
   if (url.includes("?suite=apple")) await checkAppleRuns(page);
   if (url.includes("?example=cut")) await checkShotCut(page);
   if (url.includes("?example=camera")) await checkCamera(page);
+  if (url.includes("?example=surface")) await checkSurface(page);
   assert.deepEqual(errors, []);
 }
 

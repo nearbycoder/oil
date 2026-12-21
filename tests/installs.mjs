@@ -21,6 +21,16 @@ assert.equal(spawnSync("sh", ["-n"], {input: commands("reference")}).status, 0);
 assert.ok(commands("reference").includes('--target object -o "$out/cut.o"'));
 assert.ok(commands("reference").includes('--target header -o "$out/cut.h"'));
 assert.ok(commands("reference").includes('examples/cut.c "$out/cut.o"'));
+for (const line of [
+  'test examples/surface.oil --json',
+  'build examples/surface.oil --target header -o "$out/surface.h"',
+  'build examples/surface.oil --target object -o "$out/surface.o"',
+  'clang -std=c11 -I"$out" examples/surface.c "$out/surface.o" -o "$out/material"',
+  '"$out/material"',
+]) assert.ok(commands("reference").includes(line), line);
+assert.ok(site.includes("24 80 143 260 1"));
+assert.ok(site.includes("targets.object.recordResults"));
+assert.ok(site.includes('href="?example=surface#playground"'));
 assert.ok(site.includes('href="?example=cut#playground"'));
 assert.ok(site.includes('href="?example=camera#playground"'));
 assert.ok(site.includes('href="?platform=reference#start"'));
@@ -53,6 +63,7 @@ const editor = JSON.parse(readFileSync(new URL("../editors/vscode/package.json",
 assert.equal(editor.version, manifest.version);
 assert.ok(commands("reference").includes(`git checkout --detach ${manifest.revision}`));
 assert.ok(site.includes(`href="https://github.com/nearbycoder/oil/blob/${manifest.revision}/docs/native-objects.md"`));
+assert.ok(site.includes(`href="https://github.com/nearbycoder/oil/blob/${manifest.revision}/docs/native-objects.md#return-a-material-record"`));
 assert.equal(manifest.revision, read("version.txt").trim());
 assert.ok(site.includes(`href="./install.json?v=${manifest.revision.slice(0, 12)}"`));
 assert.equal(manifest.artifacts.length, 4);

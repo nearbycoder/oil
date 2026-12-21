@@ -270,6 +270,170 @@ fn native_bytes_borrow_exact_spans_and_stay_behind_wasm_exports() {
 }
 
 #[test]
+fn native_records_are_named_per_export_and_preserve_the_caller_buffer_on_error() {
+    let d = tempdir().unwrap();
+    let src = d.path().join("record.oil");
+    let object = d.path().join("record.o");
+    let wasm = d.path().join("record.wasm");
+    fs::write(
+        d.path().join("values.oil"),
+        r#"
+        record Fields(class:u64, slots:bool, template:u16[1..=25], signals:u8);
+        export native fn batch(result:bytes,result_size:u64,value:bytes)->Fields {
+            Fields(result_size,equal(result,value),25,255)
+        }
+        export native fn defaults()->Fields { Fields(0,false,1,0) }
+        "#,
+    )
+    .unwrap();
+    fs::write(
+        &src,
+        r#"
+        use values;
+        export fn result_batch()->u64 { batch("x", 99, "x").class }
+        fn main()->unit needs{stdout}{ print(defaults().template) }
+        "#,
+    )
+    .unwrap();
+    run(&mut build(&src, "header", &d.path().join("record.h")));
+    run(&mut build(&src, "object", &object));
+    assert_eq!(run(Command::new(OIL).arg("run").arg(&src)), b"1\n");
+
+    // Another module may use the same Oil type name with a different layout.
+    let more = d.path().join("more.oil");
+    fs::write(
+        &more,
+        "record Fields(n:u8[1..=2]); export native fn fixed()->Fields{Fields(2)}",
+    )
+    .unwrap();
+    run(&mut build(&more, "header", &d.path().join("more.h")));
+    run(&mut build(&more, "object", &d.path().join("more.o")));
+    reject(&mut build(&more, "wasm", &wasm), "E050");
+    let caller = d.path().join("record.cpp");
+    fs::write(
+        &caller,
+        r#"
+        #include "record.h"
+        #include "record.h"
+        #include "more.h"
+        #include <cassert>
+        #include <cstring>
+        #include <type_traits>
+        int main() {
+            using Result = oilc_result_batch;
+            static_assert(std::is_standard_layout_v<Result>);
+            static_assert(sizeof(Result) == sizeof(uint64_t)*4);
+            static_assert(offsetof(Result,field_class)==0);
+            static_assert(offsetof(Result,field_slots)==8);
+            static_assert(offsetof(Result,field_template)==16);
+            static_assert(offsetof(Result,field_signals)==24);
+            uint64_t (*call)(const uint8_t*,size_t,uint64_t,const uint8_t*,size_t,
+                             Result*,size_t) = oil_batch;
+            oilc_result_defaults defaults;
+            oilc_result_fixed fixed;
+            assert(oil_defaults(&defaults,sizeof defaults)==1);
+            assert(!defaults.field_slots && defaults.field_template==1);
+            assert(oil_fixed(&fixed,sizeof fixed)==1 && fixed.field_n==2);
+            assert(oil_result_batch()==99);
+            struct Box { uint64_t before; Result output; uint64_t after; };
+            Box box{42,{},42};
+            Result *r = &box.output;
+            const uint8_t bytes[] = {0,0xff,'x'};
+            const size_t n = sizeof *r;
+            assert(call(bytes,3,UINT64_MAX,bytes,3,r,n)==1);
+            assert(r->field_class==UINT64_MAX && r->field_slots==1);
+            assert(r->field_template==25 && r->field_signals==255);
+            assert(call(nullptr,0,0,bytes,1,r,n)==1 && r->field_slots==0);
+            assert(call(nullptr,0,0,nullptr,0,r,n)==1 && r->field_slots==1);
+            // Touching endpoints are legal. A single shared byte is not.
+            const auto *data = reinterpret_cast<const uint8_t*>(&box);
+            assert(call(data,8,42,data+n+8,8,r,n)==1 && r->field_slots==1);
+            const Box original = box;
+            assert(call(data,9,7,bytes,3,r,n)==0);
+            assert(call(bytes,3,7,data+n+7,2,r,n)==0);
+            assert(call(nullptr,1,7,bytes,3,r,n)==0);
+            assert(call(bytes,1,7,nullptr,1,r,n)==0);
+            assert(call(bytes,SIZE_MAX,7,bytes,3,r,n)==0);
+            assert(call(bytes,3,7,bytes,3,nullptr,n)==0);
+            assert(call(bytes,3,7,bytes,3,r,0)==0);
+            assert(call(bytes,3,7,bytes,3,r,n-1)==0);
+            assert(call(bytes,3,7,bytes,3,r,n+1)==0);
+            assert(call(bytes,3,7,bytes,3,r,SIZE_MAX)==0);
+            auto *misaligned = reinterpret_cast<Result*>(reinterpret_cast<uint8_t*>(r)+1);
+            assert(call(bytes,3,7,bytes,3,misaligned,n)==0);
+            auto *wrap = reinterpret_cast<Result*>(UINTPTR_MAX - (alignof(Result)-1));
+            assert(call(bytes,3,7,bytes,3,wrap,n)==0);
+            assert(std::memcmp(&box, &original, sizeof box)==0);
+        }
+        "#,
+    )
+    .unwrap();
+    let exe = d.path().join("caller");
+    run(Command::new("clang++")
+        .args(["-std=c++17", "-Wall", "-Wextra", "-Werror"])
+        .arg(&caller)
+        .arg(&object)
+        .arg(d.path().join("more.o"))
+        .arg("-o")
+        .arg(&exe));
+    run(&mut Command::new(exe));
+
+    run(&mut build(&src, "wasm", &wasm));
+    run(Command::new("node").args(["-e",r#"
+        const assert=require("node:assert/strict");
+        const mod=new WebAssembly.Module(require("node:fs").readFileSync(process.argv[1]));
+        const exports_=new WebAssembly.Instance(mod).exports;
+        assert.deepEqual(Object.keys(exports_).filter(k=>typeof exports_[k]==="function"),["result_batch"]);
+        assert.equal(exports_.result_batch(),99n);
+    "#]).arg(&wasm));
+}
+
+#[test]
+fn flat_record_outputs_are_not_limited_to_eight_fields() {
+    let d = tempdir().unwrap();
+    let src = d.path().join("wide.oil");
+    let object = d.path().join("wide.o");
+    let row = (0..24)
+        .map(|i| format!("c{i}:u64"))
+        .collect::<Vec<_>>()
+        .join(",");
+    let values = (0..24)
+        .map(|i| format!("wrap_add(start,{i})"))
+        .collect::<Vec<_>>()
+        .join(",");
+    fs::write(
+        &src,
+        format!("record Wide({row}); export native fn wide(start:u64)->Wide{{Wide({values})}}"),
+    )
+    .unwrap();
+    run(&mut build(&src, "header", &d.path().join("wide.h")));
+    run(&mut build(&src, "object", &object));
+    let caller = d.path().join("wide.c");
+    fs::write(
+        &caller,
+        r#"
+        #include "wide.h"
+        #include <assert.h>
+        int main(void){
+            oilc_result_wide row;
+            assert(sizeof row == 24*sizeof(uint64_t));
+            assert(oil_wide(UINT64_MAX,&row,sizeof row)==1);
+            assert(row.field_c0==UINT64_MAX && row.field_c1==0 && row.field_c23==22);
+        }
+    "#,
+    )
+    .unwrap();
+    let exe = d.path().join("wide");
+    run(Command::new("clang")
+        .args(["-std=c11", "-Wall", "-Wextra", "-Werror"])
+        .arg(&caller)
+        .arg(&object)
+        .arg("-o")
+        .arg(&exe));
+    run(&mut Command::new(exe));
+}
+
+#[test]
 fn invalid_exports_leave_source_and_prior_output_intact() {
     let d = tempdir().unwrap();
     let src = d.path().join("main.oil");
@@ -286,6 +450,40 @@ fn invalid_exports_leave_source_and_prior_output_intact() {
             ("export native fn read(x:u8)->u64{x}", "E012"),
             ("export native fn f(x:bytes)->u8[1..=3]{1}", "E012"),
             ("export native fn f(x:bytes)->bytes{x}", "E012"),
+            ("record R(x:u64); export fn ordinary()->R{R(1)}", "E012"),
+            ("record R(x:u64); export native fn input(r:R)->R{r}", "E012"),
+            (
+                "record R(x:u64); export native fn limited(x:u8)->R{R(x)}",
+                "E012",
+            ),
+            (
+                "record R(x:u64); export native fn noisy()->R needs{stdout}{print(1);R(1)}",
+                "E012",
+            ),
+            (
+                "record R(x:option<u64>); export native fn maybe()->R{R(none)}",
+                "E012",
+            ),
+            (
+                "record R(x:option<bytes>); export native fn borrow(b:bytes)->R{R(some(b))}",
+                "E012",
+            ),
+            (
+                "record R(x:option<bool>); export native fn flag()->R{R(some(true))}",
+                "E012",
+            ),
+            (
+                "record R(x:bytes); export native fn borrow(b:bytes)->R{R(b)}",
+                "E002",
+            ),
+            (
+                "record R(x:u64); record T(x:R); export native fn nested()->T{T(R(1))}",
+                "E002",
+            ),
+            (
+                "record R(x:u8); export native fn too_big()->R{R(256)}",
+                "E020",
+            ),
             (
                 "export native fn f(x:bytes)->bool needs{stdout}{print(x);true}",
                 "E012",
@@ -324,7 +522,7 @@ fn invalid_exports_leave_source_and_prior_output_intact() {
 }
 
 #[test]
-fn profile_commands_link_the_documented_example() {
+fn profile_commands_link_the_documented_examples() {
     let desc: Value = serde_json::from_slice(&run(Command::new(OIL).arg("describe"))).unwrap();
     let profile: Value =
         serde_json::from_str(include_str!("../bootstrap/agent/profile/language.json")).unwrap();
@@ -333,47 +531,68 @@ fn profile_commands_link_the_documented_example() {
     assert_eq!(exports["abi"], "oil.c.v1");
     assert_eq!(exports["prefix"], "oil_");
     assert_eq!(exports["borrowedBytes"], true);
-    for k in ["abi", "prefix", "borrowedBytes"] {
+    assert_eq!(exports["recordResults"], true);
+    for k in ["abi", "prefix", "borrowedBytes", "recordResults"] {
         assert_eq!(desc["targets"]["object"][k], exports[k]);
     }
     assert_eq!(desc["targets"]["object"]["pic"], true);
     assert_eq!(desc["targets"]["header"]["abi"], exports["abi"]);
+    assert_eq!(desc["targets"]["header"]["recordResults"], true);
+    assert_eq!(
+        desc["targets"]["object"]["record"]["typePrefix"],
+        "oilc_result_"
+    );
+    assert_eq!(desc["targets"]["object"]["record"]["fieldPrefix"], "field_");
+    check_example(exports, "cut", b"132\n");
+    check_example(exports, "surface", b"24 80 143 260 1\n");
+}
+
+fn check_example(exports: &Value, example: &str, expected: &[u8]) {
     let d = tempdir().unwrap();
-    let object = d.path().join("cut.o");
-    let header = d.path().join("cut.h");
+    let src = Path::new("examples").join(example);
+    let oil = src.with_extension("oil");
+    let object = d.path().join(format!("{example}.o"));
+    let header = d.path().join(format!("{example}.h"));
+    run(Command::new(OIL).arg("test").arg(&oil));
     for (key, path) in [("objectArgs", &object), ("headerArgs", &header)] {
         let mut cmd = Command::new(OIL);
         for arg in exports[key].as_array().unwrap() {
             cmd.arg(match arg.as_str().unwrap() {
-                "{source}" => Path::new("examples/cut.oil"),
+                "{source}" => &oil,
                 "{output}" => path,
                 other => Path::new(other),
             });
         }
         run(&mut cmd);
     }
-    let exe = d.path().join("demo");
-    run(Command::new("clang")
-        .args(["-std=c11", "-Wall", "-Wextra", "-Werror", "-I"])
-        .arg(d.path())
-        .arg("examples/cut.c")
-        .arg(&object)
-        .arg("-o")
-        .arg(&exe));
-    assert_eq!(run(&mut Command::new(exe)), b"132\n");
+    for (compiler, standard, suffix) in
+        [("clang", "-std=c11", "c"), ("clang++", "-std=c++17", "cpp")]
+    {
+        let caller = d.path().join(format!("{example}.{suffix}"));
+        fs::copy(src.with_extension("c"), &caller).unwrap();
+        let exe = d.path().join("demo");
+        run(Command::new(compiler)
+            .args([standard, "-Wall", "-Wextra", "-Werror"])
+            .arg(&caller)
+            .arg(&object)
+            .arg("-o")
+            .arg(&exe));
+        assert_eq!(run(&mut Command::new(exe)), expected);
+    }
 
     #[cfg(target_os = "linux")]
     {
-        let library = d.path().join("libcut.so");
+        let library = d.path().join(format!("lib{example}.so"));
         run(Command::new("clang")
             .args(["-shared", "-Wl,-z,defs", "-o"])
             .arg(&library)
             .arg(&object));
         assert_eq!(
             run(Command::new("python3")
-                .args(["-B", "examples/cut.py"])
+                .arg("-B")
+                .arg(src.with_extension("py"))
                 .arg(&library)),
-            b"132\n"
+            expected
         );
     }
 }

@@ -11,7 +11,8 @@ left. [Try matching a camera name](https://nearbycoder.github.io/oil/?example=ca
 to see how an editor can turn text into a checked camera ID. Then
 compile the [Oil functions](../examples/cut.oil) locally and
 call the same machine code in a native editor and a Python tool. Each
-call runs in the caller's process.
+call runs in the caller's process. To return several fields at once,
+[try a material lookup](#return-a-material-record).
 
 ## Build the example on Linux
 
@@ -84,7 +85,8 @@ python3 -B examples/cut.py "$out/libcut.so"
 ```
 
 Set both `argtypes` and `restype` explicitly. Use `ctypes.c_uint64`
-for every number and result. Check that frame numbers are integers in
+for Oil's numeric parameters and scalar results. Check that frame
+numbers are integers in
 `0..=18446744073709551615` before conversion. An unsigned conversion can
 wrap a negative or oversized input before Oil sees it.
 
@@ -92,6 +94,63 @@ For a Python `bytes` value, pass `name` and `len(name)` as
 `ctypes.c_char_p` and `ctypes.c_size_t`. The byte count includes embedded
 zeroes. In the example, `b"wheel"` selects camera 2 and `b"wheel\0"` selects
 no camera. The caller also tests the non-UTF-8 byte `b"\xff"`.
+
+## Return a material record
+
+[Try the material picker](https://nearbycoder.github.io/oil/?example=surface#playground).
+One lookup gives a renderer all five fields of a [surface](../examples/surface.oil).
+The three color channels are in the range 0 to 255. A roughness of 260
+means 0.260. An unknown name selects neutral gray.
+
+```oil
+record Surface(red: u8, green: u8, blue: u8, roughness: u16[0..=1000], metallic: bool);
+```
+
+The declaration `export native fn surface(name: bytes) -> Surface`
+produces a C function named `oil_surface` and a type named
+`oilc_result_surface`. The [C and C++ example](../examples/surface.c)
+allocates that type and passes its address and size. For example, to
+read the blue material, use the generated `surface.h` and call
+
+```c
+const uint8_t name[] = {'b', 'l', 'u', 'e'};
+oilc_result_surface rec;
+uint64_t ok = oil_surface(name, sizeof name, &rec, sizeof rec);
+```
+
+When `ok == 1`, `rec.field_red` is 24 and `rec.field_metallic` is 1.
+Every field occupies one `uint64_t` in declaration order. The [Python
+example](../examples/surface.py) mirrors the header with `ctypes.Structure`
+and passes `ctypes.byref(rec)` and `ctypes.sizeof(rec)`.
+
+Use the [reference CLI from this checkout](#build-the-example-on-linux).
+Check that `targets.object.recordResults` and `targets.object.borrowedBytes`
+are both `true` in its `describe` output. From the repository root, run
+the following commands with C11, C++17 and Python 3 installed.
+
+```sh
+set -eu
+oil=./target/release/oil
+src=examples/surface.oil
+out=$(mktemp -d)
+"$oil" check "$src" --json
+"$oil" test "$src" --json
+"$oil" eval "$src" surface blue
+"$oil" build "$src" -o "$out/surface.h" --target header
+"$oil" build "$src" -o "$out/surface.o" --target object
+cc -std=c11 -Wall -Wextra -Werror -I"$out" examples/surface.c "$out/surface.o" -o "$out/demo"
+"$out/demo"
+cp examples/surface.c "$out/surface.cpp"
+c++ -std=c++17 -Wall -Wextra -Werror "$out/surface.cpp" "$out/surface.o" -o "$out/demo-cpp"
+"$out/demo-cpp"
+cc -shared "$out/surface.o" -o "$out/libsurface.so"
+python3 -B examples/surface.py "$out/libsurface.so"
+```
+
+The evaluator prints the record as JSON. Each caller prints
+`24 80 143 260 1`. The examples also check that
+`blue` followed by a zero byte selects gray and that a rejected call
+leaves the previous result intact.
 
 ## The oil.c.v1 contract
 
@@ -102,14 +161,15 @@ no camera. The caller also tests the non-UTF-8 byte `b"\xff"`.
 | `bytes` parameter in `export native fn` | `const uint8_t *` followed by `size_t` |
 | Unsigned return, including a checked subrange | `uint64_t` |
 | `bool` return | `uint64_t`, 0 for false and 1 for true |
+| Flat record return in `export native fn NAME` | Two final arguments, `oilc_result_NAME *result` and `size_t result_size`. The `uint64_t` return indicates success. |
 
 Both targets check the whole module and require at least one pure export.
 An ordinary `export fn` keeps the [Wasm signature rules](language.md#entry-points-and-execution).
-Use `export native fn` for functions that take byte inputs or should
-stay out of the Wasm export table. An export must accept every possible
+Use `export native fn` for byte inputs, record results or functions that
+should stay out of the Wasm export table. An export must accept every possible
 unsigned argument. Validate a narrower application range inside Oil
-before calling a helper. Returning bytes, exposing records and declaring
-effects are each forbidden.
+before calling a helper. Neither form accepts records as arguments,
+returns bytes or declares effects.
 
 ### Borrowed bytes
 
@@ -127,10 +187,29 @@ a terminating zero. `(NULL, 0)` is an empty span.
 
 A null pointer with nonzero length, a length above `PTRDIFF_MAX` or a
 span whose end would wrap the address space returns zero before Oil runs.
-For this reason a function that takes bytes must return `bool` or a
-numeric range that includes zero. The guard cannot verify that a non-null
+For this reason a scalar result from a function that takes bytes must be
+`bool` or a numeric range that includes zero. The guard cannot verify that a non-null
 pointer names a live allocation of sufficient size. Passing valid storage
 remains the host's responsibility.
+
+### Record storage
+
+An exported record can contain unsigned numbers and booleans. The
+generated type belongs to the exporting function. A field named `red`
+becomes `field_red`. Boolean fields use 0 or 1. The status is separate,
+so a numeric field can have a lower bound above zero.
+
+Supply a dedicated, writable object of the generated type for the whole
+call. Pass its exact size in bytes. The wrapper returns 1 after writing
+the record. It returns 0 and leaves storage untouched on these errors.
+
+- An input span fails a check.
+- The output pointer is null or misaligned, or the size is incorrect.
+- The output range would wrap the address space or overlap a nonempty
+  input span.
+
+The caller remains responsible for the allocation's actual capacity,
+lifetime and writability.
 
 ### Linking
 

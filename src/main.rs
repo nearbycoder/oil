@@ -28,7 +28,8 @@ const HELP: &str = concat!(
 
 SOURCE may be - for stdin. Native main() returns unit or a status in u64[0..=255].
 Use export fn for wasm, a position-independent C object or its matching C/C++ header.
-Use export native fn for the C interface only, including borrowed bytes parameters."
+Use export native fn for the C interface only, including borrowed bytes inputs
+and flat records of numbers or booleans returned through caller-owned storage."
 );
 
 fn serve() -> io::Result<()> {

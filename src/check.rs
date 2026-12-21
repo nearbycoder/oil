@@ -135,14 +135,15 @@ fn check_module(fs: &Module, cache: &mut Cache, emit_types: Option<&EmitTypes>) 
                 || f.params
                     .iter()
                     .any(|p| p.1 != U64 && !(f.native_export && p.1 == Bytes))
-                || !matches!(f.ret.expanded(), Num(..) | Bool)
+                || !(matches!(f.ret.expanded(), Num(..) | Bool)
+                    || f.native_export && matches!(f.ret, Record(_)))
                 || f.name == "memory")
         {
             return Err(Error::new(
                 f.at,
                 "E012",
                 if f.native_export {
-                    "native exports must be pure, take unrestricted u64 or bytes inputs and return a number or bool"
+                    "native exports must be pure, take unrestricted u64 or bytes inputs and return a number, bool or flat numeric record"
                 } else {
                     "exports must be pure, take unrestricted u64 inputs and return a number or bool"
                 },
@@ -151,16 +152,32 @@ fn check_module(fs: &Module, cache: &mut Cache, emit_types: Option<&EmitTypes>) 
                 "Validate host inputs inside the function. The export name 'memory' is reserved.",
             ));
         }
-        if f.native_export
-            && f.params.iter().any(|p| p.1 == Bytes)
-            && !matches!(f.ret.expanded(), Num(0, _) | Bool)
-        {
-            return Err(Error::new(
-                f.at,
-                "E012",
-                "native exports with bytes must allow zero as a result",
-            )
-            .hint("An invalid byte span returns zero before entering Oil. Use bool or a numeric range starting at zero."));
+        if f.native_export {
+            if let Record(id) = f.ret {
+                if let Some((field, _)) = fs.records[id]
+                    .fields
+                    .iter()
+                    .find(|(_, kind)| !matches!(kind.expanded(), Num(..) | Bool))
+                {
+                    return Err(Error::new(
+                        f.at,
+                        "E012",
+                        format!("native record result field '{field}' must be unsigned or bool"),
+                    )
+                    .hint(
+                        "Expose a flat record of numbers and booleans. Keep options inside Oil.",
+                    ));
+                }
+            } else if f.params.iter().any(|p| p.1 == Bytes)
+                && !matches!(f.ret.expanded(), Num(0, _) | Bool)
+            {
+                return Err(Error::new(
+                    f.at,
+                    "E012",
+                    "native exports with bytes must allow zero as a result",
+                )
+                .hint("An invalid byte span returns zero before entering Oil. Use bool or a numeric range starting at zero."));
+            }
         }
     }
     let mut checked = Checked {
